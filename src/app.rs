@@ -21,6 +21,7 @@ use crate::{
     git::Git,
     icons::{Activity, IconSet},
     layout::{Areas, LayoutState},
+    minimap,
     scm::ScmList,
     ui,
     workspace::Workspace,
@@ -52,6 +53,9 @@ pub struct View {
     /// keeps drawing (each draw highlights for a few milliseconds) while no
     /// events arrive.
     pub highlight_pending: bool,
+    /// The minimap, and the first line it shows.
+    pub minimap: Rect,
+    pub minimap_top: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +89,9 @@ pub struct App {
     pub message: Option<String>,
     /// Set while the sidebar border is being dragged.
     resizing_sidebar: bool,
+    /// Set while the minimap slider is dragged: where it was grabbed, in
+    /// lines below the slider's top.
+    minimap_grab: Option<isize>,
     /// Set after Ctrl+Q with unsaved changes; a second Ctrl+Q quits.
     quit_armed: bool,
     /// Set after trying to close a tab with unsaved changes; closing the
@@ -107,6 +114,7 @@ impl App {
             view: View::default(),
             message: None,
             resizing_sidebar: false,
+            minimap_grab: None,
             quit_armed: false,
             close_armed: None,
             should_quit: false,
@@ -397,6 +405,9 @@ impl App {
                         }
                     }
                     true
+                } else if self.view.minimap.contains(at) {
+                    self.press_minimap(at);
+                    true
                 } else if areas.editor.contains(at) {
                     self.focus = Focus::Editor;
                     self.click_editor(at);
@@ -406,7 +417,10 @@ impl App {
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) => {
-                if self.resizing_sidebar {
+                if let Some(grab) = self.minimap_grab {
+                    self.drag_minimap(at, grab);
+                    true
+                } else if self.resizing_sidebar {
                     if let Some(sidebar) = areas.sidebar {
                         let width = at.x.saturating_sub(sidebar.x) + 1;
                         self.layout.set_sidebar_width(width);
@@ -421,6 +435,7 @@ impl App {
             }
             MouseEventKind::Up(MouseButton::Left) => {
                 self.resizing_sidebar = false;
+                self.minimap_grab = None;
                 false
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
@@ -447,6 +462,36 @@ impl App {
             // Plain mouse moves arrive constantly: never redraw for them.
             _ => false,
         }
+    }
+
+    /// A press on the slider grabs it; elsewhere the slider jumps to center
+    /// on the press, and stays grabbed there, as in VS Code.
+    fn press_minimap(&mut self, at: Position) {
+        let top = self.view.minimap_top as isize;
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        let line = 2 * (at.y - self.view.minimap.y) as isize;
+        let slider_top = ed.scroll_line() as isize - top;
+        let height = ed.viewport_height() as isize;
+        let grab = if (slider_top..slider_top + height).contains(&line) {
+            line - slider_top
+        } else {
+            height / 2
+        };
+        self.minimap_grab = Some(grab);
+        self.drag_minimap(at, grab);
+    }
+
+    fn drag_minimap(&mut self, at: Position, grab: isize) {
+        let area = self.view.minimap;
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        let line = 2 * (at.y as isize - area.y as isize);
+        let capacity = area.height as usize * 2;
+        let total = ed.buffer.len_lines();
+        ed.scroll_to(minimap::scroll_for_slider(line - grab, total, capacity));
     }
 
     /// Clicks left of the text (on line numbers) go to the first visible column.

@@ -23,6 +23,7 @@ use crate::{
     icons::Activity,
     language,
     layout::Areas,
+    minimap,
     scm::ScmRow,
     text, theme,
 };
@@ -343,18 +344,17 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                         Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
                     ),
                 ];
-                let count = count.to_string();
-                let [label, badge] = Layout::horizontal([
+                // Count badges wear the neon CSS's sunset gradient.
+                let count = format!(" {count} ");
+                let [label, badge, _] = Layout::horizontal([
                     Constraint::Fill(1),
-                    Constraint::Length(count.len() as u16 + 1),
+                    Constraint::Length(count.len() as u16),
+                    Constraint::Length(1),
                 ])
                 .areas(line_area);
                 frame.render_widget(Line::from(spans), label);
                 frame.render_widget(
-                    Span::styled(
-                        count,
-                        Style::new().fg(theme::PURPLE).add_modifier(Modifier::BOLD),
-                    ),
+                    Line::from(gradient_spans(&count, theme::BADGE_GRADIENT, true)),
                     badge,
                 );
             }
@@ -406,6 +406,7 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.editor_body = Rect::default();
     app.view.editor_text = Rect::default();
     app.view.highlight_pending = false;
+    app.view.minimap = Rect::default();
     if app.workspace.active().is_none() {
         return render_welcome(frame, area);
     }
@@ -421,10 +422,12 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let focused = app.focus == Focus::Editor;
     if let Some(ed) = app.workspace.active_mut() {
-        let (body, text, pending) = render_editor(frame, ed, body, focused);
-        app.view.editor_body = body;
-        app.view.editor_text = text;
-        app.view.highlight_pending = pending;
+        let drawn = render_editor(frame, ed, body, focused);
+        app.view.editor_body = drawn.body;
+        app.view.editor_text = drawn.text;
+        app.view.highlight_pending = drawn.highlight_pending;
+        app.view.minimap = drawn.minimap;
+        app.view.minimap_top = drawn.minimap_top;
     }
 }
 
@@ -621,14 +624,20 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
 /// and colored on the following draws.
 const HIGHLIGHT_BUDGET: Duration = Duration::from_millis(15);
 
-/// Draws a document and returns its body (line numbers + text) and text
-/// areas, and whether visible lines still await highlighting.
-fn render_editor(
-    frame: &mut Frame,
-    ed: &mut Editor,
-    area: Rect,
-    focused: bool,
-) -> (Rect, Rect, bool) {
+/// Where a document was drawn.
+struct DrawnEditor {
+    /// Line numbers plus text.
+    body: Rect,
+    text: Rect,
+    minimap: Rect,
+    minimap_top: usize,
+    /// Whether visible lines still await highlighting.
+    highlight_pending: bool,
+}
+
+/// Draws a document: line numbers, text, minimap (when there is room) and
+/// scrollbar.
+fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) -> DrawnEditor {
     let inner = area;
 
     paint_background_glow(frame.buffer_mut(), inner);
@@ -638,6 +647,15 @@ fn render_editor(
     let gutter_width = buffer_lines.to_string().len() as u16 + 2;
     let [body, scrollbar] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+    let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
+    let (body, minimap_area) = if body.width >= room {
+        let [body, minimap_area] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(minimap::WIDTH)])
+                .areas(body);
+        (body, minimap_area)
+    } else {
+        (body, Rect::default())
+    };
     let [gutter, text] =
         Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
 
@@ -680,7 +698,14 @@ fn render_editor(
         })
         .collect();
 
-    let highlighted = ed.highlight(visible.end, Instant::now() + HIGHLIGHT_BUDGET);
+    // The minimap shows up to two lines per row; highlight those too.
+    let minimap_end =
+        minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line)
+            + 2 * minimap_area.height as usize;
+    let highlighted = ed.highlight(
+        visible.end.max(minimap_end),
+        Instant::now() + HIGHLIGHT_BUDGET,
+    );
     let lines: Vec<Line> = visible
         .clone()
         .map(|i| {
@@ -728,7 +753,19 @@ fn render_editor(
         }
     }
 
-    (body, text, !highlighted)
+    let minimap_top = if minimap_area.is_empty() {
+        0
+    } else {
+        minimap::render(frame.buffer_mut(), minimap_area, ed)
+    };
+
+    DrawnEditor {
+        body,
+        text,
+        minimap: minimap_area,
+        minimap_top,
+        highlight_pending: !highlighted,
+    }
 }
 
 /// The theme fades the editor background from black to plum over its

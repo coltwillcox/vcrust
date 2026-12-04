@@ -9,6 +9,7 @@ mod git;
 mod icons;
 mod language;
 mod layout;
+mod minimap;
 mod scm;
 mod syntax;
 mod terminal;

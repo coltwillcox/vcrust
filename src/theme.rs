@@ -58,6 +58,9 @@ pub const TOKEN_INVALID_BG: Color = rgb(0xf92672);
 /// nesting depth, and the color of a closing bracket without an opening one.
 pub const BRACKETS: [Color; 3] = [rgb(0xffd700), rgb(0xda70d6), rgb(0x179fff)];
 pub const BRACKET_UNEXPECTED: Color = rgb(0xff1212);
+/// The minimap slider: `#8400de` at 20% (`.minimap-slider` in the neon CSS).
+pub const MINIMAP_SLIDER: Color = rgb(0x8400de);
+pub const MINIMAP_SLIDER_ALPHA: f32 = 0.2;
 /// Scrollbar slider: `rgb(153, 99, 255)` at 50% opacity over black.
 pub const SCROLL_THUMB: Color = rgb(0x4c3280);
 
@@ -90,7 +93,7 @@ pub fn gradient(stops: &[Color], t: f32) -> Color {
     }
 }
 
-fn lerp(a: Color, b: Color, t: f32) -> Color {
+pub fn lerp(a: Color, b: Color, t: f32) -> Color {
     match (a, b) {
         (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => {
             let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;

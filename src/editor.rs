@@ -256,6 +256,15 @@ impl Editor {
     // ── Viewport ────────────────────────────────────────────────────────
 
     /// Scrolls the view by `delta` wheel steps without moving the cursor.
+    pub fn viewport_height(&self) -> usize {
+        self.viewport_height
+    }
+
+    /// Scrolls so `line` is at the top, leaving the cursor where it is.
+    pub fn scroll_to(&mut self, line: usize) {
+        self.scroll_line = line.min(self.last_line());
+    }
+
     pub fn scroll_wheel(&mut self, delta: isize) {
         let line = self
             .scroll_line
