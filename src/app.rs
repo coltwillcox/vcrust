@@ -1,11 +1,13 @@
 //! Application loop, key bindings and mouse handling.
 
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
 };
 
+use notify::{RecursiveMode, Watcher};
 use ratatui::{
     DefaultTerminal,
     crossterm::event::{
@@ -16,7 +18,7 @@ use ratatui::{
 };
 
 use crate::{
-    buffer::LineEnding,
+    buffer::{DiskState, LineEnding},
     clipboard::{Clip, Clipboard},
     editor::Editor,
     events::AppEvent,
@@ -82,6 +84,14 @@ pub struct TabHit {
     pub close: Rect,
 }
 
+/// What the prompt box asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PromptAction {
+    SaveAs,
+    /// The file changed on disk under unsaved changes: reload or keep.
+    Conflict(PathBuf),
+}
+
 pub struct App {
     pub workspace: Workspace,
     pub explorer: Explorer,
@@ -96,8 +106,15 @@ pub struct App {
     pub view: View,
     /// One-shot message shown in the status bar until the next key press.
     pub message: Option<String>,
-    /// The Save As prompt, while it is open; it takes every key.
+    /// The prompt box, while it is open; it takes every key.
     pub prompt: Option<Prompt>,
+    /// What the prompt is asking for.
+    prompt_action: PromptAction,
+    /// Files changed on disk under unsaved changes, still to ask about.
+    conflicts: Vec<PathBuf>,
+    /// Watches the folders of the open files, wherever they are.
+    doc_watcher: Option<Box<dyn Watcher>>,
+    watched: HashSet<PathBuf>,
     /// Set after Enter in the prompt on a file that exists: Enter again on
     /// the same path replaces it.
     replace_armed: Option<PathBuf>,
@@ -119,7 +136,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(workspace: Workspace, explorer: Explorer, git: Git, icons: IconSet) -> Self {
+    pub fn new(
+        workspace: Workspace,
+        explorer: Explorer,
+        git: Git,
+        icons: IconSet,
+        doc_watcher: Option<Box<dyn Watcher>>,
+    ) -> Self {
         let mut app = Self {
             workspace,
             explorer,
@@ -133,6 +156,10 @@ impl App {
             view: View::default(),
             message: None,
             prompt: None,
+            prompt_action: PromptAction::SaveAs,
+            conflicts: Vec::new(),
+            doc_watcher,
+            watched: HashSet::new(),
             replace_armed: None,
             resizing_sidebar: false,
             minimap_grab: None,
@@ -144,6 +171,7 @@ impl App {
         };
         app.reveal_active();
         app.refresh_git();
+        app.sync_watches();
         app
     }
 
@@ -216,7 +244,8 @@ impl App {
             AppEvent::InputFailed(err) => return Err(err.into()),
             AppEvent::FilesChanged(paths) => {
                 self.refresh_git();
-                self.explorer.files_changed(&paths)
+                let docs = self.check_disk(&paths);
+                self.explorer.files_changed(&paths) | docs
             }
             AppEvent::GitStatus(result) => {
                 if let Some(error) = self.git.finished(result) {
@@ -226,11 +255,13 @@ impl App {
                 true
             }
         };
+        self.sync_watches();
+        let asked = self.ask_next_conflict();
         if let Some(error) = self.explorer.take_error() {
             self.message = Some(error);
             return Ok(true);
         }
-        Ok(redraw)
+        Ok(redraw || asked)
     }
 
     fn on_key(&mut self, key: KeyEvent) {
@@ -779,10 +810,136 @@ impl App {
             None => String::new(),
         };
         self.prompt = Some(Prompt::new(format!("Save {} As", ed.buffer.name()), text));
+        self.prompt_action = PromptAction::SaveAs;
         self.replace_armed = None;
     }
 
+    /// The changed-on-disk question: Up / Down and Enter pick; Esc keeps
+    /// yours.
+    fn on_conflict_key(&mut self, key: KeyEvent, path: PathBuf) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let reload = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = PromptAction::SaveAs;
+        let Some(index) = self.doc_index(&path) else {
+            return;
+        };
+        let ed = &mut self.workspace.docs_mut()[index];
+        self.message = Some(if !reload {
+            format!("Kept your {}", ed.buffer.name())
+        } else {
+            match ed.reload() {
+                Ok(()) => format!("Reloaded {}", ed.buffer.name()),
+                Err(err) => format!("Cannot reload {}: {err}", ed.buffer.name()),
+            }
+        });
+    }
+
+    /// Compares the open files among `paths` with the disk: an unedited
+    /// one is reloaded, an edited one queued to ask about, a deleted one
+    /// marked. Returns whether any changed.
+    fn check_disk(&mut self, paths: &[PathBuf]) -> bool {
+        let mut any = false;
+        for ed in self.workspace.docs_mut() {
+            let Some(path) = ed.buffer.path().map(PathBuf::from) else {
+                continue;
+            };
+            if !paths.contains(&path) {
+                continue;
+            }
+            match ed.buffer.disk_state() {
+                DiskState::Same => continue,
+                DiskState::Changed(_) if !ed.buffer.is_edited() => {
+                    if let Err(err) = ed.reload() {
+                        self.message = Some(format!("Cannot reload {}: {err}", ed.buffer.name()));
+                    }
+                }
+                DiskState::Changed(disk) => {
+                    // Asked once, however many writes it takes: the answer
+                    // applies to the file as it is then.
+                    ed.buffer.acknowledge_disk(Some(disk));
+                    let asking = self.prompt_action == PromptAction::Conflict(path.clone())
+                        && self.prompt.is_some();
+                    if !asking && !self.conflicts.contains(&path) {
+                        self.conflicts.push(path);
+                    }
+                }
+                DiskState::Deleted => ed.buffer.acknowledge_disk(None),
+            }
+            any = true;
+        }
+        any
+    }
+
+    /// Opens the question for the next file in conflict, if no prompt is
+    /// open. Returns whether it opened one.
+    fn ask_next_conflict(&mut self) -> bool {
+        while self.prompt.is_none() && !self.conflicts.is_empty() {
+            let path = self.conflicts.remove(0);
+            let Some(index) = self.doc_index(&path) else {
+                continue; // Closed meanwhile.
+            };
+            let name = self.workspace.docs()[index].buffer.name();
+            self.prompt = Some(Prompt::choice(
+                format!("{name} changed on disk"),
+                &[
+                    "Reload it (Ctrl+Z brings your changes back)",
+                    "Keep yours (Ctrl+S writes them over it)",
+                ],
+            ));
+            self.prompt_action = PromptAction::Conflict(path);
+            self.workspace.activate(index);
+            self.focus = Focus::Editor;
+            return true;
+        }
+        false
+    }
+
+    fn doc_index(&self, path: &std::path::Path) -> Option<usize> {
+        self.workspace
+            .docs()
+            .iter()
+            .position(|doc| doc.buffer.path() == Some(path))
+    }
+
+    /// Watches the folders of the open files (not the files: many programs
+    /// save by writing a new file and renaming it over the old one).
+    fn sync_watches(&mut self) {
+        let Some(watcher) = &mut self.doc_watcher else {
+            return;
+        };
+        let wanted: HashSet<PathBuf> = self
+            .workspace
+            .docs()
+            .iter()
+            .filter_map(|doc| doc.buffer.path()?.parent().map(PathBuf::from))
+            .collect();
+        for gone in self.watched.difference(&wanted) {
+            let _ = watcher.unwatch(gone);
+        }
+        self.watched.retain(|dir| wanted.contains(dir));
+        for dir in wanted {
+            // A folder that does not exist yet is tried again later.
+            if !self.watched.contains(&dir)
+                && watcher.watch(&dir, RecursiveMode::NonRecursive).is_ok()
+            {
+                self.watched.insert(dir);
+            }
+        }
+    }
+
     fn on_prompt_key(&mut self, key: KeyEvent) {
+        if let PromptAction::Conflict(path) = &self.prompt_action {
+            return self.on_conflict_key(key, path.clone());
+        }
         let Some(prompt) = &mut self.prompt else {
             return;
         };

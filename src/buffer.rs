@@ -1,8 +1,9 @@
 //! Text storage backed by a rope, plus file I/O.
 
 use std::{
-    fs::File,
-    io::{self, BufReader, BufWriter, Write},
+    fs::{self, File},
+    hash::Hasher,
+    io::{self, BufWriter, Write},
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -70,9 +71,52 @@ impl Encoding {
     }
 }
 
+/// The file on disk against what a buffer last knew of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskState {
+    Same,
+    /// Written by another program; the new fingerprint.
+    Changed(u64),
+    Deleted,
+}
+
+/// Reads a file as UTF-8, with its fingerprint; `None` if it does not exist.
+fn read(path: &Path) -> io::Result<Option<(Rope, u64)>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let disk = fingerprint([bytes.as_slice()]);
+    let text = String::from_utf8(bytes).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not UTF-8 (other encodings are not supported yet)",
+        )
+    })?;
+    Ok(Some((Rope::from_str(&text), disk)))
+}
+
+/// A fingerprint of a file's bytes, given in any number of pieces.
+fn fingerprint<'a>(pieces: impl IntoIterator<Item = &'a [u8]>) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    let mut len = 0;
+    for piece in pieces {
+        hasher.write(piece);
+        len += piece.len();
+    }
+    hasher.write_usize(len);
+    hasher.finish()
+}
+
 pub struct Buffer {
     text: Rope,
     path: Option<PathBuf>,
+    /// A fingerprint of the file as last read, written or acknowledged, to
+    /// tell other programs' writes from ours (`None`: no file yet).
+    disk: Option<u64>,
+    /// Set when the file was deleted from under the buffer.
+    deleted: bool,
     /// Without a path: the number in its name, `Untitled-1`.
     untitled: usize,
     dirty: bool,
@@ -90,23 +134,67 @@ impl Buffer {
     /// Opens `path`. A file that does not exist yet becomes an empty buffer
     /// that will be created on first save.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let text = match File::open(path) {
-            Ok(file) => Rope::from_reader(BufReader::new(file)).map_err(|err| {
-                if err.kind() == io::ErrorKind::InvalidData {
-                    io::Error::new(
-                        err.kind(),
-                        "not UTF-8 (other encodings are not supported yet)",
-                    )
-                } else {
-                    err
-                }
-            })?,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Rope::new(),
-            Err(err) => return Err(err),
+        let (text, disk) = match read(path)? {
+            Some((text, disk)) => (text, Some(disk)),
+            None => (Rope::new(), None),
         };
         let mut buffer = Self::from_rope(text);
         buffer.path = Some(path.to_path_buf());
+        buffer.disk = disk;
         Ok(buffer)
+    }
+
+    /// How the file on disk compares with what the buffer last knew of it.
+    pub fn disk_state(&self) -> DiskState {
+        let Some(path) = &self.path else {
+            return DiskState::Same;
+        };
+        match fs::read(path) {
+            Ok(bytes) => {
+                let disk = fingerprint([bytes.as_slice()]);
+                if self.disk == Some(disk) {
+                    DiskState::Same
+                } else {
+                    DiskState::Changed(disk)
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                if self.disk.is_some() {
+                    DiskState::Deleted
+                } else {
+                    DiskState::Same
+                }
+            }
+            // Unreadable for now (being written, permissions): wait for the
+            // next change.
+            Err(_) => DiskState::Same,
+        }
+    }
+
+    /// Takes the file as it is on disk now as known, without loading it
+    /// (the buffer's own text is kept over it).
+    pub fn acknowledge_disk(&mut self, disk: Option<u64>) {
+        self.deleted = disk.is_none() && self.disk.is_some();
+        self.disk = disk;
+    }
+
+    /// The file's text as on disk now, its fingerprint, and its byte order
+    /// mark and line endings.
+    pub fn read_disk(&self) -> io::Result<Option<(Self, u64)>> {
+        let Some(path) = &self.path else {
+            return Ok(None);
+        };
+        Ok(read(path)?.map(|(text, disk)| (Self::from_rope(text), disk)))
+    }
+
+    /// Takes the encoding and line endings of `other`, as read from disk.
+    pub fn take_format(&mut self, other: &Buffer) {
+        self.encoding = other.encoding;
+        self.line_ending = other.line_ending;
+    }
+
+    pub fn is_deleted(&self) -> bool {
+        self.deleted
     }
 
     fn from_rope(mut text: Rope) -> Self {
@@ -122,6 +210,8 @@ impl Buffer {
             encoding,
             text,
             path: None,
+            disk: None,
+            deleted: false,
             untitled: 0,
             dirty: false,
             revision: 0,
@@ -164,11 +254,18 @@ impl Buffer {
             std::fs::create_dir_all(parent)?;
         }
         let mut writer = BufWriter::new(File::create(path)?);
-        if self.encoding == Encoding::Utf8Bom {
-            write!(writer, "{BOM}")?;
-        }
+        let bom = if self.encoding == Encoding::Utf8Bom {
+            BOM.encode_utf8(&mut [0; 4]).to_string()
+        } else {
+            String::new()
+        };
+        writer.write_all(bom.as_bytes())?;
         self.text.write_to(&mut writer)?;
         writer.flush()?;
+        self.disk = Some(fingerprint(
+            std::iter::once(bom.as_bytes()).chain(self.text.chunks().map(str::as_bytes)),
+        ));
+        self.deleted = false;
         self.dirty = false;
         Ok(())
     }
@@ -238,8 +335,15 @@ impl Buffer {
             .unwrap_or_else(|| format!("Untitled-{}", self.untitled))
     }
 
-    pub fn is_dirty(&self) -> bool {
+    /// Edits not saved yet (unlike [`Buffer::is_dirty`], not counting a
+    /// deleted file).
+    pub fn is_edited(&self) -> bool {
         self.dirty
+    }
+
+    /// Unsaved changes; a file deleted from under the buffer counts too.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty || self.deleted
     }
 
     /// Number of lines. A trailing line break counts as starting a new,
@@ -410,5 +514,42 @@ mod tests {
         assert!(err.to_string().contains("not UTF-8"));
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tells_other_writes_from_its_own() {
+        let dir = std::env::temp_dir().join(format!("vcrust-disk-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("f.txt");
+        fs::write(&path, "\u{FEFF}one\r\n").unwrap();
+        let mut buf = Buffer::open(&path).unwrap();
+        assert_eq!(buf.disk_state(), DiskState::Same);
+        buf.insert(0, "x");
+        buf.save().unwrap();
+        assert_eq!(
+            buf.disk_state(),
+            DiskState::Same,
+            "its own save, pieces and all"
+        );
+
+        fs::write(&path, "two\n").unwrap();
+        let DiskState::Changed(disk) = buf.disk_state() else {
+            panic!("another write");
+        };
+        let (fresh, fresh_disk) = buf.read_disk().unwrap().unwrap();
+        assert_eq!((fresh.text().as_str(), fresh_disk), ("two\n", disk));
+        buf.acknowledge_disk(Some(disk));
+        assert_eq!(buf.disk_state(), DiskState::Same);
+
+        fs::remove_file(&path).unwrap();
+        assert_eq!(buf.disk_state(), DiskState::Deleted);
+        buf.acknowledge_disk(None);
+        assert!(
+            buf.is_deleted() && buf.is_dirty(),
+            "deleted counts as unsaved"
+        );
+        buf.save().unwrap();
+        assert!(!buf.is_deleted() && !buf.is_dirty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

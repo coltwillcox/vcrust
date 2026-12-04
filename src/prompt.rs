@@ -11,6 +11,8 @@ pub const SHOWN: usize = 8;
 
 pub struct Prompt {
     pub title: String,
+    /// Whether there is text to type; without it, a choice among `matches`.
+    pub input: bool,
     pub text: String,
     /// In chars.
     pub cursor: usize,
@@ -27,11 +29,29 @@ impl Prompt {
         let text = text.into();
         Self {
             title: title.into(),
+            input: true,
             cursor: text.chars().count(),
             text,
             matches: Vec::new(),
             chosen: None,
             stem: String::new(),
+        }
+    }
+
+    /// A choice among `options`, the first one chosen.
+    pub fn choice(title: impl Into<String>, options: &[&str]) -> Self {
+        let mut prompt = Self::new(title, "");
+        prompt.input = false;
+        prompt.matches = options.iter().map(|o| o.to_string()).collect();
+        prompt.chosen = Some(0);
+        prompt
+    }
+
+    /// Up / Down in a choice.
+    pub fn choose(&mut self, delta: isize) {
+        if let Some(chosen) = self.chosen {
+            let last = self.matches.len().saturating_sub(1);
+            self.chosen = Some(chosen.saturating_add_signed(delta).min(last));
         }
     }
 

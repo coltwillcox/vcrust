@@ -145,6 +145,14 @@ and
 .B Ctrl+Tab
 need a terminal with the kitty keyboard protocol; others do not send them.
 The activity bar and the branch in the status bar can be clicked instead.
+.SH FILES CHANGED ON DISK
+When another program writes an open file, vcrust reloads it, as one step of
+undo.
+If the file has unsaved changes, a box asks whether to reload it (undo
+brings the changes back) or keep them (saving then writes them over the
+file).
+A file deleted from disk keeps its text, its tab struck through, and counts
+as unsaved until saved again.
 .SH CLIPBOARD
 Copies go to the system clipboard where a display can be reached: X11
 (XWayland on Wayland), macOS and Windows.

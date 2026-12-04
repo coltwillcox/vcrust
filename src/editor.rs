@@ -1176,6 +1176,48 @@ impl Editor {
         Ok(())
     }
 
+    /// Loads the file as another program left it, as one step of undo (undo
+    /// brings the text before back). Only what differs is replaced, so the
+    /// cursor, the view and the highlighting stay where they were.
+    pub fn reload(&mut self) -> std::io::Result<()> {
+        let Some((fresh, disk)) = self.buffer.read_disk()? else {
+            return Ok(());
+        };
+        let old: Vec<char> = self.buffer.contents().chars().collect();
+        let new: Vec<char> = fresh.contents().chars().collect();
+        let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let suffix = old[prefix..]
+            .iter()
+            .rev()
+            .zip(new[prefix..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let removed: String = old[prefix..old.len() - suffix].iter().collect();
+        let inserted: String = new[prefix..new.len() - suffix].iter().collect();
+        let before = self.cursor;
+        let changed = !removed.is_empty() || !inserted.is_empty();
+        if changed {
+            self.buffer.remove(prefix..old.len() - suffix);
+            self.buffer.insert(prefix, &inserted);
+        }
+        self.buffer.take_format(&fresh);
+        self.buffer.acknowledge_disk(Some(disk));
+        self.anchor = None;
+        self.cursor.line = self.cursor.line.min(self.last_line());
+        self.cursor.col = self.cursor.col.min(self.current_line_len());
+        if changed {
+            let change = Change {
+                at: prefix,
+                removed,
+                inserted,
+            };
+            self.history.record_step(vec![change], before, self.cursor);
+        }
+        self.history.mark_saved();
+        self.buffer.set_dirty(false);
+        Ok(())
+    }
+
     /// Saves to `path` from now on (Save As). The language is found again
     /// from the new name; on failure the old path stays.
     pub fn save_as(&mut self, path: PathBuf) -> std::io::Result<()> {
@@ -1999,5 +2041,27 @@ mod tests {
         ed.undo();
         ed.undo();
         assert_eq!(ed.buffer.text(), "ab cd");
+    }
+
+    #[test]
+    fn reload_takes_the_disk_text_as_one_undo_step() {
+        let dir = std::env::temp_dir().join(format!("vcrust-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("f.txt");
+        std::fs::write(&path, "one\ntwo\nthree\n").unwrap();
+        let mut ed = Editor::new(Buffer::open(&path).unwrap());
+        ed.motion(false, Editor::move_doc_end);
+        std::fs::write(&path, "one\n2\n").unwrap();
+        ed.reload().unwrap();
+        assert_eq!(ed.buffer.text(), "one\n2\n");
+        assert!(!ed.buffer.is_dirty());
+        assert_eq!(ed.cursor(), pos(2, 0), "clamped into the shorter text");
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "one\ntwo\nthree\n");
+        assert!(
+            ed.buffer.is_dirty(),
+            "the text before differs from the file"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

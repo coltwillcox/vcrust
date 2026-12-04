@@ -67,6 +67,17 @@ folder or absolute; missing folders are made.
 | `Enter` | Save there; over another file, press it again to replace that one |
 | `Esc` | Cancel (a click elsewhere too) |
 
+## 🔄 Changed on disk
+
+When another program changes a file open with unsaved changes, a box asks
+which to keep (an unchanged file just reloads).
+
+| Key | Action |
+|-----|--------|
+| `↑` `↓` | Choose |
+| `Enter` | Take the choice: reload the file (`Ctrl+Z` brings your changes back), or keep yours |
+| `Esc` | Keep yours; `Ctrl+S` then writes them over the file |
+
 ## 📁 Explorer
 
 | Key | Action |

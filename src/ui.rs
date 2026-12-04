@@ -115,7 +115,11 @@ fn purple_border(borders: Borders) -> Block<'static> {
 fn render_title(frame: &mut Frame, app: &App, area: Rect) {
     let mut parts = Vec::new();
     if let Some(ed) = app.workspace.active() {
-        parts.push(ed.buffer.name());
+        parts.push(if ed.buffer.is_deleted() {
+            format!("{} (deleted)", ed.buffer.name())
+        } else {
+            ed.buffer.name()
+        });
     }
     parts.push(app.workspace.root_name());
     parts.push("VCRust".into());
@@ -477,11 +481,15 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
                 Style::new().fg(icon.color),
             ));
         }
-        let name_style = if is_active {
+        let mut name_style = if is_active {
             Style::new().fg(theme::FG).add_modifier(Modifier::BOLD)
         } else {
             Style::new().fg(theme::FG)
         };
+        // Deleted from disk: struck through, as VS Code shows it.
+        if doc.buffer.is_deleted() {
+            name_style = name_style.add_modifier(Modifier::CROSSED_OUT);
+        }
         spans.push(Span::styled(name, name_style));
         if let Some(description) = description {
             spans.push(Span::styled(
@@ -603,8 +611,9 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect) {
 /// editor with the input and, after an ambiguous Tab, what it can complete to.
 fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
     let shown = prompt.matches.len().min(prompt::SHOWN);
+    let input_rows = prompt.input as u16;
     let width = area.width.saturating_sub(4).min(72);
-    let height = (3 + shown as u16).min(area.height);
+    let height = (2 + input_rows + shown as u16).min(area.height);
     if width < 10 || height < 3 {
         return;
     }
@@ -620,7 +629,41 @@ fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
-    // The input, scrolled so the cursor shows.
+    if prompt.input {
+        render_prompt_input(frame, prompt, inner);
+    }
+
+    // Completions or choices, the window following the chosen one.
+    let first = prompt
+        .chosen
+        .map_or(0, |chosen| (chosen + 1).saturating_sub(shown));
+    for (row, (i, name)) in prompt
+        .matches
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(shown)
+        .enumerate()
+    {
+        let line = Rect::new(inner.x, inner.y + input_rows + row as u16, inner.width, 1);
+        if line.y >= inner.bottom() {
+            break;
+        }
+        let style = if prompt.chosen == Some(i) {
+            Style::new().fg(theme::FG).bg(theme::lerp(
+                theme::BG,
+                theme::SELECTION,
+                theme::SELECTION_ALPHA,
+            ))
+        } else {
+            Style::new().fg(theme::PURPLE)
+        };
+        frame.render_widget(Paragraph::new(format!(" {name}")).style(style), line);
+    }
+}
+
+/// The prompt's text, scrolled so the cursor shows.
+fn render_prompt_input(frame: &mut Frame, prompt: &prompt::Prompt, inner: Rect) {
     let chars: Vec<char> = prompt.text.chars().collect();
     let before: String = chars[..prompt.cursor].iter().collect();
     let room = inner.width.saturating_sub(1) as usize;
@@ -641,34 +684,6 @@ fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
     frame.render_widget(Span::styled(visible, Style::new().fg(theme::FG)), input);
     let cursor_x = inner.x + (before.width() - skipped).min(room) as u16;
     frame.set_cursor_position((cursor_x, inner.y));
-
-    // Completions, the window following the chosen one.
-    let first = prompt
-        .chosen
-        .map_or(0, |chosen| (chosen + 1).saturating_sub(shown));
-    for (row, (i, name)) in prompt
-        .matches
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(shown)
-        .enumerate()
-    {
-        let line = Rect::new(inner.x, inner.y + 1 + row as u16, inner.width, 1);
-        if line.y >= inner.bottom() {
-            break;
-        }
-        let style = if prompt.chosen == Some(i) {
-            Style::new().fg(theme::FG).bg(theme::lerp(
-                theme::BG,
-                theme::SELECTION,
-                theme::SELECTION_ALPHA,
-            ))
-        } else {
-            Style::new().fg(theme::PURPLE)
-        };
-        frame.render_widget(Paragraph::new(format!(" {name}")).style(style), line);
-    }
 }
 
 fn render_welcome(frame: &mut Frame, area: Rect) {

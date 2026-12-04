@@ -70,8 +70,10 @@ fn main() -> anyhow::Result<()> {
     if let (Some(repo), Some(watcher)) = (&repo, &mut git_watcher) {
         let _ = watcher.watch(repo.git_dir(), notify::RecursiveMode::NonRecursive);
     }
+    // A third watcher on the open files' folders, wherever they are.
+    let doc_watcher = events::file_watcher(tx.clone());
     let git = Git::new(repo, tx);
-    let mut app = App::new(workspace, explorer, git, IconSet::from_env());
+    let mut app = App::new(workspace, explorer, git, IconSet::from_env(), doc_watcher);
     let result = app.run(&mut terminal, &rx);
     drop(session);
     result
