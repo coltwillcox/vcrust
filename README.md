@@ -15,7 +15,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.3.0** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.4.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -65,16 +65,16 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
 - 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
+- ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
 - 🔤 **Word by word** - Ctrl+Left / Ctrl+Right move, Ctrl+Backspace / Ctrl+Delete delete, Shift selects, stopping where VS Code stops
-- 💾 **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `VCRUST_AUTOSAVE=onFocusChange` or `onWindowChange` turns it on
-- 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
-- 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
-- ↪️ **Auto-indent** - Enter keeps the indentation, one level more after an opening bracket; a closing bracket typed on its own line lines up with its opener. Tabs or spaces, as the file is indented
-- 🔗 **Auto-close pairs** - brackets and quotes close themselves and wrap a selection, typing the closing one steps over it, Backspace takes an empty pair
-- 📏 **Line editing** - Alt+Up / Alt+Down move lines, Shift+Alt+Up / Down copy them, Ctrl+Shift+K deletes them, Ctrl+Enter / Ctrl+Shift+Enter open a line below / above, Ctrl+/ toggles comments with the language's own marker
 - 📋 **Clipboard** - Ctrl+C / Ctrl+X / Ctrl+V with the system clipboard, or the terminal's (OSC 52) over SSH; without a selection, the whole line, as VS Code does. The terminal's own paste arrives whole, as one undo step
-- ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
+- 📏 **Line editing** - Alt+Up / Alt+Down move lines, Shift+Alt+Up / Down copy them, Ctrl+Shift+K deletes them, Ctrl+Enter / Ctrl+Shift+Enter open a line below / above, Ctrl+/ toggles comments with the language's own marker
+- 🔗 **Auto-close pairs** - brackets and quotes close themselves and wrap a selection, typing the closing one steps over it, Backspace takes an empty pair
+- ↪️ **Auto-indent** - Enter keeps the indentation, one level more after an opening bracket; a closing bracket typed on its own line lines up with its opener. Tabs or spaces, as the file is indented
+- 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
+- ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `VCRUST_AUTOSAVE=onFocusChange` or `onWindowChange` turns it on
+- 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide
 - 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
 - 🌏 **Wide characters** - CJK and emoji take two cells; control characters show as `�`
@@ -147,7 +147,7 @@ vcrust ~/code/project      # that folder in the explorer
 vcrust src/main.rs a.toml  # the current directory, with two files open
 vcrust ~/code/p ~/code/p/README.md   # a folder and a file in it
 vcrust --help              # usage
-vcrust --version           # vcrust 0.3.0
+vcrust --version           # vcrust 0.4.0
 ```
 
 📖 `man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`.
@@ -235,5 +235,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.3.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.4.0 ▄▀▄▀▄▀</code>
 </p>
