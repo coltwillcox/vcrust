@@ -11,6 +11,8 @@ All notable changes to VCRust will be documented in this file.
 ### ✨ Added
 - 🖍️ **Selection** - `Shift` with the arrows, `Home`/`End`, `PageUp`/`PageDown` and `Ctrl+Home`/`Ctrl+End` selects as the cursor moves; a mouse drag or `Shift`+click selects too, a double-click a word (or a run of spaces or punctuation), a triple-click the line with its break, `Ctrl+A` everything. Plain `←`/`→` collapse it to its start or end, `Esc` drops it. Drawn in the neon CSS's `#ff008d` at 33%, a line break inside it as one tinted cell; the status bar counts what is selected, `Ln 3, Col 5 (12 selected)`
 - ✍️ **Editing a selection** - typing, `Enter`, `Backspace` and `Delete` replace it, as a new undo step that the typing after it joins
+- 📋 **Clipboard** - `Ctrl+C`, `Ctrl+X` and `Ctrl+V`. Without a selection, the whole line with its break, which pastes above the cursor's line, as in VS Code; cutting the last line takes the break before it. Pasted line breaks become the file's own, and a paste is one undo step. The system clipboard through arboard, where a display can be reached (X11 or XWayland, macOS, Windows); elsewhere, as over SSH, the terminal's through OSC 52, and `Ctrl+V` pastes VCRust's own copy
+- 📥 **Bracketed paste** - the terminal's own paste arrives whole instead of as typed keys: one undo step, line breaks converted
 - ⇥ **Indent and outdent** - `Tab` with a selection over several lines indents each of them (empty ones left alone), `Shift+Tab` takes one level off the selected lines or the cursor's line: a tab, or up to 4 spaces. One undo step, the selection kept
 
 ---

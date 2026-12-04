@@ -7,8 +7,9 @@ use ratatui::{
     crossterm::{
         cursor::SetCursorStyle,
         event::{
-            DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
-            KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+            DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+            EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags,
+            PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
         },
         execute,
         terminal::supports_keyboard_enhancement,
@@ -21,6 +22,7 @@ use crate::theme;
 /// unwind):
 /// - raw mode and the alternate screen (via `ratatui::init`)
 /// - mouse capture, and focus reports (git is rechecked on focus)
+/// - bracketed paste, so a paste is one edit
 /// - the kitty keyboard protocol where supported, so keys like Ctrl+0 and
 ///   Ctrl+1 are reported (most other terminals never send them)
 /// - the theme's blinking pink bar cursor (OSC 12; ignored where unsupported)
@@ -47,6 +49,9 @@ impl TerminalSession {
             EnableFocusChange,
             SetCursorStyle::BlinkingBar
         );
+        // Pastes arrive whole, not as typed keys (unsupported on Windows,
+        // where the error is ignored).
+        let _ = execute!(out, EnableBracketedPaste);
         let _ = write!(out, "\x1b]12;{}\x07", theme::CURSOR_HEX).and_then(|()| out.flush());
         (terminal, Self { keyboard_enhanced })
     }
@@ -64,6 +69,7 @@ impl Drop for TerminalSession {
             DisableFocusChange,
             SetCursorStyle::DefaultUserShape
         );
+        let _ = execute!(out, DisableBracketedPaste);
         let _ = write!(out, "\x1b]112\x07").and_then(|()| out.flush());
         ratatui::restore();
     }

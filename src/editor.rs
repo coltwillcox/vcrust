@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use crate::{
     buffer::{Buffer, LineEnding},
+    clipboard::Clip,
     git::{self, LineMarker},
     history::{Change, EditKind, History, Step},
     syntax::Highlighter,
@@ -353,6 +354,97 @@ impl Editor {
         self.cursor.line = cursor.line;
         self.set_col(cursor.col.min(self.current_line_len()));
         self.history.record_step(changes, before, self.cursor);
+    }
+
+    // ── Clipboard ───────────────────────────────────────────────────────
+
+    /// What Ctrl+C copies: the selection, or without one the cursor's whole
+    /// line with its line break.
+    pub fn copy(&self) -> Clip {
+        match self.selection() {
+            Some((start, end)) => Clip {
+                text: self.buffer.slice(self.idx(start)..self.idx(end)),
+                linewise: false,
+            },
+            None => {
+                let (from, to) = self.line_range(self.cursor.line);
+                let mut text = self.buffer.slice(from..to);
+                if self.cursor.line == self.last_line() {
+                    text.push_str(self.buffer.line_ending().as_str());
+                }
+                Clip {
+                    text,
+                    linewise: true,
+                }
+            }
+        }
+    }
+
+    /// Ctrl+X: copies as [`Editor::copy`] does, then removes it. Without a
+    /// selection the whole line goes, and the cursor keeps its column.
+    pub fn cut(&mut self) -> Clip {
+        let clip = self.copy();
+        if self.replace_selection(EditKind::Other, "") {
+            return clip;
+        }
+        let before = self.cursor;
+        let line = self.cursor.line;
+        let (mut from, to) = self.line_range(line);
+        if line == self.last_line() && line > 0 {
+            // The last line has no break of its own: take the one before it.
+            from = self
+                .buffer
+                .char_idx(line - 1, self.buffer.line_len(line - 1));
+        }
+        let removed = self.buffer.slice(from..to);
+        self.buffer.remove(from..to);
+        self.cursor.line = line.min(self.last_line());
+        self.cursor.col =
+            text::col_at_vcol(self.buffer.line_chars(self.cursor.line), self.desired_vcol);
+        self.follow_cursor = true;
+        self.record(EditKind::Other, from, removed, String::new(), before);
+        clip
+    }
+
+    /// Pastes as one step of undo, line breaks converted to the file's own.
+    /// A whole line copied without a selection goes in above the cursor's
+    /// line; anything else at the cursor, over the selection.
+    pub fn paste(&mut self, clip: &Clip) {
+        let lf = clip.text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = match self.buffer.line_ending() {
+            LineEnding::Lf => lf,
+            LineEnding::Crlf => lf.replace('\n', "\r\n"),
+        };
+        if text.is_empty() || self.replace_selection(EditKind::Other, &text) {
+            return;
+        }
+        self.anchor = None;
+        let before = self.cursor;
+        if clip.linewise && text.ends_with('\n') {
+            let at = self.buffer.char_idx(self.cursor.line, 0);
+            self.buffer.insert(at, &text);
+            self.cursor.line += text.matches('\n').count();
+            self.follow_cursor = true;
+            self.record(EditKind::Other, at, String::new(), text, before);
+        } else {
+            let at = self.cursor_idx();
+            self.buffer.insert(at, &text);
+            let (line, col) = self.buffer.line_col(at + text.chars().count());
+            self.cursor.line = line;
+            self.set_col(col);
+            self.record(EditKind::Other, at, String::new(), text, before);
+        }
+    }
+
+    /// The chars of a line with its line break.
+    fn line_range(&self, line: usize) -> (usize, usize) {
+        let from = self.buffer.char_idx(line, 0);
+        let to = if line < self.last_line() {
+            self.buffer.char_idx(line + 1, 0)
+        } else {
+            from + self.buffer.line_len(line)
+        };
+        (from, to)
     }
 
     // ── Movement ────────────────────────────────────────────────────────
@@ -1006,5 +1098,64 @@ mod tests {
         ed.right(true);
         ed.indent();
         assert_eq!(ed.buffer.text(), "\tbc");
+    }
+
+    #[test]
+    fn copy_cut_and_paste_a_selection() {
+        let mut ed = editor("hello world");
+        ed.select_word();
+        assert_eq!(
+            ed.copy(),
+            Clip {
+                text: "hello".into(),
+                linewise: false
+            }
+        );
+        let clip = ed.cut();
+        assert_eq!(ed.buffer.text(), " world");
+        ed.motion(false, Editor::move_end);
+        ed.paste(&clip);
+        assert_eq!(ed.buffer.text(), " worldhello");
+        assert_eq!(ed.cursor(), pos(0, 11));
+        ed.undo();
+        assert_eq!(ed.buffer.text(), " world", "a paste is one step");
+    }
+
+    #[test]
+    fn without_a_selection_whole_lines_are_copied_and_pasted_above() {
+        let mut ed = editor("one\ntwo\nthree");
+        ed.move_right();
+        let clip = ed.copy();
+        assert_eq!(
+            clip,
+            Clip {
+                text: "one\n".into(),
+                linewise: true
+            }
+        );
+        ed.motion(false, Editor::move_down);
+        ed.paste(&clip);
+        assert_eq!(ed.buffer.text(), "one\none\ntwo\nthree");
+        assert_eq!(ed.cursor(), pos(2, 1), "still on two, same column");
+
+        // Cutting the last line takes the break before it.
+        ed.motion(false, Editor::move_doc_end);
+        let clip = ed.cut();
+        assert_eq!(clip.text, "three\n");
+        assert_eq!(ed.buffer.text(), "one\none\ntwo");
+        assert_eq!(ed.cursor().line, 2);
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "one\none\ntwo\nthree");
+    }
+
+    #[test]
+    fn pasted_line_breaks_take_the_files_own() {
+        let mut ed = editor("a\r\nb");
+        ed.paste(&Clip {
+            text: "x\ny\r\n".into(),
+            linewise: false,
+        });
+        assert_eq!(ed.buffer.text(), "x\r\ny\r\na\r\nb");
+        assert_eq!(ed.cursor(), pos(2, 0));
     }
 }

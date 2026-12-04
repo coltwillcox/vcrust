@@ -25,7 +25,7 @@
 >
 > 🚧 *This is a work in progress!* 🚧
 >
-> No clipboard yet, no Save As.
+> No Save As yet, no find and replace.
 > Keep your files in git. Trust no one. Not even this README.
 >
 > *The tape is still being spliced, choom.* 🔧
@@ -66,6 +66,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
+- 📋 **Clipboard** - Ctrl+C / Ctrl+X / Ctrl+V with the system clipboard, or the terminal's (OSC 52) over SSH; without a selection, the whole line, as VS Code does. The terminal's own paste arrives whole, as one undo step
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide
 - 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
@@ -86,6 +87,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | Key | Action |
 |-----|--------|
 | `Ctrl+S` | Save |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste (the line, without a selection) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Shift` + move / `Ctrl+A` | Select / select all |
 | `Tab` / `Shift+Tab` | Indent / outdent (the selected lines) |
@@ -165,6 +167,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🦀 **Rust** 1.95 or newer (2024 edition)
 - 🖥️ **ratatui** + **crossterm** - TUI framework and terminal magic
 - 🧵 **ropey** - the text, as a rope
+- 📋 **arboard** - the system clipboard
 - 🌿 **gix** - git, in pure Rust
 - 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine
 - 🌲 **ignore** - `.gitignore` rules for the explorer

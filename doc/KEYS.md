@@ -33,6 +33,10 @@ each has another way in.
 | `←` `→` `↑` `↓` | Move; up and down keep the column; left and right collapse a selection to its start or end |
 | `Shift` + any move | Select as the cursor moves: arrows, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End` |
 | `Ctrl+A` | Select all |
+| `Ctrl+C` | Copy the selection; without one, the whole line |
+| `Ctrl+X` | Cut the selection; without one, the whole line |
+| `Ctrl+V` | Paste; a whole line copied without a selection goes in above the cursor's line. Line breaks become the file's own |
+| *terminal paste* | Pasted whole (bracketed paste), as one undo step |
 | `Esc` | Drop the selection |
 | `Home` / `End` | Start / end of the line |
 | `Ctrl+Home` / `Ctrl+End` | Start / end of the file |

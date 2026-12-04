@@ -17,6 +17,7 @@ use ratatui::{
 
 use crate::{
     buffer::LineEnding,
+    clipboard::{Clip, Clipboard},
     editor::Editor,
     events::AppEvent,
     explorer::Explorer,
@@ -86,6 +87,7 @@ pub struct App {
     pub git: Git,
     pub scm: ScmList,
     pub icons: IconSet,
+    clipboard: Clipboard,
     /// The view the sidebar shows: Explorer or Source Control.
     pub sidebar_view: Activity,
     pub layout: LayoutState,
@@ -118,6 +120,7 @@ impl App {
             git,
             scm: ScmList::default(),
             icons,
+            clipboard: Clipboard::new(),
             sidebar_view: Activity::Explorer,
             layout: LayoutState::default(),
             focus: Focus::Editor,
@@ -181,6 +184,17 @@ impl App {
             }
             AppEvent::Input(Event::Mouse(mouse)) => self.on_mouse(mouse),
             AppEvent::Input(Event::Resize(..)) => true,
+            // The terminal's own paste (bracketed): one step of undo.
+            AppEvent::Input(Event::Paste(text)) => match self.workspace.active_mut() {
+                Some(ed) if self.focus == Focus::Editor => {
+                    ed.paste(&Clip {
+                        text,
+                        linewise: false,
+                    });
+                    true
+                }
+                _ => false,
+            },
             // Like VS Code, recheck git when the window gets focus again.
             AppEvent::Input(Event::FocusGained) => {
                 self.refresh_git();
@@ -335,6 +349,13 @@ impl App {
                         ed.redo();
                     }
                     KeyCode::Char('a') if ctrl => ed.select_all(),
+                    KeyCode::Char('c') if ctrl => self.clipboard.copy(ed.copy()),
+                    KeyCode::Char('x') if ctrl => self.clipboard.copy(ed.cut()),
+                    KeyCode::Char('v') if ctrl => {
+                        if let Some(clip) = self.clipboard.paste() {
+                            ed.paste(&clip);
+                        }
+                    }
                     KeyCode::Char(c) if !ctrl && !alt => ed.insert_char(c),
                     KeyCode::Enter => ed.insert_newline(),
                     KeyCode::Tab => ed.indent(),
