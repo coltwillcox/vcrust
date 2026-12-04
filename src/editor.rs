@@ -876,12 +876,41 @@ impl Editor {
     /// Inserts a char; `'\t'` inserts a real tab (VS Code's `insertSpaces: false`).
     /// A closing bracket typed first on a line takes the indentation of the
     /// line its opening one is on.
+    ///
+    /// Brackets and quotes close themselves where text does not follow, and
+    /// wrap a selection; typing a closing one where it already stands
+    /// steps over it.
     pub fn insert_char(&mut self, c: char) {
+        if let Some(close) = self.pair_of(c)
+            && let Some((start, end)) = self.selection()
+        {
+            return self.surround(start, end, c, close);
+        }
         if self.replace_selection(EditKind::Typing, c.encode_utf8(&mut [0; 4])) {
             return;
         }
         self.anchor = None;
         let before = self.cursor;
+        let line: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
+        let next = line.get(self.cursor.col).copied();
+        let prev = self.cursor.col.checked_sub(1).map(|i| line[i]);
+        if next == Some(c) && (opener_of(c).is_some() || is_quote(c)) {
+            self.set_col(self.cursor.col + 1);
+            return;
+        }
+        let closes_here = next.is_none_or(|n| n.is_whitespace() || ";:.,=}])>\"'`".contains(n));
+        let word_before = prev.is_some_and(|p| p.is_alphanumeric() || p == '_');
+        if let Some(close) = self.pair_of(c)
+            && closes_here
+            && !(is_quote(c) && (word_before || prev == Some(c)))
+        {
+            let at = self.cursor_idx();
+            let inserted = format!("{c}{close}");
+            self.buffer.insert(at, &inserted);
+            self.set_col(self.cursor.col + 1);
+            self.record(EditKind::Typing, at, String::new(), inserted, before);
+            return;
+        }
         if let Some(indent) = self.closing_indent(c) {
             let at = self.buffer.char_idx(self.cursor.line, 0);
             let removed = self.buffer.slice(at..at + self.cursor.col);
@@ -942,6 +971,55 @@ impl Editor {
         self.record(EditKind::Other, from, removed, inserted, before);
     }
 
+    /// The char that closes `c` when typed in this file: brackets and
+    /// quotes, but `'` only in languages with comment markers, and not in
+    /// Rust (lifetimes) nor in Markdown and plain text (apostrophes).
+    fn pair_of(&self, c: char) -> Option<char> {
+        match c {
+            '\'' => {
+                let prose_or_lifetimes =
+                    matches!(self.highlighter.syntax_name(), Some("Rust" | "Markdown"));
+                (self.comment.is_some() && !prose_or_lifetimes).then_some(c)
+            }
+            '"' | '`' => Some(c),
+            _ => closer_of(c),
+        }
+    }
+
+    /// Wraps the selection in `open` and `close`, keeping it selected; one
+    /// step of undo.
+    fn surround(&mut self, start: Position, end: Position, open: char, close: char) {
+        let before = self.cursor;
+        let (from, to) = (self.idx(start), self.idx(end));
+        self.buffer.insert(to, &close.to_string());
+        self.buffer.insert(from, &open.to_string());
+        let shift = |p: Position| Position {
+            line: p.line,
+            col: p.col + if p.line == start.line { 1 } else { 0 },
+        };
+        let (anchor, cursor) = if self.cursor == end {
+            (shift(start), shift(end))
+        } else {
+            (shift(end), shift(start))
+        };
+        self.anchor = Some(anchor);
+        self.cursor.line = cursor.line;
+        self.set_col(cursor.col);
+        let changes = vec![
+            Change {
+                at: to,
+                removed: String::new(),
+                inserted: close.to_string(),
+            },
+            Change {
+                at: from,
+                removed: String::new(),
+                inserted: open.to_string(),
+            },
+        ];
+        self.history.record_step(changes, before, self.cursor);
+    }
+
     /// One level of indentation: a tab, or a tab's width of spaces where
     /// more lines of the file are indented with spaces than with tabs.
     fn indent_unit(&self) -> &'static str {
@@ -996,7 +1074,23 @@ impl Editor {
         }
         self.anchor = None;
         let before = self.cursor;
-        let range = if self.cursor.col > 0 {
+        let line: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
+        let around = (
+            self.cursor.col.checked_sub(1).map(|i| line[i]),
+            line.get(self.cursor.col).copied(),
+        );
+        let empty_pair = match around {
+            (Some(open), Some(close)) => {
+                closer_of(open) == Some(close) || (is_quote(open) && open == close)
+            }
+            _ => false,
+        };
+        let range = if empty_pair {
+            // Between an empty pair: both go.
+            let idx = self.cursor_idx();
+            self.set_col(self.cursor.col - 1);
+            idx - 1..idx + 1
+        } else if self.cursor.col > 0 {
             let idx = self.cursor_idx();
             self.set_col(self.cursor.col - 1);
             idx - 1..idx
@@ -1167,6 +1261,10 @@ fn closer_of(c: char) -> Option<char> {
         '[' => Some(']'),
         _ => None,
     }
+}
+
+fn is_quote(c: char) -> bool {
+    matches!(c, '"' | '\'' | '`')
 }
 
 /// The opening bracket of a closing one.
@@ -1821,5 +1919,60 @@ mod tests {
         ed.motion(false, Editor::move_doc_end);
         ed.insert_char('}');
         assert_eq!(ed.buffer.text(), "{\n\tx}");
+    }
+
+    #[test]
+    fn brackets_and_quotes_close_themselves() {
+        let mut ed = editor("");
+        for c in "f(\"a\")".chars() {
+            ed.insert_char(c);
+        }
+        assert_eq!(
+            ed.buffer.text(),
+            "f(\"a\")",
+            "the closing ones are stepped over"
+        );
+        assert_eq!(ed.cursor(), pos(0, 6));
+
+        // Not before text, nor a quote after a word.
+        let mut ed = editor("x");
+        ed.insert_char('(');
+        assert_eq!(ed.buffer.text(), "(x");
+        let mut ed = editor("");
+        ed.insert_char('a');
+        ed.insert_char('"');
+        assert_eq!(ed.buffer.text(), "a\"");
+
+        // Backspace between an empty pair takes both.
+        let mut ed = editor("");
+        ed.insert_char('[');
+        ed.backspace();
+        assert_eq!(ed.buffer.text(), "");
+    }
+
+    #[test]
+    fn single_quotes_pair_by_language_and_selections_get_wrapped() {
+        let mut ed = editor("");
+        ed.insert_char('\'');
+        assert_eq!(ed.buffer.text(), "'", "plain text: an apostrophe");
+        let mut ed = editor("");
+        ed.comment = Some(Comment::Line("#"));
+        ed.insert_char('\'');
+        assert_eq!(ed.buffer.text(), "''");
+
+        let mut ed = editor("ab cd");
+        ed.select_word();
+        ed.insert_char('(');
+        assert_eq!(ed.buffer.text(), "(ab) cd");
+        assert_eq!(
+            ed.selection(),
+            Some((pos(0, 1), pos(0, 3))),
+            "still selected"
+        );
+        ed.insert_char('"');
+        assert_eq!(ed.buffer.text(), "(\"ab\") cd");
+        ed.undo();
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "ab cd");
     }
 }
