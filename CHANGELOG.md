@@ -6,7 +6,7 @@ All notable changes to VCRust will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [0.3.0] - 2026-12-04
 
 ### ✨ Added
 - ↩️ **Undo / redo** - `Ctrl+Z`, and `Ctrl+Y` or `Ctrl+Shift+Z`. A run of typing is one step, as is a run of `Backspace` or of `Delete`; `Enter`, moving the cursor or a pause of a second starts the next. The cursor goes back with each step, and undoing back to the saved text clears the `●` and the REC badge. Converting the line endings is a step too, and undoing it brings back even mixed endings exactly
