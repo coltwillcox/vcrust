@@ -32,6 +32,14 @@
 
 ---
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-main.png" width="776" alt="VCRust editing its own source: the explorer, two tabs, a selection, the minimap and the status bar">
+  <br>
+  <sub><b>The workbench</b><br>VCRust on its own source: the explorer with the open file revealed, tabs and breadcrumbs, Rust in the theme's neon colors with bracket pairs by depth, a selection, the minimap and the status bar.</sub>
+</p>
+
+---
+
 ## 🔮 The Vibe
 
 Press ▶ PLAY. VCRust is VS Code on a VHS tape: the explorer, the tabs, the

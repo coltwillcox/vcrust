@@ -25,3 +25,6 @@ rustc-ice-*.txt
 
 # Private notes
 TODO*.txt
+
+# Local tools (README screenshot)
+/tools/screenshots.sh
