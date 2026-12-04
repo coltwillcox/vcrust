@@ -1,4 +1,4 @@
-//! The open folder and the documents open in it.
+//! The open folder and the documents open in it, in tab order.
 
 use std::{
     fs, io,
@@ -10,6 +10,11 @@ use crate::{buffer::Buffer, editor::Editor};
 pub struct Workspace {
     root: PathBuf,
     docs: Vec<Editor>,
+    /// When each document was last activated, by `clock`: closing the active
+    /// tab activates the most recently used one (VS Code's
+    /// `workbench.editor.focusRecentEditorAfterClose`).
+    activated: Vec<u64>,
+    clock: u64,
     active: Option<usize>,
 }
 
@@ -18,6 +23,8 @@ impl Workspace {
         Self {
             root,
             docs: Vec::new(),
+            activated: Vec::new(),
+            clock: 0,
             active: None,
         }
     }
@@ -41,6 +48,22 @@ impl Workspace {
         &self.root
     }
 
+    pub fn docs(&self) -> &[Editor] {
+        &self.docs
+    }
+
+    pub fn active_index(&self) -> Option<usize> {
+        self.active
+    }
+
+    pub fn activate(&mut self, index: usize) {
+        if index < self.docs.len() {
+            self.clock += 1;
+            self.activated[index] = self.clock;
+            self.active = Some(index);
+        }
+    }
+
     /// Opens `path`, or switches to it if it is already open. Opened
     /// documents go to the end (VS Code's `openPositioning: last`). Paths
     /// are stored absolute, so the explorer can find them in its tree.
@@ -51,12 +74,30 @@ impl Workspace {
             .iter()
             .position(|doc| doc.buffer.path().is_some_and(|p| same_file(p, path)))
         {
-            self.active = Some(i);
+            self.activate(i);
             return Ok(());
         }
         self.docs.push(Editor::new(Buffer::open(path)?));
-        self.active = Some(self.docs.len() - 1);
+        self.activated.push(0);
+        self.activate(self.docs.len() - 1);
         Ok(())
+    }
+
+    /// Closes a document, discarding unsaved changes. Closing the active one
+    /// activates the most recently used of the rest.
+    pub fn close(&mut self, index: usize) {
+        if index >= self.docs.len() {
+            return;
+        }
+        self.docs.remove(index);
+        self.activated.remove(index);
+        self.active = match self.active {
+            Some(active) if active == index => {
+                (0..self.docs.len()).max_by_key(|&i| self.activated[i])
+            }
+            Some(active) if active > index => Some(active - 1),
+            other => other,
+        };
     }
 
     pub fn active(&self) -> Option<&Editor> {
@@ -71,7 +112,7 @@ impl Workspace {
     pub fn cycle(&mut self, delta: isize) {
         if let Some(i) = self.active {
             let len = self.docs.len() as isize;
-            self.active = Some((i as isize + delta).rem_euclid(len) as usize);
+            self.activate((i as isize + delta).rem_euclid(len) as usize);
         }
     }
 
@@ -120,6 +161,36 @@ mod tests {
         assert_eq!(ws.active().unwrap().buffer.name(), "b.txt");
         ws.cycle(1);
         assert_eq!(ws.active().unwrap().buffer.name(), "a.txt");
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn close_activates_most_recently_used() {
+        let dir = temp_dir("close");
+        for name in ["a", "b", "c", "d"] {
+            fs::write(dir.join(name), name).unwrap();
+        }
+        let mut ws = Workspace::new(dir.clone());
+        for name in ["a", "b", "c", "d"] {
+            ws.open(&dir.join(name)).unwrap();
+        }
+        let active = |ws: &Workspace| ws.active().unwrap().buffer.name();
+
+        ws.activate(1); // b
+        ws.activate(3); // d
+        ws.close(3);
+        assert_eq!(active(&ws), "b", "b was used before d");
+
+        ws.close(0); // a, in the background
+        assert_eq!(active(&ws), "b", "closing another tab keeps the active one");
+        assert_eq!(ws.active_index(), Some(0));
+
+        ws.close(0);
+        assert_eq!(active(&ws), "c");
+        ws.close(0);
+        assert!(ws.active().is_none());
+        ws.close(0); // nothing left: no panic
 
         fs::remove_dir_all(&dir).unwrap();
     }

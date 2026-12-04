@@ -36,6 +36,17 @@ pub struct View {
     pub editor_text: Rect,
     /// The explorer's rows, below its headers.
     pub sidebar_tree: Rect,
+    pub tabs: Vec<TabHit>,
+    /// Each breadcrumb and the file or folder it stands for.
+    pub breadcrumbs: Vec<(Rect, PathBuf)>,
+}
+
+/// Where a tab was drawn.
+pub struct TabHit {
+    pub index: usize,
+    pub area: Rect,
+    /// The close button (or the unsaved-changes dot, which takes its place).
+    pub close: Rect,
 }
 
 pub struct App {
@@ -51,6 +62,9 @@ pub struct App {
     resizing_sidebar: bool,
     /// Set after Ctrl+Q with unsaved changes; a second Ctrl+Q quits.
     quit_armed: bool,
+    /// Set after trying to close a tab with unsaved changes; closing the
+    /// same tab again right away discards them.
+    close_armed: Option<usize>,
     should_quit: bool,
 }
 
@@ -66,6 +80,7 @@ impl App {
             message: None,
             resizing_sidebar: false,
             quit_armed: false,
+            close_armed: None,
             should_quit: false,
         };
         app.reveal_active();
@@ -118,6 +133,7 @@ impl App {
     fn on_key(&mut self, key: KeyEvent) {
         self.message = None;
         let quit_armed = std::mem::take(&mut self.quit_armed);
+        let close_armed = self.close_armed.take();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
 
@@ -149,9 +165,30 @@ impl App {
                 self.focus = Focus::Editor;
                 return;
             }
-            KeyCode::PageUp | KeyCode::PageDown if ctrl => {
-                self.workspace
-                    .cycle(if key.code == KeyCode::PageUp { -1 } else { 1 });
+            KeyCode::Char('w') if ctrl => {
+                if let Some(index) = self.workspace.active_index() {
+                    self.close_tab(index, close_armed);
+                }
+                return;
+            }
+            // Ctrl+Tab and Ctrl+Shift+Tab need the kitty keyboard protocol;
+            // Ctrl+PgUp/PgDn work everywhere.
+            KeyCode::PageUp | KeyCode::BackTab if ctrl => {
+                self.workspace.cycle(-1);
+                return self.reveal_active();
+            }
+            KeyCode::PageDown | KeyCode::Tab if ctrl => {
+                self.workspace.cycle(1);
+                return self.reveal_active();
+            }
+            // Alt+1..8 go to that tab, Alt+9 to the last one.
+            KeyCode::Char(c @ '1'..='9') if alt => {
+                let count = self.workspace.docs().len();
+                let index = match c {
+                    '9' => count.saturating_sub(1),
+                    _ => c as usize - '1' as usize,
+                };
+                self.workspace.activate(index);
                 return self.reveal_active();
             }
             _ => {}
@@ -210,7 +247,39 @@ impl App {
         let areas = self.view.areas;
         let hits = |rect: Option<Rect>| rect.is_some_and(|r| r.contains(at));
 
+        let close_armed = match mouse.kind {
+            MouseEventKind::Down(_) => self.close_armed.take(),
+            _ => None,
+        };
+        let tab_at = self.view.tabs.iter().find(|tab| tab.area.contains(at));
+
         match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) if let Some(tab) = tab_at => {
+                let index = tab.index;
+                if tab.close.contains(at) {
+                    self.close_tab(index, close_armed);
+                } else {
+                    self.workspace.activate(index);
+                    self.focus = Focus::Editor;
+                    self.reveal_active();
+                }
+                true
+            }
+            MouseEventKind::Down(MouseButton::Middle) if let Some(tab) = tab_at => {
+                self.close_tab(tab.index, close_armed);
+                true
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if let Some((_, path)) =
+                    self.view.breadcrumbs.iter().find(|(r, _)| r.contains(at)) =>
+            {
+                // VS Code opens a picker; showing the place in the explorer
+                // serves the same purpose here.
+                let path = path.clone();
+                self.explorer.reveal(&path);
+                self.show_explorer();
+                true
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 if hits(areas.sidebar_border()) {
                     self.resizing_sidebar = true;
@@ -314,6 +383,24 @@ impl App {
                 self.message = Some(format!("{} is coming in a later version", other.title()));
             }
         }
+    }
+
+    /// Closes a tab. One with unsaved changes needs a second close, right
+    /// after the first (`armed` is the tab the previous action armed).
+    fn close_tab(&mut self, index: usize, armed: Option<usize>) {
+        let Some(doc) = self.workspace.docs().get(index) else {
+            return;
+        };
+        if doc.buffer.is_dirty() && armed != Some(index) {
+            self.close_armed = Some(index);
+            self.message = Some(format!(
+                "{} has unsaved changes! Close it again to discard them",
+                doc.buffer.name()
+            ));
+            return;
+        }
+        self.workspace.close(index);
+        self.reveal_active();
     }
 
     fn open_file(&mut self, path: PathBuf, focus_editor: bool) {

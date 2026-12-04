@@ -1,6 +1,8 @@
 //! Rendering of the workbench: title bar, activity bar, sidebar, editor and
 //! status bar. Styled after the Synthwave x Fluoromachine theme.
 
+use std::path::{Path, PathBuf};
+
 use ratatui::{
     Frame,
     buffer::Buffer,
@@ -11,7 +13,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Focus},
+    app::{App, Focus, TabHit},
     editor::Editor,
     icons::Activity,
     layout::Areas,
@@ -206,17 +208,192 @@ fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
+    app.view.tabs.clear();
+    app.view.breadcrumbs.clear();
+    app.view.editor_body = Rect::default();
+    app.view.editor_text = Rect::default();
+    if app.workspace.active().is_none() {
+        return render_welcome(frame, area);
+    }
+
+    let [tabs, breadcrumbs, body] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    render_tabs(frame, app, tabs);
+    render_breadcrumbs(frame, app, breadcrumbs);
+
     let focused = app.focus == Focus::Editor;
-    match app.workspace.active_mut() {
-        Some(ed) => {
-            let (body, text) = render_editor(frame, ed, area, focused);
-            app.view.editor_body = body;
-            app.view.editor_text = text;
+    if let Some(ed) = app.workspace.active_mut() {
+        let (body, text) = render_editor(frame, ed, body, focused);
+        app.view.editor_body = body;
+        app.view.editor_text = text;
+    }
+}
+
+fn span_width(spans: &[Span]) -> u16 {
+    spans.iter().map(|s| s.width() as u16).sum()
+}
+
+/// Tab labels: the file name, plus the parent folder (dimmed) when several
+/// open files share a name, as VS Code does.
+fn tab_labels(app: &App) -> Vec<(String, Option<String>)> {
+    let docs = app.workspace.docs();
+    let names: Vec<String> = docs.iter().map(|doc| doc.buffer.name()).collect();
+    docs.iter()
+        .zip(&names)
+        .map(|(doc, name)| {
+            let shared = names.iter().filter(|n| *n == name).count() > 1;
+            let folder = doc.buffer.path().and_then(Path::parent).filter(|_| shared);
+            let description = folder.map(|folder| {
+                let root = app.workspace.root();
+                match folder.strip_prefix(root) {
+                    Ok(relative) if relative.as_os_str().is_empty() => app.workspace.root_name(),
+                    Ok(relative) => relative.display().to_string(),
+                    Err(_) => folder.display().to_string(),
+                }
+            });
+            (name.clone(), description)
+        })
+        .collect()
+}
+
+/// The tab bar. The active tab is bold white over a white underline (the
+/// theme's `tab.activeBorder`); tabs are separated by purple borders
+/// (`tab.border`). Unsaved tabs show a dot where the close button goes.
+fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
+    let active = app.workspace.active_index();
+    let mut tabs: Vec<(Vec<Span>, u16)> = Vec::new();
+    for (i, (name, description)) in tab_labels(app).into_iter().enumerate() {
+        let doc = &app.workspace.docs()[i];
+        let is_active = active == Some(i);
+        let mut spans = vec![Span::raw(" ")];
+        if let Some(icon) = app.icons.file(&name) {
+            spans.push(Span::styled(
+                format!("{} ", icon.glyph),
+                Style::new().fg(icon.color),
+            ));
         }
-        None => {
-            render_welcome(frame, area);
-            app.view.editor_body = Rect::default();
-            app.view.editor_text = Rect::default();
+        let name_style = if is_active {
+            Style::new().fg(theme::FG).add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::FG)
+        };
+        spans.push(Span::styled(name, name_style));
+        if let Some(description) = description {
+            spans.push(Span::styled(
+                format!(" {description}"),
+                Style::new().fg(theme::PURPLE),
+            ));
+        }
+        spans.push(Span::raw(" "));
+        let close_offset = span_width(&spans);
+        spans.push(match (doc.buffer.is_dirty(), is_active) {
+            (true, _) => Span::styled("●", Style::new().fg(theme::MAGENTA)),
+            (false, true) => Span::styled("×", Style::new().fg(theme::FG)),
+            (false, false) => Span::raw(" "),
+        });
+        spans.push(Span::raw(" "));
+        tabs.push((spans, close_offset));
+    }
+
+    // Scroll the bar so the active tab is fully visible.
+    let widths: Vec<u16> = tabs
+        .iter()
+        .map(|(spans, _)| span_width(spans) + 1)
+        .collect();
+    let mut first = 0;
+    if let Some(active) = active {
+        while first < active && widths[first..=active].iter().sum::<u16>() > area.width {
+            first += 1;
+        }
+    }
+
+    let mut x = area.x;
+    for (i, (spans, close_offset)) in tabs.into_iter().enumerate().skip(first) {
+        if x >= area.right() {
+            break;
+        }
+        let width = span_width(&spans).min(area.right() - x);
+        let tab_area = Rect::new(x, area.y, width, 1);
+        frame.render_widget(Line::from(spans), tab_area);
+        if active == Some(i) {
+            frame.buffer_mut().set_style(
+                tab_area,
+                Style::new()
+                    .add_modifier(Modifier::UNDERLINED)
+                    .underline_color(theme::FG),
+            );
+        }
+        app.view.tabs.push(TabHit {
+            index: i,
+            area: tab_area,
+            close: Rect::new(x + close_offset, area.y, 1, 1).intersection(tab_area),
+        });
+        x += width;
+        if x < area.right() {
+            frame.render_widget(
+                Span::styled("│", Style::new().fg(theme::PURPLE)),
+                Rect::new(x, area.y, 1, 1),
+            );
+            x += 1;
+        }
+    }
+}
+
+/// The active file's path relative to the workspace, as clickable
+/// breadcrumbs: folders in purple (`breadcrumb.foreground`), the file in white
+/// with its icon. Symbols inside the file need syntax parsing (Phase 5).
+fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect) {
+    let Some(path) = app.workspace.active().and_then(|ed| ed.buffer.path()) else {
+        return;
+    };
+    let root = app.workspace.root();
+    let (mut current, relative) = match path.strip_prefix(root) {
+        Ok(relative) => (root.to_path_buf(), relative),
+        Err(_) => (PathBuf::new(), path),
+    };
+    let components: Vec<_> = relative.components().collect();
+
+    let mut x = area.x + 1;
+    for (n, component) in components.iter().enumerate() {
+        current.push(component);
+        let text = component.as_os_str().to_string_lossy();
+        // Hide Windows' verbatim prefix (`\\?\C:`).
+        let text = text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned();
+        let last = n + 1 == components.len();
+
+        let mut spans = Vec::new();
+        if last {
+            if let Some(icon) = app.icons.file(&text) {
+                spans.push(Span::styled(
+                    format!("{} ", icon.glyph),
+                    Style::new().fg(icon.color),
+                ));
+            }
+            spans.push(Span::styled(text, Style::new().fg(theme::FG)));
+        } else {
+            spans.push(Span::styled(text, Style::new().fg(theme::PURPLE)));
+        }
+
+        if x >= area.right() {
+            break;
+        }
+        let width = span_width(&spans).min(area.right() - x);
+        let crumb = Rect::new(x, area.y, width, 1);
+        frame.render_widget(Line::from(spans), crumb);
+        app.view.breadcrumbs.push((crumb, current.clone()));
+        x += width;
+
+        if !last && x < area.right() {
+            let separator = Rect::new(x, area.y, 3.min(area.right() - x), 1);
+            frame.render_widget(
+                Span::styled(" › ", Style::new().fg(theme::PURPLE)),
+                separator,
+            );
+            x += separator.width;
         }
     }
 }
@@ -247,16 +424,7 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
 
 /// Draws a document and returns its body (line numbers + text) and text areas.
 fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) -> (Rect, Rect) {
-    // The block's top border doubles as the tab strip: the active tab is
-    // white, with a magenta dot when modified. Real tabs arrive in Phase 2.
-    let mut tab = vec![Span::styled(
-        format!(" {} ", ed.buffer.name()),
-        Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
-    )];
-    if ed.buffer.is_dirty() {
-        tab.push(Span::styled("● ", Style::new().fg(theme::MAGENTA)));
-    }
-    let block = purple_border(Borders::TOP | Borders::BOTTOM).title(Line::from(tab));
+    let block = purple_border(Borders::BOTTOM);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
