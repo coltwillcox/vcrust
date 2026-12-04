@@ -1,4 +1,4 @@
-//! VCRust — a blazing-fast, synthwave-themed terminal code editor.
+//! VCRust: a blazing-fast, synthwave-themed terminal code editor.
 
 mod app;
 mod buffer;

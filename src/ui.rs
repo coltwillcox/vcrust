@@ -51,7 +51,7 @@ fn gradient_spans(text: &str, stops: &[Color], as_bg: bool) -> Vec<Span<'static>
 fn render_title(frame: &mut Frame, app: &App, area: Rect) {
     let logo = Line::from(gradient_spans(" ▶ VCRUST ", theme::LOGO_GRADIENT, false));
     let caption = Line::styled(
-        format!("{} — VCRust", app.editor.buffer.name()),
+        format!("{} - VCRust", app.editor.buffer.name()),
         Style::new().fg(theme::PURPLE),
     )
     .centered();
