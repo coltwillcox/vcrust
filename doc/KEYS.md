@@ -38,6 +38,11 @@ each has another way in.
 | `Ctrl+V` | Paste; a whole line copied without a selection goes in above the cursor's line. Line breaks become the file's own |
 | *terminal paste* | Pasted whole (bracketed paste), as one undo step |
 | `Esc` | Drop the selection |
+| `Alt+↑` / `Alt+↓` | Move the selected lines, or the cursor's, up / down |
+| `Shift+Alt+↑` / `Shift+Alt+↓` | Copy the selected lines, or the cursor's, above / below |
+| `Ctrl+Shift+K` | Delete the selected lines, or the cursor's (legacy terminals: `Ctrl+K`) |
+| `Ctrl+Enter` / `Ctrl+Shift+Enter` | New line below / above, with the line's indentation (*kitty*) |
+| `Ctrl+/` | Comment out the selected lines, or the cursor's, or uncomment them when all are; the language's own marker (`//`, `#`, `--`, `<!-- -->`...) |
 | `Ctrl+←` / `Ctrl+→` | Start of the word before / end of the word after; across line breaks at a line's edge |
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete to where `Ctrl+←` / `Ctrl+→` go, or the selection. In legacy terminals `Ctrl+Backspace` arrives as `Ctrl+H`, which does the same; `Alt+Backspace` too |
 | `Home` / `End` | Start / end of the line |

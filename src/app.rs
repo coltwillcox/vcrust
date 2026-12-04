@@ -349,6 +349,16 @@ impl App {
                         ed.redo();
                     }
                     KeyCode::Char('a') if ctrl => ed.select_all(),
+                    KeyCode::Up if alt && shift => ed.copy_lines(false),
+                    KeyCode::Down if alt && shift => ed.copy_lines(true),
+                    KeyCode::Up if alt => ed.move_lines(true),
+                    KeyCode::Down if alt => ed.move_lines(false),
+                    // Legacy terminals send Ctrl+Shift+K as Ctrl+K, and
+                    // Ctrl+/ as Ctrl+7 (the same byte as Ctrl+_).
+                    KeyCode::Char('k' | 'K') if ctrl => ed.delete_lines(),
+                    KeyCode::Char('/' | '7') if ctrl => ed.toggle_comment(),
+                    // Ctrl+Enter needs the kitty protocol; others send Enter.
+                    KeyCode::Enter if ctrl => ed.insert_line(!shift),
                     // Legacy terminals send Ctrl+Backspace as Ctrl+H; macOS
                     // habit is Option+Backspace.
                     KeyCode::Backspace if ctrl || alt => ed.delete_word_left(),

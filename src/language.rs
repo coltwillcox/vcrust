@@ -59,6 +59,44 @@ pub fn language_name(path: &Path) -> &'static str {
     }
 }
 
+/// How a language comments out a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Comment {
+    /// A marker before the text, as `//`.
+    Line(&'static str),
+    /// Markers around the text, as `<!--` and `-->`.
+    Block(&'static str, &'static str),
+}
+
+/// The comment markers of a language, by its name here or syntect's (for
+/// files known only by their first line, as scripts).
+pub fn comment(language: &str) -> Option<Comment> {
+    Some(match language {
+        "Rust" | "Go" | "JavaScript" | "JavaScript JSX" | "TypeScript" | "TypeScript JSX"
+        | "JavaScript (Babel)" | "C" | "C++" | "C#" | "Java" | "Kotlin" | "Swift" | "PHP"
+        | "Dart" | "SCSS" | "JSON with Comments" => Comment::Line("//"),
+        "TOML"
+        | "YAML"
+        | "Python"
+        | "Shell Script"
+        | "Bourne Again Shell (bash)"
+        | "PowerShell"
+        | "Ruby"
+        | "Makefile"
+        | "Dockerfile"
+        | "Ignore"
+        | "Git Attributes"
+        | "Perl"
+        | "R" => Comment::Line("#"),
+        "Ini" => Comment::Line(";"),
+        "Lua" | "SQL" | "Haskell" => Comment::Line("--"),
+        "Batch" | "Batch File" => Comment::Line("REM"),
+        "HTML" | "XML" | "Markdown" => Comment::Block("<!--", "-->"),
+        "CSS" => Comment::Block("/*", "*/"),
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -67,6 +67,18 @@ Move a word left or right.
 Delete a word left or right (in legacy terminals Ctrl+Backspace arrives as
 Ctrl+H, which does the same).
 .TP
+.BR Alt+Up ", " Alt+Down
+Move the selected lines, or the cursor's, up or down; with Shift, copy them.
+.TP
+.B Ctrl+Shift+K
+Delete the selected lines, or the cursor's (legacy terminals: Ctrl+K).
+.TP
+.B Ctrl+/
+Comment out the lines, or uncomment them.
+.TP
+.BR Ctrl+Enter ", " Ctrl+Shift+Enter
+New line below or above.
+.TP
 .B Ctrl+A
 Select all.
 .TP
@@ -107,7 +119,8 @@ Start or end of the file.
 .BR Ctrl+0 ,
 .BR Ctrl+1 ,
 .BR Ctrl+Shift+G ,
-.B Ctrl+Shift+Z
+.BR Ctrl+Shift+Z ,
+.B Ctrl+Enter
 and
 .B Ctrl+Tab
 need a terminal with the kitty keyboard protocol; others do not send them.

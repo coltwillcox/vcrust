@@ -7,6 +7,7 @@ use crate::{
     clipboard::Clip,
     git::{self, LineMarker},
     history::{Change, EditKind, History, Step},
+    language::{self, Comment},
     syntax::Highlighter,
     text,
 };
@@ -45,12 +46,18 @@ pub struct Editor {
     markers_revision: Option<u64>,
     highlighter: Highlighter,
     history: History,
+    /// How Ctrl+/ comments out lines in this file's language.
+    comment: Option<Comment>,
 }
 
 impl Editor {
     pub fn new(buffer: Buffer) -> Self {
         let first_line: String = buffer.line_chars(0).collect();
         let highlighter = Highlighter::new(buffer.path(), &first_line);
+        let comment = buffer
+            .path()
+            .and_then(|path| language::comment(language::language_name(path)))
+            .or_else(|| highlighter.syntax_name().and_then(language::comment));
         Self {
             buffer,
             cursor: Position::default(),
@@ -66,6 +73,7 @@ impl Editor {
             markers_revision: None,
             highlighter,
             history: History::default(),
+            comment,
         }
     }
 
@@ -312,30 +320,50 @@ impl Editor {
     }
 
     /// Replaces the first `n` chars of each line with `text`, where `edit`
-    /// gives `(n, text)`; one step of undo. Selection ends move with the text,
-    /// except at column 0.
+    /// gives `(n, text)`; one step of undo.
     fn shift_lines(&mut self, lines: &[usize], edit: impl Fn(usize) -> (usize, &'static str)) {
-        if lines.is_empty() {
+        let edits = lines
+            .iter()
+            .map(|&line| {
+                let (remove, insert) = edit(line);
+                (line, 0, remove, insert.to_string())
+            })
+            .collect();
+        self.edit_lines(edits);
+    }
+
+    /// Makes `(line, col, n, text)` edits, each replacing `n` chars at a
+    /// column with `text`, as one step of undo. The cursor and the selection
+    /// move with the text after an edit; at the edit's own column they stay.
+    fn edit_lines(&mut self, mut edits: Vec<(usize, usize, usize, String)>) {
+        if edits.is_empty() {
             return;
         }
+        // Back to front, so the columns of those still to make hold.
+        edits.sort_by_key(|edit| std::cmp::Reverse((edit.0, edit.1)));
         let before = self.cursor;
         let mut changes = Vec::new();
-        for &line in lines {
-            let (remove, insert) = edit(line);
-            let at = self.buffer.char_idx(line, 0);
+        for (line, col, remove, insert) in &edits {
+            let at = self.buffer.char_idx(*line, *col);
             let removed = self.buffer.slice(at..at + remove);
             self.buffer.remove(at..at + remove);
             self.buffer.insert(at, insert);
             changes.push(Change {
                 at,
                 removed,
-                inserted: insert.into(),
+                inserted: insert.clone(),
             });
         }
         let shift = |p: &mut Position| {
-            if p.col > 0 && lines.contains(&p.line) {
-                let (remove, insert) = edit(p.line);
-                p.col = (p.col + insert.chars().count()).saturating_sub(remove);
+            for (line, col, remove, insert) in &edits {
+                if p.line == *line && p.col > *col {
+                    let inserted = insert.chars().count();
+                    p.col = if p.col >= col + remove {
+                        p.col - remove + inserted
+                    } else {
+                        col + inserted
+                    };
+                }
             }
         };
         let mut cursor = self.cursor;
@@ -346,6 +374,194 @@ impl Editor {
         self.cursor.line = cursor.line;
         self.set_col(cursor.col.min(self.current_line_len()));
         self.history.record_step(changes, before, self.cursor);
+    }
+
+    // ── Lines ───────────────────────────────────────────────────────────
+
+    fn line_texts(&self, lines: std::ops::RangeInclusive<usize>) -> Vec<String> {
+        lines
+            .map(|line| self.buffer.line_chars(line).collect())
+            .collect()
+    }
+
+    /// Replaces lines `first..=last` (not the last one's break) with
+    /// `texts`, one per line, as one step of undo; the cursor and the
+    /// selection go `delta` lines down (or up).
+    fn rewrite_lines(&mut self, first: usize, last: usize, texts: &[String], delta: isize) {
+        let before = self.cursor;
+        let from = self.buffer.char_idx(first, 0);
+        let to = self.buffer.char_idx(last, 0) + self.buffer.line_len(last);
+        let removed = self.buffer.slice(from..to);
+        let inserted = texts.join(self.buffer.line_ending().as_str());
+        self.buffer.remove(from..to);
+        self.buffer.insert(from, &inserted);
+        let mv = |p: &mut Position| p.line = p.line.saturating_add_signed(delta);
+        mv(&mut self.cursor);
+        if let Some(anchor) = &mut self.anchor {
+            mv(anchor);
+        }
+        self.follow_cursor = true;
+        let change = Change {
+            at: from,
+            removed,
+            inserted,
+        };
+        self.history.record_step(vec![change], before, self.cursor);
+    }
+
+    /// Alt+Up / Alt+Down: moves the selected lines, or the cursor's, past
+    /// the line above or below.
+    pub fn move_lines(&mut self, up: bool) {
+        let (first, last) = self.selected_lines().into_inner();
+        if up && first > 0 {
+            let mut texts = self.line_texts(first - 1..=last);
+            texts.rotate_left(1);
+            self.rewrite_lines(first - 1, last, &texts, -1);
+        } else if !up && last < self.last_line() {
+            let mut texts = self.line_texts(first..=last + 1);
+            texts.rotate_right(1);
+            self.rewrite_lines(first, last + 1, &texts, 1);
+        }
+    }
+
+    /// Shift+Alt+Up / Shift+Alt+Down: copies the selected lines, or the
+    /// cursor's, above or below themselves; the selection stays with the
+    /// copy that is above or below.
+    pub fn copy_lines(&mut self, down: bool) {
+        let (first, last) = self.selected_lines().into_inner();
+        let texts = self.line_texts(first..=last);
+        let doubled = [texts.clone(), texts].concat();
+        let delta = if down { last - first + 1 } else { 0 };
+        self.rewrite_lines(first, last, &doubled, delta as isize);
+    }
+
+    /// Ctrl+Shift+K: deletes the selected lines, or the cursor's, with their
+    /// line breaks. The cursor keeps its column.
+    pub fn delete_lines(&mut self) {
+        let (first, last) = self.selected_lines().into_inner();
+        let before = self.cursor;
+        let mut from = self.buffer.char_idx(first, 0);
+        let to = if last < self.last_line() {
+            self.buffer.char_idx(last + 1, 0)
+        } else {
+            self.buffer.char_idx(last, 0) + self.buffer.line_len(last)
+        };
+        if last == self.last_line() && first > 0 {
+            // The last line has no break of its own: take the one before.
+            from = self
+                .buffer
+                .char_idx(first - 1, self.buffer.line_len(first - 1));
+        }
+        if from == to {
+            return;
+        }
+        let removed = self.buffer.slice(from..to);
+        self.buffer.remove(from..to);
+        self.anchor = None;
+        self.cursor.line = first.min(self.last_line());
+        self.cursor.col =
+            text::col_at_vcol(self.buffer.line_chars(self.cursor.line), self.desired_vcol);
+        self.follow_cursor = true;
+        let change = Change {
+            at: from,
+            removed,
+            inserted: String::new(),
+        };
+        self.history.record_step(vec![change], before, self.cursor);
+    }
+
+    /// Ctrl+Enter / Ctrl+Shift+Enter: a new line below or above the cursor's,
+    /// with its indentation, wherever the cursor is in it.
+    pub fn insert_line(&mut self, below: bool) {
+        let before = self.cursor;
+        let line = self.cursor.line;
+        let indent: String = self
+            .buffer
+            .line_chars(line)
+            .take_while(|&c| c == ' ' || c == '\t')
+            .collect();
+        let ending = self.buffer.line_ending().as_str();
+        let (at, inserted) = if below {
+            let at = self.buffer.char_idx(line, self.buffer.line_len(line));
+            (at, format!("{ending}{indent}"))
+        } else {
+            (self.buffer.char_idx(line, 0), format!("{indent}{ending}"))
+        };
+        self.buffer.insert(at, &inserted);
+        self.anchor = None;
+        self.cursor.line = if below { line + 1 } else { line };
+        self.set_col(indent.chars().count());
+        self.history.seal();
+        self.record(EditKind::Other, at, String::new(), inserted, before);
+    }
+
+    /// Ctrl+/: comments out the selected lines, or the cursor's, with the
+    /// language's marker; if every one of them is commented, uncomments
+    /// them. Blank lines are left alone. Line markers go at the least
+    /// indentation of the lines, block markers around each line's text.
+    pub fn toggle_comment(&mut self) {
+        let Some(comment) = self.comment else {
+            return;
+        };
+        let lines: Vec<(usize, usize, String)> = self
+            .selected_lines()
+            .filter_map(|line| {
+                let text: String = self.buffer.line_chars(line).collect();
+                let indent = text.chars().take_while(|c| c.is_whitespace()).count();
+                let rest: String = text.chars().skip(indent).collect();
+                let rest = rest.trim_end().to_string();
+                (!rest.is_empty()).then_some((line, indent, rest))
+            })
+            .collect();
+        let len = |s: &str| s.chars().count();
+        let mut edits = Vec::new();
+        match comment {
+            Comment::Line(marker) => {
+                if lines.iter().all(|(_, _, rest)| rest.starts_with(marker)) {
+                    for (line, indent, rest) in &lines {
+                        let space = rest[marker.len()..].starts_with(' ') as usize;
+                        edits.push((*line, *indent, len(marker) + space, String::new()));
+                    }
+                } else {
+                    let at = lines
+                        .iter()
+                        .map(|(_, indent, _)| *indent)
+                        .min()
+                        .unwrap_or(0);
+                    for (line, _, _) in &lines {
+                        edits.push((*line, at, 0, format!("{marker} ")));
+                    }
+                }
+            }
+            Comment::Block(open, close) => {
+                let wrapped = |rest: &str| {
+                    rest.len() >= open.len() + close.len()
+                        && rest.starts_with(open)
+                        && rest.ends_with(close)
+                };
+                if lines.iter().all(|(_, _, rest)| wrapped(rest)) {
+                    for (line, indent, rest) in &lines {
+                        let inner = &rest[open.len()..rest.len() - close.len()];
+                        let lead = inner.starts_with(' ') as usize;
+                        let trail = (inner.len() > lead && inner.ends_with(' ')) as usize;
+                        let end = indent + len(rest);
+                        edits.push((
+                            *line,
+                            end - len(close) - trail,
+                            len(close) + trail,
+                            String::new(),
+                        ));
+                        edits.push((*line, *indent, len(open) + lead, String::new()));
+                    }
+                } else {
+                    for (line, indent, rest) in &lines {
+                        edits.push((*line, indent + len(rest), 0, format!(" {close}")));
+                        edits.push((*line, *indent, 0, format!("{open} ")));
+                    }
+                }
+            }
+        }
+        self.edit_lines(edits);
     }
 
     // ── Clipboard ───────────────────────────────────────────────────────
@@ -1338,5 +1554,109 @@ mod tests {
         ed.motion(false, Editor::move_down);
         ed.delete_word_left();
         assert_eq!(ed.buffer.text(), "abcd");
+    }
+
+    #[test]
+    fn alt_arrows_move_and_copy_lines() {
+        let mut ed = editor("a\nb\nc\nd");
+        ed.motion(false, Editor::move_down);
+        ed.motion(true, Editor::move_down);
+        ed.motion(true, Editor::move_end);
+        ed.move_lines(true);
+        assert_eq!(ed.buffer.text(), "b\nc\na\nd");
+        assert_eq!(
+            ed.selection(),
+            Some((pos(0, 0), pos(1, 1))),
+            "the selection moves along"
+        );
+        ed.move_lines(true);
+        assert_eq!(ed.buffer.text(), "b\nc\na\nd", "nothing above");
+        ed.move_lines(false);
+        ed.move_lines(false);
+        assert_eq!(ed.buffer.text(), "a\nd\nb\nc");
+        ed.undo();
+        ed.undo();
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "a\nb\nc\nd");
+
+        let mut ed = editor("x\ny");
+        ed.right(false);
+        ed.copy_lines(true);
+        assert_eq!(ed.buffer.text(), "x\nx\ny");
+        assert_eq!(ed.cursor(), pos(1, 1), "on the copy below");
+        ed.copy_lines(false);
+        assert_eq!(ed.buffer.text(), "x\nx\nx\ny");
+        assert_eq!(ed.cursor(), pos(1, 1), "on the copy above");
+    }
+
+    #[test]
+    fn delete_lines_and_insert_lines() {
+        let mut ed = editor("one\n  two\nthree");
+        ed.motion(false, Editor::move_down);
+        ed.motion(false, Editor::move_end);
+        ed.insert_line(true);
+        assert_eq!(
+            ed.buffer.text(),
+            "one\n  two\n  \nthree",
+            "keeps the indentation"
+        );
+        assert_eq!(ed.cursor(), pos(2, 2));
+        ed.insert_line(false);
+        assert_eq!(ed.buffer.text(), "one\n  two\n  \n  \nthree");
+        assert_eq!(ed.cursor(), pos(2, 2));
+        ed.undo();
+        ed.undo();
+        ed.delete_lines();
+        assert_eq!(ed.buffer.text(), "one\nthree");
+        ed.motion(false, Editor::move_doc_end);
+        ed.delete_lines();
+        assert_eq!(
+            ed.buffer.text(),
+            "one",
+            "the last line takes the break before"
+        );
+        ed.delete_lines();
+        assert_eq!(ed.buffer.text(), "");
+        ed.undo();
+        ed.undo();
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "one\n  two\nthree");
+    }
+
+    #[test]
+    fn ctrl_slash_toggles_line_and_block_comments() {
+        let mut ed = editor("fn a() {\n    x;\n\n    // y;\n}");
+        ed.comment = Some(Comment::Line("//"));
+        ed.motion(false, Editor::move_down);
+        ed.motion(true, Editor::move_down);
+        ed.motion(true, Editor::move_down);
+        ed.motion(true, Editor::move_end);
+        ed.toggle_comment();
+        assert_eq!(
+            ed.buffer.text(),
+            "fn a() {\n    // x;\n\n    // // y;\n}",
+            "not all commented: all get one, blank lines none"
+        );
+        ed.toggle_comment();
+        assert_eq!(ed.buffer.text(), "fn a() {\n    x;\n\n    // y;\n}");
+        ed.clear_selection();
+        ed.toggle_comment();
+        assert_eq!(
+            ed.buffer.text(),
+            "fn a() {\n    x;\n\n    y;\n}",
+            "the cursor's line"
+        );
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "fn a() {\n    x;\n\n    // y;\n}");
+
+        let mut ed = editor("  <p>hi</p>");
+        ed.comment = Some(Comment::Block("<!--", "-->"));
+        ed.toggle_comment();
+        assert_eq!(ed.buffer.text(), "  <!-- <p>hi</p> -->");
+        ed.toggle_comment();
+        assert_eq!(ed.buffer.text(), "  <p>hi</p>");
+
+        let ed = Editor::new(Buffer::from_str(""));
+        assert_eq!(ed.comment, None, "plain text has no marker");
     }
 }

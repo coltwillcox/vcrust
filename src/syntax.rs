@@ -240,7 +240,7 @@ impl Highlighter {
         }
     }
 
-    #[cfg(test)]
+    /// The grammar's name, as `Rust` or `Bourne Again Shell (bash)`.
     pub fn syntax_name(&self) -> Option<&str> {
         self.syntax.map(|syntax| syntax.name.as_str())
     }
