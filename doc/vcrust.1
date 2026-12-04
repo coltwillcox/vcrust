@@ -38,6 +38,8 @@ Without it, the current directory.
 .TP
 .I FILE
 A file to open, each in its own tab.
+A file that does not exist yet opens empty, and saving creates it, with
+any missing folders.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -55,7 +57,19 @@ The everyday keys; the file
 lists them all, with the mouse.
 .TP
 .B Ctrl+S
-Save the file.
+Save the file; a new file asks for a name first.
+.TP
+.BR Ctrl+Shift+S ", " Ctrl+Alt+S
+Save As: asks for a path, relative to the folder or absolute.
+.B Tab
+completes it, listing the names that fit;
+.B Enter
+saves, over another file only when pressed again;
+.B Esc
+cancels.
+.TP
+.B Ctrl+N
+New untitled file.
 .TP
 .B Ctrl+Z
 Undo: a run of typing, of Backspace or of Delete is one step.
@@ -160,7 +174,7 @@ to use 24\-bit color there too.
 unknown, or the terminal fails.
 .SH BUGS
 VCRust is alpha software.
-There is no Save As yet.
+There is no find and replace yet.
 Report bugs at
 .UR https://github.com/coltwillcox/vcrust/issues
 .UE .

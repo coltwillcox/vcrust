@@ -25,6 +25,7 @@ use crate::{
     icons::{Activity, IconSet},
     layout::{Areas, LayoutState},
     minimap,
+    prompt::Prompt,
     scm::ScmList,
     ui,
     workspace::Workspace,
@@ -95,6 +96,11 @@ pub struct App {
     pub view: View,
     /// One-shot message shown in the status bar until the next key press.
     pub message: Option<String>,
+    /// The Save As prompt, while it is open; it takes every key.
+    pub prompt: Option<Prompt>,
+    /// Set after Enter in the prompt on a file that exists: Enter again on
+    /// the same path replaces it.
+    replace_armed: Option<PathBuf>,
     /// Set while the sidebar border is being dragged.
     resizing_sidebar: bool,
     /// Set while the minimap slider is dragged: where it was grabbed, in
@@ -126,6 +132,8 @@ impl App {
             focus: Focus::Editor,
             view: View::default(),
             message: None,
+            prompt: None,
+            replace_armed: None,
             resizing_sidebar: false,
             minimap_grab: None,
             selecting_text: false,
@@ -185,6 +193,10 @@ impl App {
             AppEvent::Input(Event::Mouse(mouse)) => self.on_mouse(mouse),
             AppEvent::Input(Event::Resize(..)) => true,
             // The terminal's own paste (bracketed): one step of undo.
+            AppEvent::Input(Event::Paste(text)) if let Some(prompt) = &mut self.prompt => {
+                prompt.insert(&text);
+                true
+            }
             AppEvent::Input(Event::Paste(text)) => match self.workspace.active_mut() {
                 Some(ed) if self.focus == Focus::Editor => {
                     ed.paste(&Clip {
@@ -223,6 +235,9 @@ impl App {
 
     fn on_key(&mut self, key: KeyEvent) {
         self.message = None;
+        if self.prompt.is_some() {
+            return self.on_prompt_key(key);
+        }
         let quit_armed = std::mem::take(&mut self.quit_armed);
         let close_armed = self.close_armed.take();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -239,7 +254,19 @@ impl App {
                 }
                 return;
             }
+            // Ctrl+Shift+S needs the kitty protocol; Ctrl+Alt+S works
+            // everywhere.
+            KeyCode::Char('s' | 'S')
+                if ctrl && (alt || key.modifiers.contains(KeyModifiers::SHIFT)) =>
+            {
+                return self.open_save_as();
+            }
             KeyCode::Char('s') if ctrl => return self.save(),
+            KeyCode::Char('n') if ctrl => {
+                self.workspace.new_untitled();
+                self.focus = Focus::Editor;
+                return;
+            }
             KeyCode::Char('b') if ctrl => {
                 self.layout.sidebar_visible = !self.layout.sidebar_visible;
                 if !self.layout.sidebar_visible {
@@ -400,6 +427,13 @@ impl App {
     /// Returns whether the screen needs a redraw.
     fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
         let at = Position::new(mouse.column, mouse.row);
+        // As VS Code's quick input, the prompt closes on a click elsewhere.
+        if self.prompt.is_some() {
+            if !matches!(mouse.kind, MouseEventKind::Down(_)) {
+                return false;
+            }
+            self.prompt = None;
+        }
         let areas = self.view.areas;
         let hits = |rect: Option<Rect>| rect.is_some_and(|r| r.contains(at));
 
@@ -716,18 +750,90 @@ impl App {
         }
     }
 
+    /// Ctrl+S; a file without a name yet asks for one.
     fn save(&mut self) {
         let Some(ed) = self.workspace.active_mut() else {
             return;
         };
-        self.message = Some(if ed.buffer.path().is_none() {
-            "No file name (Save As is not implemented yet)".into()
-        } else {
-            match ed.save() {
-                Ok(()) => format!("Recorded {}", ed.buffer.name()),
-                Err(err) => format!("Save failed: {err}"),
-            }
+        if ed.buffer.path().is_none() {
+            return self.open_save_as();
+        }
+        self.message = Some(match ed.save() {
+            Ok(()) => format!("Recorded {}", ed.buffer.name()),
+            Err(err) => format!("Save failed: {err}"),
         });
         self.refresh_git();
+    }
+
+    /// Asks where to save the active document: its own path, relative to the
+    /// workspace where it is in it.
+    fn open_save_as(&mut self) {
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        let text = match ed.buffer.path() {
+            Some(path) => match path.strip_prefix(self.workspace.root()) {
+                Ok(relative) => relative.display().to_string(),
+                Err(_) => path.display().to_string(),
+            },
+            None => String::new(),
+        };
+        self.prompt = Some(Prompt::new(format!("Save {} As", ed.buffer.name()), text));
+        self.replace_armed = None;
+    }
+
+    fn on_prompt_key(&mut self, key: KeyEvent) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let replace_armed = self.replace_armed.take();
+        match key.code {
+            KeyCode::Esc => self.prompt = None,
+            KeyCode::Char('q') if ctrl => self.prompt = None,
+            KeyCode::Char(c) if !ctrl => prompt.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => prompt.backspace(),
+            KeyCode::Delete => prompt.delete(),
+            KeyCode::Left => prompt.left(),
+            KeyCode::Right => prompt.right(),
+            KeyCode::Home => prompt.home(),
+            KeyCode::End => prompt.end(),
+            KeyCode::Tab => prompt.complete(self.workspace.root()),
+            KeyCode::Enter => {
+                let typed = prompt.text.trim();
+                if typed.is_empty() {
+                    return;
+                }
+                let path = self.workspace.resolve(typed);
+                let name = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned();
+                if path.is_dir() {
+                    self.message = Some(format!("{name} is a folder"));
+                    return;
+                }
+                let own = self.workspace.active().and_then(|ed| ed.buffer.path());
+                if path.exists()
+                    && own != Some(path.as_path())
+                    && replace_armed.as_ref() != Some(&path)
+                {
+                    self.message = Some(format!("{name} exists! Enter again to replace it"));
+                    self.replace_armed = Some(path);
+                    return;
+                }
+                match self.workspace.save_active_as(path.clone()) {
+                    Ok(()) => {
+                        self.prompt = None;
+                        self.message = Some(format!("Recorded {name}"));
+                        self.reveal_active();
+                        self.refresh_git();
+                    }
+                    Err(err) => self.message = Some(format!("Save failed: {err}")),
+                }
+            }
+            _ => {}
+        }
     }
 }

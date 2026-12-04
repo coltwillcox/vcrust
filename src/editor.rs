@@ -1,6 +1,6 @@
 //! Editor state: a buffer plus cursor and viewport scrolling.
 
-use std::time::Instant;
+use std::{path::PathBuf, time::Instant};
 
 use crate::{
     buffer::{Buffer, LineEnding},
@@ -54,10 +54,7 @@ impl Editor {
     pub fn new(buffer: Buffer) -> Self {
         let first_line: String = buffer.line_chars(0).collect();
         let highlighter = Highlighter::new(buffer.path(), &first_line);
-        let comment = buffer
-            .path()
-            .and_then(|path| language::comment(language::language_name(path)))
-            .or_else(|| highlighter.syntax_name().and_then(language::comment));
+        let comment = comment_for(&buffer, &highlighter);
         Self {
             buffer,
             cursor: Position::default(),
@@ -1179,6 +1176,25 @@ impl Editor {
         Ok(())
     }
 
+    /// Saves to `path` from now on (Save As). The language is found again
+    /// from the new name; on failure the old path stays.
+    pub fn save_as(&mut self, path: PathBuf) -> std::io::Result<()> {
+        let old = self.buffer.path().map(PathBuf::from);
+        self.buffer.set_path(path);
+        if let Err(err) = self.save() {
+            match old {
+                Some(old) => self.buffer.set_path(old),
+                None => self.buffer.clear_path(),
+            }
+            return Err(err);
+        }
+        let first_line: String = self.buffer.line_chars(0).collect();
+        self.highlighter = Highlighter::new(self.buffer.path(), &first_line);
+        self.comment = comment_for(&self.buffer, &self.highlighter);
+        self.markers_revision = None;
+        Ok(())
+    }
+
     /// Reverts the last step. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
         let Some(step) = self.history.undo() else {
@@ -1251,6 +1267,15 @@ impl Editor {
             self.scroll_vcol = vcol + 1 - w;
         }
     }
+}
+
+/// How lines are commented out in a buffer's language: by its file name, or
+/// for files known only by their first line, by the grammar found.
+fn comment_for(buffer: &Buffer, highlighter: &Highlighter) -> Option<Comment> {
+    buffer
+        .path()
+        .and_then(|path| language::comment(language::language_name(path)))
+        .or_else(|| highlighter.syntax_name().and_then(language::comment))
 }
 
 /// The closing bracket of an opening one.

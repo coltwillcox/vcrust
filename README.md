@@ -25,7 +25,7 @@
 >
 > 🚧 *This is a work in progress!* 🚧
 >
-> No Save As yet, no find and replace.
+> No find and replace yet.
 > Keep your files in git. Trust no one. Not even this README.
 >
 > *The tape is still being spliced, choom.* 🔧
@@ -67,6 +67,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
 - 🔤 **Word by word** - Ctrl+Left / Ctrl+Right move, Ctrl+Backspace / Ctrl+Delete delete, Shift selects, stopping where VS Code stops
+- 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
 - ↪️ **Auto-indent** - Enter keeps the indentation, one level more after an opening bracket; a closing bracket typed on its own line lines up with its opener. Tabs or spaces, as the file is indented
 - 🔗 **Auto-close pairs** - brackets and quotes close themselves and wrap a selection, typing the closing one steps over it, Backspace takes an empty pair
 - 📏 **Line editing** - Alt+Up / Alt+Down move lines, Shift+Alt+Up / Down copy them, Ctrl+Shift+K deletes them, Ctrl+Enter / Ctrl+Shift+Enter open a line below / above, Ctrl+/ toggles comments with the language's own marker
@@ -91,6 +92,8 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | Key | Action |
 |-----|--------|
 | `Ctrl+S` | Save |
+| `Ctrl+Shift+S` / `Ctrl+Alt+S` | Save As (Tab completes the path) |
+| `Ctrl+N` | New file |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste (the line, without a selection) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+←` / `Ctrl+→` | Word left / right (with `Shift`: select) |

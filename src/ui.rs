@@ -12,7 +12,7 @@ use ratatui::{
     layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
+    widgets::{Block, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -23,7 +23,7 @@ use crate::{
     icons::Activity,
     language,
     layout::Areas,
-    minimap,
+    minimap, prompt,
     scm::ScmRow,
     text, theme,
 };
@@ -49,6 +49,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_editor_part(frame, app, areas.editor);
     render_status_border(frame, &areas);
     render_status(frame, app, areas.status);
+    if let Some(prompt) = &app.prompt {
+        render_prompt(frame, prompt, areas.editor);
+    }
 
     if !theme::truecolor_supported() {
         for cell in &mut frame.buffer_mut().content {
@@ -596,6 +599,78 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
+/// The Save As prompt, as VS Code's quick input: a box at the top of the
+/// editor with the input and, after an ambiguous Tab, what it can complete to.
+fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
+    let shown = prompt.matches.len().min(prompt::SHOWN);
+    let width = area.width.saturating_sub(4).min(72);
+    let height = (3 + shown as u16).min(area.height);
+    if width < 10 || height < 3 {
+        return;
+    }
+    let x = area.x + (area.width - width) / 2;
+    let rect = Rect::new(x, area.y + 1, width, height);
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL)
+        .style(Style::new().bg(theme::BG).fg(theme::FG))
+        .title(Span::styled(
+            format!(" {} ", prompt.title),
+            Style::new().fg(theme::CYAN).add_modifier(Modifier::BOLD),
+        ));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    // The input, scrolled so the cursor shows.
+    let chars: Vec<char> = prompt.text.chars().collect();
+    let before: String = chars[..prompt.cursor].iter().collect();
+    let room = inner.width.saturating_sub(1) as usize;
+    let skip = before.width().saturating_sub(room);
+    let mut skipped = 0;
+    let visible: String = chars
+        .iter()
+        .skip_while(|c| {
+            let w = c.to_string().width();
+            let skip_it = skipped < skip;
+            if skip_it {
+                skipped += w;
+            }
+            skip_it
+        })
+        .collect();
+    let input = Rect::new(inner.x, inner.y, inner.width, 1);
+    frame.render_widget(Span::styled(visible, Style::new().fg(theme::FG)), input);
+    let cursor_x = inner.x + (before.width() - skipped).min(room) as u16;
+    frame.set_cursor_position((cursor_x, inner.y));
+
+    // Completions, the window following the chosen one.
+    let first = prompt
+        .chosen
+        .map_or(0, |chosen| (chosen + 1).saturating_sub(shown));
+    for (row, (i, name)) in prompt
+        .matches
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(shown)
+        .enumerate()
+    {
+        let line = Rect::new(inner.x, inner.y + 1 + row as u16, inner.width, 1);
+        if line.y >= inner.bottom() {
+            break;
+        }
+        let style = if prompt.chosen == Some(i) {
+            Style::new().fg(theme::FG).bg(theme::lerp(
+                theme::BG,
+                theme::SELECTION,
+                theme::SELECTION_ALPHA,
+            ))
+        } else {
+            Style::new().fg(theme::PURPLE)
+        };
+        frame.render_widget(Paragraph::new(format!(" {name}")).style(style), line);
+    }
+}
+
 fn render_welcome(frame: &mut Frame, area: Rect) {
     let key = |k: &'static str, what: &'static str| {
         Line::from(vec![
@@ -607,6 +682,7 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
         Line::from(logo_spans("▶ VCRUST")),
         Line::default(),
         key("vcrust FILE", "Open a file"),
+        key("Ctrl+N", "New file"),
         key("Ctrl+B", "Toggle sidebar"),
         key("Ctrl+Q", "Eject"),
     ];
@@ -909,9 +985,11 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             ed.buffer.line_ending().label().into(),
             Some(StatusItem::LineEnding),
         ));
-        if let Some(path) = ed.buffer.path() {
-            items.push((language::language_name(path).into(), None));
-        }
+        let language = ed
+            .buffer
+            .path()
+            .map_or("Plain Text", language::language_name);
+        items.push((language.into(), None));
     }
 
     // Items are two spaces apart, with one space at the right edge.

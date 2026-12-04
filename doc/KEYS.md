@@ -9,7 +9,9 @@ each has another way in.
 
 | Key | Action |
 |-----|--------|
-| `Ctrl+S` | Save the file (the status bar says *Recorded*) |
+| `Ctrl+S` | Save the file (the status bar says *Recorded*); a new file asks for a name first |
+| `Ctrl+Shift+S` / `Ctrl+Alt+S` | Save As: asks for a path (`Ctrl+Shift+S`: *kitty*) |
+| `Ctrl+N` | New untitled file |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
 | `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |
 | `Ctrl+B` | Show / hide the sidebar |
@@ -52,6 +54,18 @@ each has another way in.
 | `Ctrl+Z` | Undo: a run of typing, of `Backspace` or of `Delete` is one step; moving the cursor, `Enter` or a pause of a second starts the next |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | Redo (`Ctrl+Shift+Z`: *kitty*) |
 | `PageUp` / `PageDown` | A screen up / down |
+
+## 💾 Save As
+
+A box at the top of the editor asks for the path, relative to the workspace
+folder or absolute; missing folders are made.
+
+| Key | Action |
+|-----|--------|
+| *typing* | Edit the path; `←` `→` `Home` `End` `Backspace` `Delete` as usual |
+| `Tab` | Complete the name from its folder; where several names fit, they are listed and `Tab` again goes through them. Hidden files need a leading `.` |
+| `Enter` | Save there; over another file, press it again to replace that one |
+| `Esc` | Cancel (a click elsewhere too) |
 
 ## 📁 Explorer
 

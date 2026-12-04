@@ -73,6 +73,8 @@ impl Encoding {
 pub struct Buffer {
     text: Rope,
     path: Option<PathBuf>,
+    /// Without a path: the number in its name, `Untitled-1`.
+    untitled: usize,
     dirty: bool,
     line_ending: LineEnding,
     encoding: Encoding,
@@ -120,10 +122,32 @@ impl Buffer {
             encoding,
             text,
             path: None,
+            untitled: 0,
             dirty: false,
             revision: 0,
             changed_from: None,
         }
+    }
+
+    /// A new file without a name yet, `Untitled-<number>`.
+    pub fn untitled(number: usize) -> Self {
+        let mut buffer = Self::from_rope(Rope::new());
+        buffer.untitled = number;
+        buffer
+    }
+
+    /// Without a path: the number in its name.
+    pub fn untitled_number(&self) -> Option<usize> {
+        self.path.is_none().then_some(self.untitled)
+    }
+
+    pub fn clear_path(&mut self) {
+        self.path = None;
+    }
+
+    /// Gives the buffer a new file to save to (Save As).
+    pub fn set_path(&mut self, path: PathBuf) {
+        self.path = Some(path);
     }
 
     #[cfg(test)]
@@ -136,6 +160,9 @@ impl Buffer {
             .path
             .as_ref()
             .ok_or_else(|| io::Error::other("buffer has no file name"))?;
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
         let mut writer = BufWriter::new(File::create(path)?);
         if self.encoding == Encoding::Utf8Bom {
             write!(writer, "{BOM}")?;
@@ -208,7 +235,7 @@ impl Buffer {
             .as_deref()
             .and_then(Path::file_name)
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "[untitled]".to_owned())
+            .unwrap_or_else(|| format!("Untitled-{}", self.untitled))
     }
 
     pub fn is_dirty(&self) -> bool {
