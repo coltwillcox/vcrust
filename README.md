@@ -1,0 +1,215 @@
+# 📼 VCRust
+
+<div align="center">
+<pre>
+██╗   ██╗ ██████╗██████╗ ██╗   ██╗███████╗████████╗
+██║   ██║██╔════╝██╔══██╗██║   ██║██╔════╝╚══██╔══╝
+██║   ██║██║     ██████╔╝██║   ██║███████╗   ██║
+╚██╗ ██╔╝██║     ██╔══██╗██║   ██║╚════██║   ██║
+ ╚████╔╝ ╚██████╗██║  ██║╚██████╔╝███████║   ██║
+  ╚═══╝   ╚═════╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝   ╚═╝
+</pre>
+</div>
+
+<div align="center">
+
+💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
+
+**Version 0.2.0** ▀▄▀▄ *Be Kind, Rewind Edition*
+
+</div>
+
+---
+
+> ⚠️ **WARNING: ALPHA SOFTWARE** ⚠️
+>
+> 🚧 *This is a work in progress!* 🚧
+>
+> There is no undo yet. No selection, no clipboard, no Save As.
+> Keep your files in git. Trust no one. Not even this README.
+>
+> *The tape is still being spliced, choom.* 🔧
+
+---
+
+## 🔮 The Vibe
+
+Press ▶ PLAY. VCRust is VS Code on a VHS tape: the explorer, the tabs, the
+git view and the minimap you know, rendered in a terminal, in the neon of
+the *Synthwave x Fluoromachine* VS Code theme. The name plays on **VS Code**, **VCR** tapes and **Rust**.
+
+Built with 💜 in **Rust** using **Ratatui** + **Crossterm**. Pure Rust all
+the way down: no C libraries, so it builds anywhere cargo does.
+
+---
+
+## ⚡ Features
+
+### 🗂️ Workbench
+- 🧭 **Activity bar** - Explorer and Source Control, a badge with the number of changed files
+- 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, the open file revealed as you switch
+- 👀 **Live** - files created, changed or deleted by other programs show up at once
+- 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder
+- 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
+- 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch, Ln/Col, Tab Size, encoding, line endings (click to convert) and language
+- 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll, middle-click a tab to close it
+
+### 🌿 Git
+- 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter
+- 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
+- ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them
+- 🔄 **Always current** - refreshed on save, on file changes, on focus, and when another tool commits or stages
+- 🔒 **Read-only** - VCRust shows git, it never writes to the repository
+
+### ✍️ Editor
+- 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
+- 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
+- 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
+- ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide
+- 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
+- 🌏 **Wide characters** - CJK and emoji take two cells; control characters show as `�`
+- 🚀 **Fast on big files** - highlighting runs only as far as you look, in slices that never block typing
+
+### 🖥️ Terminal
+- ⌨️ **Kitty keyboard protocol** where the terminal speaks it, for keys like Ctrl+0 and Ctrl+Shift+G
+- 🎨 **256-color fallback** for terminals without true color, such as macOS Terminal.app
+- 🔣 **Nerd Font icons**, or `VCRUST_ICONS=plain` for none
+
+---
+
+## 🎹 Keybindings
+
+The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+S` | Save |
+| `Ctrl+Q` | Quit (twice with unsaved changes) |
+| `Ctrl+W` | Close the tab (twice with unsaved changes) |
+| `Ctrl+B` | Show / hide the sidebar |
+| `Ctrl+Shift+E` / `Ctrl+0` | Explorer |
+| `Ctrl+Shift+G` | Source Control |
+| `Ctrl+1` / `Esc` | Back to the editor |
+| `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab |
+| `Alt+1`...`Alt+9` | Go to tab 1...8, or the last |
+| `Ctrl+Home` / `Ctrl+End` | Start / end of the file |
+
+---
+
+## 🛠️ Install, Build & Run
+
+```bash
+# 📦 Straight from GitHub
+cargo install --locked --git https://github.com/coltwillcox/vcrust
+```
+
+*`--locked` builds with the exact dependency versions VCRust was tested against. The binary lands in `~/.cargo/bin`.*
+
+```bash
+# 🦀 Clone the future
+git clone https://github.com/coltwillcox/vcrust.git
+cd vcrust
+
+# ⚙️ Compile with cargo
+cargo build --release
+
+# 🚀 Insert the tape
+cargo run --release -- ~/code/project
+```
+
+### ⌨️ Command line
+
+```bash
+vcrust                     # the current directory in the explorer
+vcrust ~/code/project      # that folder in the explorer
+vcrust src/main.rs a.toml  # the current directory, with two files open
+vcrust ~/code/p ~/code/p/README.md   # a folder and a file in it
+vcrust --help              # usage
+vcrust --version           # vcrust 0.2.0
+```
+
+📖 `man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`.
+
+---
+
+## 📀 Releases
+
+Every tagged version beams pre-built binaries down from the neon sky:
+
+| Platform | Architecture | Format |
+|----------|--------------|--------|
+| 🐧 **Linux** | x86_64, ARM64 | `.tar.gz` |
+| 🍎 **macOS** | Intel, Apple Silicon | `.tar.gz` |
+| 🪟 **Windows** | x86_64 | `.zip` |
+
+```bash
+# 📥 Download from GitHub Releases
+# https://github.com/coltwillcox/vcrust/releases
+
+# 🎮 Extract and run
+tar -xzf vcrust-v*.tar.gz
+./vcrust
+```
+
+*No cargo? No problem. Grab a binary and press play.* 🔌
+
+---
+
+## 📦 Dependencies
+
+- 🦀 **Rust** 1.95 or newer (2024 edition)
+- 🖥️ **ratatui** + **crossterm** - TUI framework and terminal magic
+- 🧵 **ropey** - the text, as a rope
+- 🌿 **gix** - git, in pure Rust
+- 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine
+- 🌲 **ignore** - `.gitignore` rules for the explorer
+- 👁️ **notify** - watching the files
+- 📏 **unicode-width** - how wide each character is
+
+A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true color shows the gradients best.
+
+---
+
+## 🌃 Aesthetic
+
+<div align="center">
+<pre>
+╔══════════════════════════════════════╗
+║  ▶ PLAY • ● REC • ◀◀ REWIND • ■ STOP ║
+║    ▓▓▓▓▓ SYNTHWAVE FOREVER ▓▓▓▓▓     ║
+╚══════════════════════════════════════╝
+</pre>
+</div>
+
+The palette of the Synthwave x Fluoromachine theme, with the neon of its CSS:
+- 🖤 **Black background** - `#000000`, glowing to plum `#3D0B43` at the bottom
+- 💜 **Violet borders** - `#743AD5`
+- 💗 **Pink and magenta** - `#FC28A8`, `#F222FF`
+- 🩵 **Cyan logo and keywords** - `#03EDF9`, `#61E2FF`
+- 💛 **Yellow selection and functions** - `#FFD318`, `#FFCC00`
+- 🧡 **Orange comments** - `#FF6A00`
+
+---
+
+## 🎵 Inspired By
+
+- 🖥️ VS Code and VSCodium
+- 📼 VHS tapes and the VCRs that played them
+- 🌆 Synthwave aesthetics
+- 🎮 That retro terminal feel
+
+---
+
+## 📜 License
+
+*Ride free through the neon grid.*
+
+Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the notice.
+
+---
+
+<p align="center">
+  <strong>💜 VCRust 💜</strong><br>
+  <em>Where every keystroke is recorded on tape</em><br>
+  <code>▀▄▀▄▀▄ v0.2.0 ▄▀▄▀▄▀</code>
+</p>

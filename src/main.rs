@@ -31,9 +31,26 @@ use crate::{
     workspace::Workspace,
 };
 
+const USAGE: &str = "\
+VCRust: a synthwave terminal code editor
+
+Usage: vcrust [FOLDER] [FILE...]
+
+  FOLDER          workspace shown in the explorer (default: current directory)
+  FILE            files to open in tabs
+  -h, --help      print this help
+  -V, --version   print the version
+  --              treat every later argument as a path
+
+Environment:
+  VCRUST_ICONS=plain   no Nerd Font icons (for terminals without one)
+";
+
 fn main() -> anyhow::Result<()> {
     // Load files before touching the terminal so errors print normally.
-    let workspace = workspace_from_args()?;
+    let Some(workspace) = workspace_from_args()? else {
+        return Ok(());
+    };
 
     let (mut terminal, session) = TerminalSession::start();
     // The input thread starts here: after the terminal setup, which reads
@@ -59,10 +76,32 @@ fn main() -> anyhow::Result<()> {
 
 /// `vcrust [FOLDER] [FILE...]`: like `codium`, a folder argument becomes the
 /// workspace root (default: the current directory) and files are opened.
-fn workspace_from_args() -> anyhow::Result<Workspace> {
+/// `None` when `--help` or `--version` was answered instead.
+fn workspace_from_args() -> anyhow::Result<Option<Workspace>> {
     let mut root = None;
     let mut files = Vec::new();
+    let mut options = true;
     for arg in env::args_os().skip(1) {
+        if options {
+            match arg.to_str() {
+                Some("-h" | "--help") => {
+                    print!("{USAGE}");
+                    return Ok(None);
+                }
+                Some("-V" | "--version") => {
+                    println!("vcrust {}", env!("CARGO_PKG_VERSION"));
+                    return Ok(None);
+                }
+                Some("--") => {
+                    options = false;
+                    continue;
+                }
+                Some(flag) if flag.starts_with('-') && flag.len() > 1 => {
+                    bail!("unknown option {flag} (see vcrust --help)");
+                }
+                _ => {}
+            }
+        }
         let path = PathBuf::from(arg);
         if path.is_dir() {
             if root.is_some() {
@@ -87,5 +126,5 @@ fn workspace_from_args() -> anyhow::Result<Workspace> {
             .open(&file)
             .with_context(|| format!("failed to open {}", file.display()))?;
     }
-    Ok(workspace)
+    Ok(Some(workspace))
 }

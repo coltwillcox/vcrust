@@ -1,0 +1,115 @@
+.\" Manual page for vcrust. View with: man ./doc/vcrust.1
+.TH VCRUST 1 "2026-12-04" "vcrust 0.2.0" "User Commands"
+.SH NAME
+vcrust \- a synthwave terminal code editor in the image of VS Code
+.SH SYNOPSIS
+.B vcrust
+.RI [ OPTIONS ]
+.RI [ FOLDER ]
+.RI [ FILE ...]
+.SH DESCRIPTION
+.B vcrust
+is a code editor for the terminal laid out as VS Code is: an activity bar,
+a sidebar with the Explorer or Source Control, tabs with breadcrumbs over
+the editor, a minimap, and a status bar.
+.PP
+It highlights 221 languages, colors bracket pairs by depth, and shows git:
+changed files in the explorer and in the Source Control view, and changed
+lines in the gutter.
+Git is read, never written.
+.PP
+Files are edited as UTF\-8, with or without a byte order mark; each is saved
+with the line ending and byte order mark it was read with.
+The
+.B Tab
+key inserts a tab character, shown four columns wide.
+.SH ARGUMENTS
+.TP
+.I FOLDER
+The workspace: the folder the explorer shows and git is read from.
+Only one may be given.
+Without it, the current directory.
+.TP
+.I FILE
+A file to open, each in its own tab.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Print usage and exit.
+.TP
+.BR \-V ", " \-\-version
+Print the version and exit.
+.TP
+.B \-\-
+Treat every later argument as a path, even one starting with
+.BR \- .
+.SH KEYS
+The everyday keys; the file
+.I doc/KEYS.md
+lists them all, with the mouse.
+.TP
+.B Ctrl+S
+Save the file.
+.TP
+.B Ctrl+Q
+Quit; with unsaved changes, press it again to quit anyway.
+.TP
+.B Ctrl+W
+Close the tab; with unsaved changes, press it again to discard them.
+.TP
+.B Ctrl+B
+Show or hide the sidebar.
+.TP
+.BR Ctrl+Shift+E ", " Ctrl+0
+Show the Explorer and move there.
+.TP
+.B Ctrl+Shift+G
+Show Source Control and move there.
+.TP
+.BR Ctrl+1 ", " Esc
+Move to the editor.
+.TP
+.BR Ctrl+PgUp ", " Ctrl+PgDn
+Previous or next tab.
+.TP
+.BR Alt+1 " ... " Alt+9
+Go to tab 1 to 8, or the last.
+.TP
+.BR Ctrl+Home ", " Ctrl+End
+Start or end of the file.
+.PP
+.BR Ctrl+0 ,
+.BR Ctrl+1 ,
+.B Ctrl+Shift+G
+and
+.B Ctrl+Tab
+need a terminal with the kitty keyboard protocol; others do not send them.
+The activity bar and the branch in the status bar can be clicked instead.
+.SH ENVIRONMENT
+.TP
+.B VCRUST_ICONS
+Set to
+.B plain
+for no Nerd Font icons, in terminals without such a font.
+.TP
+.B COLORTERM
+24\-bit color is used everywhere but in Apple's Terminal.app, which gets the
+nearest of 256 colors; set
+.B COLORTERM
+to
+.B truecolor
+or
+.B 24bit
+to use 24\-bit color there too.
+.SH EXIT STATUS
+0 on success; 1 when a file or folder cannot be opened, an option is
+unknown, or the terminal fails.
+.SH BUGS
+VCRust is alpha software.
+There is no undo, selection, clipboard or Save As yet.
+Report bugs at
+.UR https://github.com/coltwillcox/vcrust/issues
+.UE .
+.SH SEE ALSO
+.BR code (1),
+.BR git (1)

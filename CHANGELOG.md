@@ -1,0 +1,48 @@
+# 📼 Changelog
+
+All notable changes to VCRust will be documented in this file.
+
+*The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).*
+
+---
+
+## [0.2.0] - 2026-12-04
+
+### ✨ Added
+- 🧭 **Workbench in the image of VS Code** - title bar, activity bar, resizable sidebar, editor and status bar, laid out as VSCodium lays them out; one workspace folder, `vcrust [FOLDER] [FILE...]` as `codium` takes them
+- 📁 **Explorer** - the workspace as a tree, folders first and files sorted by type with natural numbering, indent guides always, Nerd Font icons per file type, gitignored entries greyed. Folders load when opened, and only open ones are watched: files made, changed or deleted by other programs show up at once, a `.gitignore` change reloads it all. The open file is revealed as tabs change
+- 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close, middle-click too; files with the same name show their folder. `Ctrl+PgUp`/`Ctrl+PgDn`, `Ctrl+Tab`, `Alt+1`...`Alt+9`
+- 🍞 **Breadcrumbs** - the file's path under the tabs; clicking one finds it in the explorer
+- 📊 **Status bar** - the ▶ PLAY / ● REC badge, the branch, `Ln`/`Col`, `Tab Size`, the encoding, the line ending and the language. Clicking `LF` or `CRLF` converts the file
+- 🌿 **Git** - through gix, read-only: a Source Control view with Staged Changes and Changes, a badge with the number of changed files, explorer names in VS Code's git colors with their status letter, the folders above them marked, and change markers in the gutter against the index. Refreshed on save, on file changes, when the terminal gets focus back, and when another tool commits or stages
+- 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars (syntect with bat's extra syntaxes), in the colors the theme's neon CSS gives VS Code: orange comments, cyan keywords, yellow italic functions, pink numbers and types, purple strings. Only as far as the view needs, from the line an edit changed, in slices that never block typing
+- 🎯 **Bracket pair colors** - `()`, `[]` and `{}` in gold, orchid and blue by depth, outside strings and comments; a stray closing bracket in red
+- 🗺️ **Minimap** - half-block cells in the code's colors, 120 columns wide, the slider always shown; scrolls with long files, click to jump, drag the slider. Hidden in narrow windows
+- 🖱️ **Mouse** - clicks, drags and the wheel in every part
+- ⌨️ **Kitty keyboard protocol** - where the terminal supports it, so `Ctrl+0`, `Ctrl+1` and `Ctrl+Shift+G` arrive
+- ↖️ **`Ctrl+Home` / `Ctrl+End`** - start and end of the file
+- 💬 **`--help` and `--version`**
+- 🍎 **256-color fallback** - for terminals without true color, such as macOS Terminal.app
+- 📀 **Release workflow** - pushing a `v*` tag builds Linux (x86_64, ARM64), macOS (Intel, Apple Silicon) and Windows (x86_64) binaries and publishes them as a GitHub release
+- 📖 **Manual page and key reference** - `doc/vcrust.1` and `doc/KEYS.md`; release archives carry the manual page and the README
+
+### 🛠️ Changed
+- ⇥ **Real tabs** - `Tab` inserts a tab character, shown 4 wide, as VSCodium is set up here
+- 📜 **Line endings and BOM kept** - a file saves with the line ending and byte order mark it was read with
+- 🌏 **Display widths** - wide characters take two cells, control characters show as `�`
+- ⚡ **Redraw only on change** - the screen is drawn when something changed, never on a timer
+- 📦 **Rust 1.95** is the minimum version
+
+---
+
+## [0.1.0] - 2026-12-04
+
+### ✨ Added
+- ▶️ **Terminal editor** - open a file, move with the arrows, `Home`/`End` and `PageUp`/`PageDown`, type, save with `Ctrl+S`, quit with `Ctrl+Q`
+- 🎨 **Synthwave x Fluoromachine theme** - black background glowing to plum, violet borders, the cyan to pink VCRUST logo, a gradient underline on the current line, a blinking pink bar cursor
+
+---
+
+<p align="center">
+  <code>▀▄▀▄ BE KIND, REWIND ▄▀▄▀</code>
+</p>

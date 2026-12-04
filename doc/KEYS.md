@@ -1,0 +1,74 @@
+# 🎹 VCRust - Keys
+
+Every key and mouse action, by where it works. Keys marked *kitty* need a
+terminal that speaks the kitty keyboard protocol (kitty, WezTerm, foot,
+Ghostty, Alacritty, recent iTerm2); other terminals never send them, so
+each has another way in.
+
+## 📼 Everywhere
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+S` | Save the file (the status bar says *Recorded*) |
+| `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
+| `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |
+| `Ctrl+B` | Show / hide the sidebar |
+| `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
+| `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the branch) |
+| `Ctrl+1` | Move to the editor (*kitty*; or `Esc` in the sidebar) |
+| `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab |
+| `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab (*kitty*) |
+| `Alt+1`...`Alt+8` | Go to tab 1...8 |
+| `Alt+9` | Go to the last tab |
+
+## ✍️ Editor
+
+| Key | Action |
+|-----|--------|
+| *typing* | Insert at the cursor |
+| `Enter` | New line, with the file's own line ending |
+| `Tab` | Insert a tab |
+| `Backspace` / `Delete` | Delete before / after the cursor |
+| `←` `→` `↑` `↓` | Move; up and down keep the column |
+| `Home` / `End` | Start / end of the line |
+| `Ctrl+Home` / `Ctrl+End` | Start / end of the file |
+| `PageUp` / `PageDown` | A screen up / down |
+
+## 📁 Explorer
+
+| Key | Action |
+|-----|--------|
+| `↑` `↓` | Move |
+| `PageUp` / `PageDown` | A screen up / down |
+| `Home` / `End` | First / last entry |
+| `→` | Open a folder, or go into an open one |
+| `←` | Close a folder, or go to the one above |
+| `Enter` | Open or close a folder, or open a file and move to the editor |
+| `Space` | Open or close a folder, or open a file and stay in the explorer |
+| `Esc` | Back to the editor |
+
+## 🌿 Source Control
+
+| Key | Action |
+|-----|--------|
+| `↑` `↓` | Move between files (section headers are skipped) |
+| `PageUp` / `PageDown` | A screen up / down |
+| `Home` / `End` | First / last file |
+| `Enter` | Open the file and move to the editor |
+| `Space` | Open the file and stay in the list |
+| `Esc` | Back to the editor |
+
+## 🖱️ Mouse
+
+| Where | Action |
+|-------|--------|
+| Activity bar | Show that view; click the shown one to hide the sidebar |
+| Explorer / Source Control | Click a file to open it, a folder to open or close it |
+| Sidebar's right edge | Drag to resize |
+| Tab | Click to switch, `×` or middle-click to close |
+| Breadcrumb | Click to find that folder or file in the explorer |
+| Editor | Click or drag to place the cursor |
+| Minimap | Click to jump there, drag the slider to scroll |
+| Wheel | Scroll the sidebar or the editor, wherever the mouse is |
+| Status bar branch | Show Source Control |
+| Status bar `LF` / `CRLF` | Convert the file to the other line ending |
