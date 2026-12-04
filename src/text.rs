@@ -1,0 +1,113 @@
+//! Display-width math: maps char columns to terminal cell columns.
+//!
+//! Tabs expand to the next multiple of [`TAB_SIZE`], wide chars (CJK, most
+//! emoji) take two cells, combining marks take none. Control chars are shown
+//! as one replacement char.
+
+use unicode_width::UnicodeWidthChar;
+
+pub const TAB_SIZE: usize = 4;
+
+/// Cells taken by `c` when it starts at visual column `vcol`.
+pub fn char_width(c: char, vcol: usize) -> usize {
+    if c == '\t' {
+        TAB_SIZE - vcol % TAB_SIZE
+    } else {
+        c.width().unwrap_or(1)
+    }
+}
+
+/// Visual column where char column `col` starts.
+pub fn vcol_of(chars: impl Iterator<Item = char>, col: usize) -> usize {
+    chars
+        .take(col)
+        .fold(0, |vcol, c| vcol + char_width(c, vcol))
+}
+
+/// Char column whose boundary is nearest to visual column `target`. Past the
+/// end of the line, returns the line length.
+pub fn col_at_vcol(chars: impl Iterator<Item = char>, target: usize) -> usize {
+    let mut vcol = 0;
+    let mut count = 0;
+    for (i, c) in chars.enumerate() {
+        let width = char_width(c, vcol);
+        if target < vcol + width {
+            // `target` is a cell inside this char: round to the nearer edge.
+            let offset = target - vcol;
+            return if 2 * offset + 1 > width { i + 1 } else { i };
+        }
+        vcol += width;
+        count = i + 1;
+    }
+    count
+}
+
+/// The cells of a line between visual columns `start` and `start + width`,
+/// as a string ready to render. Tabs become spaces; wide chars cut by either
+/// edge become spaces.
+pub fn visible_text(chars: impl Iterator<Item = char>, start: usize, width: usize) -> String {
+    let stop = start + width;
+    let mut out = String::with_capacity(width);
+    let mut vcol = 0;
+    for c in chars {
+        let w = char_width(c, vcol);
+        let end = vcol + w;
+        if vcol < start {
+            if end > start {
+                out.extend(std::iter::repeat_n(' ', end.min(stop) - start));
+            }
+        } else if end > stop {
+            out.extend(std::iter::repeat_n(' ', stop.saturating_sub(vcol)));
+            break;
+        } else if c == '\t' {
+            out.extend(std::iter::repeat_n(' ', w));
+        } else if c.width().is_none() {
+            out.push('\u{FFFD}');
+        } else {
+            out.push(c);
+        }
+        vcol = end;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabs_expand_to_tab_stops() {
+        assert_eq!(vcol_of("\tx".chars(), 1), 4);
+        assert_eq!(vcol_of("ab\tx".chars(), 3), 4);
+        assert_eq!(vcol_of("abcd\tx".chars(), 5), 8);
+    }
+
+    #[test]
+    fn wide_and_zero_width_chars() {
+        assert_eq!(vcol_of("日本x".chars(), 2), 4);
+        assert_eq!(vcol_of("e\u{301}x".chars(), 2), 1, "combining mark");
+    }
+
+    #[test]
+    fn col_at_vcol_rounds_to_nearest_boundary() {
+        let line = "a日\tb"; // a: 0, 日: 1-2, tab: 3, b: 4
+        assert_eq!(col_at_vcol(line.chars(), 0), 0);
+        assert_eq!(col_at_vcol(line.chars(), 1), 1);
+        assert_eq!(col_at_vcol(line.chars(), 2), 2, "right half of 日");
+        assert_eq!(col_at_vcol(line.chars(), 4), 3);
+        assert_eq!(col_at_vcol(line.chars(), 99), 4);
+    }
+
+    #[test]
+    fn visible_text_clips_and_expands() {
+        assert_eq!(visible_text("\tab".chars(), 0, 10), "    ab");
+        assert_eq!(visible_text("\tab".chars(), 2, 3), "  a");
+        assert_eq!(visible_text("日本".chars(), 1, 3), " 本", "cut on the left");
+        assert_eq!(
+            visible_text("日本".chars(), 0, 3),
+            "日 ",
+            "cut on the right"
+        );
+        assert_eq!(visible_text("a\u{1}".chars(), 0, 5), "a\u{FFFD}");
+    }
+}

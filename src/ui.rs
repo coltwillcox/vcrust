@@ -1,5 +1,5 @@
-//! Rendering: title bar, bordered editor view with line-number gutter and
-//! scrollbar, status bar. Styled after the Synthwave x Fluoromachine theme.
+//! Rendering of the workbench: title bar, activity bar, sidebar, editor and
+//! status bar. Styled after the Synthwave x Fluoromachine theme.
 
 use ratatui::{
     Frame,
@@ -10,7 +10,12 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 
-use crate::{app::App, theme};
+use crate::{
+    app::{App, Focus},
+    editor::Editor,
+    layout::Areas,
+    text, theme,
+};
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     frame.render_widget(
@@ -18,16 +23,19 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         frame.area(),
     );
 
-    let [title, body, status] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Fill(1),
-        Constraint::Length(1),
-    ])
-    .areas(frame.area());
+    let areas = Areas::compute(frame.area(), &app.layout);
+    if areas.sidebar.is_none() && app.focus == Focus::Sidebar {
+        app.focus = Focus::Editor;
+    }
+    app.view.areas = areas;
 
-    render_title(frame, app, title);
-    render_editor(frame, app, body);
-    render_status(frame, app, status);
+    render_title(frame, app, areas.title);
+    render_activity_bar(frame, areas.activity_bar);
+    if let Some(sidebar) = areas.sidebar {
+        render_sidebar(frame, app, sidebar);
+    }
+    render_editor_part(frame, app, areas.editor);
+    render_status(frame, app, areas.status);
 }
 
 /// Splits `text` into one span per char, colored along a gradient: as the
@@ -48,22 +56,97 @@ fn gradient_spans(text: &str, stops: &[Color], as_bg: bool) -> Vec<Span<'static>
         .collect()
 }
 
+fn purple_border(borders: Borders) -> Block<'static> {
+    Block::new()
+        .borders(borders)
+        .border_style(Style::new().fg(theme::PURPLE))
+}
+
+/// VS Code's default window title: `file - folder - app`.
 fn render_title(frame: &mut Frame, app: &App, area: Rect) {
+    let mut parts = Vec::new();
+    if let Some(ed) = app.workspace.active() {
+        parts.push(ed.buffer.name());
+    }
+    parts.push(app.workspace.root_name());
+    parts.push("VCRust".into());
+
+    let caption = Line::styled(parts.join(" - "), Style::new().fg(theme::PURPLE)).centered();
     let logo = Line::from(gradient_spans(" ▶ VCRUST ", theme::LOGO_GRADIENT, false));
-    let caption = Line::styled(
-        format!("{} - VCRust", app.editor.buffer.name()),
-        Style::new().fg(theme::PURPLE),
-    )
-    .centered();
     frame.render_widget(caption, area);
     frame.render_widget(logo, area);
 }
 
-fn render_editor(frame: &mut Frame, app: &mut App, area: Rect) {
-    let ed = &mut app.editor;
+/// Icons arrive in Phase 1; for now only the border.
+fn render_activity_bar(frame: &mut Frame, area: Rect) {
+    frame.render_widget(purple_border(Borders::RIGHT), area);
+}
 
+/// The explorer tree arrives in Phase 1; for now the view title and root.
+fn render_sidebar(frame: &mut Frame, app: &App, area: Rect) {
+    let block = purple_border(Borders::RIGHT);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let title_style = if app.focus == Focus::Sidebar {
+        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+    } else {
+        Style::new().fg(theme::MAGENTA)
+    };
+    let lines = vec![
+        Line::styled(" EXPLORER", title_style),
+        Line::styled(
+            format!(" ▾ {}", app.workspace.root_name().to_uppercase()),
+            Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+        ),
+    ];
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
+    let focused = app.focus == Focus::Editor;
+    match app.workspace.active_mut() {
+        Some(ed) => {
+            let (body, text) = render_editor(frame, ed, area, focused);
+            app.view.editor_body = body;
+            app.view.editor_text = text;
+        }
+        None => {
+            render_welcome(frame, area);
+            app.view.editor_body = Rect::default();
+            app.view.editor_text = Rect::default();
+        }
+    }
+}
+
+fn render_welcome(frame: &mut Frame, area: Rect) {
+    let key = |k: &'static str, what: &'static str| {
+        Line::from(vec![
+            Span::styled(format!("{k:>12}  "), Style::new().fg(theme::YELLOW)),
+            Span::styled(format!("{what:<16}"), Style::new().fg(theme::PURPLE)),
+        ])
+    };
+    let lines = vec![
+        Line::from(gradient_spans("▶ VCRUST", theme::LOGO_GRADIENT, false)),
+        Line::default(),
+        key("vcrust FILE", "Open a file"),
+        key("Ctrl+B", "Toggle sidebar"),
+        key("Ctrl+Q", "Eject"),
+    ];
+    let height = lines.len() as u16;
+    let [_, middle, _] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(height),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    frame.render_widget(Paragraph::new(lines).centered(), middle);
+}
+
+/// Draws a document and returns its body (line numbers + text) and text areas.
+fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) -> (Rect, Rect) {
     // The block's top border doubles as the tab strip: the active tab is
-    // white, with a purple dot when modified.
+    // white, with a magenta dot when modified. Real tabs arrive in Phase 2.
     let mut tab = vec![Span::styled(
         format!(" {} ", ed.buffer.name()),
         Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
@@ -71,10 +154,7 @@ fn render_editor(frame: &mut Frame, app: &mut App, area: Rect) {
     if ed.buffer.is_dirty() {
         tab.push(Span::styled("● ", Style::new().fg(theme::MAGENTA)));
     }
-    let block = Block::new()
-        .borders(Borders::TOP | Borders::BOTTOM)
-        .border_style(Style::new().fg(theme::PURPLE))
-        .title(Line::from(tab));
+    let block = purple_border(Borders::TOP | Borders::BOTTOM).title(Line::from(tab));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -83,17 +163,16 @@ fn render_editor(frame: &mut Frame, app: &mut App, area: Rect) {
     let buffer_lines = ed.buffer.len_lines();
     // Line numbers plus one space of padding on each side.
     let gutter_width = buffer_lines.to_string().len() as u16 + 2;
-    let [gutter, text, scrollbar] = Layout::horizontal([
-        Constraint::Length(gutter_width),
-        Constraint::Fill(1),
-        Constraint::Length(1),
-    ])
-    .areas(inner);
+    let [body, scrollbar] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+    let [gutter, text] =
+        Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
 
-    ed.scroll_to_cursor(text.width as usize, text.height as usize);
+    ed.prepare_view(text.width as usize, text.height as usize);
     let cursor = ed.cursor();
-    let scroll = ed.scroll();
-    let visible = scroll.line..buffer_lines.min(scroll.line + text.height as usize);
+    let scroll_line = ed.scroll_line();
+    let scroll_vcol = ed.scroll_vcol();
+    let visible = scroll_line..buffer_lines.min(scroll_line + text.height as usize);
 
     let numbers: Vec<Line> = visible
         .clone()
@@ -110,20 +189,14 @@ fn render_editor(frame: &mut Frame, app: &mut App, area: Rect) {
         })
         .collect();
 
-    // Assumes one terminal cell per char; tabs are shown as a single space.
     let lines: Vec<Line> = visible
         .clone()
         .map(|i| {
-            let content: String = ed
-                .buffer
-                .line(i)
-                .chars()
-                .take(ed.buffer.line_len(i))
-                .skip(scroll.col)
-                .take(text.width as usize)
-                .map(|c| if c == '\t' { ' ' } else { c })
-                .collect();
-            Line::raw(content)
+            Line::raw(text::visible_text(
+                ed.buffer.line_chars(i),
+                scroll_vcol,
+                text.width as usize,
+            ))
         })
         .collect();
 
@@ -132,7 +205,7 @@ fn render_editor(frame: &mut Frame, app: &mut App, area: Rect) {
 
     if buffer_lines > text.height as usize {
         let mut state = ScrollbarState::new(buffer_lines.saturating_sub(text.height as usize))
-            .position(scroll.line)
+            .position(scroll_line)
             .viewport_content_length(text.height as usize);
         let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(None)
@@ -144,12 +217,17 @@ fn render_editor(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 
     if visible.contains(&cursor.line) {
-        let row = text.y + (cursor.line - scroll.line) as u16;
+        let row = text.y + (cursor.line - scroll_line) as u16;
         underline_current_line(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
 
-        let col = text.x + (cursor.col - scroll.col) as u16;
-        frame.set_cursor_position((col, row));
+        let vcol = ed.cursor_vcol();
+        let on_screen = (scroll_vcol..scroll_vcol + text.width as usize).contains(&vcol);
+        if focused && on_screen {
+            frame.set_cursor_position((text.x + (vcol - scroll_vcol) as u16, row));
+        }
     }
+
+    (body, text)
 }
 
 /// The theme fades the editor background from black to plum over its
@@ -185,10 +263,9 @@ fn underline_current_line(buf: &mut Buffer, row: Rect) {
 }
 
 fn render_status(frame: &mut Frame, app: &App, area: Rect) {
-    let buffer = &app.editor.buffer;
-    let cursor = app.editor.cursor();
+    let active = app.workspace.active();
 
-    let badge = if buffer.is_dirty() {
+    let badge = if active.is_some_and(|ed| ed.buffer.is_dirty()) {
         " ● REC "
     } else {
         " ▶ PLAY "
@@ -197,10 +274,19 @@ fn render_status(frame: &mut Frame, app: &App, area: Rect) {
     left.push(Span::raw(" "));
     left.push(match &app.message {
         Some(msg) => Span::styled(msg.clone(), Style::new().fg(theme::YELLOW)),
-        None => Span::styled("Ctrl+S save · Ctrl+Q quit", Style::new().fg(theme::PURPLE)),
+        None => Span::styled(
+            "Ctrl+S save · Ctrl+B sidebar · Ctrl+Q quit",
+            Style::new().fg(theme::PURPLE),
+        ),
     });
 
-    let position = format!(" Ln {}, Col {} ", cursor.line + 1, cursor.col + 1);
+    let position = match active {
+        Some(ed) => {
+            let cursor = ed.cursor();
+            format!(" Ln {}, Col {} ", cursor.line + 1, ed.cursor_vcol() + 1)
+        }
+        None => String::new(),
+    };
     let [left_area, right_area] = Layout::horizontal([
         Constraint::Fill(1),
         Constraint::Length(position.chars().count() as u16),

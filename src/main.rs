@@ -3,60 +3,58 @@
 mod app;
 mod buffer;
 mod editor;
+mod events;
+mod layout;
+mod terminal;
+mod text;
 mod theme;
 mod ui;
+mod workspace;
 
-use std::{
-    io::{self, Write},
-    path::PathBuf,
-};
+use std::{env, fs, path::PathBuf};
 
-use anyhow::Context;
-use ratatui::crossterm::{cursor::SetCursorStyle, execute};
+use anyhow::{Context, bail};
 
-use crate::{app::App, buffer::Buffer, editor::Editor};
+use crate::{app::App, terminal::TerminalSession, workspace::Workspace};
 
 fn main() -> anyhow::Result<()> {
-    // Load the file before touching the terminal so errors print normally.
-    let buffer = match std::env::args_os().nth(1) {
-        Some(arg) => {
-            let path = PathBuf::from(arg);
-            Buffer::open(&path).with_context(|| format!("failed to open {}", path.display()))?
-        }
-        None => Buffer::empty(),
-    };
+    // Load files before touching the terminal so errors print normally.
+    let mut app = App::new(workspace_from_args()?);
 
-    let mut app = App::new(Editor::new(buffer));
-
-    // `ratatui::init` enters raw mode + alternate screen and installs a panic
-    // hook that restores the terminal.
-    let mut terminal = ratatui::init();
-    let cursor = NeonCursor::enable();
-    let result = app.run(&mut terminal);
-    drop(cursor);
-    ratatui::restore();
+    let (mut terminal, session) = TerminalSession::start();
+    let (_tx, rx) = events::channel();
+    let result = app.run(&mut terminal, &rx);
+    drop(session);
     result
 }
 
-/// Switches the terminal cursor to the theme's blinking pink bar, and back to
-/// the user's own cursor when dropped (also on panic unwind). Terminals that
-/// don't support the cursor color escape (OSC 12) ignore it.
-struct NeonCursor;
-
-impl NeonCursor {
-    fn enable() -> Self {
-        let mut out = io::stdout();
-        // Cosmetic only: ignore write errors.
-        let _ = execute!(out, SetCursorStyle::BlinkingBar);
-        let _ = write!(out, "\x1b]12;{}\x07", theme::CURSOR_HEX).and_then(|()| out.flush());
-        Self
+/// `vcrust [FOLDER] [FILE...]`: like `codium`, a folder argument becomes the
+/// workspace root (default: the current directory) and files are opened.
+fn workspace_from_args() -> anyhow::Result<Workspace> {
+    let mut root = None;
+    let mut files = Vec::new();
+    for arg in env::args_os().skip(1) {
+        let path = PathBuf::from(arg);
+        if path.is_dir() {
+            if root.is_some() {
+                bail!("only one folder can be opened");
+            }
+            root = Some(path);
+        } else {
+            files.push(path);
+        }
     }
-}
 
-impl Drop for NeonCursor {
-    fn drop(&mut self) {
-        let mut out = io::stdout();
-        let _ = execute!(out, SetCursorStyle::DefaultUserShape);
-        let _ = write!(out, "\x1b]112\x07").and_then(|()| out.flush());
+    let root = match root {
+        Some(dir) => fs::canonicalize(&dir)
+            .with_context(|| format!("failed to open folder {}", dir.display()))?,
+        None => env::current_dir().context("failed to read the current directory")?,
+    };
+    let mut workspace = Workspace::new(root);
+    for file in files {
+        workspace
+            .open(&file)
+            .with_context(|| format!("failed to open {}", file.display()))?;
     }
+    Ok(workspace)
 }

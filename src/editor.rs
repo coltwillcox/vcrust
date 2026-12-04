@@ -1,8 +1,6 @@
 //! Editor state: a buffer plus cursor and viewport scrolling.
 
-use crate::buffer::Buffer;
-
-const TAB: &str = "    ";
+use crate::{buffer::Buffer, text};
 
 /// A position in the buffer. `col` counts chars, not terminal cells.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11,14 +9,24 @@ pub struct Position {
     pub col: usize,
 }
 
+/// Mouse wheel step, in lines (VS Code's default).
+const WHEEL_LINES: usize = 3;
+
 pub struct Editor {
     pub buffer: Buffer,
     cursor: Position,
-    /// Column the cursor tries to return to when moving vertically.
-    desired_col: usize,
-    /// Top-left position visible in the viewport.
-    scroll: Position,
+    /// Visual column the cursor tries to return to when moving vertically.
+    desired_vcol: usize,
+    /// First visible line.
+    scroll_line: usize,
+    /// First visible visual column.
+    scroll_vcol: usize,
+    viewport_width: usize,
     viewport_height: usize,
+    /// Set by cursor moves and edits: the next render scrolls the cursor into
+    /// view. Mouse wheel scrolling leaves it unset so the view can move away
+    /// from the cursor.
+    follow_cursor: bool,
 }
 
 impl Editor {
@@ -26,9 +34,12 @@ impl Editor {
         Self {
             buffer,
             cursor: Position::default(),
-            desired_col: 0,
-            scroll: Position::default(),
+            desired_vcol: 0,
+            scroll_line: 0,
+            scroll_vcol: 0,
+            viewport_width: 1,
             viewport_height: 1,
+            follow_cursor: true,
         }
     }
 
@@ -36,13 +47,27 @@ impl Editor {
         self.cursor
     }
 
-    pub fn scroll(&self) -> Position {
-        self.scroll
+    pub fn scroll_line(&self) -> usize {
+        self.scroll_line
+    }
+
+    pub fn scroll_vcol(&self) -> usize {
+        self.scroll_vcol
+    }
+
+    /// Visual column of the cursor.
+    pub fn cursor_vcol(&self) -> usize {
+        text::vcol_of(self.buffer.line_chars(self.cursor.line), self.cursor.col)
+    }
+
+    fn last_line(&self) -> usize {
+        self.buffer.len_lines() - 1
     }
 
     fn set_col(&mut self, col: usize) {
         self.cursor.col = col;
-        self.desired_col = col;
+        self.desired_vcol = self.cursor_vcol();
+        self.follow_cursor = true;
     }
 
     fn current_line_len(&self) -> usize {
@@ -63,7 +88,7 @@ impl Editor {
     pub fn move_right(&mut self) {
         if self.cursor.col < self.current_line_len() {
             self.set_col(self.cursor.col + 1);
-        } else if self.cursor.line + 1 < self.buffer.len_lines() {
+        } else if self.cursor.line < self.last_line() {
             self.cursor.line += 1;
             self.set_col(0);
         }
@@ -86,9 +111,11 @@ impl Editor {
     }
 
     fn move_vertical(&mut self, delta: isize) {
-        let last = self.buffer.len_lines() as isize - 1;
-        self.cursor.line = (self.cursor.line as isize + delta).clamp(0, last) as usize;
-        self.cursor.col = self.desired_col.min(self.current_line_len());
+        let line = self.cursor.line.saturating_add_signed(delta);
+        self.cursor.line = line.min(self.last_line());
+        self.cursor.col =
+            text::col_at_vcol(self.buffer.line_chars(self.cursor.line), self.desired_vcol);
+        self.follow_cursor = true;
     }
 
     pub fn move_home(&mut self) {
@@ -99,22 +126,28 @@ impl Editor {
         self.set_col(self.current_line_len());
     }
 
+    /// Places the cursor at a cell of the viewport, e.g. from a mouse click.
+    pub fn click(&mut self, row: usize, cell: usize) {
+        self.cursor.line = (self.scroll_line + row).min(self.last_line());
+        let col = text::col_at_vcol(
+            self.buffer.line_chars(self.cursor.line),
+            self.scroll_vcol + cell,
+        );
+        self.set_col(col);
+    }
+
     // ── Editing ─────────────────────────────────────────────────────────
 
     fn cursor_idx(&self) -> usize {
         self.buffer.char_idx(self.cursor.line, self.cursor.col)
     }
 
+    /// Inserts a char; `'\t'` inserts a real tab (VS Code's `insertSpaces: false`).
     pub fn insert_char(&mut self, c: char) {
         let mut tmp = [0; 4];
         self.buffer
             .insert(self.cursor_idx(), c.encode_utf8(&mut tmp));
         self.set_col(self.cursor.col + 1);
-    }
-
-    pub fn insert_tab(&mut self) {
-        self.buffer.insert(self.cursor_idx(), TAB);
-        self.set_col(self.cursor.col + TAB.chars().count());
     }
 
     pub fn insert_newline(&mut self) {
@@ -144,30 +177,45 @@ impl Editor {
         let idx = self.cursor_idx();
         if self.cursor.col < self.current_line_len() {
             self.buffer.remove(idx..idx + 1);
-        } else if self.cursor.line + 1 < self.buffer.len_lines() {
+        } else if self.cursor.line < self.last_line() {
             let next_start = self.buffer.char_idx(self.cursor.line + 1, 0);
             self.buffer.remove(idx..next_start);
         }
+        self.follow_cursor = true;
     }
 
     // ── Viewport ────────────────────────────────────────────────────────
 
-    /// Adjusts scrolling so the cursor is inside a `width` x `height` viewport.
-    pub fn scroll_to_cursor(&mut self, width: usize, height: usize) {
-        let width = width.max(1);
-        let height = height.max(1);
-        self.viewport_height = height;
+    /// Scrolls the view by `delta` wheel steps without moving the cursor.
+    pub fn scroll_wheel(&mut self, delta: isize) {
+        let line = self
+            .scroll_line
+            .saturating_add_signed(delta * WHEEL_LINES as isize);
+        self.scroll_line = line.min(self.last_line());
+    }
 
-        if self.cursor.line < self.scroll.line {
-            self.scroll.line = self.cursor.line;
-        } else if self.cursor.line >= self.scroll.line + height {
-            self.scroll.line = self.cursor.line + 1 - height;
+    /// Called by the renderer with the text area size. Scrolls the cursor
+    /// into view if it moved since the last render.
+    pub fn prepare_view(&mut self, width: usize, height: usize) {
+        self.viewport_width = width.max(1);
+        self.viewport_height = height.max(1);
+        self.scroll_line = self.scroll_line.min(self.last_line());
+        if !std::mem::take(&mut self.follow_cursor) {
+            return;
         }
 
-        if self.cursor.col < self.scroll.col {
-            self.scroll.col = self.cursor.col;
-        } else if self.cursor.col >= self.scroll.col + width {
-            self.scroll.col = self.cursor.col + 1 - width;
+        let (w, h) = (self.viewport_width, self.viewport_height);
+        if self.cursor.line < self.scroll_line {
+            self.scroll_line = self.cursor.line;
+        } else if self.cursor.line >= self.scroll_line + h {
+            self.scroll_line = self.cursor.line + 1 - h;
+        }
+
+        let vcol = self.cursor_vcol();
+        if vcol < self.scroll_vcol {
+            self.scroll_vcol = vcol;
+        } else if vcol >= self.scroll_vcol + w {
+            self.scroll_vcol = vcol + 1 - w;
         }
     }
 }
@@ -194,6 +242,14 @@ mod tests {
         ed.insert_char('é');
         assert_eq!(ed.buffer.text(), "hi\né");
         assert_eq!(ed.cursor(), pos(1, 1));
+    }
+
+    #[test]
+    fn tab_inserts_a_tab_char() {
+        let mut ed = editor("x");
+        ed.insert_char('\t');
+        assert_eq!(ed.buffer.text(), "\tx");
+        assert_eq!(ed.cursor_vcol(), 4);
     }
 
     #[test]
@@ -236,6 +292,24 @@ mod tests {
     }
 
     #[test]
+    fn vertical_movement_keeps_visual_column_across_tabs_and_wide_chars() {
+        let mut ed = editor("abcdefgh\n\tx\n日本語");
+        ed.move_end(); // vcol 8
+        ed.move_up();
+        ed.move_down();
+        assert_eq!(ed.cursor(), pos(1, 2), "tab (4) + x (1): end of line");
+        ed.move_up();
+        ed.move_home();
+        for _ in 0..4 {
+            ed.move_right(); // vcol 4
+        }
+        ed.move_down();
+        assert_eq!(ed.cursor(), pos(1, 1), "just after the tab");
+        ed.move_down();
+        assert_eq!(ed.cursor(), pos(2, 2), "vcol 4 = after two wide chars");
+    }
+
+    #[test]
     fn horizontal_movement_wraps_lines() {
         let mut ed = editor("ab\ncd");
         ed.move_end();
@@ -252,17 +326,45 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let mut ed = editor(&text);
-        ed.scroll_to_cursor(10, 10);
+        ed.prepare_view(10, 10);
         ed.page_down();
         ed.page_down();
-        ed.scroll_to_cursor(10, 10);
+        ed.prepare_view(10, 10);
         assert_eq!(ed.cursor().line, 20);
-        assert_eq!(ed.scroll().line, 11);
+        assert_eq!(ed.scroll_line(), 11);
         ed.page_up();
         ed.page_up();
         ed.page_up();
-        ed.scroll_to_cursor(10, 10);
+        ed.prepare_view(10, 10);
         assert_eq!(ed.cursor().line, 0);
-        assert_eq!(ed.scroll().line, 0);
+        assert_eq!(ed.scroll_line(), 0);
+    }
+
+    #[test]
+    fn wheel_scrolls_without_moving_cursor() {
+        let text = (0..100)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut ed = editor(&text);
+        ed.prepare_view(10, 10);
+        ed.scroll_wheel(2);
+        ed.prepare_view(10, 10);
+        assert_eq!(ed.scroll_line(), 6);
+        assert_eq!(ed.cursor(), pos(0, 0));
+        ed.scroll_wheel(-5);
+        assert_eq!(ed.scroll_line(), 0);
+    }
+
+    #[test]
+    fn click_maps_cells_to_chars() {
+        let mut ed = editor("a\tb\n日本");
+        ed.prepare_view(20, 5);
+        ed.click(0, 4);
+        assert_eq!(ed.cursor(), pos(0, 2), "cell 4 is b, after the tab");
+        ed.click(1, 3);
+        assert_eq!(ed.cursor(), pos(1, 2), "right half of 本");
+        ed.click(9, 0);
+        assert_eq!(ed.cursor(), pos(1, 0), "below the last line");
     }
 }

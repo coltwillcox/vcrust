@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ropey::{Rope, RopeSlice};
+use ropey::Rope;
 
 pub struct Buffer {
     text: Rope,
@@ -16,14 +16,6 @@ pub struct Buffer {
 }
 
 impl Buffer {
-    pub fn empty() -> Self {
-        Self {
-            text: Rope::new(),
-            path: None,
-            dirty: false,
-        }
-    }
-
     /// Opens `path`. A file that does not exist yet becomes an empty buffer
     /// that will be created on first save.
     pub fn open(path: &Path) -> io::Result<Self> {
@@ -83,9 +75,9 @@ impl Buffer {
         self.text.len_lines()
     }
 
-    /// The line's text including its line break, if any.
-    pub fn line(&self, line: usize) -> RopeSlice<'_> {
-        self.text.line(line)
+    /// The line's chars, excluding its line break.
+    pub fn line_chars(&self, line: usize) -> impl Iterator<Item = char> + '_ {
+        self.text.line(line).chars().take(self.line_len(line))
     }
 
     /// Length of a line in chars, excluding its line break.

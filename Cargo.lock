@@ -1549,6 +1549,7 @@ dependencies = [
  "anyhow",
  "ratatui",
  "ropey",
+ "unicode-width",
 ]
 
 [[package]]
