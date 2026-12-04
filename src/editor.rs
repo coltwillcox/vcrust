@@ -194,15 +194,7 @@ impl Editor {
         if chars.is_empty() {
             return;
         }
-        let class = |c: char| {
-            if c.is_alphanumeric() || c == '_' {
-                0
-            } else if c.is_whitespace() {
-                1
-            } else {
-                2
-            }
-        };
+        let class = char_class;
         let at = self.cursor.col.min(chars.len() - 1);
         let kind = class(chars[at]);
         let start = (0..at)
@@ -445,6 +437,126 @@ impl Editor {
             from + self.buffer.line_len(line)
         };
         (from, to)
+    }
+
+    // ── Words ───────────────────────────────────────────────────────────
+
+    /// Where Ctrl+Left goes: past spaces, then to the start of the word (or
+    /// run of punctuation) before the cursor; from a line's start, to the
+    /// end of the line before.
+    fn word_left_position(&self) -> Position {
+        let Position { line, col } = self.cursor;
+        if col == 0 {
+            return match line.checked_sub(1) {
+                Some(prev) => Position {
+                    line: prev,
+                    col: self.buffer.line_len(prev),
+                },
+                None => self.cursor,
+            };
+        }
+        let chars: Vec<char> = self.buffer.line_chars(line).take(col).collect();
+        let mut i = col;
+        while i > 0 && chars[i - 1].is_whitespace() {
+            i -= 1;
+        }
+        if let Some(&c) = i.checked_sub(1).map(|j| &chars[j]) {
+            let class = char_class(c);
+            while i > 0 && char_class(chars[i - 1]) == class {
+                i -= 1;
+            }
+        }
+        Position { line, col: i }
+    }
+
+    /// Where Ctrl+Right goes: past spaces, then to the end of the word (or
+    /// run of punctuation) after the cursor; from a line's end, to the start
+    /// of the next line.
+    fn word_right_position(&self) -> Position {
+        let Position { line, col } = self.cursor;
+        let chars: Vec<char> = self.buffer.line_chars(line).collect();
+        if col >= chars.len() {
+            return if line < self.last_line() {
+                Position {
+                    line: line + 1,
+                    col: 0,
+                }
+            } else {
+                self.cursor
+            };
+        }
+        let mut i = col;
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        if let Some(&c) = chars.get(i) {
+            let class = char_class(c);
+            while i < chars.len() && char_class(chars[i]) == class {
+                i += 1;
+            }
+        }
+        Position { line, col: i }
+    }
+
+    pub fn move_word_left(&mut self) {
+        let target = self.word_left_position();
+        self.cursor.line = target.line;
+        self.set_col(target.col);
+    }
+
+    pub fn move_word_right(&mut self) {
+        let target = self.word_right_position();
+        self.cursor.line = target.line;
+        self.set_col(target.col);
+    }
+
+    /// Ctrl+Backspace: deletes back to where Ctrl+Left goes (or the
+    /// selection).
+    pub fn delete_word_left(&mut self) {
+        if self.replace_selection(EditKind::Backspace, "") {
+            return;
+        }
+        self.anchor = None;
+        let target = self.word_left_position();
+        if target == self.cursor {
+            return;
+        }
+        let before = self.cursor;
+        let range = self.idx(target)..self.cursor_idx();
+        let removed = self.buffer.slice(range.clone());
+        self.buffer.remove(range.clone());
+        self.cursor.line = target.line;
+        self.set_col(target.col);
+        self.record(
+            EditKind::Backspace,
+            range.start,
+            removed,
+            String::new(),
+            before,
+        );
+    }
+
+    /// Ctrl+Delete: deletes up to where Ctrl+Right goes (or the selection).
+    pub fn delete_word_right(&mut self) {
+        if self.replace_selection(EditKind::Delete, "") {
+            return;
+        }
+        self.anchor = None;
+        let target = self.word_right_position();
+        if target == self.cursor {
+            return;
+        }
+        let range = self.cursor_idx()..self.idx(target);
+        let removed = self.buffer.slice(range.clone());
+        self.buffer.remove(range.clone());
+        self.follow_cursor = true;
+        self.record(
+            EditKind::Delete,
+            range.start,
+            removed,
+            String::new(),
+            self.cursor,
+        );
     }
 
     // ── Movement ────────────────────────────────────────────────────────
@@ -727,6 +839,18 @@ impl Editor {
         } else if vcol >= self.scroll_vcol + w {
             self.scroll_vcol = vcol + 1 - w;
         }
+    }
+}
+
+/// Word chars (letters, digits, `_`), spaces and punctuation: a word move
+/// or a double-click covers a run of one of them.
+fn char_class(c: char) -> u8 {
+    if c.is_alphanumeric() || c == '_' {
+        0
+    } else if c.is_whitespace() {
+        1
+    } else {
+        2
     }
 }
 
@@ -1157,5 +1281,62 @@ mod tests {
         });
         assert_eq!(ed.buffer.text(), "x\r\ny\r\na\r\nb");
         assert_eq!(ed.cursor(), pos(2, 0));
+    }
+
+    #[test]
+    fn word_moves_stop_at_word_and_punctuation_runs() {
+        let mut ed = editor("let x = a.b;\nnext");
+        let mut stops = Vec::new();
+        for _ in 0..8 {
+            ed.move_word_right();
+            stops.push(ed.cursor());
+        }
+        assert_eq!(
+            stops,
+            [
+                pos(0, 3),
+                pos(0, 5),
+                pos(0, 7),
+                pos(0, 9),
+                pos(0, 10),
+                pos(0, 11),
+                pos(0, 12),
+                pos(1, 0)
+            ]
+        );
+        let mut stops = Vec::new();
+        for _ in 0..4 {
+            ed.move_word_left();
+            stops.push(ed.cursor());
+        }
+        assert_eq!(stops, [pos(0, 12), pos(0, 11), pos(0, 10), pos(0, 9)]);
+    }
+
+    #[test]
+    fn word_deletes_and_shift_selects() {
+        let mut ed = editor("foo bar baz");
+        ed.motion(false, Editor::move_end);
+        ed.delete_word_left();
+        assert_eq!(ed.buffer.text(), "foo bar ");
+        ed.delete_word_left();
+        assert_eq!(ed.buffer.text(), "foo ", "spaces and the word before them");
+        ed.undo();
+        assert_eq!(
+            ed.buffer.text(),
+            "foo bar baz",
+            "one step, as a run of Backspace"
+        );
+
+        ed.motion(false, Editor::move_home);
+        ed.delete_word_right();
+        assert_eq!(ed.buffer.text(), " bar baz");
+        ed.motion(true, Editor::move_word_right);
+        assert_eq!(ed.selection(), Some((pos(0, 0), pos(0, 4))));
+
+        // At a line's edge, the line break goes.
+        let mut ed = editor("ab\ncd");
+        ed.motion(false, Editor::move_down);
+        ed.delete_word_left();
+        assert_eq!(ed.buffer.text(), "abcd");
     }
 }

@@ -349,6 +349,13 @@ impl App {
                         ed.redo();
                     }
                     KeyCode::Char('a') if ctrl => ed.select_all(),
+                    // Legacy terminals send Ctrl+Backspace as Ctrl+H; macOS
+                    // habit is Option+Backspace.
+                    KeyCode::Backspace if ctrl || alt => ed.delete_word_left(),
+                    KeyCode::Char('h') if ctrl => ed.delete_word_left(),
+                    KeyCode::Delete if ctrl => ed.delete_word_right(),
+                    KeyCode::Left if ctrl => ed.motion(shift, Editor::move_word_left),
+                    KeyCode::Right if ctrl => ed.motion(shift, Editor::move_word_right),
                     KeyCode::Char('c') if ctrl => self.clipboard.copy(ed.copy()),
                     KeyCode::Char('x') if ctrl => self.clipboard.copy(ed.cut()),
                     KeyCode::Char('v') if ctrl => {

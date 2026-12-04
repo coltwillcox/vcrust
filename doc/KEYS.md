@@ -31,13 +31,15 @@ each has another way in.
 | `Shift+Tab` | Outdent the selected lines, or the cursor's line (a tab, or up to 4 spaces) |
 | `Backspace` / `Delete` | Delete before / after the cursor, or the selection |
 | `←` `→` `↑` `↓` | Move; up and down keep the column; left and right collapse a selection to its start or end |
-| `Shift` + any move | Select as the cursor moves: arrows, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End` |
+| `Shift` + any move | Select as the cursor moves: arrows, `Ctrl+←`/`Ctrl+→`, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End` |
 | `Ctrl+A` | Select all |
 | `Ctrl+C` | Copy the selection; without one, the whole line |
 | `Ctrl+X` | Cut the selection; without one, the whole line |
 | `Ctrl+V` | Paste; a whole line copied without a selection goes in above the cursor's line. Line breaks become the file's own |
 | *terminal paste* | Pasted whole (bracketed paste), as one undo step |
 | `Esc` | Drop the selection |
+| `Ctrl+←` / `Ctrl+→` | Start of the word before / end of the word after; across line breaks at a line's edge |
+| `Ctrl+Backspace` / `Ctrl+Delete` | Delete to where `Ctrl+←` / `Ctrl+→` go, or the selection. In legacy terminals `Ctrl+Backspace` arrives as `Ctrl+H`, which does the same; `Alt+Backspace` too |
 | `Home` / `End` | Start / end of the line |
 | `Ctrl+Home` / `Ctrl+End` | Start / end of the file |
 | `Ctrl+Z` | Undo: a run of typing, of `Backspace` or of `Delete` is one step; moving the cursor, `Enter` or a pause of a second starts the next |
