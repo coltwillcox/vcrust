@@ -45,29 +45,51 @@ pub fn col_at_vcol(chars: impl Iterator<Item = char>, target: usize) -> usize {
 /// The cells of a line between visual columns `start` and `start + width`,
 /// as a string ready to render. Tabs become spaces; wide chars cut by either
 /// edge become spaces.
+#[cfg(test)]
 pub fn visible_text(chars: impl Iterator<Item = char>, start: usize, width: usize) -> String {
+    visible_runs(chars.map(|c| (c, ())), start, width)
+        .into_iter()
+        .map(|(text, ())| text)
+        .collect()
+}
+
+/// Like [`visible_text`], for chars that carry a tag (their style): returns
+/// the visible text as runs of chars with equal tags.
+pub fn visible_runs<T: Copy + PartialEq>(
+    chars: impl Iterator<Item = (char, T)>,
+    start: usize,
+    width: usize,
+) -> Vec<(String, T)> {
     let stop = start + width;
-    let mut out = String::with_capacity(width);
+    let mut out: Vec<(String, T)> = Vec::new();
+    let mut push = |tag: T, cells: &mut dyn Iterator<Item = char>| match out.last_mut() {
+        Some((text, last)) if *last == tag => text.extend(cells),
+        _ => out.push((cells.collect(), tag)),
+    };
     let mut vcol = 0;
-    for c in chars {
+    for (c, tag) in chars {
         let w = char_width(c, vcol);
         let end = vcol + w;
         if vcol < start {
             if end > start {
-                out.extend(std::iter::repeat_n(' ', end.min(stop) - start));
+                push(tag, &mut std::iter::repeat_n(' ', end.min(stop) - start));
             }
         } else if end > stop {
-            out.extend(std::iter::repeat_n(' ', stop.saturating_sub(vcol)));
+            push(
+                tag,
+                &mut std::iter::repeat_n(' ', stop.saturating_sub(vcol)),
+            );
             break;
         } else if c == '\t' {
-            out.extend(std::iter::repeat_n(' ', w));
+            push(tag, &mut std::iter::repeat_n(' ', w));
         } else if c.width().is_none() {
-            out.push('\u{FFFD}');
+            push(tag, &mut std::iter::once('\u{FFFD}'));
         } else {
-            out.push(c);
+            push(tag, &mut std::iter::once(c));
         }
         vcol = end;
     }
+    out.retain(|(text, _)| !text.is_empty());
     out
 }
 
@@ -109,5 +131,18 @@ mod tests {
             "cut on the right"
         );
         assert_eq!(visible_text("a\u{1}".chars(), 0, 5), "a\u{FFFD}");
+    }
+
+    #[test]
+    fn visible_runs_group_equal_tags() {
+        let chars = "ab\tc".chars().zip([1, 1, 2, 3]);
+        assert_eq!(
+            visible_runs(chars, 1, 10),
+            [
+                ("b".to_owned(), 1),
+                ("  ".to_owned(), 2),
+                ("c".to_owned(), 3)
+            ]
+        );
     }
 }

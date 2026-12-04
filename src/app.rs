@@ -1,6 +1,9 @@
 //! Application loop, key bindings and mouse handling.
 
-use std::{path::PathBuf, sync::mpsc::Receiver};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{Receiver, TryRecvError},
+};
 
 use ratatui::{
     DefaultTerminal,
@@ -45,6 +48,10 @@ pub struct View {
     pub breadcrumbs: Vec<(Rect, PathBuf)>,
     /// The status bar items that react to clicks.
     pub status_items: Vec<(Rect, StatusItem)>,
+    /// Set when the visible lines are not all highlighted yet: the loop
+    /// keeps drawing (each draw highlights for a few milliseconds) while no
+    /// events arrive.
+    pub highlight_pending: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,8 +129,21 @@ impl App {
                 terminal.draw(|frame| ui::render(frame, self))?;
             }
             // Block for one event, then drain the queue so a burst (fast
-            // typing, mouse drags) costs a single redraw.
-            redraw = self.handle(events.recv()?)?;
+            // typing, mouse drags) costs a single redraw. While highlighting
+            // is unfinished, draw again instead of waiting.
+            let event = if self.view.highlight_pending {
+                match events.try_recv() {
+                    Ok(event) => event,
+                    Err(TryRecvError::Empty) => {
+                        redraw = true;
+                        continue;
+                    }
+                    Err(TryRecvError::Disconnected) => anyhow::bail!("event channel closed"),
+                }
+            } else {
+                events.recv()?
+            };
+            redraw = self.handle(event)?;
             while let Ok(event) = events.try_recv() {
                 redraw |= self.handle(event)?;
             }
@@ -291,6 +311,8 @@ impl App {
                     KeyCode::Right => ed.move_right(),
                     KeyCode::Up => ed.move_up(),
                     KeyCode::Down => ed.move_down(),
+                    KeyCode::Home if ctrl => ed.move_doc_start(),
+                    KeyCode::End if ctrl => ed.move_doc_end(),
                     KeyCode::Home => ed.move_home(),
                     KeyCode::End => ed.move_end(),
                     KeyCode::PageUp => ed.page_up(),

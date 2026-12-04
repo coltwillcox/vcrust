@@ -79,6 +79,9 @@ pub struct Buffer {
     /// Counts edits, so derived data (like git line markers) knows when to
     /// recompute.
     revision: u64,
+    /// The first line changed since [`Buffer::take_changed_from`] was last
+    /// called (syntax highlighting restarts there).
+    changed_from: Option<usize>,
 }
 
 impl Buffer {
@@ -119,6 +122,7 @@ impl Buffer {
             path: None,
             dirty: false,
             revision: 0,
+            changed_from: None,
         }
     }
 
@@ -228,7 +232,18 @@ impl Buffer {
         self.text.line_to_char(line) + col
     }
 
+    /// Returns and clears the first line changed by edits since the last call.
+    pub fn take_changed_from(&mut self) -> Option<usize> {
+        self.changed_from.take()
+    }
+
+    fn mark_changed(&mut self, char_idx: usize) {
+        let line = self.text.char_to_line(char_idx);
+        self.changed_from = Some(self.changed_from.map_or(line, |l| l.min(line)));
+    }
+
     pub fn insert(&mut self, char_idx: usize, text: &str) {
+        self.mark_changed(char_idx);
         self.text.insert(char_idx, text);
         self.dirty = true;
         self.revision += 1;
@@ -238,6 +253,7 @@ impl Buffer {
         if range.is_empty() {
             return;
         }
+        self.mark_changed(range.start);
         self.text.remove(range);
         self.dirty = true;
         self.revision += 1;

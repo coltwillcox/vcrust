@@ -3,13 +3,8 @@
 //! and `synthwave.css`). Every color the UI uses lives here, except the
 //! per-file-type icon colors in `icons.rs`.
 //!
-//! Token colors for future syntax highlighting (JSON theme, with the CSS
-//! overrides noted):
-//! - keyword / storage: `#f92672` bold · storage.type: `#66d9ef` italic
-//! - string: `#e6db74` · comment: `#fd971f` · number / constant: `#743ad5`
-//! - function / class: `#a6e22e` · parameter: `#fd971f` italic
-//! - CSS neon overrides: `#ff6a00`, `#61e2ff`, `#ffcc00` italic, `#fc199a`
-//! - selection: `#ff008d` at 33% alpha
+//! Syntax token colors follow the theme's `tokenColors` as repainted by the
+//! neon overrides in `synthwave-lowspec.css` (see `syntax.rs`).
 
 use std::{env, sync::OnceLock};
 
@@ -49,6 +44,20 @@ pub const GIT_CONFLICT: Color = rgb(0xe4676b);
 pub const GUTTER_ADDED: Color = rgb(0x2ea043);
 pub const GUTTER_MODIFIED: Color = rgb(0x0078d4);
 pub const GUTTER_DELETED: Color = rgb(0xf85149);
+/// Token colors from `synthwave-lowspec.css`, which recolors the theme's
+/// token classes: comments orange, keywords cyan, functions yellow (italic),
+/// numbers and types pink; strings take the theme's purple.
+pub const TOKEN_ORANGE: Color = rgb(0xff6a00);
+pub const TOKEN_CYAN: Color = rgb(0x61e2ff);
+pub const TOKEN_YELLOW: Color = rgb(0xffcc00);
+pub const TOKEN_PINK: Color = rgb(0xfc199a);
+pub const TOKEN_GREY: Color = rgb(0x8f8f8f);
+/// Backgrounds of `invalid` and `markup.deleted` tokens (theme `#F92672`).
+pub const TOKEN_INVALID_BG: Color = rgb(0xf92672);
+/// VS Code's default bracket pair colors (the theme sets none), cycling by
+/// nesting depth, and the color of a closing bracket without an opening one.
+pub const BRACKETS: [Color; 3] = [rgb(0xffd700), rgb(0xda70d6), rgb(0x179fff)];
+pub const BRACKET_UNEXPECTED: Color = rgb(0xff1212);
 /// Scrollbar slider: `rgb(153, 99, 255)` at 50% opacity over black.
 pub const SCROLL_THUMB: Color = rgb(0x4c3280);
 

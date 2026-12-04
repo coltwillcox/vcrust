@@ -1,8 +1,11 @@
 //! Editor state: a buffer plus cursor and viewport scrolling.
 
+use std::time::Instant;
+
 use crate::{
     buffer::Buffer,
     git::{self, LineMarker},
+    syntax::Highlighter,
     text,
 };
 
@@ -36,10 +39,13 @@ pub struct Editor {
     /// Gutter markers against `git_base`, and the buffer revision they are for.
     markers: Vec<Option<LineMarker>>,
     markers_revision: Option<u64>,
+    highlighter: Highlighter,
 }
 
 impl Editor {
     pub fn new(buffer: Buffer) -> Self {
+        let first_line: String = buffer.line_chars(0).collect();
+        let highlighter = Highlighter::new(buffer.path(), &first_line);
         Self {
             buffer,
             cursor: Position::default(),
@@ -52,7 +58,22 @@ impl Editor {
             git_base: None,
             markers: Vec::new(),
             markers_revision: None,
+            highlighter,
         }
+    }
+
+    pub fn highlighter(&self) -> &Highlighter {
+        &self.highlighter
+    }
+
+    /// Highlights lines up to `end` (exclusive), restarting from the first
+    /// edited line. Stops at `deadline`; returns whether `end` was reached.
+    pub fn highlight(&mut self, end: usize, deadline: Instant) -> bool {
+        if let Some(line) = self.buffer.take_changed_from() {
+            self.highlighter.invalidate_from(line);
+        }
+        self.highlighter
+            .highlight_until(&self.buffer, end, deadline)
     }
 
     /// Sets what the gutter markers compare against (`None`: no markers).
@@ -157,6 +178,18 @@ impl Editor {
     }
 
     pub fn move_end(&mut self) {
+        self.set_col(self.current_line_len());
+    }
+
+    /// Ctrl+Home: the start of the document.
+    pub fn move_doc_start(&mut self) {
+        self.cursor.line = 0;
+        self.set_col(0);
+    }
+
+    /// Ctrl+End: the end of the document.
+    pub fn move_doc_end(&mut self) {
+        self.cursor.line = self.last_line();
         self.set_col(self.current_line_len());
     }
 
@@ -424,5 +457,14 @@ mod tests {
         ed.move_down();
         ed.insert_char('!');
         assert_eq!(ed.line_markers(), [None, Some(LineMarker::Modified), None]);
+    }
+
+    #[test]
+    fn document_start_and_end() {
+        let mut ed = editor("ab\ncd\nlast");
+        ed.move_doc_end();
+        assert_eq!((ed.cursor().line, ed.cursor().col), (2, 4));
+        ed.move_doc_start();
+        assert_eq!((ed.cursor().line, ed.cursor().col), (0, 0));
     }
 }

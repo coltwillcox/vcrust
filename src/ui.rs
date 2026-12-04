@@ -1,7 +1,10 @@
 //! Rendering of the workbench: title bar, activity bar, sidebar, editor and
 //! status bar. Styled after the Synthwave x Fluoromachine theme.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 use ratatui::{
     Frame,
@@ -132,8 +135,8 @@ pub fn activity_at(area: Rect, at: Position) -> Option<Activity> {
 
 /// The shown view's icon is yellow with a magenta marker; the others are
 /// magenta (`activityBar.inactiveForeground`). Source Control carries the
-/// number of changed files below its icon (the theme's badge is purple on
-/// black).
+/// number of changed files below its icon, on the neon CSS's sunset
+/// gradient.
 fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(purple_border(Borders::RIGHT), area);
     let sidebar_shown = app.view.areas.sidebar.is_some();
@@ -164,13 +167,11 @@ fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             } else {
                 count.to_string()
             };
+            let inner = area.width.saturating_sub(1);
+            let width = (badge.len() as u16).min(inner);
             frame.render_widget(
-                Line::styled(
-                    badge,
-                    Style::new().fg(theme::PURPLE).add_modifier(Modifier::BOLD),
-                )
-                .right_aligned(),
-                Rect::new(area.x, y + 1, area.width.saturating_sub(1), 1),
+                Line::from(gradient_spans(&badge, theme::BADGE_GRADIENT, true)),
+                Rect::new(area.x + inner - width, y + 1, width, 1),
             );
         }
     }
@@ -404,6 +405,7 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.breadcrumbs.clear();
     app.view.editor_body = Rect::default();
     app.view.editor_text = Rect::default();
+    app.view.highlight_pending = false;
     if app.workspace.active().is_none() {
         return render_welcome(frame, area);
     }
@@ -419,9 +421,10 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let focused = app.focus == Focus::Editor;
     if let Some(ed) = app.workspace.active_mut() {
-        let (body, text) = render_editor(frame, ed, body, focused);
+        let (body, text, pending) = render_editor(frame, ed, body, focused);
         app.view.editor_body = body;
         app.view.editor_text = text;
+        app.view.highlight_pending = pending;
     }
 }
 
@@ -614,8 +617,18 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(lines).centered(), middle);
 }
 
-/// Draws a document and returns its body (line numbers + text) and text areas.
-fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) -> (Rect, Rect) {
+/// Time a draw may spend highlighting; lines not reached yet are drawn plain
+/// and colored on the following draws.
+const HIGHLIGHT_BUDGET: Duration = Duration::from_millis(15);
+
+/// Draws a document and returns its body (line numbers + text) and text
+/// areas, and whether visible lines still await highlighting.
+fn render_editor(
+    frame: &mut Frame,
+    ed: &mut Editor,
+    area: Rect,
+    focused: bool,
+) -> (Rect, Rect, bool) {
     let inner = area;
 
     paint_background_glow(frame.buffer_mut(), inner);
@@ -667,14 +680,24 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
         })
         .collect();
 
+    let highlighted = ed.highlight(visible.end, Instant::now() + HIGHLIGHT_BUDGET);
     let lines: Vec<Line> = visible
         .clone()
         .map(|i| {
-            Line::raw(text::visible_text(
-                ed.buffer.line_chars(i),
+            let runs = ed.highlighter().line(i).unwrap_or_default();
+            let styles = runs
+                .iter()
+                .flat_map(|run| std::iter::repeat_n(run.style, run.len))
+                .chain(std::iter::repeat(Style::new()));
+            let spans: Vec<Span> = text::visible_runs(
+                ed.buffer.line_chars(i).zip(styles),
                 scroll_vcol,
                 text.width as usize,
-            ))
+            )
+            .into_iter()
+            .map(|(content, style)| Span::styled(content, style))
+            .collect();
+            Line::from(spans)
         })
         .collect();
 
@@ -705,7 +728,7 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
         }
     }
 
-    (body, text)
+    (body, text, !highlighted)
 }
 
 /// The theme fades the editor background from black to plum over its

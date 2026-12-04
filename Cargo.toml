@@ -10,4 +10,11 @@ ignore = "0.4.35"
 notify = "9.0.0"
 ratatui = "0.30.2"
 ropey = "1.6.1"
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 unicode-width = "0.2.3"
+
+# Syntax highlighting runs a regex engine on every line: keep dependencies
+# optimized in debug builds too, or editing large files gets sluggish.
+[profile.dev.package."*"]
+opt-level = 3

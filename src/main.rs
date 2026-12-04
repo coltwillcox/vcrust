@@ -10,6 +10,7 @@ mod icons;
 mod language;
 mod layout;
 mod scm;
+mod syntax;
 mod terminal;
 mod text;
 mod theme;
