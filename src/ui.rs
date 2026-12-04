@@ -52,6 +52,31 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
 /// Splits `text` into one span per char, colored along a gradient: as the
 /// foreground, or as the background with black text.
+/// The VCRust logo as one gradient in which "VCR" (and anything before it)
+/// counts as a single step: VCR in the first color, then each following
+/// letter one even step further, the last letter in the last color.
+fn logo_spans(text: &str) -> Vec<Span<'static>> {
+    let chars: Vec<char> = text.chars().collect();
+    let solid = text
+        .find("VCR")
+        .map_or(0, |i| text[..i + 3].chars().count());
+    let last_letter = chars.iter().rposition(|c| !c.is_whitespace()).unwrap_or(0);
+    let steps = last_letter.saturating_sub(solid) + 1;
+
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let step = (i + 1).saturating_sub(solid).min(steps);
+            let color = theme::gradient(theme::LOGO_GRADIENT, step as f32 / steps as f32);
+            Span::styled(
+                c.to_string(),
+                Style::new().fg(color).add_modifier(Modifier::BOLD),
+            )
+        })
+        .collect()
+}
+
 fn gradient_spans(text: &str, stops: &[Color], as_bg: bool) -> Vec<Span<'static>> {
     let n = text.chars().count().max(2) - 1;
     text.chars()
@@ -84,7 +109,7 @@ fn render_title(frame: &mut Frame, app: &App, area: Rect) {
     parts.push("VCRust".into());
 
     let caption = Line::styled(parts.join(" - "), Style::new().fg(theme::PURPLE)).centered();
-    let logo = Line::from(gradient_spans(" ▶ VCRUST ", theme::LOGO_GRADIENT, false));
+    let logo = Line::from(logo_spans(" ▶ VCRUST "));
     frame.render_widget(caption, area);
     frame.render_widget(logo, area);
 }
@@ -406,7 +431,7 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
         ])
     };
     let lines = vec![
-        Line::from(gradient_spans("▶ VCRUST", theme::LOGO_GRADIENT, false)),
+        Line::from(logo_spans("▶ VCRUST")),
         Line::default(),
         key("vcrust FILE", "Open a file"),
         key("Ctrl+B", "Toggle sidebar"),
@@ -571,4 +596,31 @@ fn render_status(frame: &mut Frame, app: &App, area: Rect) {
         Line::styled(position, Style::new().fg(theme::MAGENTA)),
         right_area,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logo_keeps_vcr_in_the_first_color() {
+        let colors: Vec<Color> = logo_spans("▶ VCRUST")
+            .iter()
+            .map(|span| span.style.fg.unwrap())
+            .collect();
+        assert!(
+            colors[..5].iter().all(|&c| c == theme::CYAN),
+            "▶, space, V, C, R"
+        );
+        // Even steps from cyan: U a third of the way, S two thirds, T pink.
+        assert_eq!(colors[5], theme::gradient(theme::LOGO_GRADIENT, 1.0 / 3.0));
+        assert_eq!(colors[6], theme::gradient(theme::LOGO_GRADIENT, 2.0 / 3.0));
+        assert_eq!(colors[7], theme::PINK);
+        // A trailing space does not stretch the gradient.
+        let padded: Vec<Color> = logo_spans(" ▶ VCRUST ")
+            .iter()
+            .map(|span| span.style.fg.unwrap())
+            .collect();
+        assert_eq!(padded[8], theme::PINK, "T");
+    }
 }

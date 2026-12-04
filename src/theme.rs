@@ -48,8 +48,10 @@ pub const CURSOR_HEX: &str = "#fc28a8";
 /// Fraction of the editor height where the background gradient starts.
 pub const GLOW_START: f32 = 0.65;
 
-/// Welcome-screen title gradient.
-pub const LOGO_GRADIENT: &[Color] = &[PINK, CYAN, CYAN, PINK];
+/// Logo gradient: the second half of the VS Code theme's welcome-screen
+/// title gradient (pink, cyan, cyan, pink), so the few letters after "VCR"
+/// change color gently.
+pub const LOGO_GRADIENT: &[Color] = &[CYAN, PINK];
 /// Activity bar badges.
 pub const BADGE_GRADIENT: &[Color] = &[YELLOW, PINK];
 /// Current line, selected list rows, hovered tabs.
