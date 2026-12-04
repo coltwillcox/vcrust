@@ -26,7 +26,8 @@ each has another way in.
 | Key | Action |
 |-----|--------|
 | *typing* | Insert at the cursor, or replace the selection |
-| `Enter` | New line, with the file's own line ending |
+| `Enter` | New line, with the file's own line ending and the line's indentation; one level more after `{` `(` `[`, and between a pair the closing bracket goes on a line of its own |
+| `}` `)` `]` | Typed first on a line, take the indentation of the line their opening bracket is on |
 | `Tab` | Insert a tab; with a selection over several lines, indent them |
 | `Shift+Tab` | Outdent the selected lines, or the cursor's line (a tab, or up to 4 spaces) |
 | `Backspace` / `Delete` | Delete before / after the cursor, or the selection |

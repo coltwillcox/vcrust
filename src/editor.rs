@@ -481,6 +481,18 @@ impl Editor {
             .take_while(|&c| c == ' ' || c == '\t')
             .collect();
         let ending = self.buffer.line_ending().as_str();
+        let opens = self
+            .buffer
+            .line_chars(line)
+            .filter(|c| !c.is_whitespace())
+            .last()
+            .and_then(closer_of)
+            .is_some();
+        let indent = if below && opens {
+            format!("{indent}{}", self.indent_unit())
+        } else {
+            indent
+        };
         let (at, inserted) = if below {
             let at = self.buffer.char_idx(line, self.buffer.line_len(line));
             (at, format!("{ending}{indent}"))
@@ -862,31 +874,120 @@ impl Editor {
     }
 
     /// Inserts a char; `'\t'` inserts a real tab (VS Code's `insertSpaces: false`).
+    /// A closing bracket typed first on a line takes the indentation of the
+    /// line its opening one is on.
     pub fn insert_char(&mut self, c: char) {
         if self.replace_selection(EditKind::Typing, c.encode_utf8(&mut [0; 4])) {
             return;
         }
         self.anchor = None;
         let before = self.cursor;
+        if let Some(indent) = self.closing_indent(c) {
+            let at = self.buffer.char_idx(self.cursor.line, 0);
+            let removed = self.buffer.slice(at..at + self.cursor.col);
+            let inserted = format!("{indent}{c}");
+            self.buffer.remove(at..at + self.cursor.col);
+            self.buffer.insert(at, &inserted);
+            self.set_col(inserted.chars().count());
+            self.record(EditKind::Typing, at, removed, inserted, before);
+            return;
+        }
         let at = self.cursor_idx();
         self.buffer.insert(at, c.encode_utf8(&mut [0; 4]));
         self.set_col(self.cursor.col + 1);
         self.record(EditKind::Typing, at, String::new(), c.to_string(), before);
     }
 
-    /// Inserts the document's own line break (LF or CRLF).
+    /// Enter: the document's own line break (LF or CRLF), over the
+    /// selection. The new line keeps the indentation, one level more after
+    /// an opening bracket; between a pair of brackets the closing one goes
+    /// on a line of its own. Spaces after the cursor are dropped.
     pub fn insert_newline(&mut self) {
         let ending = self.buffer.line_ending().as_str();
-        if self.replace_selection(EditKind::Other, ending) {
-            return;
-        }
-        self.anchor = None;
         let before = self.cursor;
-        let at = self.cursor_idx();
-        self.buffer.insert(at, ending);
-        self.cursor.line += 1;
-        self.set_col(0);
-        self.record(EditKind::Other, at, String::new(), ending.into(), before);
+        let (start, end) = self.selection().unwrap_or((self.cursor, self.cursor));
+        self.anchor = None;
+        let line: Vec<char> = self.buffer.line_chars(start.line).collect();
+        let indent: String = line[..start.col]
+            .iter()
+            .take_while(|&&c| c == ' ' || c == '\t')
+            .collect();
+        let opener = line[..start.col]
+            .iter()
+            .rev()
+            .find(|c| !c.is_whitespace())
+            .and_then(|&c| closer_of(c));
+        // Spaces after the cursor (or the selection) go.
+        let rest: Vec<char> = self.buffer.line_chars(end.line).skip(end.col).collect();
+        let spaces = rest.iter().take_while(|&&c| c == ' ' || c == '\t').count();
+        let next = rest.get(spaces).copied();
+        let mut inserted = format!("{ending}{indent}");
+        let mut col = indent.chars().count();
+        if let Some(close) = opener {
+            let unit = self.indent_unit();
+            inserted.push_str(unit);
+            col += unit.chars().count();
+            if next == Some(close) {
+                inserted.push_str(&format!("{ending}{indent}"));
+            }
+        }
+        let from = self.idx(start);
+        let to = self.idx(end) + spaces;
+        let removed = self.buffer.slice(from..to);
+        self.buffer.remove(from..to);
+        self.buffer.insert(from, &inserted);
+        self.cursor.line = start.line + 1;
+        self.set_col(col);
+        self.history.seal();
+        self.record(EditKind::Other, from, removed, inserted, before);
+    }
+
+    /// One level of indentation: a tab, or a tab's width of spaces where
+    /// more lines of the file are indented with spaces than with tabs.
+    fn indent_unit(&self) -> &'static str {
+        let (mut tabs, mut spaces) = (0, 0);
+        for line in 0..self.buffer.len_lines().min(1000) {
+            let mut chars = self.buffer.line_chars(line);
+            match (chars.next(), chars.next()) {
+                (Some('\t'), _) => tabs += 1,
+                (Some(' '), Some(' ')) => spaces += 1,
+                _ => {}
+            }
+        }
+        if spaces > tabs { "    " } else { "\t" }
+    }
+
+    /// The indentation for closing bracket `c` typed with only indentation
+    /// before it on the line: that of the line its opening bracket is on.
+    fn closing_indent(&self, c: char) -> Option<String> {
+        let open = opener_of(c)?;
+        let line: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
+        let before = &line[..self.cursor.col];
+        if before.is_empty() || !before.iter().all(|&c| c == ' ' || c == '\t') {
+            return None;
+        }
+        // Back from the cursor to the unmatched opening bracket.
+        let mut depth = 0usize;
+        let first = self.cursor.line.saturating_sub(10_000);
+        for l in (first..self.cursor.line).rev() {
+            let chars: Vec<char> = self.buffer.line_chars(l).collect();
+            for &ch in chars.iter().rev() {
+                if ch == c {
+                    depth += 1;
+                } else if ch == open {
+                    if depth == 0 {
+                        let indent: String = chars
+                            .iter()
+                            .take_while(|&&c| c == ' ' || c == '\t')
+                            .collect();
+                        return (indent.as_str() != before.iter().collect::<String>())
+                            .then_some(indent);
+                    }
+                    depth -= 1;
+                }
+            }
+        }
+        None
     }
 
     pub fn backspace(&mut self) {
@@ -1055,6 +1156,26 @@ impl Editor {
         } else if vcol >= self.scroll_vcol + w {
             self.scroll_vcol = vcol + 1 - w;
         }
+    }
+}
+
+/// The closing bracket of an opening one.
+fn closer_of(c: char) -> Option<char> {
+    match c {
+        '{' => Some('}'),
+        '(' => Some(')'),
+        '[' => Some(']'),
+        _ => None,
+    }
+}
+
+/// The opening bracket of a closing one.
+fn opener_of(c: char) -> Option<char> {
+    match c {
+        '}' => Some('{'),
+        ')' => Some('('),
+        ']' => Some('['),
+        _ => None,
     }
 }
 
@@ -1658,5 +1779,47 @@ mod tests {
 
         let ed = Editor::new(Buffer::from_str(""));
         assert_eq!(ed.comment, None, "plain text has no marker");
+    }
+
+    #[test]
+    fn enter_keeps_indentation_and_indents_after_brackets() {
+        let mut ed = editor("    x");
+        ed.motion(false, Editor::move_end);
+        ed.insert_newline();
+        assert_eq!(ed.buffer.text(), "    x\n    ");
+        assert_eq!(ed.cursor(), pos(1, 4));
+
+        let mut ed = editor("\tfn a() {}");
+        ed.motion(false, Editor::move_end);
+        ed.left(false);
+        ed.insert_newline();
+        assert_eq!(ed.buffer.text(), "\tfn a() {\n\t\t\n\t}", "between a pair");
+        assert_eq!(ed.cursor(), pos(1, 2));
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "\tfn a() {}", "one step");
+
+        // Spaces after the cursor go; a file indented with spaces gets spaces.
+        let mut ed = editor("if x {   y\n  z");
+        ed.click(0, 6, false);
+        ed.insert_newline();
+        assert_eq!(ed.buffer.text(), "if x {\n    y\n  z");
+    }
+
+    #[test]
+    fn closing_bracket_outdents_to_its_opener() {
+        let mut ed = editor("\tfoo(\n\t\ta,\n\t\t");
+        ed.motion(false, Editor::move_doc_end);
+        ed.insert_char(')');
+        assert_eq!(ed.buffer.text(), "\tfoo(\n\t\ta,\n\t)");
+        assert_eq!(ed.cursor(), pos(2, 2));
+        ed.insert_char(';');
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "\tfoo(\n\t\ta,\n\t\t", "typing, one step");
+
+        // Not first on the line: as typed.
+        let mut ed = editor("{\n\tx");
+        ed.motion(false, Editor::move_doc_end);
+        ed.insert_char('}');
+        assert_eq!(ed.buffer.text(), "{\n\tx}");
     }
 }
