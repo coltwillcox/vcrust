@@ -36,6 +36,14 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     render_editor_part(frame, app, areas.editor);
     render_status(frame, app, areas.status);
+
+    if !theme::truecolor_supported() {
+        for cell in &mut frame.buffer_mut().content {
+            cell.fg = theme::to_ansi256(cell.fg);
+            cell.bg = theme::to_ansi256(cell.bg);
+            cell.underline_color = theme::to_ansi256(cell.underline_color);
+        }
+    }
 }
 
 /// Splits `text` into one span per char, colored along a gradient: as the

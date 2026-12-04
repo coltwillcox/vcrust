@@ -10,6 +10,8 @@
 //! - CSS neon overrides: `#ff6a00`, `#61e2ff`, `#ffcc00` italic, `#fc199a`
 //! - selection: `#ff008d` at 33% alpha
 
+use std::{env, sync::OnceLock};
+
 use ratatui::style::Color;
 
 const fn rgb(hex: u32) -> Color {
@@ -72,6 +74,56 @@ fn lerp(a: Color, b: Color, t: f32) -> Color {
     }
 }
 
+/// Whether the terminal shows 24-bit color. Most do; macOS Terminal.app is
+/// the common exception, and gets the nearest 256-color palette entries.
+pub fn truecolor_supported() -> bool {
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        detect_truecolor(
+            env::var("COLORTERM").ok().as_deref(),
+            env::var("TERM_PROGRAM").ok().as_deref(),
+        )
+    })
+}
+
+fn detect_truecolor(colorterm: Option<&str>, term_program: Option<&str>) -> bool {
+    matches!(colorterm, Some("truecolor" | "24bit")) || term_program != Some("Apple_Terminal")
+}
+
+/// Maps an RGB color to the nearest entry of the xterm 256-color palette
+/// (6x6x6 cube or grayscale ramp). Other colors are returned as-is.
+pub fn to_ansi256(color: Color) -> Color {
+    let Color::Rgb(r, g, b) = color else {
+        return color;
+    };
+    const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let level = |v: u8| match v {
+        0..48 => 0,
+        48..115 => 1,
+        _ => (v - 35) / 40,
+    };
+    let (ri, gi, bi) = (level(r), level(g), level(b));
+    let cube = [
+        LEVELS[ri as usize],
+        LEVELS[gi as usize],
+        LEVELS[bi as usize],
+    ];
+
+    let average = (r as u32 + g as u32 + b as u32) / 3;
+    let gray_index = (average.saturating_sub(3) / 10).min(23) as u8;
+    let gray = 8 + 10 * gray_index;
+
+    let distance = |[x, y, z]: [u8; 3]| {
+        let d = |a: u8, b: u8| (a as i32 - b as i32).pow(2);
+        d(x, r) + d(y, g) + d(z, b)
+    };
+    if distance([gray; 3]) < distance(cube) {
+        Color::Indexed(232 + gray_index)
+    } else {
+        Color::Indexed(16 + 36 * ri + 6 * gi + bi)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +136,22 @@ mod tests {
         assert_eq!(gradient(stops, 0.5), rgb(0xff0000));
         assert_eq!(gradient(stops, 1.0), rgb(0x000000));
         assert_eq!(gradient(stops, 7.0), rgb(0x000000), "t is clamped");
+    }
+
+    #[test]
+    fn ansi256_fallback() {
+        assert_eq!(to_ansi256(BG), Color::Indexed(16));
+        assert_eq!(to_ansi256(FG), Color::Indexed(231));
+        assert_eq!(to_ansi256(PURPLE), Color::Indexed(98));
+        assert_eq!(to_ansi256(rgb(0x808080)), Color::Indexed(244), "gray ramp");
+        assert_eq!(to_ansi256(Color::Reset), Color::Reset);
+    }
+
+    #[test]
+    fn truecolor_detection() {
+        assert!(detect_truecolor(None, None));
+        assert!(!detect_truecolor(None, Some("Apple_Terminal")));
+        assert!(detect_truecolor(Some("truecolor"), Some("Apple_Terminal")));
+        assert!(detect_truecolor(None, Some("iTerm.app")));
     }
 }

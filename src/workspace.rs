@@ -24,10 +24,17 @@ impl Workspace {
 
     /// Folder name shown in the title bar and sidebar.
     pub fn root_name(&self) -> String {
-        self.root
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.root.display().to_string())
+        match self.root.file_name() {
+            Some(name) => name.to_string_lossy().into_owned(),
+            // A filesystem root such as `/` or `C:\`. On Windows the root
+            // was canonicalized to a verbatim path (`\\?\C:\`): hide that.
+            None => {
+                let path = self.root.display().to_string();
+                path.strip_prefix(r"\\?\")
+                    .map(str::to_owned)
+                    .unwrap_or(path)
+            }
+        }
     }
 
     /// Opens `path`, or switches to it if it is already open. Opened
