@@ -11,11 +11,13 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
+use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    app::{App, Focus, TabHit},
+    app::{App, Focus, StatusItem, TabHit},
     editor::Editor,
     icons::Activity,
+    language,
     layout::Areas,
     text, theme,
 };
@@ -39,6 +41,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         None => app.view.sidebar_tree = Rect::default(),
     }
     render_editor_part(frame, app, areas.editor);
+    render_status_border(frame, &areas);
     render_status(frame, app, areas.status);
 
     if !theme::truecolor_supported() {
@@ -449,9 +452,7 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
 
 /// Draws a document and returns its body (line numbers + text) and text areas.
 fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) -> (Rect, Rect) {
-    let block = purple_border(Borders::BOTTOM);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = area;
 
     paint_background_glow(frame.buffer_mut(), inner);
 
@@ -558,7 +559,28 @@ fn underline_row(buf: &mut Buffer, row: Rect) {
     }
 }
 
-fn render_status(frame: &mut Frame, app: &App, area: Rect) {
+/// The full-width line above the status bar, joined to the vertical borders
+/// of the activity bar and sidebar.
+fn render_status_border(frame: &mut Frame, areas: &Areas) {
+    let row = areas.status_border;
+    let style = Style::new().fg(theme::PURPLE);
+    frame.render_widget(Line::styled("─".repeat(row.width as usize), style), row);
+    let joints = [Some(areas.activity_bar), areas.sidebar]
+        .into_iter()
+        .flatten()
+        .filter(|part| part.width > 0)
+        .map(|part| part.right() - 1);
+    for x in joints {
+        frame.render_widget(Span::styled("┴", style), Rect::new(x, row.y, 1, 1));
+    }
+}
+
+/// VS Code's status bar: the left side carries VCRust's PLAY/REC badge and
+/// messages; the right side the active document's position, indentation,
+/// encoding, line endings and language. Clicking the line endings converts
+/// the document.
+fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
+    app.view.status_items.clear();
     let active = app.workspace.active();
 
     let badge = if active.is_some_and(|ed| ed.buffer.is_dirty()) {
@@ -576,26 +598,44 @@ fn render_status(frame: &mut Frame, app: &App, area: Rect) {
         ),
     });
 
-    let position = match active {
-        Some(ed) => {
-            let cursor = ed.cursor();
-            format!(" Ln {}, Col {} ", cursor.line + 1, ed.cursor_vcol() + 1)
+    let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();
+    if let Some(ed) = active {
+        let cursor = ed.cursor();
+        items.push((
+            format!("Ln {}, Col {}", cursor.line + 1, ed.cursor_vcol() + 1),
+            None,
+        ));
+        items.push((format!("Tab Size: {}", text::TAB_SIZE), None));
+        items.push((ed.buffer.encoding().label().into(), None));
+        items.push((
+            ed.buffer.line_ending().label().into(),
+            Some(StatusItem::LineEnding),
+        ));
+        if let Some(path) = ed.buffer.path() {
+            items.push((language::language_name(path).into(), None));
         }
-        None => String::new(),
-    };
-    let [left_area, right_area] = Layout::horizontal([
-        Constraint::Fill(1),
-        Constraint::Length(position.chars().count() as u16),
-    ])
-    .areas(area);
+    }
+
+    // Items are two spaces apart, with one space at the right edge.
+    let width: u16 = items.iter().map(|(text, _)| text.width() as u16 + 2).sum();
+    let [left_area, right_area] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(width)]).areas(area);
 
     // Rendered into separate areas so a long message is clipped instead of
-    // running into the cursor position.
+    // running into the items.
     frame.render_widget(Line::from(left), left_area);
-    frame.render_widget(
-        Line::styled(position, Style::new().fg(theme::MAGENTA)),
-        right_area,
-    );
+    let mut x = right_area.x + 1;
+    for (text, item) in items {
+        let item_area = Rect::new(x, area.y, text.width() as u16, 1).intersection(right_area);
+        if let Some(item) = item {
+            app.view.status_items.push((item_area, item));
+        }
+        frame.render_widget(
+            Span::styled(text, Style::new().fg(theme::MAGENTA)),
+            item_area,
+        );
+        x = item_area.right() + 2;
+    }
 }
 
 #[cfg(test)]

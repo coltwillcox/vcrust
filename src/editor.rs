@@ -150,8 +150,10 @@ impl Editor {
         self.set_col(self.cursor.col + 1);
     }
 
+    /// Inserts the document's own line break (LF or CRLF).
     pub fn insert_newline(&mut self) {
-        self.buffer.insert(self.cursor_idx(), "\n");
+        let ending = self.buffer.line_ending().as_str();
+        self.buffer.insert(self.cursor_idx(), ending);
         self.cursor.line += 1;
         self.set_col(0);
     }
@@ -240,8 +242,19 @@ mod tests {
         }
         ed.insert_newline();
         ed.insert_char('é');
-        assert_eq!(ed.buffer.text(), "hi\né");
+        // An empty file gets the platform's line break.
+        let newline = crate::buffer::LineEnding::NATIVE.as_str();
+        assert_eq!(ed.buffer.text(), format!("hi{newline}é"));
         assert_eq!(ed.cursor(), pos(1, 1));
+    }
+
+    #[test]
+    fn newline_matches_the_document() {
+        let mut ed = editor("a\r\nb");
+        ed.move_end();
+        ed.insert_newline();
+        assert_eq!(ed.buffer.text(), "a\r\n\r\nb");
+        assert_eq!(ed.cursor(), pos(1, 0));
     }
 
     #[test]

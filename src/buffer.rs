@@ -9,10 +9,73 @@ use std::{
 
 use ropey::Rope;
 
+const BOM: char = '\u{FEFF}';
+
+/// The line break that Enter inserts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEnding {
+    Lf,
+    Crlf,
+}
+
+impl LineEnding {
+    /// For files without line breaks yet: the platform's own, like VS Code's
+    /// default `files.eol: auto`.
+    pub const NATIVE: Self = if cfg!(windows) { Self::Crlf } else { Self::Lf };
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lf => "\n",
+            Self::Crlf => "\r\n",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lf => "LF",
+            Self::Crlf => "CRLF",
+        }
+    }
+
+    /// The ending of the first line break, or [`Self::NATIVE`] if none.
+    fn detect(text: &Rope) -> Self {
+        let mut previous = None;
+        for c in text.chars() {
+            if c == '\n' {
+                return if previous == Some('\r') {
+                    Self::Crlf
+                } else {
+                    Self::Lf
+                };
+            }
+            previous = Some(c);
+        }
+        Self::NATIVE
+    }
+}
+
+/// Only UTF-8 is supported; a byte order mark is kept if the file had one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Encoding {
+    Utf8,
+    Utf8Bom,
+}
+
+impl Encoding {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Utf8 => "UTF-8",
+            Self::Utf8Bom => "UTF-8 with BOM",
+        }
+    }
+}
+
 pub struct Buffer {
     text: Rope,
     path: Option<PathBuf>,
     dirty: bool,
+    line_ending: LineEnding,
+    encoding: Encoding,
 }
 
 impl Buffer {
@@ -20,24 +83,44 @@ impl Buffer {
     /// that will be created on first save.
     pub fn open(path: &Path) -> io::Result<Self> {
         let text = match File::open(path) {
-            Ok(file) => Rope::from_reader(BufReader::new(file))?,
+            Ok(file) => Rope::from_reader(BufReader::new(file)).map_err(|err| {
+                if err.kind() == io::ErrorKind::InvalidData {
+                    io::Error::new(
+                        err.kind(),
+                        "not UTF-8 (other encodings are not supported yet)",
+                    )
+                } else {
+                    err
+                }
+            })?,
             Err(err) if err.kind() == io::ErrorKind::NotFound => Rope::new(),
             Err(err) => return Err(err),
         };
-        Ok(Self {
+        let mut buffer = Self::from_rope(text);
+        buffer.path = Some(path.to_path_buf());
+        Ok(buffer)
+    }
+
+    fn from_rope(mut text: Rope) -> Self {
+        // The byte order mark is not part of the text; save writes it back.
+        let encoding = if text.len_chars() > 0 && text.char(0) == BOM {
+            text.remove(0..1);
+            Encoding::Utf8Bom
+        } else {
+            Encoding::Utf8
+        };
+        Self {
+            line_ending: LineEnding::detect(&text),
+            encoding,
             text,
-            path: Some(path.to_path_buf()),
+            path: None,
             dirty: false,
-        })
+        }
     }
 
     #[cfg(test)]
     pub fn from_str(text: &str) -> Self {
-        Self {
-            text: Rope::from_str(text),
-            path: None,
-            dirty: false,
-        }
+        Self::from_rope(Rope::from_str(text))
     }
 
     pub fn save(&mut self) -> io::Result<()> {
@@ -46,10 +129,39 @@ impl Buffer {
             .as_ref()
             .ok_or_else(|| io::Error::other("buffer has no file name"))?;
         let mut writer = BufWriter::new(File::create(path)?);
+        if self.encoding == Encoding::Utf8Bom {
+            write!(writer, "{BOM}")?;
+        }
         self.text.write_to(&mut writer)?;
         writer.flush()?;
         self.dirty = false;
         Ok(())
+    }
+
+    pub fn line_ending(&self) -> LineEnding {
+        self.line_ending
+    }
+
+    pub fn encoding(&self) -> Encoding {
+        self.encoding
+    }
+
+    /// Converts every line break to `ending` (VS Code's "Change End of Line
+    /// Sequence"). Line and column positions stay valid.
+    pub fn set_line_ending(&mut self, ending: LineEnding) {
+        if ending == self.line_ending {
+            return;
+        }
+        let lf = self.text.to_string().replace("\r\n", "\n");
+        let converted = match ending {
+            LineEnding::Lf => lf,
+            LineEnding::Crlf => lf.replace('\n', "\r\n"),
+        };
+        if converted.len() != self.text.len_bytes() {
+            self.text = Rope::from_str(&converted);
+            self.dirty = true;
+        }
+        self.line_ending = ending;
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -173,6 +285,48 @@ mod tests {
         buf.save().unwrap();
         assert!(!buf.is_dirty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello\n");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn detects_line_endings() {
+        assert_eq!(Buffer::from_str("a\r\nb\n").line_ending(), LineEnding::Crlf);
+        assert_eq!(Buffer::from_str("a\nb\r\n").line_ending(), LineEnding::Lf);
+        assert_eq!(
+            Buffer::from_str("no break").line_ending(),
+            LineEnding::NATIVE
+        );
+    }
+
+    #[test]
+    fn converts_line_endings() {
+        let mut buf = Buffer::from_str("a\nb\r\nc");
+        buf.set_line_ending(LineEnding::Crlf);
+        assert_eq!(buf.text(), "a\r\nb\r\nc");
+        assert!(buf.is_dirty());
+        buf.set_line_ending(LineEnding::Lf);
+        assert_eq!(buf.text(), "a\nb\nc");
+        assert_eq!(buf.len_lines(), 3);
+    }
+
+    #[test]
+    fn keeps_byte_order_mark() {
+        let dir = std::env::temp_dir().join(format!("vcrust-bom-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bom.txt");
+        std::fs::write(&path, "\u{FEFF}hi\n").unwrap();
+
+        let mut buf = Buffer::open(&path).unwrap();
+        assert_eq!(buf.encoding(), Encoding::Utf8Bom);
+        assert_eq!(buf.text(), "hi\n", "the mark is not editable text");
+        buf.insert(2, "!");
+        buf.save().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "\u{FEFF}hi!\n");
+
+        std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+        let err = Buffer::open(&path).err().unwrap();
+        assert!(err.to_string().contains("not UTF-8"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

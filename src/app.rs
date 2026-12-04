@@ -12,6 +12,7 @@ use ratatui::{
 };
 
 use crate::{
+    buffer::LineEnding,
     events::AppEvent,
     explorer::Explorer,
     icons::{Activity, IconSet},
@@ -39,6 +40,14 @@ pub struct View {
     pub tabs: Vec<TabHit>,
     /// Each breadcrumb and the file or folder it stands for.
     pub breadcrumbs: Vec<(Rect, PathBuf)>,
+    /// The status bar items that react to clicks.
+    pub status_items: Vec<(Rect, StatusItem)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusItem {
+    /// `LF` / `CRLF`: converts the document to the other one.
+    LineEnding,
 }
 
 /// Where a tab was drawn.
@@ -270,6 +279,13 @@ impl App {
                 true
             }
             MouseEventKind::Down(MouseButton::Left)
+                if let Some(&(_, item)) =
+                    self.view.status_items.iter().find(|(r, _)| r.contains(at)) =>
+            {
+                self.click_status_item(item);
+                true
+            }
+            MouseEventKind::Down(MouseButton::Left)
                 if let Some((_, path)) =
                     self.view.breadcrumbs.iter().find(|(r, _)| r.contains(at)) =>
             {
@@ -363,6 +379,22 @@ impl App {
                 (at.y - text.y) as usize,
                 at.x.saturating_sub(text.x) as usize,
             );
+        }
+    }
+
+    fn click_status_item(&mut self, item: StatusItem) {
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        match item {
+            StatusItem::LineEnding => {
+                let ending = match ed.buffer.line_ending() {
+                    LineEnding::Lf => LineEnding::Crlf,
+                    LineEnding::Crlf => LineEnding::Lf,
+                };
+                ed.buffer.set_line_ending(ending);
+                self.message = Some(format!("Line endings changed to {}", ending.label()));
+            }
         }
     }
 

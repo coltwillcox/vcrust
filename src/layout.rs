@@ -3,6 +3,7 @@
 //! ```text
 //! title bar
 //! activity bar │ sidebar │ editor
+//! ─────────────┴─────────┴────────  (status bar border)
 //! status bar
 //! ```
 
@@ -44,14 +45,17 @@ pub struct Areas {
     /// `None` when hidden, or when the terminal is too narrow for it.
     pub sidebar: Option<Rect>,
     pub editor: Rect,
+    /// The full-width line above the status bar (`statusBar.border`).
+    pub status_border: Rect,
     pub status: Rect,
 }
 
 impl Areas {
     pub fn compute(area: Rect, state: &LayoutState) -> Self {
-        let [title, middle, status] = Layout::vertical([
+        let [title, middle, status_border, status] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Fill(1),
+            Constraint::Length(1),
             Constraint::Length(1),
         ])
         .areas(area);
@@ -75,6 +79,7 @@ impl Areas {
             activity_bar,
             sidebar,
             editor,
+            status_border,
             status,
         }
     }
@@ -95,10 +100,11 @@ mod tests {
         let areas = Areas::compute(Rect::new(0, 0, 100, 30), &LayoutState::default());
         assert_eq!(areas.title, Rect::new(0, 0, 100, 1));
         assert_eq!(areas.status, Rect::new(0, 29, 100, 1));
-        assert_eq!(areas.activity_bar, Rect::new(0, 1, 4, 28));
-        assert_eq!(areas.sidebar, Some(Rect::new(4, 1, 30, 28)));
-        assert_eq!(areas.editor, Rect::new(34, 1, 66, 28));
-        assert_eq!(areas.sidebar_border(), Some(Rect::new(33, 1, 1, 28)));
+        assert_eq!(areas.status_border, Rect::new(0, 28, 100, 1));
+        assert_eq!(areas.activity_bar, Rect::new(0, 1, 4, 27));
+        assert_eq!(areas.sidebar, Some(Rect::new(4, 1, 30, 27)));
+        assert_eq!(areas.editor, Rect::new(34, 1, 66, 27));
+        assert_eq!(areas.sidebar_border(), Some(Rect::new(33, 1, 1, 27)));
     }
 
     #[test]
@@ -109,7 +115,7 @@ mod tests {
         };
         let areas = Areas::compute(Rect::new(0, 0, 100, 30), &state);
         assert_eq!(areas.sidebar, None);
-        assert_eq!(areas.editor, Rect::new(4, 1, 96, 28));
+        assert_eq!(areas.editor, Rect::new(4, 1, 96, 27));
     }
 
     #[test]
