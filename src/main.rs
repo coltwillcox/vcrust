@@ -6,6 +6,7 @@ mod editor;
 mod events;
 mod explorer;
 mod git;
+mod history;
 mod icons;
 mod language;
 mod layout;

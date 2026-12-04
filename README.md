@@ -25,7 +25,7 @@
 >
 > 🚧 *This is a work in progress!* 🚧
 >
-> There is no undo yet. No selection, no clipboard, no Save As.
+> No selection yet, no clipboard, no Save As.
 > Keep your files in git. Trust no one. Not even this README.
 >
 > *The tape is still being spliced, choom.* 🔧
@@ -65,6 +65,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
 - 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
+- ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide
 - 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
 - 🌏 **Wide characters** - CJK and emoji take two cells; control characters show as `�`
@@ -84,6 +85,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | Key | Action |
 |-----|--------|
 | `Ctrl+S` | Save |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+Q` | Quit (twice with unsaved changes) |
 | `Ctrl+W` | Close the tab (twice with unsaved changes) |
 | `Ctrl+B` | Show / hide the sidebar |

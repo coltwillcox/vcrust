@@ -32,6 +32,8 @@ each has another way in.
 | `←` `→` `↑` `↓` | Move; up and down keep the column |
 | `Home` / `End` | Start / end of the line |
 | `Ctrl+Home` / `Ctrl+End` | Start / end of the file |
+| `Ctrl+Z` | Undo: a run of typing, of `Backspace` or of `Delete` is one step; moving the cursor, `Enter` or a pause of a second starts the next |
+| `Ctrl+Y` / `Ctrl+Shift+Z` | Redo (`Ctrl+Shift+Z`: *kitty*) |
 | `PageUp` / `PageDown` | A screen up / down |
 
 ## 📁 Explorer

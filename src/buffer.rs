@@ -146,6 +146,22 @@ impl Buffer {
         Ok(())
     }
 
+    /// The chars in `range`, as a string.
+    pub fn slice(&self, range: Range<usize>) -> String {
+        self.text.slice(range).to_string()
+    }
+
+    /// Undo can bring a document back to how it was saved.
+    pub fn set_dirty(&mut self, dirty: bool) {
+        self.dirty = dirty;
+    }
+
+    /// Sets the line ending new lines get, converting nothing (undo puts the
+    /// converted text back itself).
+    pub fn set_line_ending_kind(&mut self, ending: LineEnding) {
+        self.line_ending = ending;
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }

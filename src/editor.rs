@@ -3,8 +3,9 @@
 use std::time::Instant;
 
 use crate::{
-    buffer::Buffer,
+    buffer::{Buffer, LineEnding},
     git::{self, LineMarker},
+    history::{Change, EditKind, History, Step},
     syntax::Highlighter,
     text,
 };
@@ -40,6 +41,7 @@ pub struct Editor {
     markers: Vec<Option<LineMarker>>,
     markers_revision: Option<u64>,
     highlighter: Highlighter,
+    history: History,
 }
 
 impl Editor {
@@ -59,6 +61,7 @@ impl Editor {
             markers: Vec::new(),
             markers_revision: None,
             highlighter,
+            history: History::default(),
         }
     }
 
@@ -211,46 +214,137 @@ impl Editor {
 
     /// Inserts a char; `'\t'` inserts a real tab (VS Code's `insertSpaces: false`).
     pub fn insert_char(&mut self, c: char) {
-        let mut tmp = [0; 4];
-        self.buffer
-            .insert(self.cursor_idx(), c.encode_utf8(&mut tmp));
+        let before = self.cursor;
+        let at = self.cursor_idx();
+        self.buffer.insert(at, c.encode_utf8(&mut [0; 4]));
         self.set_col(self.cursor.col + 1);
+        self.record(EditKind::Typing, at, String::new(), c.to_string(), before);
     }
 
     /// Inserts the document's own line break (LF or CRLF).
     pub fn insert_newline(&mut self) {
+        let before = self.cursor;
+        let at = self.cursor_idx();
         let ending = self.buffer.line_ending().as_str();
-        self.buffer.insert(self.cursor_idx(), ending);
+        self.buffer.insert(at, ending);
         self.cursor.line += 1;
         self.set_col(0);
+        self.record(EditKind::Other, at, String::new(), ending.into(), before);
     }
 
     pub fn backspace(&mut self) {
-        if self.cursor.col > 0 {
+        let before = self.cursor;
+        let range = if self.cursor.col > 0 {
             let idx = self.cursor_idx();
-            self.buffer.remove(idx - 1..idx);
             self.set_col(self.cursor.col - 1);
+            idx - 1..idx
         } else if self.cursor.line > 0 {
             // Join with the previous line, removing its line break (1 or 2 chars).
             let prev = self.cursor.line - 1;
             let prev_len = self.buffer.line_len(prev);
             let start = self.buffer.char_idx(prev, prev_len);
             let end = self.buffer.char_idx(self.cursor.line, 0);
-            self.buffer.remove(start..end);
             self.cursor.line = prev;
             self.set_col(prev_len);
-        }
+            start..end
+        } else {
+            return;
+        };
+        let removed = self.buffer.slice(range.clone());
+        self.buffer.remove(range.clone());
+        self.record(
+            EditKind::Backspace,
+            range.start,
+            removed,
+            String::new(),
+            before,
+        );
     }
 
     pub fn delete(&mut self) {
-        let idx = self.cursor_idx();
-        if self.cursor.col < self.current_line_len() {
-            self.buffer.remove(idx..idx + 1);
-        } else if self.cursor.line < self.last_line() {
-            let next_start = self.buffer.char_idx(self.cursor.line + 1, 0);
-            self.buffer.remove(idx..next_start);
-        }
         self.follow_cursor = true;
+        let idx = self.cursor_idx();
+        let range = if self.cursor.col < self.current_line_len() {
+            idx..idx + 1
+        } else if self.cursor.line < self.last_line() {
+            idx..self.buffer.char_idx(self.cursor.line + 1, 0)
+        } else {
+            return;
+        };
+        let removed = self.buffer.slice(range.clone());
+        self.buffer.remove(range);
+        self.record(EditKind::Delete, idx, removed, String::new(), self.cursor);
+    }
+
+    /// Converts the document's line endings (VS Code's "Change End of Line
+    /// Sequence"), as one step of undo.
+    pub fn set_line_ending(&mut self, ending: LineEnding) {
+        let previous = self.buffer.line_ending();
+        if previous == ending {
+            return;
+        }
+        let removed = self.buffer.contents();
+        self.buffer.set_line_ending(ending);
+        let inserted = self.buffer.contents();
+        let change = Change {
+            at: 0,
+            removed,
+            inserted,
+        };
+        self.history
+            .record_line_endings(change, (previous, ending), self.cursor);
+    }
+
+    fn record(
+        &mut self,
+        kind: EditKind,
+        at: usize,
+        removed: String,
+        inserted: String,
+        before: Position,
+    ) {
+        let change = Change {
+            at,
+            removed,
+            inserted,
+        };
+        self.history
+            .record(kind, change, before, self.cursor, Instant::now());
+    }
+
+    /// Saves the file; undo can come back to this state as unmodified.
+    pub fn save(&mut self) -> std::io::Result<()> {
+        self.buffer.save()?;
+        self.history.mark_saved();
+        Ok(())
+    }
+
+    /// Reverts the last step. Returns whether there was one.
+    pub fn undo(&mut self) -> bool {
+        let Some(step) = self.history.undo() else {
+            return false;
+        };
+        apply(&mut self.buffer, step, true);
+        let cursor = step.cursor_before;
+        self.after_history(cursor);
+        true
+    }
+
+    /// Applies the last undone step again. Returns whether there was one.
+    pub fn redo(&mut self) -> bool {
+        let Some(step) = self.history.redo() else {
+            return false;
+        };
+        apply(&mut self.buffer, step, false);
+        let cursor = step.cursor_after;
+        self.after_history(cursor);
+        true
+    }
+
+    fn after_history(&mut self, cursor: Position) {
+        self.buffer.set_dirty(!self.history.is_saved());
+        self.cursor.line = cursor.line.min(self.last_line());
+        self.set_col(cursor.col.min(self.current_line_len()));
     }
 
     // ── Viewport ────────────────────────────────────────────────────────
@@ -295,6 +389,26 @@ impl Editor {
         } else if vcol >= self.scroll_vcol + w {
             self.scroll_vcol = vcol + 1 - w;
         }
+    }
+}
+
+/// Applies a step's changes to `buffer`, or reverts them.
+fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
+    let replace = |buffer: &mut Buffer, at: usize, old: &str, new: &str| {
+        buffer.remove(at..at + old.chars().count());
+        buffer.insert(at, new);
+    };
+    if revert {
+        for change in step.changes.iter().rev() {
+            replace(buffer, change.at, &change.inserted, &change.removed);
+        }
+    } else {
+        for change in &step.changes {
+            replace(buffer, change.at, &change.removed, &change.inserted);
+        }
+    }
+    if let Some((before, after)) = step.line_endings {
+        buffer.set_line_ending_kind(if revert { before } else { after });
     }
 }
 
@@ -475,5 +589,67 @@ mod tests {
         assert_eq!((ed.cursor().line, ed.cursor().col), (2, 4));
         ed.move_doc_start();
         assert_eq!((ed.cursor().line, ed.cursor().col), (0, 0));
+    }
+
+    #[test]
+    fn undo_and_redo_restore_text_cursor_and_saved_state() {
+        let mut ed = editor("ab\ncd");
+        ed.move_end();
+        for c in "xy".chars() {
+            ed.insert_char(c);
+        }
+        ed.insert_newline();
+        ed.insert_char('z');
+        assert_eq!(ed.buffer.text(), "abxy\nz\ncd");
+        assert!(ed.buffer.is_dirty());
+
+        assert!(ed.undo(), "z");
+        assert!(ed.undo(), "the newline");
+        assert_eq!(ed.buffer.text(), "abxy\ncd");
+        assert_eq!(ed.cursor(), pos(0, 4));
+        assert!(ed.undo(), "xy, typed as one run");
+        assert_eq!(ed.buffer.text(), "ab\ncd");
+        assert_eq!(ed.cursor(), pos(0, 2));
+        assert!(!ed.buffer.is_dirty(), "back to the opened text");
+        assert!(!ed.undo());
+
+        assert!(ed.redo());
+        assert_eq!(ed.buffer.text(), "abxy\ncd");
+        assert_eq!(ed.cursor(), pos(0, 4));
+        assert!(ed.buffer.is_dirty());
+    }
+
+    #[test]
+    fn undo_joins_and_deletions() {
+        let mut ed = editor("ab\ncd");
+        ed.move_down();
+        ed.backspace(); // joins the lines
+        ed.backspace();
+        assert_eq!(ed.buffer.text(), "acd");
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "ab\ncd");
+        assert_eq!(ed.cursor(), pos(1, 0));
+
+        ed.move_doc_start();
+        ed.delete();
+        ed.delete();
+        assert_eq!(ed.buffer.text(), "\ncd");
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "ab\ncd");
+        ed.redo();
+        assert_eq!(ed.buffer.text(), "\ncd");
+    }
+
+    #[test]
+    fn line_ending_conversion_undoes_exactly() {
+        // Mixed endings: converting and undoing restores both.
+        let mut ed = editor("a\r\nb\nc");
+        ed.set_line_ending(LineEnding::Lf);
+        assert_eq!(ed.buffer.text(), "a\nb\nc");
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "a\r\nb\nc");
+        assert_eq!(ed.buffer.line_ending(), LineEnding::Crlf);
+        ed.redo();
+        assert_eq!(ed.buffer.line_ending(), LineEnding::Lf);
     }
 }

@@ -51,6 +51,12 @@ lists them all, with the mouse.
 .B Ctrl+S
 Save the file.
 .TP
+.B Ctrl+Z
+Undo: a run of typing, of Backspace or of Delete is one step.
+.TP
+.BR Ctrl+Y ", " Ctrl+Shift+Z
+Redo.
+.TP
 .B Ctrl+Q
 Quit; with unsaved changes, press it again to quit anyway.
 .TP
@@ -80,7 +86,8 @@ Start or end of the file.
 .PP
 .BR Ctrl+0 ,
 .BR Ctrl+1 ,
-.B Ctrl+Shift+G
+.BR Ctrl+Shift+G ,
+.B Ctrl+Shift+Z
 and
 .B Ctrl+Tab
 need a terminal with the kitty keyboard protocol; others do not send them.
@@ -106,7 +113,7 @@ to use 24\-bit color there too.
 unknown, or the terminal fails.
 .SH BUGS
 VCRust is alpha software.
-There is no undo, selection, clipboard or Save As yet.
+There is no selection, clipboard or Save As yet.
 Report bugs at
 .UR https://github.com/coltwillcox/vcrust/issues
 .UE .

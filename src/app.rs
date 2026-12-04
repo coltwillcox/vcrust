@@ -309,7 +309,19 @@ impl App {
                 let Some(ed) = self.workspace.active_mut() else {
                     return;
                 };
+                let shift = key.modifiers.contains(KeyModifiers::SHIFT);
                 match key.code {
+                    // Ctrl+Shift+Z needs the kitty protocol; Ctrl+Y works
+                    // everywhere.
+                    KeyCode::Char('z' | 'Z') if ctrl && shift => {
+                        ed.redo();
+                    }
+                    KeyCode::Char('z') if ctrl => {
+                        ed.undo();
+                    }
+                    KeyCode::Char('y') if ctrl => {
+                        ed.redo();
+                    }
                     KeyCode::Char(c) if !ctrl && !alt => ed.insert_char(c),
                     KeyCode::Enter => ed.insert_newline(),
                     KeyCode::Tab => ed.insert_char('\t'),
@@ -522,7 +534,7 @@ impl App {
                     LineEnding::Lf => LineEnding::Crlf,
                     LineEnding::Crlf => LineEnding::Lf,
                 };
-                ed.buffer.set_line_ending(ending);
+                ed.set_line_ending(ending);
                 self.message = Some(format!("Line endings changed to {}", ending.label()));
             }
         }
@@ -626,12 +638,11 @@ impl App {
         let Some(ed) = self.workspace.active_mut() else {
             return;
         };
-        let buffer = &mut ed.buffer;
-        self.message = Some(if buffer.path().is_none() {
+        self.message = Some(if ed.buffer.path().is_none() {
             "No file name (Save As is not implemented yet)".into()
         } else {
-            match buffer.save() {
-                Ok(()) => format!("Recorded {}", buffer.name()),
+            match ed.save() {
+                Ok(()) => format!("Recorded {}", ed.buffer.name()),
                 Err(err) => format!("Save failed: {err}"),
             }
         });
