@@ -58,6 +58,11 @@ pub const TOKEN_INVALID_BG: Color = rgb(0xf92672);
 /// nesting depth, and the color of a closing bracket without an opening one.
 pub const BRACKETS: [Color; 3] = [rgb(0xffd700), rgb(0xda70d6), rgb(0x179fff)];
 pub const BRACKET_UNEXPECTED: Color = rgb(0xff1212);
+/// Selected text: `#ff008d` at 33% over the background (the neon CSS's
+/// `.selected-text { background-color: #ff008d55 }`, over the theme's
+/// `editor.selectionBackground`).
+pub const SELECTION: Color = rgb(0xff008d);
+pub const SELECTION_ALPHA: f32 = 0.33;
 /// The minimap slider: `#8400de` at 20% (`.minimap-slider` in the neon CSS).
 pub const MINIMAP_SLIDER: Color = rgb(0x8400de);
 pub const MINIMAP_SLIDER_ALPHA: f32 = 0.2;

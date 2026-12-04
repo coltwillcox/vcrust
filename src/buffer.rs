@@ -243,6 +243,12 @@ impl Buffer {
         }
     }
 
+    /// The (line, column) of an absolute char index.
+    pub fn line_col(&self, char_idx: usize) -> (usize, usize) {
+        let line = self.text.char_to_line(char_idx);
+        (line, char_idx - self.text.line_to_char(line))
+    }
+
     /// Absolute char index of a (line, column) position.
     pub fn char_idx(&self, line: usize, col: usize) -> usize {
         self.text.line_to_char(line) + col

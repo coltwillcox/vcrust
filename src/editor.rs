@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// A position in the buffer. `col` counts chars, not terminal cells.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Position {
     pub line: usize,
     pub col: usize,
@@ -23,6 +23,8 @@ const WHEEL_LINES: usize = 3;
 pub struct Editor {
     pub buffer: Buffer,
     cursor: Position,
+    /// The other end of the selection; the cursor is the end that moves.
+    anchor: Option<Position>,
     /// Visual column the cursor tries to return to when moving vertically.
     desired_vcol: usize,
     /// First visible line.
@@ -51,6 +53,7 @@ impl Editor {
         Self {
             buffer,
             cursor: Position::default(),
+            anchor: None,
             desired_vcol: 0,
             scroll_line: 0,
             scroll_vcol: 0,
@@ -132,6 +135,226 @@ impl Editor {
         self.buffer.line_len(self.cursor.line)
     }
 
+    // ── Selection ───────────────────────────────────────────────────────
+
+    /// The selected range, start first; `None` when nothing is selected.
+    pub fn selection(&self) -> Option<(Position, Position)> {
+        let anchor = self.anchor.filter(|&a| a != self.cursor)?;
+        Some((anchor.min(self.cursor), anchor.max(self.cursor)))
+    }
+
+    /// How many chars are selected.
+    pub fn selected_chars(&self) -> usize {
+        self.selection()
+            .map_or(0, |(start, end)| self.idx(end) - self.idx(start))
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.anchor = None;
+    }
+
+    /// Runs a cursor move. With `extend` (Shift held), the selection grows
+    /// or shrinks to the new cursor; without, it is dropped.
+    pub fn motion(&mut self, extend: bool, f: impl FnOnce(&mut Self)) {
+        if extend {
+            self.anchor.get_or_insert(self.cursor);
+        } else {
+            self.anchor = None;
+        }
+        f(self);
+    }
+
+    /// Left arrow: without Shift, a selection collapses to its start.
+    pub fn left(&mut self, extend: bool) {
+        match self.selection() {
+            Some((start, _)) if !extend => self.place(start),
+            _ => self.motion(extend, Self::move_left),
+        }
+    }
+
+    /// Right arrow: without Shift, a selection collapses to its end.
+    pub fn right(&mut self, extend: bool) {
+        match self.selection() {
+            Some((_, end)) if !extend => self.place(end),
+            _ => self.motion(extend, Self::move_right),
+        }
+    }
+
+    /// Ctrl+A.
+    pub fn select_all(&mut self) {
+        self.anchor = Some(Position::default());
+        self.move_doc_end();
+    }
+
+    /// Double-click: the word, run of spaces or run of punctuation at the
+    /// cursor.
+    pub fn select_word(&mut self) {
+        let chars: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
+        if chars.is_empty() {
+            return;
+        }
+        let class = |c: char| {
+            if c.is_alphanumeric() || c == '_' {
+                0
+            } else if c.is_whitespace() {
+                1
+            } else {
+                2
+            }
+        };
+        let at = self.cursor.col.min(chars.len() - 1);
+        let kind = class(chars[at]);
+        let start = (0..at)
+            .rev()
+            .find(|&i| class(chars[i]) != kind)
+            .map_or(0, |i| i + 1);
+        let end = (at..chars.len())
+            .find(|&i| class(chars[i]) != kind)
+            .unwrap_or(chars.len());
+        self.anchor = Some(Position {
+            line: self.cursor.line,
+            col: start,
+        });
+        self.set_col(end);
+    }
+
+    /// Triple-click: the whole line, with its line break.
+    pub fn select_line(&mut self) {
+        let line = self.cursor.line;
+        self.anchor = Some(Position { line, col: 0 });
+        if line < self.last_line() {
+            self.cursor.line = line + 1;
+            self.set_col(0);
+        } else {
+            self.set_col(self.current_line_len());
+        }
+    }
+
+    fn idx(&self, p: Position) -> usize {
+        self.buffer.char_idx(p.line, p.col)
+    }
+
+    /// Puts the cursor at `p`, dropping the selection.
+    fn place(&mut self, p: Position) {
+        self.anchor = None;
+        self.cursor.line = p.line;
+        self.set_col(p.col);
+    }
+
+    /// Replaces the selection with `inserted`, as a new step of undo that
+    /// further edits of the same kind join. Returns whether there was one.
+    fn replace_selection(&mut self, kind: EditKind, inserted: &str) -> bool {
+        let Some((start, end)) = self.selection() else {
+            return false;
+        };
+        let before = self.cursor;
+        let (from, to) = (self.idx(start), self.idx(end));
+        let removed = self.buffer.slice(from..to);
+        self.buffer.remove(from..to);
+        self.buffer.insert(from, inserted);
+        let (line, col) = self.buffer.line_col(from + inserted.chars().count());
+        self.place(Position { line, col });
+        self.history.seal();
+        self.record(kind, from, removed, inserted.into(), before);
+        true
+    }
+
+    /// The lines a selection covers for indenting: a selection ending at the
+    /// start of a line leaves that line out. Without one, the cursor's line.
+    fn selected_lines(&self) -> std::ops::RangeInclusive<usize> {
+        match self.selection() {
+            Some((start, end)) if end.col == 0 && end.line > start.line => {
+                start.line..=end.line - 1
+            }
+            Some((start, end)) => start.line..=end.line,
+            None => self.cursor.line..=self.cursor.line,
+        }
+    }
+
+    /// Tab: indents the lines of a selection that spans lines; otherwise
+    /// inserts a tab (over a selection within one line).
+    pub fn indent(&mut self) {
+        match self.selection() {
+            Some((start, end)) if start.line != end.line => {}
+            _ => return self.insert_char('\t'),
+        }
+        let lines: Vec<usize> = self
+            .selected_lines()
+            .filter(|&line| self.buffer.line_len(line) > 0)
+            .collect();
+        self.shift_lines(&lines, |_| (0, "\t"));
+    }
+
+    /// Shift+Tab: removes one level of indentation (a tab, or up to a tab's
+    /// width of spaces) from the selected lines, or the cursor's line.
+    pub fn outdent(&mut self) {
+        let lines: Vec<usize> = self.selected_lines().collect();
+        let buffer = &self.buffer;
+        let removable = |line: usize| {
+            let mut chars = buffer.line_chars(line);
+            match chars.next() {
+                Some('\t') => 1,
+                Some(' ') => {
+                    1 + chars
+                        .take(text::TAB_SIZE - 1)
+                        .take_while(|&c| c == ' ')
+                        .count()
+                }
+                _ => 0,
+            }
+        };
+        let counts: Vec<(usize, usize)> = lines.iter().map(|&l| (l, removable(l))).collect();
+        let lines: Vec<usize> = counts
+            .iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|(l, _)| *l)
+            .collect();
+        let count_of = |line: usize| {
+            counts
+                .iter()
+                .find(|(l, _)| *l == line)
+                .map_or(0, |(_, n)| *n)
+        };
+        self.shift_lines(&lines, |line| (count_of(line), ""));
+    }
+
+    /// Replaces the first `n` chars of each line with `text`, where `edit`
+    /// gives `(n, text)`; one step of undo. Selection ends move with the text,
+    /// except at column 0.
+    fn shift_lines(&mut self, lines: &[usize], edit: impl Fn(usize) -> (usize, &'static str)) {
+        if lines.is_empty() {
+            return;
+        }
+        let before = self.cursor;
+        let mut changes = Vec::new();
+        for &line in lines {
+            let (remove, insert) = edit(line);
+            let at = self.buffer.char_idx(line, 0);
+            let removed = self.buffer.slice(at..at + remove);
+            self.buffer.remove(at..at + remove);
+            self.buffer.insert(at, insert);
+            changes.push(Change {
+                at,
+                removed,
+                inserted: insert.into(),
+            });
+        }
+        let shift = |p: &mut Position| {
+            if p.col > 0 && lines.contains(&p.line) {
+                let (remove, insert) = edit(p.line);
+                p.col = (p.col + insert.chars().count()).saturating_sub(remove);
+            }
+        };
+        let mut cursor = self.cursor;
+        shift(&mut cursor);
+        if let Some(anchor) = &mut self.anchor {
+            shift(anchor);
+        }
+        self.cursor.line = cursor.line;
+        self.set_col(cursor.col.min(self.current_line_len()));
+        self.history.record_step(changes, before, self.cursor);
+    }
+
     // ── Movement ────────────────────────────────────────────────────────
 
     pub fn move_left(&mut self) {
@@ -197,7 +420,13 @@ impl Editor {
     }
 
     /// Places the cursor at a cell of the viewport, e.g. from a mouse click.
-    pub fn click(&mut self, row: usize, cell: usize) {
+    /// With `extend` (a drag, or Shift held) the selection reaches there.
+    pub fn click(&mut self, row: usize, cell: usize, extend: bool) {
+        if extend {
+            self.anchor.get_or_insert(self.cursor);
+        } else {
+            self.anchor = None;
+        }
         self.cursor.line = (self.scroll_line + row).min(self.last_line());
         let col = text::col_at_vcol(
             self.buffer.line_chars(self.cursor.line),
@@ -214,6 +443,10 @@ impl Editor {
 
     /// Inserts a char; `'\t'` inserts a real tab (VS Code's `insertSpaces: false`).
     pub fn insert_char(&mut self, c: char) {
+        if self.replace_selection(EditKind::Typing, c.encode_utf8(&mut [0; 4])) {
+            return;
+        }
+        self.anchor = None;
         let before = self.cursor;
         let at = self.cursor_idx();
         self.buffer.insert(at, c.encode_utf8(&mut [0; 4]));
@@ -223,9 +456,13 @@ impl Editor {
 
     /// Inserts the document's own line break (LF or CRLF).
     pub fn insert_newline(&mut self) {
+        let ending = self.buffer.line_ending().as_str();
+        if self.replace_selection(EditKind::Other, ending) {
+            return;
+        }
+        self.anchor = None;
         let before = self.cursor;
         let at = self.cursor_idx();
-        let ending = self.buffer.line_ending().as_str();
         self.buffer.insert(at, ending);
         self.cursor.line += 1;
         self.set_col(0);
@@ -233,6 +470,10 @@ impl Editor {
     }
 
     pub fn backspace(&mut self) {
+        if self.replace_selection(EditKind::Backspace, "") {
+            return;
+        }
+        self.anchor = None;
         let before = self.cursor;
         let range = if self.cursor.col > 0 {
             let idx = self.cursor_idx();
@@ -262,6 +503,10 @@ impl Editor {
     }
 
     pub fn delete(&mut self) {
+        if self.replace_selection(EditKind::Delete, "") {
+            return;
+        }
+        self.anchor = None;
         self.follow_cursor = true;
         let idx = self.cursor_idx();
         let range = if self.cursor.col < self.current_line_len() {
@@ -343,6 +588,7 @@ impl Editor {
 
     fn after_history(&mut self, cursor: Position) {
         self.buffer.set_dirty(!self.history.is_saved());
+        self.anchor = None;
         self.cursor.line = cursor.line.min(self.last_line());
         self.set_col(cursor.col.min(self.current_line_len()));
     }
@@ -563,11 +809,11 @@ mod tests {
     fn click_maps_cells_to_chars() {
         let mut ed = editor("a\tb\n日本");
         ed.prepare_view(20, 5);
-        ed.click(0, 4);
+        ed.click(0, 4, false);
         assert_eq!(ed.cursor(), pos(0, 2), "cell 4 is b, after the tab");
-        ed.click(1, 3);
+        ed.click(1, 3, false);
         assert_eq!(ed.cursor(), pos(1, 2), "right half of 本");
-        ed.click(9, 0);
+        ed.click(9, 0, false);
         assert_eq!(ed.cursor(), pos(1, 0), "below the last line");
     }
 
@@ -651,5 +897,114 @@ mod tests {
         assert_eq!(ed.buffer.line_ending(), LineEnding::Crlf);
         ed.redo();
         assert_eq!(ed.buffer.line_ending(), LineEnding::Lf);
+    }
+
+    #[test]
+    fn shift_moves_select_and_plain_moves_collapse() {
+        let mut ed = editor("hello world");
+        ed.right(true);
+        ed.right(true);
+        assert_eq!(ed.selection(), Some((pos(0, 0), pos(0, 2))));
+        assert_eq!(ed.selected_chars(), 2);
+        ed.left(false);
+        assert_eq!(
+            (ed.selection(), ed.cursor()),
+            (None, pos(0, 0)),
+            "collapses to the start"
+        );
+        ed.motion(true, Editor::move_end);
+        ed.right(false);
+        assert_eq!(
+            (ed.selection(), ed.cursor()),
+            (None, pos(0, 11)),
+            "collapses to the end"
+        );
+        ed.motion(true, Editor::move_home);
+        ed.motion(false, Editor::move_end);
+        assert_eq!(ed.selection(), None, "a plain move drops it");
+    }
+
+    #[test]
+    fn typing_replaces_the_selection_in_one_undo_step() {
+        let mut ed = editor("hello world");
+        ed.select_word();
+        assert_eq!(ed.selection(), Some((pos(0, 0), pos(0, 5))));
+        for c in "bye".chars() {
+            ed.insert_char(c);
+        }
+        assert_eq!(ed.buffer.text(), "bye world");
+        ed.undo();
+        assert_eq!(
+            ed.buffer.text(),
+            "hello world",
+            "the replacement and the typing after it"
+        );
+        ed.select_all();
+        ed.backspace();
+        assert_eq!(ed.buffer.text(), "");
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "hello world");
+    }
+
+    #[test]
+    fn words_lines_and_clicks() {
+        let mut ed = editor("let x = a.b;\nnext");
+        ed.click(0, 9, false);
+        ed.select_word();
+        assert_eq!(
+            ed.selection(),
+            Some((pos(0, 9), pos(0, 10))),
+            "punctuation run"
+        );
+        ed.click(0, 1, false);
+        ed.select_line();
+        assert_eq!(
+            ed.selection(),
+            Some((pos(0, 0), pos(1, 0))),
+            "with its line break"
+        );
+        ed.click(0, 2, false);
+        ed.click(1, 2, true);
+        assert_eq!(
+            ed.selection(),
+            Some((pos(0, 2), pos(1, 2))),
+            "drag or Shift+click"
+        );
+    }
+
+    #[test]
+    fn tab_indents_and_shift_tab_outdents_selected_lines() {
+        let mut ed = editor("a\n\nb\nc");
+        ed.motion(true, Editor::move_down);
+        ed.motion(true, Editor::move_down);
+        ed.motion(true, Editor::move_end);
+        ed.indent();
+        assert_eq!(
+            ed.buffer.text(),
+            "\ta\n\n\tb\nc",
+            "empty lines are left alone"
+        );
+        assert_eq!(
+            ed.selection(),
+            Some((pos(0, 0), pos(2, 2))),
+            "still selected"
+        );
+        ed.outdent();
+        assert_eq!(ed.buffer.text(), "a\n\nb\nc");
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "\ta\n\n\tb\nc");
+        ed.undo();
+        assert_eq!(ed.buffer.text(), "a\n\nb\nc");
+
+        // Spaces count as indentation up to a tab's width; no selection:
+        // the cursor's line.
+        let mut ed = editor("      x");
+        ed.outdent();
+        assert_eq!(ed.buffer.text(), "  x");
+        // A selection inside one line: Tab replaces it.
+        let mut ed = editor("abc");
+        ed.right(true);
+        ed.indent();
+        assert_eq!(ed.buffer.text(), "\tbc");
     }
 }

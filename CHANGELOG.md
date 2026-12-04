@@ -6,6 +6,15 @@ All notable changes to VCRust will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### ✨ Added
+- 🖍️ **Selection** - `Shift` with the arrows, `Home`/`End`, `PageUp`/`PageDown` and `Ctrl+Home`/`Ctrl+End` selects as the cursor moves; a mouse drag or `Shift`+click selects too, a double-click a word (or a run of spaces or punctuation), a triple-click the line with its break, `Ctrl+A` everything. Plain `←`/`→` collapse it to its start or end, `Esc` drops it. Drawn in the neon CSS's `#ff008d` at 33%, a line break inside it as one tinted cell; the status bar counts what is selected, `Ln 3, Col 5 (12 selected)`
+- ✍️ **Editing a selection** - typing, `Enter`, `Backspace` and `Delete` replace it, as a new undo step that the typing after it joins
+- ⇥ **Indent and outdent** - `Tab` with a selection over several lines indents each of them (empty ones left alone), `Shift+Tab` takes one level off the selected lines or the cursor's line: a tab, or up to 4 spaces. One undo step, the selection kept
+
+---
+
 ## [0.3.0] - 2026-12-04
 
 ### ✨ Added

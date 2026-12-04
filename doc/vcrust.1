@@ -57,6 +57,16 @@ Undo: a run of typing, of Backspace or of Delete is one step.
 .BR Ctrl+Y ", " Ctrl+Shift+Z
 Redo.
 .TP
+.BR Shift " with any move"
+Select as the cursor moves.
+.TP
+.B Ctrl+A
+Select all.
+.TP
+.BR Tab ", " Shift+Tab
+Indent or outdent the selected lines (Tab without a selection over
+several lines inserts a tab).
+.TP
 .B Ctrl+Q
 Quit; with unsaved changes, press it again to quit anyway.
 .TP
@@ -113,7 +123,7 @@ to use 24\-bit color there too.
 unknown, or the terminal fails.
 .SH BUGS
 VCRust is alpha software.
-There is no selection, clipboard or Save As yet.
+There is no clipboard or Save As yet.
 Report bugs at
 .UR https://github.com/coltwillcox/vcrust/issues
 .UE .

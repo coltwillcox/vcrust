@@ -25,7 +25,7 @@
 >
 > 🚧 *This is a work in progress!* 🚧
 >
-> No selection yet, no clipboard, no Save As.
+> No clipboard yet, no Save As.
 > Keep your files in git. Trust no one. Not even this README.
 >
 > *The tape is still being spliced, choom.* 🔧
@@ -65,6 +65,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
 - 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
+- 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide
 - 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
@@ -86,6 +87,8 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 |-----|--------|
 | `Ctrl+S` | Save |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Shift` + move / `Ctrl+A` | Select / select all |
+| `Tab` / `Shift+Tab` | Indent / outdent (the selected lines) |
 | `Ctrl+Q` | Quit (twice with unsaved changes) |
 | `Ctrl+W` | Close the tab (twice with unsaved changes) |
 | `Ctrl+B` | Show / hide the sidebar |
@@ -188,7 +191,8 @@ The palette of the Synthwave x Fluoromachine theme, with the neon of its CSS:
 - 💜 **Violet borders** - `#743AD5`
 - 💗 **Pink and magenta** - `#FC28A8`, `#F222FF`
 - 🩵 **Cyan logo and keywords** - `#03EDF9`, `#61E2FF`
-- 💛 **Yellow selection and functions** - `#FFD318`, `#FFCC00`
+- 💛 **Yellow list selection and functions** - `#FFD318`, `#FFCC00`
+- 🩷 **Pink text selection** - `#FF008D` at 33%
 - 🧡 **Orange comments** - `#FF6A00`
 
 ---

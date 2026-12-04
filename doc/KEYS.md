@@ -25,11 +25,15 @@ each has another way in.
 
 | Key | Action |
 |-----|--------|
-| *typing* | Insert at the cursor |
+| *typing* | Insert at the cursor, or replace the selection |
 | `Enter` | New line, with the file's own line ending |
-| `Tab` | Insert a tab |
-| `Backspace` / `Delete` | Delete before / after the cursor |
-| `←` `→` `↑` `↓` | Move; up and down keep the column |
+| `Tab` | Insert a tab; with a selection over several lines, indent them |
+| `Shift+Tab` | Outdent the selected lines, or the cursor's line (a tab, or up to 4 spaces) |
+| `Backspace` / `Delete` | Delete before / after the cursor, or the selection |
+| `←` `→` `↑` `↓` | Move; up and down keep the column; left and right collapse a selection to its start or end |
+| `Shift` + any move | Select as the cursor moves: arrows, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End` |
+| `Ctrl+A` | Select all |
+| `Esc` | Drop the selection |
 | `Home` / `End` | Start / end of the line |
 | `Ctrl+Home` / `Ctrl+End` | Start / end of the file |
 | `Ctrl+Z` | Undo: a run of typing, of `Backspace` or of `Delete` is one step; moving the cursor, `Enter` or a pause of a second starts the next |
@@ -69,7 +73,7 @@ each has another way in.
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close |
 | Breadcrumb | Click to find that folder or file in the explorer |
-| Editor | Click or drag to place the cursor |
+| Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
 | Minimap | Click to jump there, drag the slider to scroll |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
 | Status bar branch | Show Source Control |

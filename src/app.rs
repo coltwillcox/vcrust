@@ -3,6 +3,7 @@
 use std::{
     path::PathBuf,
     sync::mpsc::{Receiver, TryRecvError},
+    time::{Duration, Instant},
 };
 
 use ratatui::{
@@ -16,6 +17,7 @@ use ratatui::{
 
 use crate::{
     buffer::LineEnding,
+    editor::Editor,
     events::AppEvent,
     explorer::Explorer,
     git::Git,
@@ -26,6 +28,10 @@ use crate::{
     ui,
     workspace::Workspace,
 };
+
+/// Presses this close together, on the same cell, make a double or triple
+/// click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
@@ -92,6 +98,10 @@ pub struct App {
     /// Set while the minimap slider is dragged: where it was grabbed, in
     /// lines below the slider's top.
     minimap_grab: Option<isize>,
+    /// Set while a press in the text is held: drags select.
+    selecting_text: bool,
+    /// The last press in the text, to count double and triple clicks.
+    last_click: Option<(Instant, Position, u8)>,
     /// Set after Ctrl+Q with unsaved changes; a second Ctrl+Q quits.
     quit_armed: bool,
     /// Set after trying to close a tab with unsaved changes; closing the
@@ -115,6 +125,8 @@ impl App {
             message: None,
             resizing_sidebar: false,
             minimap_grab: None,
+            selecting_text: false,
+            last_click: None,
             quit_armed: false,
             close_armed: None,
             should_quit: false,
@@ -322,21 +334,25 @@ impl App {
                     KeyCode::Char('y') if ctrl => {
                         ed.redo();
                     }
+                    KeyCode::Char('a') if ctrl => ed.select_all(),
                     KeyCode::Char(c) if !ctrl && !alt => ed.insert_char(c),
                     KeyCode::Enter => ed.insert_newline(),
-                    KeyCode::Tab => ed.insert_char('\t'),
+                    KeyCode::Tab => ed.indent(),
+                    KeyCode::BackTab => ed.outdent(),
                     KeyCode::Backspace => ed.backspace(),
                     KeyCode::Delete => ed.delete(),
-                    KeyCode::Left => ed.move_left(),
-                    KeyCode::Right => ed.move_right(),
-                    KeyCode::Up => ed.move_up(),
-                    KeyCode::Down => ed.move_down(),
-                    KeyCode::Home if ctrl => ed.move_doc_start(),
-                    KeyCode::End if ctrl => ed.move_doc_end(),
-                    KeyCode::Home => ed.move_home(),
-                    KeyCode::End => ed.move_end(),
-                    KeyCode::PageUp => ed.page_up(),
-                    KeyCode::PageDown => ed.page_down(),
+                    KeyCode::Esc => ed.clear_selection(),
+                    // Shift extends the selection with every move.
+                    KeyCode::Left => ed.left(shift),
+                    KeyCode::Right => ed.right(shift),
+                    KeyCode::Up => ed.motion(shift, Editor::move_up),
+                    KeyCode::Down => ed.motion(shift, Editor::move_down),
+                    KeyCode::Home if ctrl => ed.motion(shift, Editor::move_doc_start),
+                    KeyCode::End if ctrl => ed.motion(shift, Editor::move_doc_end),
+                    KeyCode::Home => ed.motion(shift, Editor::move_home),
+                    KeyCode::End => ed.motion(shift, Editor::move_end),
+                    KeyCode::PageUp => ed.motion(shift, Editor::page_up),
+                    KeyCode::PageDown => ed.motion(shift, Editor::page_down),
                     _ => {}
                 }
             }
@@ -422,7 +438,8 @@ impl App {
                     true
                 } else if areas.editor.contains(at) {
                     self.focus = Focus::Editor;
-                    self.click_editor(at);
+                    let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
+                    self.press_editor(at, shift);
                     true
                 } else {
                     false
@@ -438,8 +455,8 @@ impl App {
                         self.layout.set_sidebar_width(width);
                     }
                     true
-                } else if self.focus == Focus::Editor && self.view.editor_body.contains(at) {
-                    self.click_editor(at);
+                } else if self.selecting_text {
+                    self.click_editor(at, true);
                     true
                 } else {
                     false
@@ -448,6 +465,7 @@ impl App {
             MouseEventKind::Up(MouseButton::Left) => {
                 self.resizing_sidebar = false;
                 self.minimap_grab = None;
+                self.selecting_text = false;
                 false
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
@@ -507,16 +525,42 @@ impl App {
     }
 
     /// Clicks left of the text (on line numbers) go to the first visible column.
-    fn click_editor(&mut self, at: Position) {
-        let (body, text) = (self.view.editor_body, self.view.editor_text);
-        if !body.contains(at) {
+    /// A press in the text: one click places the cursor (Shift: extends the
+    /// selection), a second selects the word, a third the line.
+    fn press_editor(&mut self, at: Position, shift: bool) {
+        if !self.view.editor_body.contains(at) {
             return;
         }
+        let now = Instant::now();
+        let count = match self.last_click {
+            Some((time, place, count)) if place == at && now - time < DOUBLE_CLICK => count % 3 + 1,
+            _ => 1,
+        };
+        self.last_click = Some((now, at, count));
+        self.selecting_text = true;
+        self.click_editor(at, shift && count == 1);
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        match count {
+            2 => ed.select_word(),
+            3 => ed.select_line(),
+            _ => {}
+        }
+    }
+
+    /// Places the cursor at a cell of the text (left of the text: its first
+    /// column). Outside the text, as while dragging past its edges, the
+    /// nearest cell.
+    fn click_editor(&mut self, at: Position, extend: bool) {
+        let text = self.view.editor_text;
+        if text.is_empty() {
+            return;
+        }
+        let row = at.y.clamp(text.y, text.bottom() - 1) - text.y;
+        let cell = at.x.saturating_sub(text.x).min(text.width - 1);
         if let Some(ed) = self.workspace.active_mut() {
-            ed.click(
-                (at.y - text.y) as usize,
-                at.x.saturating_sub(text.x) as usize,
-            );
+            ed.click(row as usize, cell as usize, extend);
         }
     }
 

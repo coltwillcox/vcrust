@@ -36,8 +36,8 @@ impl Change {
     /// into this one. Returns whether it could.
     fn absorb(&mut self, next: &Change) -> bool {
         let inserted_end = self.at + self.inserted.chars().count();
-        if self.removed.is_empty() && next.removed.is_empty() && next.at == inserted_end {
-            // Typing on.
+        if next.removed.is_empty() && next.at == inserted_end && !self.inserted.is_empty() {
+            // Typing on (also after typing over a selection).
             self.inserted.push_str(&next.inserted);
         } else if self.inserted.is_empty()
             && next.inserted.is_empty()
@@ -137,6 +137,30 @@ impl History {
             cursor_after: cursor,
             line_endings: Some(endings),
         });
+    }
+
+    /// Records edits made together (indenting lines) as one step.
+    pub fn record_step(
+        &mut self,
+        changes: Vec<Change>,
+        cursor_before: Position,
+        cursor_after: Position,
+    ) {
+        self.redo.clear();
+        self.push(Step {
+            id: 0,
+            kind: EditKind::Other,
+            last_edit: Instant::now(),
+            changes,
+            cursor_before,
+            cursor_after,
+            line_endings: None,
+        });
+    }
+
+    /// Makes the next edit start a new step.
+    pub fn seal(&mut self) {
+        self.sealed = true;
     }
 
     fn push(&mut self, mut step: Step) {

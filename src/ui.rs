@@ -728,6 +728,9 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
+    if let Some(selection) = ed.selection() {
+        paint_selection(frame.buffer_mut(), ed, selection, visible.clone(), text);
+    }
 
     if buffer_lines > text.height as usize {
         let mut state = ScrollbarState::new(buffer_lines.saturating_sub(text.height as usize))
@@ -765,6 +768,45 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
         minimap: minimap_area,
         minimap_top,
         highlight_pending: !highlighted,
+    }
+}
+
+/// Tints the selected cells. A line break inside the selection shows as one
+/// tinted cell after the line's text, as in VS Code.
+fn paint_selection(
+    buf: &mut Buffer,
+    ed: &Editor,
+    (start, end): (crate::editor::Position, crate::editor::Position),
+    visible: std::ops::Range<usize>,
+    text: Rect,
+) {
+    let scroll_line = ed.scroll_line();
+    let scroll_vcol = ed.scroll_vcol();
+    for line in visible.start.max(start.line)..visible.end.min(end.line + 1) {
+        let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
+        let from = if line == start.line {
+            vcol(start.col)
+        } else {
+            0
+        };
+        let to = if line == end.line {
+            vcol(end.col)
+        } else {
+            vcol(ed.buffer.line_len(line)) + 1
+        };
+        let y = text.y + (line - scroll_line) as u16;
+        for v in from.max(scroll_vcol)..to.min(scroll_vcol + text.width as usize) {
+            let cell = &mut buf[(text.x + (v - scroll_vcol) as u16, y)];
+            let background = match cell.bg {
+                Color::Rgb(..) => cell.bg,
+                _ => theme::BG,
+            };
+            cell.set_bg(theme::lerp(
+                background,
+                theme::SELECTION,
+                theme::SELECTION_ALPHA,
+            ));
+        }
     }
 }
 
@@ -855,10 +897,12 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();
     if let Some(ed) = active {
         let cursor = ed.cursor();
-        items.push((
-            format!("Ln {}, Col {}", cursor.line + 1, ed.cursor_vcol() + 1),
-            None,
-        ));
+        let mut position = format!("Ln {}, Col {}", cursor.line + 1, ed.cursor_vcol() + 1);
+        let selected = ed.selected_chars();
+        if selected > 0 {
+            position.push_str(&format!(" ({selected} selected)"));
+        }
+        items.push((position, None));
         items.push((format!("Tab Size: {}", text::TAB_SIZE), None));
         items.push((ed.buffer.encoding().label().into(), None));
         items.push((
