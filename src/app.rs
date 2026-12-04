@@ -84,6 +84,34 @@ pub struct TabHit {
     pub close: Rect,
 }
 
+/// When documents save by themselves: VS Code's `files.autoSave`, set with
+/// `VCRUST_AUTOSAVE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoSave {
+    Off,
+    /// The document being edited saves when the editor loses focus: another
+    /// tab, the sidebar, or another window.
+    OnFocusChange,
+    /// Every document saves when the terminal window loses focus.
+    OnWindowChange,
+}
+
+impl AutoSave {
+    /// From `VCRUST_AUTOSAVE`: `off` (the default), `onFocusChange` or
+    /// `onWindowChange`, in any case.
+    pub fn from_env() -> Self {
+        match std::env::var("VCRUST_AUTOSAVE")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "onfocuschange" => Self::OnFocusChange,
+            "onwindowchange" => Self::OnWindowChange,
+            _ => Self::Off,
+        }
+    }
+}
+
 /// What the prompt box asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PromptAction {
@@ -112,6 +140,14 @@ pub struct App {
     prompt_action: PromptAction,
     /// Files changed on disk under unsaved changes, still to ask about.
     conflicts: Vec<PathBuf>,
+    auto_save: AutoSave,
+    /// The document being edited when the last event came: the editor has
+    /// focus, and so has the window. With `onFocusChange` it saves when
+    /// that changes.
+    editing: Option<PathBuf>,
+    window_focused: bool,
+    /// Set after Ctrl+K: the next key finishes the chord.
+    chord: bool,
     /// Watches the folders of the open files, wherever they are.
     doc_watcher: Option<Box<dyn Watcher>>,
     watched: HashSet<PathBuf>,
@@ -142,6 +178,7 @@ impl App {
         git: Git,
         icons: IconSet,
         doc_watcher: Option<Box<dyn Watcher>>,
+        auto_save: AutoSave,
     ) -> Self {
         let mut app = Self {
             workspace,
@@ -160,6 +197,10 @@ impl App {
             conflicts: Vec::new(),
             doc_watcher,
             watched: HashSet::new(),
+            auto_save,
+            editing: None,
+            window_focused: true,
+            chord: false,
             replace_armed: None,
             resizing_sidebar: false,
             minimap_grab: None,
@@ -237,8 +278,16 @@ impl App {
             },
             // Like VS Code, recheck git when the window gets focus again.
             AppEvent::Input(Event::FocusGained) => {
+                self.window_focused = true;
                 self.refresh_git();
                 false
+            }
+            AppEvent::Input(Event::FocusLost) => {
+                self.window_focused = false;
+                if self.auto_save == AutoSave::OnWindowChange {
+                    self.auto_save_all();
+                }
+                self.auto_save == AutoSave::OnWindowChange
             }
             AppEvent::Input(_) => false,
             AppEvent::InputFailed(err) => return Err(err.into()),
@@ -255,8 +304,9 @@ impl App {
                 true
             }
         };
+        let saved = self.auto_save_on_focus_change();
         self.sync_watches();
-        let asked = self.ask_next_conflict();
+        let asked = self.ask_next_conflict() || saved;
         if let Some(error) = self.explorer.take_error() {
             self.message = Some(error);
             return Ok(true);
@@ -269,6 +319,9 @@ impl App {
         if self.prompt.is_some() {
             return self.on_prompt_key(key);
         }
+        if std::mem::take(&mut self.chord) {
+            return self.on_chord_key(key);
+        }
         let quit_armed = std::mem::take(&mut self.quit_armed);
         let close_armed = self.close_armed.take();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -276,6 +329,15 @@ impl App {
 
         // Workbench keys work in every part.
         match key.code {
+            // Ctrl+K starts a chord, as in VS Code: Ctrl+K S saves all.
+            // (Ctrl+Shift+K, which legacy terminals send as Ctrl+K, deletes
+            // lines; there it is Ctrl+K K.)
+            KeyCode::Char('k') if ctrl && !key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.chord = true;
+                self.message =
+                    Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
+                return;
+            }
             KeyCode::Char('q') if ctrl => {
                 if !self.workspace.any_dirty() || quit_armed {
                     self.should_quit = true;
@@ -411,8 +473,9 @@ impl App {
                     KeyCode::Down if alt && shift => ed.copy_lines(true),
                     KeyCode::Up if alt => ed.move_lines(true),
                     KeyCode::Down if alt => ed.move_lines(false),
-                    // Legacy terminals send Ctrl+Shift+K as Ctrl+K, and
-                    // Ctrl+/ as Ctrl+7 (the same byte as Ctrl+_).
+                    // Ctrl+Shift+K (Ctrl+K K in legacy terminals). Legacy
+                    // terminals send Ctrl+/ as Ctrl+7 (the same byte as
+                    // Ctrl+_).
                     KeyCode::Char('k' | 'K') if ctrl => ed.delete_lines(),
                     KeyCode::Char('/' | '7') if ctrl => ed.toggle_comment(),
                     // Ctrl+Enter needs the kitty protocol; others send Enter.
@@ -778,6 +841,126 @@ impl App {
     fn reveal_active(&mut self) {
         if let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) {
             self.explorer.reveal(path);
+        }
+    }
+
+    /// The key after Ctrl+K: S saves all, K deletes lines (Ctrl+Shift+K
+    /// where the terminal cannot send it), Esc cancels.
+    fn on_chord_key(&mut self, key: KeyEvent) {
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        match key.code {
+            KeyCode::Char('s' | 'S') if plain => self.save_all(),
+            KeyCode::Char('k' | 'K') if plain => {
+                if self.focus == Focus::Editor
+                    && let Some(ed) = self.workspace.active_mut()
+                {
+                    ed.delete_lines();
+                }
+            }
+            KeyCode::Esc => {}
+            // Modifier keys alone (kitty) do not end the chord.
+            KeyCode::Modifier(_) => self.chord = true,
+            code => {
+                let name = match code {
+                    KeyCode::Char(c) => c.to_uppercase().to_string(),
+                    other => other.to_string(),
+                };
+                self.message = Some(format!(
+                    "The key combination (Ctrl+K, {name}) is not a command"
+                ));
+            }
+        }
+    }
+
+    /// Ctrl+K S: saves every document with unsaved changes; untitled ones
+    /// need a name first.
+    fn save_all(&mut self) {
+        let mut saved = 0;
+        let mut untitled = 0;
+        let mut failed = Vec::new();
+        for ed in self.workspace.docs_mut() {
+            if !ed.buffer.is_dirty() {
+                continue;
+            }
+            if ed.buffer.path().is_none() {
+                untitled += 1;
+                continue;
+            }
+            match ed.save() {
+                Ok(()) => saved += 1,
+                Err(err) => failed.push(format!("{}: {err}", ed.buffer.name())),
+            }
+        }
+        self.message = Some(if !failed.is_empty() {
+            format!("Save failed: {}", failed.join(", "))
+        } else {
+            let files = if saved == 1 { "file" } else { "files" };
+            let mut message = format!("Recorded {saved} {files}");
+            if untitled > 0 {
+                message.push_str(&format!(", {untitled} untitled need a name (Ctrl+S)"));
+            }
+            message
+        });
+        self.refresh_git();
+    }
+
+    /// Saves a document by itself: one with a name and unsaved edits, not
+    /// deleted from disk nor changed there under them (those wait for the
+    /// user). Returns whether it saved.
+    fn auto_save_doc(&mut self, path: &std::path::Path) -> bool {
+        let Some(index) = self.doc_index(path) else {
+            return false;
+        };
+        let in_conflict = self.conflicts.iter().any(|p| p == path)
+            || self.prompt_action == PromptAction::Conflict(path.to_path_buf());
+        let ed = &mut self.workspace.docs_mut()[index];
+        if !ed.buffer.is_edited() || ed.buffer.is_deleted() || in_conflict {
+            return false;
+        }
+        if let Err(err) = ed.save() {
+            self.message = Some(format!("Auto save failed: {err}"));
+            return false;
+        }
+        true
+    }
+
+    /// `onWindowChange`: every document that can.
+    fn auto_save_all(&mut self) {
+        let paths: Vec<PathBuf> = self
+            .workspace
+            .docs()
+            .iter()
+            .filter_map(|doc| doc.buffer.path().map(PathBuf::from))
+            .collect();
+        let mut any = false;
+        for path in paths {
+            any |= self.auto_save_doc(&path);
+        }
+        if any {
+            self.refresh_git();
+        }
+    }
+
+    /// `onFocusChange`: saves the document that was being edited once it is
+    /// not anymore. Returns whether it saved.
+    fn auto_save_on_focus_change(&mut self) -> bool {
+        let editing = (self.focus == Focus::Editor && self.window_focused)
+            .then(|| self.workspace.active()?.buffer.path().map(PathBuf::from))
+            .flatten();
+        let left = std::mem::replace(&mut self.editing, editing.clone());
+        match left {
+            Some(left)
+                if self.auto_save == AutoSave::OnFocusChange && Some(&left) != editing.as_ref() =>
+            {
+                let saved = self.auto_save_doc(&left);
+                if saved {
+                    self.refresh_git();
+                }
+                saved
+            }
+            _ => false,
         }
     }
 

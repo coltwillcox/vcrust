@@ -67,6 +67,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
 - 🔤 **Word by word** - Ctrl+Left / Ctrl+Right move, Ctrl+Backspace / Ctrl+Delete delete, Shift selects, stopping where VS Code stops
+- 💾 **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `VCRUST_AUTOSAVE=onFocusChange` or `onWindowChange` turns it on
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
 - ↪️ **Auto-indent** - Enter keeps the indentation, one level more after an opening bracket; a closing bracket typed on its own line lines up with its opener. Tabs or spaces, as the file is indented
@@ -95,13 +96,14 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+S` | Save |
 | `Ctrl+Shift+S` / `Ctrl+Alt+S` | Save As (Tab completes the path) |
 | `Ctrl+N` | New file |
+| `Ctrl+K S` | Save all |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste (the line, without a selection) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+←` / `Ctrl+→` | Word left / right (with `Shift`: select) |
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete a word left / right |
 | `Shift` + move / `Ctrl+A` | Select / select all |
 | `Alt+↑` / `Alt+↓` | Move lines up / down (with `Shift`: copy them) |
-| `Ctrl+Shift+K` | Delete lines |
+| `Ctrl+Shift+K` / `Ctrl+K K` | Delete lines |
 | `Ctrl+/` | Toggle comment |
 | `Tab` / `Shift+Tab` | Indent / outdent (the selected lines) |
 | `Ctrl+Q` | Quit (twice with unsaved changes) |

@@ -12,6 +12,8 @@ each has another way in.
 | `Ctrl+S` | Save the file (the status bar says *Recorded*); a new file asks for a name first |
 | `Ctrl+Shift+S` / `Ctrl+Alt+S` | Save As: asks for a path (`Ctrl+Shift+S`: *kitty*) |
 | `Ctrl+N` | New untitled file |
+| `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
+| `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
 | `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |
 | `Ctrl+B` | Show / hide the sidebar |
@@ -44,7 +46,7 @@ each has another way in.
 | `Esc` | Drop the selection |
 | `Alt+↑` / `Alt+↓` | Move the selected lines, or the cursor's, up / down |
 | `Shift+Alt+↑` / `Shift+Alt+↓` | Copy the selected lines, or the cursor's, above / below |
-| `Ctrl+Shift+K` | Delete the selected lines, or the cursor's (legacy terminals: `Ctrl+K`) |
+| `Ctrl+Shift+K` / `Ctrl+K K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*) |
 | `Ctrl+Enter` / `Ctrl+Shift+Enter` | New line below / above, with the line's indentation (*kitty*) |
 | `Ctrl+/` | Comment out the selected lines, or the cursor's, or uncomment them when all are; the language's own marker (`//`, `#`, `--`, `<!-- -->`...) |
 | `Ctrl+←` / `Ctrl+→` | Start of the word before / end of the word after; across line breaks at a line's edge |

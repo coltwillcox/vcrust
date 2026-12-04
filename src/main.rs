@@ -26,7 +26,7 @@ use std::{env, fs, path::PathBuf};
 use anyhow::{Context, bail};
 
 use crate::{
-    app::App,
+    app::{App, AutoSave},
     explorer::Explorer,
     git::{Git, Repo},
     icons::IconSet,
@@ -47,6 +47,9 @@ Usage: vcrust [FOLDER] [FILE...]
 
 Environment:
   VCRUST_ICONS=plain   no Nerd Font icons (for terminals without one)
+  VCRUST_AUTOSAVE=onFocusChange | onWindowChange
+                       save by themselves: the file being edited when the
+                       editor loses focus, or every file when the window does
 ";
 
 fn main() -> anyhow::Result<()> {
@@ -73,7 +76,14 @@ fn main() -> anyhow::Result<()> {
     // A third watcher on the open files' folders, wherever they are.
     let doc_watcher = events::file_watcher(tx.clone());
     let git = Git::new(repo, tx);
-    let mut app = App::new(workspace, explorer, git, IconSet::from_env(), doc_watcher);
+    let mut app = App::new(
+        workspace,
+        explorer,
+        git,
+        IconSet::from_env(),
+        doc_watcher,
+        AutoSave::from_env(),
+    );
     let result = app.run(&mut terminal, &rx);
     drop(session);
     result

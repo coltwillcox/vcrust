@@ -71,6 +71,11 @@ cancels.
 .B Ctrl+N
 New untitled file.
 .TP
+.B Ctrl+K S
+Save all files with unsaved changes.
+.B Ctrl+K
+starts a chord, as in VS Code; the next key finishes it.
+.TP
 .B Ctrl+Z
 Undo: a run of typing, of Backspace or of Delete is one step.
 .TP
@@ -91,7 +96,8 @@ Ctrl+H, which does the same).
 Move the selected lines, or the cursor's, up or down; with Shift, copy them.
 .TP
 .B Ctrl+Shift+K
-Delete the selected lines, or the cursor's (legacy terminals: Ctrl+K).
+Delete the selected lines, or the cursor's (in legacy terminals, which
+cannot send it: Ctrl+K K).
 .TP
 .B Ctrl+/
 Comment out the lines, or uncomment them.
@@ -167,6 +173,19 @@ be read; the terminal's own paste works everywhere.
 Set to
 .B plain
 for no Nerd Font icons, in terminals without such a font.
+.TP
+.B VCRUST_AUTOSAVE
+Files save only when told to, by default.
+.B onFocusChange
+saves the file being edited when the editor loses focus: to another tab,
+the sidebar or another window.
+.B onWindowChange
+saves every file when the terminal window loses focus.
+Untitled files, files deleted from disk and files changed on disk under
+unsaved changes are left alone.
+The values are those of VS Code's
+.BR files.autoSave ;
+the window's focus needs a terminal that reports it.
 .TP
 .B COLORTERM
 24\-bit color is used everywhere but in Apple's Terminal.app, which gets the
