@@ -4,7 +4,7 @@
 use ratatui::{
     Frame,
     buffer::Buffer,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
@@ -13,6 +13,7 @@ use ratatui::{
 use crate::{
     app::{App, Focus},
     editor::Editor,
+    icons::Activity,
     layout::Areas,
     text, theme,
 };
@@ -30,9 +31,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.areas = areas;
 
     render_title(frame, app, areas.title);
-    render_activity_bar(frame, areas.activity_bar);
-    if let Some(sidebar) = areas.sidebar {
-        render_sidebar(frame, app, sidebar);
+    render_activity_bar(frame, app, areas.activity_bar);
+    match areas.sidebar {
+        Some(sidebar) => render_sidebar(frame, app, sidebar),
+        None => app.view.sidebar_tree = Rect::default(),
     }
     render_editor_part(frame, app, areas.editor);
     render_status(frame, app, areas.status);
@@ -85,30 +87,122 @@ fn render_title(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(logo, area);
 }
 
-/// Icons arrive in Phase 1; for now only the border.
-fn render_activity_bar(frame: &mut Frame, area: Rect) {
-    frame.render_widget(purple_border(Borders::RIGHT), area);
+/// Rows between activity bar icons.
+const ACTIVITY_SPACING: u16 = 2;
+
+/// Which activity bar icon is at `at`, if any.
+pub fn activity_at(area: Rect, at: Position) -> Option<Activity> {
+    let offset = at.y.checked_sub(area.y)?;
+    Activity::ALL
+        .get((offset / ACTIVITY_SPACING) as usize)
+        .copied()
 }
 
-/// The explorer tree arrives in Phase 1; for now the view title and root.
-fn render_sidebar(frame: &mut Frame, app: &App, area: Rect) {
+/// The shown view's icon is yellow with a magenta marker; the others are
+/// magenta (`activityBar.inactiveForeground`).
+fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
+    frame.render_widget(purple_border(Borders::RIGHT), area);
+    let sidebar_shown = app.view.areas.sidebar.is_some();
+    for (i, activity) in Activity::ALL.into_iter().enumerate() {
+        let y = area.y + i as u16 * ACTIVITY_SPACING;
+        if y >= area.bottom() {
+            break;
+        }
+        let active = sidebar_shown && activity == Activity::Explorer;
+        let (marker, style) = if active {
+            (
+                "▎",
+                Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
+            )
+        } else {
+            (" ", Style::new().fg(theme::MAGENTA))
+        };
+        let line = Line::from(vec![
+            Span::styled(marker, Style::new().fg(theme::MAGENTA)),
+            Span::styled(app.icons.activity(activity), style),
+        ]);
+        frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+    }
+}
+
+fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     let block = purple_border(Borders::RIGHT);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let title_style = if app.focus == Focus::Sidebar {
+    let [title, header, tree] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(inner);
+    app.view.sidebar_tree = tree;
+
+    let focused = app.focus == Focus::Sidebar;
+    let icons = app.icons;
+    let title_style = if focused {
         Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
     } else {
         Style::new().fg(theme::MAGENTA)
     };
-    let lines = vec![
-        Line::styled(" EXPLORER", title_style),
+    frame.render_widget(Line::styled(" EXPLORER", title_style), title);
+    frame.render_widget(
         Line::styled(
-            format!(" ▾ {}", app.workspace.root_name().to_uppercase()),
+            format!(
+                " {} {}",
+                icons.chevron(true),
+                app.workspace.root_name().to_uppercase()
+            ),
             Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
         ),
-    ];
-    frame.render_widget(Paragraph::new(lines), inner);
+        header,
+    );
+
+    let explorer = &mut app.explorer;
+    explorer.prepare_view(tree.height as usize);
+    let selected = explorer.selected_index();
+    let scroll = explorer.scroll();
+    let rows = explorer.rows().iter().enumerate().skip(scroll);
+    for (y, (i, row)) in (tree.y..tree.bottom()).zip(rows) {
+        let entry = &row.entry;
+        // Indent guides are always shown (`workbench.tree.renderIndentGuides`).
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled("│ ".repeat(row.depth), Style::new().fg(theme::INDENT_GUIDE)),
+        ];
+        let icon = if entry.is_dir {
+            spans.push(Span::styled(
+                format!("{} ", icons.chevron(row.expanded)),
+                Style::new().fg(theme::FG),
+            ));
+            icons.folder(row.expanded)
+        } else {
+            spans.push(Span::raw("  "));
+            icons.file(&entry.name)
+        };
+        if let Some(icon) = icon {
+            spans.push(Span::styled(
+                format!("{} ", icon.glyph),
+                Style::new().fg(icon.color),
+            ));
+        }
+
+        let is_selected = selected == Some(i);
+        let name_style = match (is_selected, entry.ignored) {
+            (true, _) if focused => Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
+            (true, _) => Style::new().fg(theme::YELLOW),
+            (false, true) => Style::new().fg(theme::IGNORED),
+            (false, false) => Style::new().fg(theme::FG),
+        };
+        spans.push(Span::styled(entry.name.clone(), name_style));
+
+        let line_area = Rect::new(tree.x, y, tree.width, 1);
+        frame.render_widget(Line::from(spans), line_area);
+        // The theme's selected row: yellow label over a gradient border.
+        if is_selected && focused {
+            underline_row(frame.buffer_mut(), line_area);
+        }
+    }
 }
 
 fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -226,7 +320,7 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
 
     if visible.contains(&cursor.line) {
         let row = text.y + (cursor.line - scroll_line) as u16;
-        underline_current_line(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
+        underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
 
         let vcol = ed.cursor_vcol();
         let on_screen = (scroll_vcol..scroll_vcol + text.width as usize).contains(&vcol);
@@ -256,9 +350,10 @@ fn paint_background_glow(buf: &mut Buffer, area: Rect) {
     }
 }
 
-/// The theme outlines the current line with a purple→magenta→purple
-/// gradient border; a terminal row can only carry an underline.
-fn underline_current_line(buf: &mut Buffer, row: Rect) {
+/// The theme outlines the current line and selected list rows with a
+/// purple→magenta→purple gradient border; a terminal row can only carry an
+/// underline.
+fn underline_row(buf: &mut Buffer, row: Rect) {
     let n = row.width.max(2) - 1;
     for dx in 0..row.width {
         let color = theme::gradient(theme::BORDER_GRADIENT, dx as f32 / n as f32);

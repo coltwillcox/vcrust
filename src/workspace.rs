@@ -37,9 +37,15 @@ impl Workspace {
         }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Opens `path`, or switches to it if it is already open. Opened
-    /// documents go to the end (VS Code's `openPositioning: last`).
+    /// documents go to the end (VS Code's `openPositioning: last`). Paths
+    /// are stored absolute, so the explorer can find them in its tree.
     pub fn open(&mut self, path: &Path) -> io::Result<()> {
+        let path = &fs::canonicalize(path).or_else(|_| std::path::absolute(path))?;
         if let Some(i) = self
             .docs
             .iter()

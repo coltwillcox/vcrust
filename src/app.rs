@@ -1,6 +1,6 @@
 //! Application loop, key bindings and mouse handling.
 
-use std::sync::mpsc::Receiver;
+use std::{path::PathBuf, sync::mpsc::Receiver};
 
 use ratatui::{
     DefaultTerminal,
@@ -13,6 +13,8 @@ use ratatui::{
 
 use crate::{
     events::AppEvent,
+    explorer::Explorer,
+    icons::{Activity, IconSet},
     layout::{Areas, LayoutState},
     ui,
     workspace::Workspace,
@@ -32,10 +34,14 @@ pub struct View {
     pub editor_body: Rect,
     /// The text cells, right of the line numbers.
     pub editor_text: Rect,
+    /// The explorer's rows, below its headers.
+    pub sidebar_tree: Rect,
 }
 
 pub struct App {
     pub workspace: Workspace,
+    pub explorer: Explorer,
+    pub icons: IconSet,
     pub layout: LayoutState,
     pub focus: Focus,
     pub view: View,
@@ -49,9 +55,11 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(workspace: Workspace) -> Self {
-        Self {
+    pub fn new(workspace: Workspace, explorer: Explorer, icons: IconSet) -> Self {
+        let mut app = Self {
             workspace,
+            explorer,
+            icons,
             layout: LayoutState::default(),
             focus: Focus::Editor,
             view: View::default(),
@@ -59,7 +67,9 @@ impl App {
             resizing_sidebar: false,
             quit_armed: false,
             should_quit: false,
-        }
+        };
+        app.reveal_active();
+        app
     }
 
     /// Draws, then sleeps until events arrive; redraws only when one of them
@@ -86,7 +96,8 @@ impl App {
 
     /// Returns whether the screen needs a redraw.
     fn handle(&mut self, event: AppEvent) -> anyhow::Result<bool> {
-        Ok(match event {
+        let redraw = match event {
+            // Windows also reports key releases: act on presses and repeats.
             AppEvent::Input(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                 self.on_key(key);
                 true
@@ -95,7 +106,13 @@ impl App {
             AppEvent::Input(Event::Resize(..)) => true,
             AppEvent::Input(_) => false,
             AppEvent::InputFailed(err) => return Err(err.into()),
-        })
+            AppEvent::FilesChanged(paths) => self.explorer.files_changed(&paths),
+        };
+        if let Some(error) = self.explorer.take_error() {
+            self.message = Some(error);
+            return Ok(true);
+        }
+        Ok(redraw)
     }
 
     fn on_key(&mut self, key: KeyEvent) {
@@ -123,24 +140,44 @@ impl App {
                 }
                 return;
             }
-            KeyCode::Char('0') if ctrl => {
-                self.layout.sidebar_visible = true;
-                self.focus = Focus::Sidebar;
-                return;
+            // Ctrl+Shift+E is VS Code's "show explorer".
+            KeyCode::Char('0') if ctrl => return self.show_explorer(),
+            KeyCode::Char('e' | 'E') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.show_explorer();
             }
             KeyCode::Char('1') if ctrl => {
                 self.focus = Focus::Editor;
                 return;
             }
-            KeyCode::PageUp if ctrl => return self.workspace.cycle(-1),
-            KeyCode::PageDown if ctrl => return self.workspace.cycle(1),
+            KeyCode::PageUp | KeyCode::PageDown if ctrl => {
+                self.workspace
+                    .cycle(if key.code == KeyCode::PageUp { -1 } else { 1 });
+                return self.reveal_active();
+            }
             _ => {}
         }
 
         match self.focus {
             Focus::Sidebar => {
-                if key.code == KeyCode::Esc {
-                    self.focus = Focus::Editor;
+                let ex = &mut self.explorer;
+                match key.code {
+                    KeyCode::Esc => self.focus = Focus::Editor,
+                    KeyCode::Up => ex.move_selection(-1),
+                    KeyCode::Down => ex.move_selection(1),
+                    KeyCode::PageUp => ex.page(-1),
+                    KeyCode::PageDown => ex.page(1),
+                    KeyCode::Home => ex.select_first(),
+                    KeyCode::End => ex.select_last(),
+                    KeyCode::Right => ex.expand_or_enter(),
+                    KeyCode::Left => ex.collapse_or_leave(),
+                    // Enter opens and moves to the editor; Space opens and
+                    // stays in the tree.
+                    KeyCode::Enter | KeyCode::Char(' ') => {
+                        if let Some(path) = ex.activate() {
+                            self.open_file(path, key.code == KeyCode::Enter);
+                        }
+                    }
+                    _ => {}
                 }
             }
             Focus::Editor => {
@@ -178,8 +215,24 @@ impl App {
                 if hits(areas.sidebar_border()) {
                     self.resizing_sidebar = true;
                     false
+                } else if areas.activity_bar.contains(at) {
+                    match ui::activity_at(areas.activity_bar, at) {
+                        Some(activity) => {
+                            self.click_activity(activity);
+                            true
+                        }
+                        None => false,
+                    }
                 } else if hits(areas.sidebar) {
                     self.focus = Focus::Sidebar;
+                    let tree = self.view.sidebar_tree;
+                    if tree.contains(at)
+                        && let Some(path) = self.explorer.click((at.y - tree.y) as usize)
+                    {
+                        // A single click opens a file, as in VS Code, and
+                        // keeps the focus in the tree.
+                        self.open_file(path, false);
+                    }
                     true
                 } else if areas.editor.contains(at) {
                     self.focus = Focus::Editor;
@@ -207,16 +260,23 @@ impl App {
                 self.resizing_sidebar = false;
                 false
             }
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if areas.editor.contains(at) => {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let delta = if mouse.kind == MouseEventKind::ScrollUp {
                     -1
                 } else {
                     1
                 };
-                self.workspace
-                    .active_mut()
-                    .map(|ed| ed.scroll_wheel(delta))
-                    .is_some()
+                if hits(areas.sidebar) {
+                    self.explorer.scroll_wheel(delta);
+                    true
+                } else if areas.editor.contains(at) {
+                    self.workspace
+                        .active_mut()
+                        .map(|ed| ed.scroll_wheel(delta))
+                        .is_some()
+                } else {
+                    false
+                }
             }
             // Plain mouse moves arrive constantly: never redraw for them.
             _ => false,
@@ -234,6 +294,44 @@ impl App {
                 (at.y - text.y) as usize,
                 at.x.saturating_sub(text.x) as usize,
             );
+        }
+    }
+
+    fn show_explorer(&mut self) {
+        self.layout.sidebar_visible = true;
+        self.focus = Focus::Sidebar;
+    }
+
+    /// Clicking the shown view's icon hides the sidebar, as in VS Code.
+    fn click_activity(&mut self, activity: Activity) {
+        match activity {
+            Activity::Explorer if self.layout.sidebar_visible => {
+                self.layout.sidebar_visible = false;
+                self.focus = Focus::Editor;
+            }
+            Activity::Explorer => self.show_explorer(),
+            other => {
+                self.message = Some(format!("{} is coming in a later version", other.title()));
+            }
+        }
+    }
+
+    fn open_file(&mut self, path: PathBuf, focus_editor: bool) {
+        match self.workspace.open(&path) {
+            Ok(()) => {
+                self.reveal_active();
+                if focus_editor {
+                    self.focus = Focus::Editor;
+                }
+            }
+            Err(err) => self.message = Some(format!("Cannot open {}: {err}", path.display())),
+        }
+    }
+
+    /// Selects the active document in the explorer (`explorer.autoReveal`).
+    fn reveal_active(&mut self) {
+        if let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) {
+            self.explorer.reveal(path);
         }
     }
 

@@ -1,18 +1,22 @@
 //! Everything the app reacts to arrives as an [`AppEvent`] on one channel.
-//! Terminal input is read on its own thread; background work (git status,
-//! file watching) will send its results the same way.
+//! Terminal input is read on its own thread; the file watcher, and later
+//! background work such as git status, send to the same channel.
 
 use std::{
     io,
+    path::PathBuf,
     sync::mpsc::{self, Receiver, Sender},
     thread,
 };
 
+use notify::{EventKind, Watcher};
 use ratatui::crossterm::event::{self, Event};
 
 pub enum AppEvent {
     Input(Event),
     InputFailed(io::Error),
+    /// Files or folders were created, changed or removed.
+    FilesChanged(Vec<PathBuf>),
 }
 
 /// Creates the event channel and starts the terminal input thread.
@@ -34,4 +38,21 @@ pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>) {
         }
     });
     (tx, rx)
+}
+
+/// A file watcher that reports changes as [`AppEvent::FilesChanged`]. It
+/// watches nothing until told to; `None` if the platform watcher could not
+/// start.
+pub fn file_watcher(tx: Sender<AppEvent>) -> Option<Box<dyn Watcher>> {
+    let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        // Access events (a file or folder being read, which listing a folder
+        // does) change nothing and would make every reload trigger another.
+        if let Ok(event) = result
+            && !matches!(event.kind, EventKind::Access(_))
+            && !event.paths.is_empty()
+        {
+            let _ = tx.send(AppEvent::FilesChanged(event.paths));
+        }
+    });
+    watcher.ok().map(|w| Box::new(w) as Box<dyn Watcher>)
 }

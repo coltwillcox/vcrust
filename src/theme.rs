@@ -1,6 +1,7 @@
 //! Synthwave palette, taken from the "Synthwave x Fluoromachine & epic
 //! animations & contrast" VS Code theme (`themes/synthwave-x-fluoromachine.json`
-//! and `synthwave.css`). Every color the UI uses lives here.
+//! and `synthwave.css`). Every color the UI uses lives here, except the
+//! per-file-type icon colors in `icons.rs`.
 //!
 //! Token colors for future syntax highlighting (JSON theme, with the CSS
 //! overrides noted):
@@ -34,6 +35,10 @@ pub const PINK: Color = rgb(0xfc28a8);
 pub const CYAN: Color = rgb(0x03edf9);
 /// Active line number, badges, messages.
 pub const YELLOW: Color = rgb(0xffd318);
+/// VS Code's default `tree.indentGuidesStroke`.
+pub const INDENT_GUIDE: Color = rgb(0x585858);
+/// VS Code's default `gitDecoration.ignoredResourceForeground`.
+pub const IGNORED: Color = rgb(0x8c8c8c);
 /// Scrollbar slider: `rgb(153, 99, 255)` at 50% opacity over black.
 pub const SCROLL_THUMB: Color = rgb(0x4c3280);
 

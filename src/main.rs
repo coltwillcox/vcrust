@@ -4,6 +4,8 @@ mod app;
 mod buffer;
 mod editor;
 mod events;
+mod explorer;
+mod icons;
 mod layout;
 mod terminal;
 mod text;
@@ -15,14 +17,20 @@ use std::{env, fs, path::PathBuf};
 
 use anyhow::{Context, bail};
 
-use crate::{app::App, terminal::TerminalSession, workspace::Workspace};
+use crate::{
+    app::App, explorer::Explorer, icons::IconSet, terminal::TerminalSession, workspace::Workspace,
+};
 
 fn main() -> anyhow::Result<()> {
     // Load files before touching the terminal so errors print normally.
-    let mut app = App::new(workspace_from_args()?);
+    let workspace = workspace_from_args()?;
 
     let (mut terminal, session) = TerminalSession::start();
-    let (_tx, rx) = events::channel();
+    // The input thread starts here: after the terminal setup, which reads
+    // the terminal's replies from stdin itself.
+    let (tx, rx) = events::channel();
+    let explorer = Explorer::new(workspace.root().to_path_buf(), events::file_watcher(tx));
+    let mut app = App::new(workspace, explorer, IconSet::from_env());
     let result = app.run(&mut terminal, &rx);
     drop(session);
     result
@@ -45,11 +53,13 @@ fn workspace_from_args() -> anyhow::Result<Workspace> {
         }
     }
 
+    // Canonical, so paths from the file watcher compare equal to ours.
     let root = match root {
-        Some(dir) => fs::canonicalize(&dir)
-            .with_context(|| format!("failed to open folder {}", dir.display()))?,
+        Some(dir) => dir,
         None => env::current_dir().context("failed to read the current directory")?,
     };
+    let root = fs::canonicalize(&root)
+        .with_context(|| format!("failed to open folder {}", root.display()))?;
     let mut workspace = Workspace::new(root);
     for file in files {
         workspace

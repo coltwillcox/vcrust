@@ -1,0 +1,143 @@
+//! Icons for the activity bar and the explorer.
+//!
+//! Nerd Font glyphs by default (codicons, devicons, Font Awesome). Terminals
+//! without a Nerd Font show placeholder boxes: run with `VCRUST_ICONS=plain`
+//! for icon-free rendering.
+
+use std::env;
+
+use ratatui::style::Color;
+
+use crate::theme;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconSet {
+    Nerd,
+    Plain,
+}
+
+/// A glyph and its color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Icon {
+    pub glyph: &'static str,
+    pub color: Color,
+}
+
+const fn icon(glyph: &'static str, color: Color) -> Icon {
+    Icon { glyph, color }
+}
+
+const fn rgb(hex: u32) -> Color {
+    Color::Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+impl IconSet {
+    pub fn from_env() -> Self {
+        match env::var("VCRUST_ICONS").as_deref() {
+            Ok("plain") => Self::Plain,
+            _ => Self::Nerd,
+        }
+    }
+
+    /// The expand/collapse arrow in front of a folder.
+    pub fn chevron(self, expanded: bool) -> &'static str {
+        match (self, expanded) {
+            (Self::Nerd, true) => "\u{eab4}",  // cod-chevron_down
+            (Self::Nerd, false) => "\u{eab6}", // cod-chevron_right
+            (Self::Plain, true) => "▾",
+            (Self::Plain, false) => "▸",
+        }
+    }
+
+    pub fn folder(self, expanded: bool) -> Option<Icon> {
+        let glyph = match (self, expanded) {
+            (Self::Plain, _) => return None,
+            (Self::Nerd, true) => "\u{f07c}",  // fa-folder_open
+            (Self::Nerd, false) => "\u{f07b}", // fa-folder
+        };
+        Some(icon(glyph, theme::PINK))
+    }
+
+    pub fn file(self, name: &str) -> Option<Icon> {
+        if self == Self::Plain {
+            return None;
+        }
+        let lower = name.to_lowercase();
+        let extension = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
+        Some(match (lower.as_str(), extension) {
+            (".gitignore" | ".gitattributes" | ".gitmodules", _) => icon("\u{e702}", rgb(0xf14e32)), // dev-git
+            ("license" | "license.md" | "license.txt", _) => icon("\u{f0a3}", theme::YELLOW), // fa-certificate
+            ("dockerfile", _) => icon("\u{e7b0}", rgb(0x2496ed)), // dev-docker
+            (_, "rs") => icon("\u{e7a8}", rgb(0xdea584)),         // dev-rust
+            (_, "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf") => {
+                icon("\u{e615}", rgb(0x9aa5b1))
+            } // seti-config
+            (_, "json") => icon("\u{e60b}", rgb(0xcbcb41)),       // seti-json
+            (_, "md") => icon("\u{e73e}", rgb(0x519aba)),         // dev-markdown
+            (_, "lock") => icon("\u{f023}", rgb(0x8c8c8c)),       // fa-lock
+            (_, "py") => icon("\u{e73c}", rgb(0xffbc03)),         // dev-python
+            (_, "go") => icon("\u{e724}", rgb(0x00add8)),         // dev-go
+            (_, "js" | "mjs" | "cjs") => icon("\u{e74e}", rgb(0xf1e05a)), // dev-javascript
+            (_, "html" | "htm") => icon("\u{e736}", rgb(0xe34c26)), // dev-html5
+            (_, "css" | "scss") => icon("\u{e749}", rgb(0x42a5f5)), // dev-css3
+            (_, "sh" | "bash" | "zsh" | "fish" | "ps1") => icon("\u{e795}", rgb(0x89e051)), // dev-terminal
+            (_, "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "ico") => {
+                icon("\u{f1c5}", rgb(0xa074c4)) // fa-file_image_o
+            }
+            (_, "zip" | "tar" | "gz" | "xz" | "7z") => icon("\u{f1c6}", rgb(0xeca517)), // fa-file_archive_o
+            (_, "pdf") => icon("\u{f1c1}", rgb(0xf40f02)), // fa-file_pdf_o
+            (_, "c" | "h" | "cpp" | "hpp" | "ts" | "tsx" | "java" | "kt") => {
+                icon("\u{f121}", theme::CYAN) // fa-code
+            }
+            _ => icon("\u{f15b}", theme::FG), // fa-file
+        })
+    }
+
+    pub fn activity(self, activity: Activity) -> &'static str {
+        match (self, activity) {
+            (Self::Nerd, Activity::Explorer) => "\u{eaf0}", // cod-files
+            (Self::Nerd, Activity::Search) => "\u{ea6d}",   // cod-search
+            (Self::Nerd, Activity::SourceControl) => "\u{ea68}", // cod-source_control
+            (Self::Plain, Activity::Explorer) => "E",
+            (Self::Plain, Activity::Search) => "S",
+            (Self::Plain, Activity::SourceControl) => "G",
+        }
+    }
+}
+
+/// The views of VS Code's activity bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Explorer,
+    Search,
+    SourceControl,
+}
+
+impl Activity {
+    pub const ALL: [Self; 3] = [Self::Explorer, Self::Search, Self::SourceControl];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Explorer => "Explorer",
+            Self::Search => "Search",
+            Self::SourceControl => "Source Control",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_icons_by_name_and_extension() {
+        let set = IconSet::Nerd;
+        assert_eq!(set.file("main.rs").unwrap().glyph, "\u{e7a8}");
+        assert_eq!(set.file("Cargo.TOML").unwrap().glyph, "\u{e615}");
+        assert_eq!(set.file("LICENSE").unwrap().glyph, "\u{f0a3}");
+        assert_eq!(set.file(".gitignore").unwrap().glyph, "\u{e702}");
+        assert_eq!(set.file("unknown").unwrap().glyph, "\u{f15b}");
+        assert_eq!(IconSet::Plain.file("main.rs"), None);
+        assert_eq!(IconSet::Plain.folder(true), None);
+    }
+}
