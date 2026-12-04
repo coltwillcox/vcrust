@@ -76,6 +76,9 @@ pub struct Buffer {
     dirty: bool,
     line_ending: LineEnding,
     encoding: Encoding,
+    /// Counts edits, so derived data (like git line markers) knows when to
+    /// recompute.
+    revision: u64,
 }
 
 impl Buffer {
@@ -115,6 +118,7 @@ impl Buffer {
             text,
             path: None,
             dirty: false,
+            revision: 0,
         }
     }
 
@@ -136,6 +140,15 @@ impl Buffer {
         writer.flush()?;
         self.dirty = false;
         Ok(())
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The whole text, line breaks included.
+    pub fn contents(&self) -> String {
+        self.text.to_string()
     }
 
     pub fn line_ending(&self) -> LineEnding {
@@ -160,6 +173,7 @@ impl Buffer {
         if converted.len() != self.text.len_bytes() {
             self.text = Rope::from_str(&converted);
             self.dirty = true;
+            self.revision += 1;
         }
         self.line_ending = ending;
     }
@@ -217,6 +231,7 @@ impl Buffer {
     pub fn insert(&mut self, char_idx: usize, text: &str) {
         self.text.insert(char_idx, text);
         self.dirty = true;
+        self.revision += 1;
     }
 
     pub fn remove(&mut self, range: Range<usize>) {
@@ -225,6 +240,7 @@ impl Buffer {
         }
         self.text.remove(range);
         self.dirty = true;
+        self.revision += 1;
     }
 
     #[cfg(test)]

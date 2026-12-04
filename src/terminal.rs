@@ -7,8 +7,8 @@ use ratatui::{
     crossterm::{
         cursor::SetCursorStyle,
         event::{
-            DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags,
-            PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+            DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
+            KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
         },
         execute,
         terminal::supports_keyboard_enhancement,
@@ -20,7 +20,7 @@ use crate::theme;
 /// Puts the terminal in editor mode; restores it when dropped (also on panic
 /// unwind):
 /// - raw mode and the alternate screen (via `ratatui::init`)
-/// - mouse capture
+/// - mouse capture, and focus reports (git is rechecked on focus)
 /// - the kitty keyboard protocol where supported, so keys like Ctrl+0 and
 ///   Ctrl+1 are reported (most other terminals never send them)
 /// - the theme's blinking pink bar cursor (OSC 12; ignored where unsupported)
@@ -41,7 +41,12 @@ impl TerminalSession {
                 PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
             );
         }
-        let _ = execute!(out, EnableMouseCapture, SetCursorStyle::BlinkingBar);
+        let _ = execute!(
+            out,
+            EnableMouseCapture,
+            EnableFocusChange,
+            SetCursorStyle::BlinkingBar
+        );
         let _ = write!(out, "\x1b]12;{}\x07", theme::CURSOR_HEX).and_then(|()| out.flush());
         (terminal, Self { keyboard_enhanced })
     }
@@ -53,7 +58,12 @@ impl Drop for TerminalSession {
         if self.keyboard_enhanced {
             let _ = execute!(out, PopKeyboardEnhancementFlags);
         }
-        let _ = execute!(out, DisableMouseCapture, SetCursorStyle::DefaultUserShape);
+        let _ = execute!(
+            out,
+            DisableMouseCapture,
+            DisableFocusChange,
+            SetCursorStyle::DefaultUserShape
+        );
         let _ = write!(out, "\x1b]112\x07").and_then(|()| out.flush());
         ratatui::restore();
     }

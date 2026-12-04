@@ -93,6 +93,14 @@ impl IconSet {
         })
     }
 
+    /// Shown in front of the git branch in the status bar.
+    pub fn branch(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{e0a0}",  // pl-branch
+            Self::Plain => "\u{2387}", // alternative key symbol
+        }
+    }
+
     pub fn activity(self, activity: Activity) -> &'static str {
         match (self, activity) {
             (Self::Nerd, Activity::Explorer) => "\u{eaf0}", // cod-files

@@ -1,6 +1,10 @@
 //! Editor state: a buffer plus cursor and viewport scrolling.
 
-use crate::{buffer::Buffer, text};
+use crate::{
+    buffer::Buffer,
+    git::{self, LineMarker},
+    text,
+};
 
 /// A position in the buffer. `col` counts chars, not terminal cells.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,6 +31,11 @@ pub struct Editor {
     /// view. Mouse wheel scrolling leaves it unset so the view can move away
     /// from the cursor.
     follow_cursor: bool,
+    /// The file's content in the git index, if tracked.
+    git_base: Option<String>,
+    /// Gutter markers against `git_base`, and the buffer revision they are for.
+    markers: Vec<Option<LineMarker>>,
+    markers_revision: Option<u64>,
 }
 
 impl Editor {
@@ -40,7 +49,32 @@ impl Editor {
             viewport_width: 1,
             viewport_height: 1,
             follow_cursor: true,
+            git_base: None,
+            markers: Vec::new(),
+            markers_revision: None,
         }
+    }
+
+    /// Sets what the gutter markers compare against (`None`: no markers).
+    pub fn set_git_base(&mut self, base: Option<String>) {
+        if self.git_base != base {
+            self.git_base = base;
+            self.markers_revision = None;
+        }
+    }
+
+    /// A git change marker for each line, recomputed after edits.
+    pub fn line_markers(&mut self) -> &[Option<LineMarker>] {
+        let Some(base) = &self.git_base else {
+            return &[];
+        };
+        let revision = self.buffer.revision();
+        if self.markers_revision != Some(revision) {
+            self.markers =
+                git::line_markers(base, &self.buffer.contents(), self.buffer.len_lines());
+            self.markers_revision = Some(revision);
+        }
+        &self.markers
     }
 
     pub fn cursor(&self) -> Position {
@@ -379,5 +413,16 @@ mod tests {
         assert_eq!(ed.cursor(), pos(1, 2), "right half of 本");
         ed.click(9, 0);
         assert_eq!(ed.cursor(), pos(1, 0), "below the last line");
+    }
+
+    #[test]
+    fn markers_follow_edits() {
+        let mut ed = editor("a\nb\n");
+        assert!(ed.line_markers().is_empty(), "untracked: no markers");
+        ed.set_git_base(Some("a\nb\n".into()));
+        assert_eq!(ed.line_markers(), [None, None, None]);
+        ed.move_down();
+        ed.insert_char('!');
+        assert_eq!(ed.line_markers(), [None, Some(LineMarker::Modified), None]);
     }
 }

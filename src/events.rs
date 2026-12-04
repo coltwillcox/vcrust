@@ -12,11 +12,15 @@ use std::{
 use notify::{EventKind, Watcher};
 use ratatui::crossterm::event::{self, Event};
 
+use crate::git::Snapshot;
+
 pub enum AppEvent {
     Input(Event),
     InputFailed(io::Error),
     /// Files or folders were created, changed or removed.
     FilesChanged(Vec<PathBuf>),
+    /// A git status run finished.
+    GitStatus(Result<Snapshot, String>),
 }
 
 /// Creates the event channel and starts the terminal input thread.

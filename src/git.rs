@@ -1,0 +1,400 @@
+//! Git state of the workspace's repository, read with gix (pure Rust).
+//!
+//! Read-only: nothing here writes to the repository. A status run happens on
+//! a background thread and its [`Snapshot`] arrives as an app event.
+
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Component, Path, PathBuf},
+    sync::{Arc, mpsc::Sender},
+    thread,
+};
+
+use gix::{
+    bstr::{BStr, ByteSlice},
+    diff::blob::{Algorithm, Diff, InternedInput},
+    status::{UntrackedFiles, index_worktree::iter::Summary},
+};
+use ratatui::style::Color;
+
+use crate::{events::AppEvent, theme};
+
+/// How a file differs, as VS Code's git decorations show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChangeKind {
+    // Declared from least to most important: a folder shows the most
+    // important kind found inside it.
+    Deleted,
+    Untracked,
+    Added,
+    Renamed,
+    Modified,
+    Conflict,
+}
+
+impl ChangeKind {
+    pub fn letter(self) -> &'static str {
+        match self {
+            Self::Modified => "M",
+            Self::Added => "A",
+            Self::Deleted => "D",
+            Self::Untracked => "U",
+            Self::Renamed => "R",
+            Self::Conflict => "!",
+        }
+    }
+
+    pub fn color(self) -> Color {
+        match self {
+            Self::Modified => theme::GIT_MODIFIED,
+            Self::Added => theme::GIT_ADDED,
+            Self::Deleted => theme::GIT_DELETED,
+            Self::Untracked | Self::Renamed => theme::GIT_UNTRACKED,
+            Self::Conflict => theme::GIT_CONFLICT,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// Absolute path in the working tree.
+    pub path: PathBuf,
+    pub kind: ChangeKind,
+}
+
+/// The result of one status run.
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    /// The checked-out branch, or the short commit id when detached.
+    pub branch: Option<String>,
+    /// Changes between `HEAD` and the index.
+    pub staged: Vec<Change>,
+    /// Changes between the index and the working tree, untracked files included.
+    pub unstaged: Vec<Change>,
+    /// The decoration of each changed file and of each folder containing one.
+    pub decorations: HashMap<PathBuf, ChangeKind>,
+    /// The indexed content of each requested file: what its line markers
+    /// compare against. `None` if the file is not tracked.
+    pub bases: HashMap<PathBuf, Option<String>>,
+}
+
+impl Snapshot {
+    /// Files with changes, counted once even when staged and changed again.
+    pub fn change_count(&self) -> usize {
+        let mut paths: Vec<&Path> = self
+            .staged
+            .iter()
+            .chain(&self.unstaged)
+            .map(|change| change.path.as_path())
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths.len()
+    }
+}
+
+/// Where the repository is. Each status run opens it afresh on its own
+/// thread (without gix's `parallel` feature, an open repository stays on the
+/// thread that opened it).
+pub struct Repo {
+    git_dir: PathBuf,
+    /// Canonical, so paths compare equal to the workspace's.
+    workdir: PathBuf,
+}
+
+impl Repo {
+    /// The repository containing `dir`, if any (bare repositories have no
+    /// working tree and are skipped).
+    pub fn discover(dir: &Path) -> Option<Self> {
+        let repo = gix::discover(dir).ok()?;
+        Some(Self {
+            workdir: fs::canonicalize(repo.workdir()?).ok()?,
+            git_dir: repo.git_dir().to_path_buf(),
+        })
+    }
+
+    /// The `.git` folder: index and `HEAD` changes show up there.
+    pub fn git_dir(&self) -> &Path {
+        &self.git_dir
+    }
+
+    fn absolute(&self, relative: &BStr) -> PathBuf {
+        let mut path = self.workdir.clone();
+        // Git paths use `/`; push each part so Windows verbatim paths
+        // (`\\?\C:\...`), which do not accept `/`, stay valid.
+        for part in relative.split_str("/") {
+            path.push(part.to_str_lossy().as_ref());
+        }
+        path
+    }
+
+    /// The `/`-separated path git uses for `path`, if inside the working tree.
+    fn relative(&self, path: &Path) -> Option<String> {
+        let relative = path.strip_prefix(&self.workdir).ok()?;
+        let parts: Vec<_> = relative
+            .components()
+            .map(|c| match c {
+                Component::Normal(part) => Some(part.to_string_lossy()),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        Some(parts.join("/"))
+    }
+
+    /// Runs `git status` (with every untracked file listed, as VS Code does)
+    /// and reads the indexed content of `files`.
+    pub fn snapshot(&self, files: &[PathBuf]) -> anyhow::Result<Snapshot> {
+        let repo = gix::open(&self.git_dir)?;
+        let branch = match repo.head_name()? {
+            Some(name) => Some(name.shorten().to_string()),
+            None => repo.head_id().ok().map(|id| id.shorten_or_id().to_string()),
+        };
+        let mut snapshot = Snapshot {
+            branch,
+            ..Snapshot::default()
+        };
+
+        let status = repo
+            .status(gix::progress::Discard)?
+            .untracked_files(UntrackedFiles::Files)
+            .into_iter(Vec::new())?;
+        for item in status {
+            match item? {
+                gix::status::Item::IndexWorktree(item) => {
+                    let kind = match item.summary() {
+                        None => continue,
+                        Some(Summary::Removed) => ChangeKind::Deleted,
+                        Some(Summary::Added) => ChangeKind::Untracked,
+                        Some(Summary::IntentToAdd) => ChangeKind::Added,
+                        Some(Summary::Modified | Summary::TypeChange) => ChangeKind::Modified,
+                        Some(Summary::Renamed | Summary::Copied) => ChangeKind::Renamed,
+                        Some(Summary::Conflict) => ChangeKind::Conflict,
+                    };
+                    snapshot.unstaged.push(Change {
+                        path: self.absolute(item.rela_path()),
+                        kind,
+                    });
+                }
+                gix::status::Item::TreeIndex(change) => {
+                    use gix::diff::index::ChangeRef;
+                    let kind = match change {
+                        ChangeRef::Addition { .. } => ChangeKind::Added,
+                        ChangeRef::Deletion { .. } => ChangeKind::Deleted,
+                        ChangeRef::Modification { .. } => ChangeKind::Modified,
+                        ChangeRef::Rewrite { .. } => ChangeKind::Renamed,
+                    };
+                    snapshot.staged.push(Change {
+                        path: self.absolute(change.location()),
+                        kind,
+                    });
+                }
+            }
+        }
+        for changes in [&mut snapshot.staged, &mut snapshot.unstaged] {
+            changes.sort_by(|a, b| a.path.cmp(&b.path));
+            // A conflict is reported once per conflict stage.
+            changes.dedup_by(|a, b| a.path == b.path);
+        }
+        snapshot.decorations = decorations(&snapshot, &self.workdir);
+
+        let index = repo.index_or_empty()?;
+        for file in files {
+            let base = self.relative(file).and_then(|relative| {
+                let entry = index.entry_by_path(relative.as_bytes().as_bstr())?;
+                let data = repo.find_object(entry.id).ok()?.detach().data;
+                let text = String::from_utf8(data).ok()?;
+                // The editor does not show the byte order mark either.
+                Some(
+                    text.strip_prefix('\u{FEFF}')
+                        .map(str::to_owned)
+                        .unwrap_or(text),
+                )
+            });
+            snapshot.bases.insert(file.clone(), base);
+        }
+        Ok(snapshot)
+    }
+}
+
+/// Decorations for changed files (a working tree change wins over a staged
+/// one) and for the folders above them, up to the working tree root.
+fn decorations(snapshot: &Snapshot, workdir: &Path) -> HashMap<PathBuf, ChangeKind> {
+    let mut decorations = HashMap::new();
+    for change in snapshot.staged.iter().chain(&snapshot.unstaged) {
+        decorations.insert(change.path.clone(), change.kind);
+    }
+    let files: Vec<(PathBuf, ChangeKind)> = decorations.clone().into_iter().collect();
+    for (path, kind) in files {
+        for folder in path.ancestors().skip(1) {
+            if !folder.starts_with(workdir) || folder == workdir {
+                break;
+            }
+            let entry = decorations.entry(folder.to_path_buf()).or_insert(kind);
+            *entry = (*entry).max(kind);
+        }
+    }
+    decorations
+}
+
+/// Starts status runs in the background, one at a time: a refresh asked for
+/// while one is running is done right after it.
+pub struct Git {
+    repo: Option<Arc<Repo>>,
+    tx: Sender<AppEvent>,
+    running: bool,
+    /// Files whose indexed content to load in the next run.
+    queued: Option<Vec<PathBuf>>,
+    pub snapshot: Snapshot,
+}
+
+impl Git {
+    pub fn new(repo: Option<Repo>, tx: Sender<AppEvent>) -> Self {
+        Self {
+            repo: repo.map(Arc::new),
+            tx,
+            running: false,
+            queued: None,
+            snapshot: Snapshot::default(),
+        }
+    }
+
+    /// The working tree's root, for showing paths relative to it.
+    pub fn workdir(&self) -> Option<&Path> {
+        self.repo.as_deref().map(|repo| repo.workdir.as_path())
+    }
+
+    /// Asks for a new snapshot that includes the bases of `files`.
+    pub fn refresh(&mut self, files: Vec<PathBuf>) {
+        let Some(repo) = &self.repo else {
+            return;
+        };
+        if self.running {
+            self.queued = Some(files);
+            return;
+        }
+        self.running = true;
+        let (repo, tx) = (Arc::clone(repo), self.tx.clone());
+        thread::spawn(move || {
+            let result = repo.snapshot(&files).map_err(|err| err.to_string());
+            let _ = tx.send(AppEvent::GitStatus(result));
+        });
+    }
+
+    /// Takes a finished run's result. Returns the error message of a failed run.
+    pub fn finished(&mut self, result: Result<Snapshot, String>) -> Option<String> {
+        self.running = false;
+        if let Some(files) = self.queued.take() {
+            self.refresh(files);
+        }
+        match result {
+            Ok(snapshot) => {
+                self.snapshot = snapshot;
+                None
+            }
+            Err(err) => Some(format!("Git status failed: {err}")),
+        }
+    }
+}
+
+/// A change marker in the line-number gutter (VS Code's quick diff).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineMarker {
+    Added,
+    Modified,
+    /// Lines were removed just above this line.
+    DeletedAbove,
+    /// Lines were removed just below this (last) line.
+    DeletedBelow,
+}
+
+/// Compares a file's indexed content with its current text, line by line.
+/// Returns a marker (or `None`) for each line of `current`.
+pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<LineMarker>> {
+    let mut markers = vec![None; line_count];
+    let input = InternedInput::new(base, current);
+    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+    diff.postprocess_lines(&input);
+    for hunk in diff.hunks() {
+        let (start, end) = (hunk.after.start as usize, hunk.after.end as usize);
+        if hunk.after.is_empty() {
+            if start < line_count {
+                markers[start].get_or_insert(LineMarker::DeletedAbove);
+            } else if let Some(last) = markers.last_mut() {
+                last.get_or_insert(LineMarker::DeletedBelow);
+            }
+            continue;
+        }
+        let marker = if hunk.before.is_empty() {
+            LineMarker::Added
+        } else {
+            LineMarker::Modified
+        };
+        for slot in markers.iter_mut().take(end).skip(start) {
+            *slot = Some(marker);
+        }
+    }
+    markers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markers_for_added_modified_and_deleted_lines() {
+        use LineMarker::*;
+        let base = "a\nb\nc\nd\n";
+        // b changed, x added after c, d removed.
+        let current = "a\nB\nc\nx\n";
+        assert_eq!(
+            line_markers(base, current, 5),
+            [None, Some(Modified), None, Some(Modified), None]
+        );
+        assert_eq!(
+            line_markers("a\nb\n", "a\nb\nc\n", 4),
+            [None, None, Some(Added), None]
+        );
+        assert_eq!(
+            line_markers("a\nb\nc\n", "a\nc\n", 3),
+            [None, Some(DeletedAbove), None]
+        );
+        assert_eq!(
+            line_markers("a\nb\n", "a\n", 2),
+            [None, Some(DeletedAbove)],
+            "removed at the end: marked on the empty last line"
+        );
+        assert_eq!(line_markers("same\n", "same\n", 2), [None, None]);
+    }
+
+    #[test]
+    fn folders_take_the_most_important_change() {
+        let root = PathBuf::from("/repo");
+        let snapshot = Snapshot {
+            unstaged: vec![
+                Change {
+                    path: root.join("src/a.rs"),
+                    kind: ChangeKind::Untracked,
+                },
+                Change {
+                    path: root.join("src/b.rs"),
+                    kind: ChangeKind::Modified,
+                },
+            ],
+            staged: vec![Change {
+                path: root.join("src/a.rs"),
+                kind: ChangeKind::Added,
+            }],
+            ..Snapshot::default()
+        };
+        let decorations = decorations(&snapshot, &root);
+        assert_eq!(decorations[&root.join("src")], ChangeKind::Modified);
+        assert_eq!(
+            decorations[&root.join("src/a.rs")],
+            ChangeKind::Untracked,
+            "the working tree change wins"
+        );
+        assert!(!decorations.contains_key(&root));
+        assert_eq!(snapshot.change_count(), 2);
+    }
+}

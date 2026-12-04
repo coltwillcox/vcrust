@@ -5,9 +5,11 @@ mod buffer;
 mod editor;
 mod events;
 mod explorer;
+mod git;
 mod icons;
 mod language;
 mod layout;
+mod scm;
 mod terminal;
 mod text;
 mod theme;
@@ -19,7 +21,12 @@ use std::{env, fs, path::PathBuf};
 use anyhow::{Context, bail};
 
 use crate::{
-    app::App, explorer::Explorer, icons::IconSet, terminal::TerminalSession, workspace::Workspace,
+    app::App,
+    explorer::Explorer,
+    git::{Git, Repo},
+    icons::IconSet,
+    terminal::TerminalSession,
+    workspace::Workspace,
 };
 
 fn main() -> anyhow::Result<()> {
@@ -30,8 +37,19 @@ fn main() -> anyhow::Result<()> {
     // The input thread starts here: after the terminal setup, which reads
     // the terminal's replies from stdin itself.
     let (tx, rx) = events::channel();
-    let explorer = Explorer::new(workspace.root().to_path_buf(), events::file_watcher(tx));
-    let mut app = App::new(workspace, explorer, IconSet::from_env());
+    let explorer = Explorer::new(
+        workspace.root().to_path_buf(),
+        events::file_watcher(tx.clone()),
+    );
+    // A second watcher on the `.git` folder: commits, checkouts and staging
+    // from other tools change the index and HEAD there.
+    let repo = Repo::discover(workspace.root());
+    let mut git_watcher = repo.as_ref().and_then(|_| events::file_watcher(tx.clone()));
+    if let (Some(repo), Some(watcher)) = (&repo, &mut git_watcher) {
+        let _ = watcher.watch(repo.git_dir(), notify::RecursiveMode::NonRecursive);
+    }
+    let git = Git::new(repo, tx);
+    let mut app = App::new(workspace, explorer, git, IconSet::from_env());
     let result = app.run(&mut terminal, &rx);
     drop(session);
     result

@@ -16,9 +16,11 @@ use unicode_width::UnicodeWidthStr;
 use crate::{
     app::{App, Focus, StatusItem, TabHit},
     editor::Editor,
+    git::{ChangeKind, LineMarker},
     icons::Activity,
     language,
     layout::Areas,
+    scm::ScmRow,
     text, theme,
 };
 
@@ -38,7 +40,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_activity_bar(frame, app, areas.activity_bar);
     match areas.sidebar {
         Some(sidebar) => render_sidebar(frame, app, sidebar),
-        None => app.view.sidebar_tree = Rect::default(),
+        None => app.view.sidebar_list = Rect::default(),
     }
     render_editor_part(frame, app, areas.editor);
     render_status_border(frame, &areas);
@@ -129,7 +131,9 @@ pub fn activity_at(area: Rect, at: Position) -> Option<Activity> {
 }
 
 /// The shown view's icon is yellow with a magenta marker; the others are
-/// magenta (`activityBar.inactiveForeground`).
+/// magenta (`activityBar.inactiveForeground`). Source Control carries the
+/// number of changed files below its icon (the theme's badge is purple on
+/// black).
 fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(purple_border(Borders::RIGHT), area);
     let sidebar_shown = app.view.areas.sidebar.is_some();
@@ -138,7 +142,7 @@ fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
         if y >= area.bottom() {
             break;
         }
-        let active = sidebar_shown && activity == Activity::Explorer;
+        let active = sidebar_shown && activity == app.sidebar_view;
         let (marker, style) = if active {
             (
                 "▎",
@@ -152,30 +156,81 @@ fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             Span::styled(app.icons.activity(activity), style),
         ]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+
+        let count = app.git.snapshot.change_count();
+        if activity == Activity::SourceControl && count > 0 && y + 1 < area.bottom() {
+            let badge = if count > 99 {
+                "99+".to_owned()
+            } else {
+                count.to_string()
+            };
+            frame.render_widget(
+                Line::styled(
+                    badge,
+                    Style::new().fg(theme::PURPLE).add_modifier(Modifier::BOLD),
+                )
+                .right_aligned(),
+                Rect::new(area.x, y + 1, area.width.saturating_sub(1), 1),
+            );
+        }
     }
+}
+
+fn sidebar_title_style(focused: bool) -> Style {
+    if focused {
+        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+    } else {
+        Style::new().fg(theme::MAGENTA)
+    }
+}
+
+/// A list row's label: yellow when selected, otherwise `color`.
+fn label_style(selected: bool, focused: bool, color: Color) -> Style {
+    match (selected, focused) {
+        (true, true) => Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
+        (true, false) => Style::new().fg(theme::YELLOW),
+        (false, _) => Style::new().fg(color),
+    }
+}
+
+/// Draws `spans` on a list row, with a git status letter (or a dot, for a
+/// folder) at the right edge, as VS Code's explorer does.
+fn render_list_row(frame: &mut Frame, row: Rect, spans: Vec<Span>, decoration: Option<Span>) {
+    let Some(decoration) = decoration else {
+        frame.render_widget(Line::from(spans), row);
+        return;
+    };
+    let [label, badge] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(2)]).areas(row);
+    frame.render_widget(Line::from(spans), label);
+    frame.render_widget(decoration, badge);
 }
 
 fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     let block = purple_border(Borders::RIGHT);
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    match app.sidebar_view {
+        Activity::SourceControl => render_source_control(frame, app, inner),
+        _ => render_explorer(frame, app, inner),
+    }
+}
 
+fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
     let [title, header, tree] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Fill(1),
     ])
     .areas(inner);
-    app.view.sidebar_tree = tree;
+    app.view.sidebar_list = tree;
 
     let focused = app.focus == Focus::Sidebar;
     let icons = app.icons;
-    let title_style = if focused {
-        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
-    } else {
-        Style::new().fg(theme::MAGENTA)
-    };
-    frame.render_widget(Line::styled(" EXPLORER", title_style), title);
+    frame.render_widget(
+        Line::styled(" EXPLORER", sidebar_title_style(focused)),
+        title,
+    );
     frame.render_widget(
         Line::styled(
             format!(
@@ -188,6 +243,7 @@ fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         header,
     );
 
+    let decorations = &app.git.snapshot.decorations;
     let explorer = &mut app.explorer;
     explorer.prepare_view(tree.height as usize);
     let selected = explorer.selected_index();
@@ -217,20 +273,128 @@ fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
             ));
         }
 
-        let is_selected = selected == Some(i);
-        let name_style = match (is_selected, entry.ignored) {
-            (true, _) if focused => Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
-            (true, _) => Style::new().fg(theme::YELLOW),
-            (false, true) => Style::new().fg(theme::IGNORED),
-            (false, false) => Style::new().fg(theme::FG),
+        // Git colors the name; ignored entries are grey
+        // (`gitDecoration.ignoredResourceForeground`).
+        let change = decorations.get(&entry.path).copied();
+        let color = match change {
+            Some(kind) => kind.color(),
+            None if entry.ignored => theme::IGNORED,
+            None => theme::FG,
         };
+        let is_selected = selected == Some(i);
+        let mut name_style = label_style(is_selected, focused, color);
+        if change == Some(ChangeKind::Deleted) {
+            name_style = name_style.add_modifier(Modifier::CROSSED_OUT);
+        }
         spans.push(Span::styled(entry.name.clone(), name_style));
+        let decoration = change.map(|kind| {
+            let mark = if entry.is_dir { "•" } else { kind.letter() };
+            Span::styled(mark, Style::new().fg(kind.color()))
+        });
 
         let line_area = Rect::new(tree.x, y, tree.width, 1);
-        frame.render_widget(Line::from(spans), line_area);
+        render_list_row(frame, line_area, spans, decoration);
         // The theme's selected row: yellow label over a gradient border.
         if is_selected && focused {
             underline_row(frame.buffer_mut(), line_area);
+        }
+    }
+}
+
+/// The Source Control view: "Staged Changes" and "Changes", each file with
+/// its icon, its folder (dimmed) and its status letter.
+fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
+    let [title, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+    app.view.sidebar_list = list;
+    let focused = app.focus == Focus::Sidebar;
+    frame.render_widget(
+        Line::styled(" SOURCE CONTROL", sidebar_title_style(focused)),
+        title,
+    );
+
+    let Some(workdir) = app.git.workdir() else {
+        frame.render_widget(
+            Paragraph::new(" The folder currently open doesn't have a git repository.")
+                .style(Style::new().fg(theme::PURPLE))
+                .wrap(ratatui::widgets::Wrap { trim: false }),
+            list,
+        );
+        return;
+    };
+
+    let icons = app.icons;
+    let scm = &mut app.scm;
+    scm.prepare_view(list.height as usize);
+    let selected = scm.selected_index();
+    let rows = scm.rows().iter().enumerate().skip(scm.scroll());
+    for (y, (i, row)) in (list.y..list.bottom()).zip(rows) {
+        let line_area = Rect::new(list.x, y, list.width, 1);
+        match row {
+            ScmRow::Header { title, count } => {
+                let spans = vec![
+                    Span::raw(" "),
+                    Span::styled(
+                        format!("{} ", icons.chevron(true)),
+                        Style::new().fg(theme::FG),
+                    ),
+                    Span::styled(
+                        *title,
+                        Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+                    ),
+                ];
+                let count = count.to_string();
+                let [label, badge] = Layout::horizontal([
+                    Constraint::Fill(1),
+                    Constraint::Length(count.len() as u16 + 1),
+                ])
+                .areas(line_area);
+                frame.render_widget(Line::from(spans), label);
+                frame.render_widget(
+                    Span::styled(
+                        count,
+                        Style::new().fg(theme::PURPLE).add_modifier(Modifier::BOLD),
+                    ),
+                    badge,
+                );
+            }
+            ScmRow::File { change, .. } => {
+                let name = change
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let folder = change
+                    .path
+                    .parent()
+                    .and_then(|p| p.strip_prefix(workdir).ok())
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                let mut spans = vec![Span::raw("     ")];
+                if let Some(icon) = icons.file(&name) {
+                    spans.push(Span::styled(
+                        format!("{} ", icon.glyph),
+                        Style::new().fg(icon.color),
+                    ));
+                }
+                let is_selected = selected == Some(i);
+                let mut name_style = label_style(is_selected, focused, change.kind.color());
+                if change.kind == ChangeKind::Deleted {
+                    name_style = name_style.add_modifier(Modifier::CROSSED_OUT);
+                }
+                spans.push(Span::styled(name, name_style));
+                if !folder.is_empty() {
+                    spans.push(Span::styled(
+                        format!(" {folder}"),
+                        Style::new().fg(theme::PURPLE),
+                    ));
+                }
+                let letter =
+                    Span::styled(change.kind.letter(), Style::new().fg(change.kind.color()));
+                render_list_row(frame, line_area, spans, Some(letter));
+                if is_selected && focused {
+                    underline_row(frame.buffer_mut(), line_area);
+                }
+            }
         }
     }
 }
@@ -470,6 +634,8 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
     let scroll_vcol = ed.scroll_vcol();
     let visible = scroll_line..buffer_lines.min(scroll_line + text.height as usize);
 
+    // The column right of the numbers carries git's change markers.
+    let markers = ed.line_markers();
     let numbers: Vec<Line> = visible
         .clone()
         .map(|i| {
@@ -478,10 +644,26 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
             } else {
                 Style::new().fg(theme::PURPLE)
             };
-            Line::styled(
-                format!("{:>w$} ", i + 1, w = gutter_width as usize - 1),
-                style,
-            )
+            let marker = match markers.get(i).copied().flatten() {
+                None => Span::raw(" "),
+                Some(LineMarker::Added) => Span::styled("▎", Style::new().fg(theme::GUTTER_ADDED)),
+                Some(LineMarker::Modified) => {
+                    Span::styled("▎", Style::new().fg(theme::GUTTER_MODIFIED))
+                }
+                Some(LineMarker::DeletedAbove) => {
+                    Span::styled("▔", Style::new().fg(theme::GUTTER_DELETED))
+                }
+                Some(LineMarker::DeletedBelow) => {
+                    Span::styled("▁", Style::new().fg(theme::GUTTER_DELETED))
+                }
+            };
+            Line::from(vec![
+                Span::styled(
+                    format!("{:>w$}", i + 1, w = gutter_width as usize - 1),
+                    style,
+                ),
+                marker,
+            ])
         })
         .collect();
 
@@ -590,6 +772,18 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     let mut left = gradient_spans(badge, theme::BADGE_GRADIENT, true);
     left.push(Span::raw(" "));
+    // The branch, clickable like VS Code's (which opens a branch picker;
+    // here it shows the Source Control view).
+    if let Some(branch) = &app.git.snapshot.branch {
+        let x = area.x + span_width(&left);
+        let label = format!("{} {branch}", app.icons.branch());
+        let width = (label.width() as u16).min(area.right().saturating_sub(x));
+        app.view
+            .status_items
+            .push((Rect::new(x, area.y, width, 1), StatusItem::Branch));
+        left.push(Span::styled(label, Style::new().fg(theme::MAGENTA)));
+        left.push(Span::raw("  "));
+    }
     left.push(match &app.message {
         Some(msg) => Span::styled(msg.clone(), Style::new().fg(theme::YELLOW)),
         None => Span::styled(

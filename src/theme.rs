@@ -39,6 +39,16 @@ pub const YELLOW: Color = rgb(0xffd318);
 pub const INDENT_GUIDE: Color = rgb(0x585858);
 /// VS Code's default `gitDecoration.ignoredResourceForeground`.
 pub const IGNORED: Color = rgb(0x8c8c8c);
+/// VS Code's default git decoration colors (`gitDecoration.*`).
+pub const GIT_MODIFIED: Color = rgb(0xe2c08d);
+pub const GIT_ADDED: Color = rgb(0x81b88b);
+pub const GIT_DELETED: Color = rgb(0xc74e39);
+pub const GIT_UNTRACKED: Color = rgb(0x73c991);
+pub const GIT_CONFLICT: Color = rgb(0xe4676b);
+/// VS Code's default gutter change markers (`editorGutter.*Background`).
+pub const GUTTER_ADDED: Color = rgb(0x2ea043);
+pub const GUTTER_MODIFIED: Color = rgb(0x0078d4);
+pub const GUTTER_DELETED: Color = rgb(0xf85149);
 /// Scrollbar slider: `rgb(153, 99, 255)` at 50% opacity over black.
 pub const SCROLL_THUMB: Color = rgb(0x4c3280);
 

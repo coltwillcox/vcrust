@@ -52,6 +52,10 @@ impl Workspace {
         &self.docs
     }
 
+    pub fn docs_mut(&mut self) -> &mut [Editor] {
+        &mut self.docs
+    }
+
     pub fn active_index(&self) -> Option<usize> {
         self.active
     }

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+gix = { version = "0.91.0", default-features = false, features = ["status", "blob-diff", "sha1"] }
 ignore = "0.4.35"
 notify = "9.0.0"
 ratatui = "0.30.2"

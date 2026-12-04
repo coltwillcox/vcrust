@@ -15,8 +15,10 @@ use crate::{
     buffer::LineEnding,
     events::AppEvent,
     explorer::Explorer,
+    git::Git,
     icons::{Activity, IconSet},
     layout::{Areas, LayoutState},
+    scm::ScmList,
     ui,
     workspace::Workspace,
 };
@@ -35,8 +37,9 @@ pub struct View {
     pub editor_body: Rect,
     /// The text cells, right of the line numbers.
     pub editor_text: Rect,
-    /// The explorer's rows, below its headers.
-    pub sidebar_tree: Rect,
+    /// The rows of the sidebar's view (explorer tree or changes list), below
+    /// its headers.
+    pub sidebar_list: Rect,
     pub tabs: Vec<TabHit>,
     /// Each breadcrumb and the file or folder it stands for.
     pub breadcrumbs: Vec<(Rect, PathBuf)>,
@@ -46,6 +49,8 @@ pub struct View {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusItem {
+    /// The git branch: shows the Source Control view.
+    Branch,
     /// `LF` / `CRLF`: converts the document to the other one.
     LineEnding,
 }
@@ -61,7 +66,11 @@ pub struct TabHit {
 pub struct App {
     pub workspace: Workspace,
     pub explorer: Explorer,
+    pub git: Git,
+    pub scm: ScmList,
     pub icons: IconSet,
+    /// The view the sidebar shows: Explorer or Source Control.
+    pub sidebar_view: Activity,
     pub layout: LayoutState,
     pub focus: Focus,
     pub view: View,
@@ -78,11 +87,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(workspace: Workspace, explorer: Explorer, icons: IconSet) -> Self {
+    pub fn new(workspace: Workspace, explorer: Explorer, git: Git, icons: IconSet) -> Self {
         let mut app = Self {
             workspace,
             explorer,
+            git,
+            scm: ScmList::default(),
             icons,
+            sidebar_view: Activity::Explorer,
             layout: LayoutState::default(),
             focus: Focus::Editor,
             view: View::default(),
@@ -93,6 +105,7 @@ impl App {
             should_quit: false,
         };
         app.reveal_active();
+        app.refresh_git();
         app
     }
 
@@ -128,9 +141,24 @@ impl App {
             }
             AppEvent::Input(Event::Mouse(mouse)) => self.on_mouse(mouse),
             AppEvent::Input(Event::Resize(..)) => true,
+            // Like VS Code, recheck git when the window gets focus again.
+            AppEvent::Input(Event::FocusGained) => {
+                self.refresh_git();
+                false
+            }
             AppEvent::Input(_) => false,
             AppEvent::InputFailed(err) => return Err(err.into()),
-            AppEvent::FilesChanged(paths) => self.explorer.files_changed(&paths),
+            AppEvent::FilesChanged(paths) => {
+                self.refresh_git();
+                self.explorer.files_changed(&paths)
+            }
+            AppEvent::GitStatus(result) => {
+                if let Some(error) = self.git.finished(result) {
+                    self.message = Some(error);
+                }
+                self.apply_git_snapshot();
+                true
+            }
         };
         if let Some(error) = self.explorer.take_error() {
             self.message = Some(error);
@@ -170,6 +198,10 @@ impl App {
             KeyCode::Char('e' | 'E') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
                 return self.show_explorer();
             }
+            // VS Code's "show source control" (needs the kitty protocol).
+            KeyCode::Char('g' | 'G') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.show_view(Activity::SourceControl);
+            }
             KeyCode::Char('1') if ctrl => {
                 self.focus = Focus::Editor;
                 return;
@@ -204,6 +236,25 @@ impl App {
         }
 
         match self.focus {
+            Focus::Sidebar if self.sidebar_view == Activity::SourceControl => {
+                let scm = &mut self.scm;
+                match key.code {
+                    KeyCode::Esc => self.focus = Focus::Editor,
+                    KeyCode::Up => scm.move_selection(-1),
+                    KeyCode::Down => scm.move_selection(1),
+                    KeyCode::PageUp => scm.page(-1),
+                    KeyCode::PageDown => scm.page(1),
+                    KeyCode::Home => scm.move_selection(isize::MIN),
+                    KeyCode::End => scm.move_selection(isize::MAX),
+                    KeyCode::Enter | KeyCode::Char(' ') => {
+                        if let Some(change) = scm.selected_change() {
+                            let path = change.path.clone();
+                            self.open_change(path, key.code == KeyCode::Enter);
+                        }
+                    }
+                    _ => {}
+                }
+            }
             Focus::Sidebar => {
                 let ex = &mut self.explorer;
                 match key.code {
@@ -310,13 +361,18 @@ impl App {
                     }
                 } else if hits(areas.sidebar) {
                     self.focus = Focus::Sidebar;
-                    let tree = self.view.sidebar_tree;
-                    if tree.contains(at)
-                        && let Some(path) = self.explorer.click((at.y - tree.y) as usize)
-                    {
+                    let list = self.view.sidebar_list;
+                    if list.contains(at) {
                         // A single click opens a file, as in VS Code, and
-                        // keeps the focus in the tree.
-                        self.open_file(path, false);
+                        // keeps the focus in the sidebar.
+                        let row = (at.y - list.y) as usize;
+                        if self.sidebar_view == Activity::SourceControl {
+                            if let Some(path) = self.scm.click(row) {
+                                self.open_change(path, false);
+                            }
+                        } else if let Some(path) = self.explorer.click(row) {
+                            self.open_file(path, false);
+                        }
                     }
                     true
                 } else if areas.editor.contains(at) {
@@ -352,7 +408,10 @@ impl App {
                     1
                 };
                 if hits(areas.sidebar) {
-                    self.explorer.scroll_wheel(delta);
+                    match self.sidebar_view {
+                        Activity::SourceControl => self.scm.scroll_wheel(delta),
+                        _ => self.explorer.scroll_wheel(delta),
+                    }
                     true
                 } else if areas.editor.contains(at) {
                     self.workspace
@@ -383,10 +442,14 @@ impl App {
     }
 
     fn click_status_item(&mut self, item: StatusItem) {
+        if item == StatusItem::Branch {
+            return self.show_view(Activity::SourceControl);
+        }
         let Some(ed) = self.workspace.active_mut() else {
             return;
         };
         match item {
+            StatusItem::Branch => {}
             StatusItem::LineEnding => {
                 let ending = match ed.buffer.line_ending() {
                     LineEnding::Lf => LineEnding::Crlf,
@@ -399,6 +462,11 @@ impl App {
     }
 
     fn show_explorer(&mut self) {
+        self.show_view(Activity::Explorer);
+    }
+
+    fn show_view(&mut self, view: Activity) {
+        self.sidebar_view = view;
         self.layout.sidebar_visible = true;
         self.focus = Focus::Sidebar;
     }
@@ -406,14 +474,46 @@ impl App {
     /// Clicking the shown view's icon hides the sidebar, as in VS Code.
     fn click_activity(&mut self, activity: Activity) {
         match activity {
-            Activity::Explorer if self.layout.sidebar_visible => {
+            Activity::Search => {
+                self.message = Some(format!("{} is coming in a later version", activity.title()));
+            }
+            _ if self.layout.sidebar_visible && self.sidebar_view == activity => {
                 self.layout.sidebar_visible = false;
                 self.focus = Focus::Editor;
             }
-            Activity::Explorer => self.show_explorer(),
-            other => {
-                self.message = Some(format!("{} is coming in a later version", other.title()));
+            _ => self.show_view(activity),
+        }
+    }
+
+    /// Starts a git status run that also loads the open files' indexed
+    /// content, for their gutter markers.
+    fn refresh_git(&mut self) {
+        let files = self
+            .workspace
+            .docs()
+            .iter()
+            .filter_map(|doc| doc.buffer.path().map(PathBuf::from))
+            .collect();
+        self.git.refresh(files);
+    }
+
+    fn apply_git_snapshot(&mut self) {
+        let snapshot = &self.git.snapshot;
+        for doc in self.workspace.docs_mut() {
+            if let Some(base) = doc.buffer.path().and_then(|p| snapshot.bases.get(p)) {
+                doc.set_git_base(base.clone());
             }
+        }
+        self.scm.update(snapshot);
+    }
+
+    /// Opens a file from the changes list; a deleted file has nothing to open.
+    fn open_change(&mut self, path: PathBuf, focus_editor: bool) {
+        if path.exists() {
+            self.open_file(path, focus_editor);
+        } else {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            self.message = Some(format!("{} is deleted", name.to_string_lossy()));
         }
     }
 
@@ -439,6 +539,7 @@ impl App {
         match self.workspace.open(&path) {
             Ok(()) => {
                 self.reveal_active();
+                self.refresh_git();
                 if focus_editor {
                     self.focus = Focus::Editor;
                 }
@@ -467,5 +568,6 @@ impl App {
                 Err(err) => format!("Save failed: {err}"),
             }
         });
+        self.refresh_git();
     }
 }
