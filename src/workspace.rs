@@ -10,6 +10,10 @@ use crate::{
     editor::{Editor, ViewState},
 };
 
+/// A group's tabs as a session keeps them: each file and its view, and the
+/// active one.
+pub type GroupLayout = (Vec<(PathBuf, ViewState)>, Option<usize>);
+
 /// The most editor groups side by side (or stacked).
 pub const MAX_GROUPS: usize = 4;
 
@@ -187,6 +191,84 @@ impl Workspace {
         ed.restore_view(live);
         ed.set_follow_flags(flags);
         Some(result)
+    }
+
+    /// The groups' tabs (files only: untitled tabs are not kept) and their
+    /// views, for the session.
+    pub fn layout(&mut self) -> Vec<GroupLayout> {
+        self.leave();
+        let layout = self
+            .groups
+            .iter()
+            .map(|g| {
+                let mut active = None;
+                let mut tabs = Vec::new();
+                for (i, tab) in g.tabs.iter().enumerate() {
+                    let ed = &self.docs[tab.doc];
+                    let Some(path) = ed.buffer.path() else {
+                        continue;
+                    };
+                    if g.active == Some(i) {
+                        active = Some(tabs.len());
+                    }
+                    tabs.push((
+                        path.to_path_buf(),
+                        tab.view.unwrap_or_else(|| ed.view_state()),
+                    ));
+                }
+                let active = active.or((!tabs.is_empty()).then_some(0));
+                (tabs, active)
+            })
+            .collect();
+        self.enter();
+        layout
+    }
+
+    /// Opens a session's groups and tabs, in place of the ones open; files
+    /// gone since are left out, and groups left empty.
+    pub fn restore_layout(&mut self, layout: Vec<GroupLayout>, focused: usize, stacked: bool) {
+        let mut groups = Vec::new();
+        let mut focus = 0;
+        for (n, (tabs, active)) in layout.into_iter().enumerate() {
+            let mut group = Group::default();
+            for (i, (path, view)) in tabs.into_iter().enumerate() {
+                let found = self
+                    .docs
+                    .iter()
+                    .position(|doc| doc.buffer.path().is_some_and(|p| same_file(p, &path)));
+                let doc = match found {
+                    Some(doc) => doc,
+                    None => match Buffer::open(&path) {
+                        Ok(buffer) if path.is_file() => {
+                            self.docs.push(Editor::new(buffer));
+                            self.docs.len() - 1
+                        }
+                        _ => continue,
+                    },
+                };
+                if active == Some(i) || group.active.is_none() {
+                    group.active = Some(group.tabs.len());
+                }
+                group.tabs.push(Tab {
+                    doc,
+                    view: Some(view),
+                    activated: 0,
+                });
+            }
+            if !group.tabs.is_empty() {
+                if n == focused {
+                    focus = groups.len();
+                }
+                groups.push(group);
+            }
+        }
+        if groups.is_empty() {
+            return;
+        }
+        self.groups = groups;
+        self.focused = focus.min(self.groups.len() - 1);
+        self.stacked = stacked;
+        self.enter();
     }
 
     // ── The focused group's tabs ────────────────────────────────────────
@@ -500,6 +582,37 @@ mod tests {
 
         ws.activate(0);
         assert!(ws.save_active_as(path).is_err(), "open in the other tab");
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_layout_comes_back_without_the_files_gone() {
+        let dir = temp_dir("layout");
+        fs::write(dir.join("a"), "1\n2\n3\n").unwrap();
+        fs::write(dir.join("b"), "b").unwrap();
+        let mut ws = Workspace::new(dir.clone());
+        ws.open(&dir.join("a")).unwrap();
+        ws.active_mut().unwrap().go_to(2, 1);
+        ws.split(true);
+        ws.open(&dir.join("b")).unwrap();
+        ws.new_untitled();
+        let mut layout = ws.layout();
+        assert_eq!(layout[1].0.len(), 2, "not the untitled tab");
+        layout[1]
+            .0
+            .push((dir.join("gone"), ViewState::at(0, 0, 0, 0)));
+
+        let mut back = Workspace::new(dir.clone());
+        back.restore_layout(layout, 1, true);
+        assert_eq!(
+            (back.group_count(), back.focused_group(), back.stacked()),
+            (2, 1, true)
+        );
+        assert_eq!(back.tab_count(), 2, "the missing file left out");
+        assert_eq!(back.docs().len(), 2);
+        back.focus_group(0);
+        assert_eq!(back.active().unwrap().cursor().line, 2);
 
         fs::remove_dir_all(&dir).unwrap();
     }

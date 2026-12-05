@@ -17,10 +17,12 @@ mod language;
 mod layout;
 mod minimap;
 mod navigation;
+mod paths;
 mod prompt;
 mod quick;
 mod scm;
 mod search;
+mod session;
 mod syntax;
 mod terminal;
 mod text;
@@ -61,7 +63,7 @@ Environment:
 
 fn main() -> anyhow::Result<()> {
     // Load files before touching the terminal so errors print normally.
-    let Some(workspace) = workspace_from_args()? else {
+    let Some((workspace, files_given)) = workspace_from_args()? else {
         return Ok(());
     };
 
@@ -94,15 +96,22 @@ fn main() -> anyhow::Result<()> {
     );
     // Windows reports keys themselves, so Ctrl+H is Ctrl+H there.
     app.ctrl_h_is_backspace = !session.keyboard_enhanced() && !cfg!(windows);
+    // The folder as it was left, unless files to open were named.
+    if !files_given {
+        app.restore_session();
+    }
     let result = app.run(&mut terminal, &rx);
     drop(session);
+    // A session that cannot be written is not worth an error at exit.
+    let _ = app.session().save();
     result
 }
 
 /// `vcrust [FOLDER] [FILE...]`: like `codium`, a folder argument becomes the
 /// workspace root (default: the current directory) and files are opened.
-/// `None` when `--help` or `--version` was answered instead.
-fn workspace_from_args() -> anyhow::Result<Option<Workspace>> {
+/// `None` when `--help` or `--version` was answered instead; with it,
+/// whether files were named.
+fn workspace_from_args() -> anyhow::Result<Option<(Workspace, bool)>> {
     let mut root = None;
     let mut files = Vec::new();
     let mut options = true;
@@ -146,10 +155,11 @@ fn workspace_from_args() -> anyhow::Result<Option<Workspace>> {
     let root = fs::canonicalize(&root)
         .with_context(|| format!("failed to open folder {}", root.display()))?;
     let mut workspace = Workspace::new(root);
+    let files_given = !files.is_empty();
     for file in files {
         workspace
             .open(&file)
             .with_context(|| format!("failed to open {}", file.display()))?;
     }
-    Ok(Some(workspace))
+    Ok(Some((workspace, files_given)))
 }

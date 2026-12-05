@@ -30,6 +30,21 @@ pub struct ViewState {
 }
 
 impl ViewState {
+    /// A cursor at `line`, `col`, the view scrolled to `scroll_line`,
+    /// `scroll_vcol` (a session restored).
+    pub fn at(line: usize, col: usize, scroll_line: usize, scroll_vcol: usize) -> Self {
+        Self {
+            cursor: Position { line, col },
+            anchor: None,
+            scroll_line,
+            scroll_vcol,
+        }
+    }
+
+    pub fn scroll(&self) -> (usize, usize) {
+        (self.scroll_line, self.scroll_vcol)
+    }
+
     /// The cursor's line and column.
     pub fn cursor(&self) -> (usize, usize) {
         (self.cursor.line, self.cursor.col)

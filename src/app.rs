@@ -21,7 +21,7 @@ use crate::{
     buffer::{DiskState, LineEnding},
     clipboard::{Clip, Clipboard},
     commands::Command,
-    editor::Editor,
+    editor::{Editor, ViewState},
     events::AppEvent,
     explorer::{self, Explorer},
     field::Field,
@@ -36,6 +36,7 @@ use crate::{
     quick::{self, Mode, QuickOpen, Target},
     scm::ScmList,
     search::{Row, SearchView},
+    session::{GroupState, Session, TabState},
     ui,
     workspace::Workspace,
 };
@@ -1343,6 +1344,87 @@ impl App {
     }
 
     /// Puts the active file first among the recent ones.
+    /// The folder as it is now, to come back to.
+    pub fn session(&mut self) -> Session {
+        let groups = self
+            .workspace
+            .layout()
+            .into_iter()
+            .map(|(tabs, active)| GroupState {
+                tabs: tabs
+                    .into_iter()
+                    .map(|(path, view)| {
+                        let (line, col) = view.cursor();
+                        let (scroll_line, scroll_col) = view.scroll();
+                        TabState {
+                            path,
+                            line,
+                            col,
+                            scroll_line,
+                            scroll_col,
+                        }
+                    })
+                    .collect(),
+                active,
+            })
+            .collect();
+        let sidebar_view = match self.sidebar_view {
+            Activity::Explorer => "explorer",
+            Activity::Search => "search",
+            Activity::SourceControl => "scm",
+        };
+        Session {
+            root: self.workspace.root().to_path_buf(),
+            groups,
+            focused: self.workspace.focused_group(),
+            stacked: self.workspace.stacked(),
+            sidebar_visible: self.layout.sidebar_visible,
+            sidebar_width: self.layout.sidebar_width(),
+            sidebar_view: sidebar_view.into(),
+            expanded: self.explorer.expanded(),
+            recent: self.recent.clone(),
+        }
+    }
+
+    /// Opens the folder as it was left: its tabs where their cursors were,
+    /// the sidebar and the explorer's open folders.
+    pub fn restore_session(&mut self) {
+        let Some(session) = Session::load(self.workspace.root()) else {
+            return;
+        };
+        let layout = session
+            .groups
+            .into_iter()
+            .map(|group| {
+                let tabs = group
+                    .tabs
+                    .into_iter()
+                    .map(|tab| {
+                        let view =
+                            ViewState::at(tab.line, tab.col, tab.scroll_line, tab.scroll_col);
+                        (tab.path, view)
+                    })
+                    .collect();
+                (tabs, group.active)
+            })
+            .collect();
+        self.workspace
+            .restore_layout(layout, session.focused, session.stacked);
+        self.layout.sidebar_visible = session.sidebar_visible;
+        if session.sidebar_width > 0 {
+            self.layout.set_sidebar_width(session.sidebar_width);
+        }
+        self.sidebar_view = match session.sidebar_view.as_str() {
+            "search" => Activity::Search,
+            "scm" => Activity::SourceControl,
+            _ => Activity::Explorer,
+        };
+        self.explorer.restore_expanded(session.expanded);
+        self.recent = session.recent.into_iter().filter(|p| p.is_file()).collect();
+        self.reveal_active();
+        self.refresh_git();
+    }
+
     fn track_recent(&mut self) {
         let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) else {
             return;

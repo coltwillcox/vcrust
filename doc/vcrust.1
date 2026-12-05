@@ -39,9 +39,11 @@ a selection.
 The workspace: the folder the explorer shows and git is read from.
 Only one may be given.
 Without it, the current directory.
+Without files, it opens as it was left: its tabs, cursors, scroll
+positions, sidebar and open folders.
 .TP
 .I FILE
-A file to open, each in its own tab.
+A file to open, each in its own tab, in place of the session left.
 A file that does not exist yet opens empty, and saving creates it, with
 any missing folders.
 .SH OPTIONS
@@ -233,6 +235,17 @@ and
 .B Ctrl+Tab
 need a terminal with the kitty keyboard protocol; others do not send them.
 The activity bar and the branch in the status bar can be clicked instead.
+.SH FILES
+.TP
+.I $XDG_STATE_HOME/vcrust/sessions/
+Each folder's session, as it was left
+.RI ( ~/.local/state/vcrust
+without
+.BR XDG_STATE_HOME ;
+.I ~/Library/Application Support/vcrust
+on macOS,
+.I %LOCALAPPDATA%\evcrust
+on Windows).
 .SH FILES CHANGED ON DISK
 When another program writes an open file, vcrust reloads it, as one step of
 undo.

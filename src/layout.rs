@@ -33,6 +33,10 @@ impl Default for LayoutState {
 }
 
 impl LayoutState {
+    pub fn sidebar_width(&self) -> u16 {
+        self.sidebar_width
+    }
+
     pub fn set_sidebar_width(&mut self, width: u16) {
         self.sidebar_width = width.clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
     }

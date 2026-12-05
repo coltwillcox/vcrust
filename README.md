@@ -59,6 +59,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🗃️ **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them
 - 👀 **Live** - files created, changed or deleted by other programs show up at once
 - 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder
+- ⏏️ **Session restore** - a folder reopens as you left it: tabs, cursors, scroll, sidebar, open folders
 - 🪟 **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
 - 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch, Ln/Col, Tab Size, encoding, line endings (click to convert) and language
@@ -169,8 +170,8 @@ cargo run --release -- ~/code/project
 ### ⌨️ Command line
 
 ```bash
-vcrust                     # the current directory in the explorer
-vcrust ~/code/project      # that folder in the explorer
+vcrust                     # the current directory, as you left it
+vcrust ~/code/project      # that folder, as you left it
 vcrust src/main.rs a.toml  # the current directory, with two files open
 vcrust ~/code/p ~/code/p/README.md   # a folder and a file in it
 vcrust --help              # usage
@@ -217,6 +218,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🐕 **grep-searcher** + **grep-regex** - ripgrep's engine, for search in files
 - 👁️ **notify** - watching the files
 - 🗑️ **trash** - deleting to the trash, and restoring from it
+- 🗂️ **serde** + **serde_json** - the session file
 - 📏 **unicode-width** - how wide each character is
 
 A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true color shows the gradients best.

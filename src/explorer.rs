@@ -130,6 +130,22 @@ impl Explorer {
         }
     }
 
+    /// The open folders, for the session.
+    pub fn expanded(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = self.expanded.iter().cloned().collect();
+        dirs.sort();
+        dirs
+    }
+
+    /// Opens the folders of a restored session that are still there.
+    pub fn restore_expanded(&mut self, dirs: Vec<PathBuf>) {
+        self.expanded = dirs
+            .into_iter()
+            .filter(|dir| dir.starts_with(&self.root) && dir.is_dir())
+            .collect();
+        self.rebuild();
+    }
+
     /// Collapses every folder, as the header's button does.
     pub fn collapse_all(&mut self) {
         self.expanded.clear();
