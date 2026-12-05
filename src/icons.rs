@@ -126,6 +126,14 @@ impl IconSet {
         }
     }
 
+    /// The split button at the right of the tabs.
+    pub fn split(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{eb56}", // cod-split_horizontal
+            Self::Plain => "|",
+        }
+    }
+
     /// The explorer header's buttons, as VS Code's codicons.
     pub fn explorer_action(self, action: crate::explorer::Action) -> &'static str {
         use crate::explorer::Action;

@@ -335,6 +335,17 @@ impl Editor {
     }
 
     /// Puts the cursor, the selection and the view back as they were.
+    /// Whether the next render scrolls the cursor into view (and centers
+    /// it): kept while another group draws the same document.
+    pub fn follow_flags(&self) -> (bool, bool) {
+        (self.follow_cursor, self.center_cursor)
+    }
+
+    pub fn set_follow_flags(&mut self, (follow, center): (bool, bool)) {
+        self.follow_cursor = follow;
+        self.center_cursor = center;
+    }
+
     pub fn restore_view(&mut self, state: ViewState) {
         let clamp = |p: Position, ed: &Self| {
             let line = p.line.min(ed.last_line());

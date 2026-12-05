@@ -199,7 +199,15 @@ undoes them.
 Show Source Control and move there.
 .TP
 .BR Ctrl+1 ", " Esc
-Move to the editor.
+Move to the editor
+.RB ( Ctrl+1 " to " Ctrl+3 :
+that editor group; one past the last splits).
+.TP
+.B Ctrl+\e
+Split the editor: the file in a new group to the right.
+.TP
+.B Ctrl+K Ctrl+\e
+Split the editor down.
 .TP
 .BR Ctrl+PgUp ", " Ctrl+PgDn
 Previous or next tab.
@@ -212,6 +220,9 @@ Start or end of the file.
 .PP
 .BR Ctrl+0 ,
 .BR Ctrl+1 ,
+.BR Ctrl+2 ,
+.BR Ctrl+3 ,
+.BR Ctrl+\e ,
 .BR Ctrl+Shift+G ,
 .BR Ctrl+Shift+Z ,
 .BR Ctrl+Shift+P ,

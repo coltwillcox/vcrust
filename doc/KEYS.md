@@ -25,7 +25,9 @@ each has another way in.
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
 | `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the branch) |
 | `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
-| `Ctrl+1` | Move to the editor (*kitty*; or `Esc` in the sidebar) |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
+| `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
+| `Ctrl+K Ctrl+\` | Split the editor down |
 | `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab |
 | `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab (*kitty*) |
 | `Alt+1`...`Alt+8` | Go to tab 1...8 |
@@ -208,6 +210,8 @@ respected) as you type; a selection within a line becomes the query.
 | Search | Click the input or a toggle; a match to open it, a file to fold it |
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close |
+| Split button (right of the tabs) | Split that group's file into a new group to the right |
+| Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
 | Minimap | Click to jump there, drag the slider to scroll |

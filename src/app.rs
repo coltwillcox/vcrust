@@ -78,6 +78,10 @@ pub struct View {
     pub explorer_hits: Vec<(Rect, explorer::Action)>,
     /// The Search view's input and toggles.
     pub search_hits: Vec<(Rect, Button)>,
+    /// Each editor group, in order.
+    pub groups: Vec<GroupHit>,
+    /// The split buttons at the right of each group's tabs.
+    pub split_buttons: Vec<(Rect, usize)>,
     /// The minimap, and the first line it shows.
     pub minimap: Rect,
     pub minimap_top: usize,
@@ -91,8 +95,21 @@ pub enum StatusItem {
     LineEnding,
 }
 
+/// Where an editor group was drawn, for clicks in it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GroupHit {
+    /// The whole group: tabs, breadcrumbs and editor.
+    pub area: Rect,
+    pub body: Rect,
+    pub text: Rect,
+    pub minimap: Rect,
+    pub minimap_top: usize,
+}
+
 /// Where a tab was drawn.
+#[derive(Clone, Copy, Debug)]
 pub struct TabHit {
+    pub group: usize,
     pub index: usize,
     pub area: Rect,
     /// The close button (or the unsaved-changes dot, which takes its place).
@@ -472,9 +489,16 @@ impl App {
             KeyCode::Char('g' | 'G') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
                 return self.show_view(Activity::SourceControl);
             }
-            KeyCode::Char('1') if ctrl => {
-                self.focus = Focus::Editor;
-                return;
+            // Ctrl+1..3 focus that group (Ctrl+2 and Ctrl+3: kitty, as legacy
+            // terminals send them as Ctrl+Space and Esc); one past the last
+            // splits, as VS Code does.
+            KeyCode::Char(c @ '1'..='3') if ctrl => {
+                return self.focus_group(c as usize - '1' as usize);
+            }
+            // Ctrl+\ (kitty: legacy terminals send it as Ctrl+4, the key
+            // to go to the bracket there).
+            KeyCode::Char('\\') if ctrl && !key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.split(false);
             }
             KeyCode::Char('w') if ctrl => {
                 if let Some(index) = self.workspace.active_index() {
@@ -494,7 +518,7 @@ impl App {
             }
             // Alt+1..8 go to that tab, Alt+9 to the last one.
             KeyCode::Char(c @ '1'..='9') if alt => {
-                let count = self.workspace.docs().len();
+                let count = self.workspace.tab_count();
                 let index = match c {
                     '9' => count.saturating_sub(1),
                     _ => c as usize - '1' as usize,
@@ -649,11 +673,28 @@ impl App {
             MouseEventKind::Down(_) => self.close_armed.take(),
             _ => None,
         };
-        let tab_at = self.view.tabs.iter().find(|tab| tab.area.contains(at));
+        let tab_at = self
+            .view
+            .tabs
+            .iter()
+            .find(|tab| tab.area.contains(at))
+            .copied();
 
         match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left)
+                if let Some(&(_, group)) =
+                    self.view.split_buttons.iter().find(|(r, _)| r.contains(at)) =>
+            {
+                self.focus_group(group);
+                self.split(false);
+                true
+            }
             MouseEventKind::Down(MouseButton::Left) if let Some(tab) = tab_at => {
                 let index = tab.index;
+                let group = tab.group;
+                if group != self.workspace.focused_group() {
+                    self.focus_group(group);
+                }
                 if tab.close.contains(at) {
                     self.close_tab(index, close_armed);
                 } else {
@@ -664,7 +705,11 @@ impl App {
                 true
             }
             MouseEventKind::Down(MouseButton::Middle) if let Some(tab) = tab_at => {
-                self.close_tab(tab.index, close_armed);
+                let index = tab.index;
+                if tab.group != self.workspace.focused_group() {
+                    self.focus_group(tab.group);
+                }
+                self.close_tab(index, close_armed);
                 true
             }
             MouseEventKind::Down(MouseButton::Left)
@@ -748,11 +793,13 @@ impl App {
                         }
                     }
                     true
-                } else if self.view.minimap.contains(at) {
-                    self.press_minimap(at);
-                    true
                 } else if areas.editor.contains(at) {
+                    self.focus_group_at(at);
                     self.focus = Focus::Editor;
+                    if self.view.minimap.contains(at) {
+                        self.press_minimap(at);
+                        return true;
+                    }
                     let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
                     self.press_editor(at, shift);
                     true
@@ -821,9 +868,10 @@ impl App {
                     }
                     true
                 } else if areas.editor.contains(at) {
+                    let group = self.view.groups.iter().position(|g| g.area.contains(at));
+                    let group = group.unwrap_or(self.workspace.focused_group());
                     self.workspace
-                        .active_mut()
-                        .map(|ed| ed.scroll_wheel(delta))
+                        .with_group(group, |ed| ed.scroll_wheel(delta))
                         .is_some()
                 } else {
                     false
@@ -1100,7 +1148,11 @@ impl App {
             Command::FindInFiles => self.open_search(),
             Command::GoBack => self.navigate(false),
             Command::GoForward => self.navigate(true),
-            Command::FocusEditor => self.focus = Focus::Editor,
+            Command::FocusEditor => self.focus_group(0),
+            Command::FocusSecondGroup => self.focus_group(1),
+            Command::FocusThirdGroup => self.focus_group(2),
+            Command::SplitEditor => self.split(false),
+            Command::SplitEditorDown => self.split(true),
             Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
             _ => self.run_edit_command(command),
         }
@@ -1675,11 +1727,65 @@ impl App {
 
     /// Closes a tab. One with unsaved changes needs a second close, right
     /// after the first (`armed` is the tab the previous action armed).
-    fn close_tab(&mut self, index: usize, armed: Option<usize>) {
-        let Some(doc) = self.workspace.docs().get(index) else {
+    /// Ctrl+\ / Ctrl+K Ctrl+\: the file in a new group beside (or
+    /// below) the focused one.
+    fn split(&mut self, stacked: bool) {
+        if self.workspace.active().is_none() {
+            return;
+        }
+        if !self.workspace.split(stacked) {
+            self.message = Some(format!(
+                "At most {} editor groups",
+                crate::workspace::MAX_GROUPS
+            ));
+        }
+        self.find.close();
+        self.focus = Focus::Editor;
+    }
+
+    /// Ctrl+1..3: the focus to that group; to one past the last, a split.
+    fn focus_group(&mut self, group: usize) {
+        self.focus = Focus::Editor;
+        let count = self.workspace.group_count();
+        if group == count && count > 0 {
+            return self.split(false);
+        }
+        if group < count && group != self.workspace.focused_group() {
+            self.workspace.focus_group(group);
+            self.find.close();
+            self.use_group_hits(group);
+            self.reveal_active();
+        }
+    }
+
+    /// The group under `at`, focused, its drawn areas taken for clicks.
+    fn focus_group_at(&mut self, at: Position) {
+        let Some(group) = self.view.groups.iter().position(|g| g.area.contains(at)) else {
             return;
         };
-        if doc.buffer.is_dirty() && armed != Some(index) {
+        if group != self.workspace.focused_group() {
+            self.workspace.focus_group(group);
+            self.find.close();
+            self.reveal_active();
+        }
+        self.use_group_hits(group);
+    }
+
+    fn use_group_hits(&mut self, group: usize) {
+        if let Some(hit) = self.view.groups.get(group).copied() {
+            self.view.editor_body = hit.body;
+            self.view.editor_text = hit.text;
+            self.view.minimap = hit.minimap;
+            self.view.minimap_top = hit.minimap_top;
+        }
+    }
+
+    fn close_tab(&mut self, index: usize, armed: Option<usize>) {
+        let Some(doc) = self.workspace.tab_doc(index) else {
+            return;
+        };
+        // Another tab of the same file keeps the changes open.
+        if doc.buffer.is_dirty() && !self.workspace.tab_shared(index) && armed != Some(index) {
             self.close_armed = Some(index);
             self.message = Some(format!(
                 "{} has unsaved changes! Close it again to discard them",
@@ -1753,6 +1859,11 @@ impl App {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
+            // Ctrl+K Ctrl+\ splits down; legacy terminals send Ctrl+\ as
+            // Ctrl+4.
+            KeyCode::Char('\\' | '4') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.split(true)
+            }
             KeyCode::Char('k' | 'K') if plain => {
                 if self.focus == Focus::Editor
                     && let Some(ed) = self.workspace.active_mut()
@@ -2037,7 +2148,7 @@ impl App {
                 ],
             ));
             self.prompt_action = PromptAction::Conflict(path);
-            self.workspace.activate(index);
+            self.workspace.activate_doc(index);
             self.focus = Focus::Editor;
             return true;
         }

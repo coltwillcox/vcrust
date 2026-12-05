@@ -59,6 +59,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🗃️ **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them
 - 👀 **Live** - files created, changed or deleted by other programs show up at once
 - 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder
+- 🪟 **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
 - 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch, Ln/Col, Tab Size, encoding, line endings (click to convert) and language
 - 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll, middle-click a tab to close it
@@ -136,7 +137,8 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+B` | Show / hide the sidebar |
 | `Ctrl+Shift+E` / `Ctrl+0` | Explorer |
 | `Ctrl+Shift+G` | Source Control |
-| `Ctrl+1` / `Esc` | Back to the editor |
+| `Ctrl+1` / `Esc` | Back to the editor (`Ctrl+1`..`Ctrl+3`: that editor group) |
+| `Ctrl+\` / `Ctrl+K Ctrl+\` | Split the editor right / down |
 | `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab |
 | `Alt+1`...`Alt+9` | Go to tab 1...8, or the last |
 | `Ctrl+Home` / `Ctrl+End` | Start / end of the file |

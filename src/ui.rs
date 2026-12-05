@@ -17,6 +17,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
+    app::GroupHit,
     app::{App, Focus, StatusItem, TabHit},
     editor::Editor,
     field::Field,
@@ -670,6 +671,8 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
 fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.tabs.clear();
     app.view.breadcrumbs.clear();
+    app.view.groups.clear();
+    app.view.split_buttons.clear();
     app.view.editor_body = Rect::default();
     app.view.editor_text = Rect::default();
     app.view.highlight_pending = false;
@@ -679,14 +682,75 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
         return render_welcome(frame, area);
     }
 
+    // The groups side by side (or stacked), a purple line between them.
+    let count = app.workspace.group_count();
+    let stacked = app.workspace.stacked();
+    let constraints: Vec<Constraint> = (0..count)
+        .flat_map(|g| {
+            let separator = (g > 0).then_some(Constraint::Length(1));
+            separator.into_iter().chain([Constraint::Fill(1)])
+        })
+        .collect();
+    let parts = if stacked {
+        Layout::vertical(constraints).split(area)
+    } else {
+        Layout::horizontal(constraints).split(area)
+    };
+    for group in 0..count {
+        if group > 0 {
+            let line = parts[2 * group - 1];
+            let symbol = if stacked { "─" } else { "│" };
+            let buf = frame.buffer_mut();
+            for y in line.top()..line.bottom() {
+                for x in line.left()..line.right() {
+                    buf[(x, y)].set_symbol(symbol).set_fg(theme::PURPLE);
+                }
+            }
+        }
+        render_group(frame, app, group, parts[2 * group]);
+    }
+    let focused = app.workspace.focused_group();
+    if let Some(hit) = app.view.groups.get(focused).copied() {
+        app.view.editor_body = hit.body;
+        app.view.editor_text = hit.text;
+        app.view.minimap = hit.minimap;
+        app.view.minimap_top = hit.minimap_top;
+    }
+}
+
+/// An editor group: its tabs, the breadcrumbs and the editor. Only the
+/// focused group shows the find widget and the cursor.
+fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     let [tabs, breadcrumbs, body] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Fill(1),
     ])
     .areas(area);
-    render_tabs(frame, app, tabs);
-    render_breadcrumbs(frame, app, breadcrumbs);
+    render_tabs(frame, app, tabs, group);
+    render_breadcrumbs(frame, app, breadcrumbs, group);
+
+    if group != app.workspace.focused_group() {
+        let drawn = app
+            .workspace
+            .with_group(group, |ed| render_editor(frame, ed, body, false, None));
+        if let Some(drawn) = drawn {
+            app.view.highlight_pending |= drawn.highlight_pending;
+            app.view.groups.push(GroupHit {
+                area,
+                body: drawn.body,
+                text: drawn.text,
+                minimap: drawn.minimap,
+                minimap_top: drawn.minimap_top,
+            });
+        } else {
+            app.view.groups.push(GroupHit {
+                area,
+                ..GroupHit::default()
+            });
+        }
+        return;
+    }
 
     let find = &mut app.find;
     let focused = app.focus == Focus::Editor && !(find.visible && find.focused);
@@ -710,16 +774,24 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
             None
         };
         let drawn = render_editor(frame, ed, body, focused, found);
-        app.view.editor_body = drawn.body;
-        app.view.editor_text = drawn.text;
-        app.view.highlight_pending = drawn.highlight_pending;
-        app.view.minimap = drawn.minimap;
-        app.view.minimap_top = drawn.minimap_top;
+        app.view.highlight_pending |= drawn.highlight_pending;
+        app.view.groups.push(GroupHit {
+            area,
+            body: drawn.body,
+            text: drawn.text,
+            minimap: drawn.minimap,
+            minimap_top: drawn.minimap_top,
+        });
         // Right-aligned with the minimap, left of the scrollbar.
         let region = Rect::new(band.x, band.y, band.width.saturating_sub(1), band.height);
         if app.find.visible {
             render_find(frame, app, region);
         }
+    } else {
+        app.view.groups.push(GroupHit {
+            area,
+            ..GroupHit::default()
+        });
     }
 }
 
@@ -865,8 +937,14 @@ fn span_width(spans: &[Span]) -> u16 {
 
 /// Tab labels: the file name, plus the parent folder (dimmed) when several
 /// open files share a name, as VS Code does.
-fn tab_labels(app: &App) -> Vec<(String, Option<String>)> {
-    let docs = app.workspace.docs();
+fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
+    let all = app.workspace.docs();
+    let docs: Vec<&crate::editor::Editor> = app
+        .workspace
+        .group_tabs(group)
+        .into_iter()
+        .map(|doc| &all[doc])
+        .collect();
     let names: Vec<String> = docs.iter().map(|doc| doc.buffer.name()).collect();
     docs.iter()
         .zip(&names)
@@ -889,11 +967,27 @@ fn tab_labels(app: &App) -> Vec<(String, Option<String>)> {
 /// The tab bar. The active tab is bold white over a white underline (the
 /// theme's `tab.activeBorder`); tabs are separated by purple borders
 /// (`tab.border`). Unsaved tabs show a dot where the close button goes.
-fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
-    let active = app.workspace.active_index();
+fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
+    // The split button, at the right end (VS Code's "Split Editor Right").
+    let area = if area.width > 12 {
+        let label = app.icons.split();
+        let width = label.width() as u16 + 2;
+        let button = Rect::new(area.right() - width, area.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {label} "), Style::new().fg(theme::FG)),
+            button,
+        );
+        app.view.split_buttons.push((button, group));
+        Rect::new(area.x, area.y, area.width - width, 1)
+    } else {
+        area
+    };
+    let focused_group = group == app.workspace.focused_group();
+    let active = app.workspace.group_active(group);
+    let tab_docs = app.workspace.group_tabs(group);
     let mut tabs: Vec<(Vec<Span>, u16)> = Vec::new();
-    for (i, (name, description)) in tab_labels(app).into_iter().enumerate() {
-        let doc = &app.workspace.docs()[i];
+    for (i, (name, description)) in tab_labels(app, group).into_iter().enumerate() {
+        let doc = &app.workspace.docs()[tab_docs[i]];
         let is_active = active == Some(i);
         let mut spans = vec![Span::raw(" ")];
         if let Some(icon) = app.icons.file(&name) {
@@ -949,7 +1043,9 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
         let width = span_width(&spans).min(area.right() - x);
         let tab_area = Rect::new(x, area.y, width, 1);
         frame.render_widget(Line::from(spans), tab_area);
-        if active == Some(i) {
+        // The focused group's active tab is underlined; another group's
+        // active tab is only bold.
+        if active == Some(i) && focused_group {
             frame.buffer_mut().set_style(
                 tab_area,
                 Style::new()
@@ -958,6 +1054,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
             );
         }
         app.view.tabs.push(TabHit {
+            group,
             index: i,
             area: tab_area,
             close: Rect::new(x + close_offset, area.y, 1, 1).intersection(tab_area),
@@ -976,8 +1073,12 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
 /// The active file's path relative to the workspace, as clickable
 /// breadcrumbs: folders in purple (`breadcrumb.foreground`), the file in white
 /// with its icon. Symbols inside the file need syntax parsing (Phase 5).
-fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect) {
-    let Some(path) = app.workspace.active().and_then(|ed| ed.buffer.path()) else {
+fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
+    let Some(path) = app
+        .workspace
+        .group_editor(group)
+        .and_then(|ed| ed.buffer.path())
+    else {
         return;
     };
     let root = app.workspace.root();
