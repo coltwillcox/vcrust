@@ -20,6 +20,7 @@ use ratatui::{
 use crate::{
     buffer::{DiskState, LineEnding},
     clipboard::{Clip, Clipboard},
+    commands::Command,
     editor::Editor,
     events::AppEvent,
     explorer::Explorer,
@@ -30,7 +31,7 @@ use crate::{
     layout::{Areas, LayoutState},
     minimap,
     prompt::Prompt,
-    quick::{self, Mode, QuickOpen},
+    quick::{self, Mode, QuickOpen, Target},
     scm::ScmList,
     ui,
     workspace::Workspace,
@@ -152,6 +153,8 @@ pub struct App {
     pub quick: Option<QuickOpen>,
     /// Files opened, the most recent first, for Quick Open.
     recent: Vec<PathBuf>,
+    /// Commands run from the palette, the most recent first.
+    recent_commands: Vec<Command>,
     /// What the prompt is asking for.
     prompt_action: PromptAction,
     /// Files changed on disk under unsaved changes, still to ask about.
@@ -213,6 +216,7 @@ impl App {
             prompt: None,
             quick: None,
             recent: Vec::new(),
+            recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
             conflicts: Vec::new(),
             doc_watcher,
@@ -375,15 +379,7 @@ impl App {
                     Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
                 return;
             }
-            KeyCode::Char('q') if ctrl => {
-                if !self.workspace.any_dirty() || quit_armed {
-                    self.should_quit = true;
-                } else {
-                    self.quit_armed = true;
-                    self.message = Some("Unsaved changes! Ctrl+Q again to eject anyway".into());
-                }
-                return;
-            }
+            KeyCode::Char('q') if ctrl => return self.quit(quit_armed),
             // Ctrl+Shift+S needs the kitty protocol; Ctrl+Alt+S works
             // everywhere.
             KeyCode::Char('s' | 'S')
@@ -392,6 +388,12 @@ impl App {
                 return self.open_save_as();
             }
             KeyCode::Char('s') if ctrl => return self.save(),
+            // The command palette; legacy terminals send Ctrl+Shift+P as
+            // Ctrl+P, where `>` typed in Quick Open (or F1) gets there.
+            KeyCode::Char('p' | 'P') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.open_quick(">");
+            }
+            KeyCode::F(1) => return self.open_quick(">"),
             KeyCode::Char('p') if ctrl && !alt => return self.open_quick(""),
             KeyCode::Char('g') if ctrl && !alt && !key.modifiers.contains(KeyModifiers::SHIFT) => {
                 return self.open_quick(":");
@@ -401,13 +403,7 @@ impl App {
                 self.focus = Focus::Editor;
                 return;
             }
-            KeyCode::Char('b') if ctrl => {
-                self.layout.sidebar_visible = !self.layout.sidebar_visible;
-                if !self.layout.sidebar_visible {
-                    self.focus = Focus::Editor;
-                }
-                return;
-            }
+            KeyCode::Char('b') if ctrl => return self.toggle_sidebar(),
             // Ctrl+Shift+E is VS Code's "show explorer".
             KeyCode::Char('0') if ctrl => return self.show_explorer(),
             KeyCode::Char('e' | 'E') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
@@ -914,14 +910,123 @@ impl App {
         }
     }
 
+    /// Ctrl+Q: quits; with unsaved changes, only when pressed again right
+    /// after (`armed`).
+    fn quit(&mut self, armed: bool) {
+        if !self.workspace.any_dirty() || armed {
+            self.should_quit = true;
+        } else {
+            self.quit_armed = true;
+            self.message = Some("Unsaved changes! Ctrl+Q again to eject anyway".into());
+        }
+    }
+
+    fn toggle_sidebar(&mut self) {
+        self.layout.sidebar_visible = !self.layout.sidebar_visible;
+        if !self.layout.sidebar_visible {
+            self.focus = Focus::Editor;
+        }
+    }
+
+    /// Runs a command from the palette or the keyboard shortcuts list.
+    fn run_command(&mut self, command: Command) {
+        if command.edits() {
+            if self.workspace.active().is_none() {
+                self.message = Some(format!("{}: open a file first", command.title()));
+                return;
+            }
+            self.focus = Focus::Editor;
+        }
+        match command {
+            Command::NewFile => {
+                self.workspace.new_untitled();
+                self.focus = Focus::Editor;
+            }
+            Command::Save => self.save(),
+            Command::SaveAs => self.open_save_as(),
+            Command::SaveAll => self.save_all(),
+            Command::CloseEditor => {
+                if let Some(index) = self.workspace.active_index() {
+                    self.close_tab(index, None);
+                }
+            }
+            Command::Quit => self.quit(false),
+            Command::QuickOpen => self.open_quick(""),
+            Command::GoToLine => self.open_quick(":"),
+            Command::ShowAllCommands => self.open_quick(">"),
+            Command::KeyboardShortcuts => {
+                self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
+            }
+            Command::NextEditor | Command::PreviousEditor => {
+                let delta = if command == Command::NextEditor {
+                    1
+                } else {
+                    -1
+                };
+                self.workspace.cycle(delta);
+                self.reveal_active();
+            }
+            Command::ToggleSidebar => self.toggle_sidebar(),
+            Command::ShowExplorer => self.show_explorer(),
+            Command::ShowSourceControl => self.show_view(Activity::SourceControl),
+            Command::FocusEditor => self.focus = Focus::Editor,
+            Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
+            _ => self.run_edit_command(command),
+        }
+    }
+
+    /// The commands that work on the active file's text.
+    fn run_edit_command(&mut self, command: Command) {
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        match command {
+            Command::Undo => {
+                ed.undo();
+            }
+            Command::Redo => {
+                ed.redo();
+            }
+            Command::Cut => self.clipboard.copy(ed.cut()),
+            Command::Copy => self.clipboard.copy(ed.copy()),
+            Command::Paste => {
+                if let Some(clip) = self.clipboard.paste() {
+                    ed.paste(&clip);
+                }
+            }
+            Command::SelectAll => ed.select_all(),
+            Command::Find => self.find.open(ed, false),
+            Command::Replace => self.find.open(ed, true),
+            Command::FindNext | Command::FindPrevious => {
+                if !self.find.visible {
+                    self.find.open(ed, false);
+                }
+                self.find.step(ed, command == Command::FindNext);
+            }
+            Command::ToggleComment => ed.toggle_comment(),
+            Command::DeleteLine => ed.delete_lines(),
+            Command::MoveLineUp => ed.move_lines(true),
+            Command::MoveLineDown => ed.move_lines(false),
+            Command::CopyLineUp => ed.copy_lines(false),
+            Command::CopyLineDown => ed.copy_lines(true),
+            Command::InsertLineBelow => ed.insert_line(true),
+            Command::InsertLineAbove => ed.insert_line(false),
+            Command::IndentLine => ed.indent_lines(),
+            Command::OutdentLine => ed.outdent(),
+            _ => {}
+        }
+    }
+
     /// Ctrl+P: Quick Open, over whatever has focus; Ctrl+G opens it with
     /// `:`, to go to a line.
     fn open_quick(&mut self, text: &str) {
         self.prompt = None;
-        let mut quick = QuickOpen::new(self.workspace.root(), self.recent.clone());
-        quick.field = Field::new(text);
-        quick.update();
-        self.quick = Some(quick);
+        self.quick = Some(QuickOpen::new(
+            self.workspace.root(),
+            text,
+            self.recent.clone(),
+            self.recent_commands.clone(),
+        ));
     }
 
     /// Closes Quick Open; a line it was showing gives way to the view
@@ -1002,7 +1107,17 @@ impl App {
         let Some(item) = quick.selected_item() else {
             return;
         };
-        self.open_file(item.path.clone(), true);
+        let path = match &item.target {
+            Target::Command(command) => {
+                let command = *command;
+                self.recent_commands.retain(|&c| c != command);
+                self.recent_commands.insert(0, command);
+                self.recent_commands.truncate(20);
+                return self.run_command(command);
+            }
+            Target::File(path) => path.clone(),
+        };
+        self.open_file(path, true);
         if let Some((line, col)) = quick.line()
             && let Some(ed) = self.workspace.active_mut()
         {
@@ -1177,6 +1292,9 @@ impl App {
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
+            KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
+            }
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             KeyCode::Char('k' | 'K') if plain => {
                 if self.focus == Focus::Editor

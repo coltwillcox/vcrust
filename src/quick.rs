@@ -1,13 +1,20 @@
 //! Quick Open (Ctrl+P), as VS Code's quick input: every file of the
 //! workspace, fuzzy matched as you type, recently opened ones first.
 //! `file.rs:42` goes to line 42 of it. Text starting with `:` goes to a line
-//! of the active file instead (Ctrl+G).
+//! of the active file instead (Ctrl+G), and `>` lists the commands (the
+//! command palette, Ctrl+Shift+P). The keyboard shortcuts list (Ctrl+K
+//! Ctrl+S) is one too.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use ignore::WalkBuilder;
 
-use crate::{editor::ViewState, explorer::EXCLUDED, field::Field};
+use crate::{
+    commands::{self, Command},
+    editor::ViewState,
+    explorer::EXCLUDED,
+    field::Field,
+};
 
 /// Rows of results shown at most.
 pub const SHOWN: usize = 15;
@@ -22,19 +29,32 @@ pub enum Mode {
     Files,
     /// `:` - a line of the active file.
     Line,
+    /// `>` - the command palette.
+    Commands,
+    /// The keyboard shortcuts list: every command with a key.
+    Keys,
+}
+
+/// What a row stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    File(PathBuf),
+    Command(Command),
 }
 
 /// One row of results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
-    /// The file name.
+    /// The file name, or the command's title.
     pub label: String,
     /// Which chars of the label the query matched, by index.
     pub label_hits: Vec<usize>,
     /// The folder, relative to the workspace (dimmed).
     pub description: String,
     pub description_hits: Vec<usize>,
-    pub path: PathBuf,
+    /// A command's key, shown at the right.
+    pub key: &'static str,
+    pub target: Target,
 }
 
 /// A file of the workspace.
@@ -50,78 +70,120 @@ pub struct QuickOpen {
     pub selected: usize,
     /// The first row shown.
     pub scroll: usize,
-    files: Vec<File>,
+    root: PathBuf,
+    /// The workspace's files, listed when first needed.
+    files: Option<Vec<File>>,
     /// Recently opened files, the most recent first.
     recent: Vec<PathBuf>,
+    /// Commands run from the palette, the most recent first.
+    recent_commands: Vec<Command>,
+    /// The keyboard shortcuts list, rather than what the text asks for.
+    keys: bool,
     /// While going to a line: the active editor's view before, which Esc
     /// brings back.
     pub preview: Option<ViewState>,
 }
 
 impl QuickOpen {
-    /// Lists the workspace's files, as VS Code's search does: `.gitignore`
-    /// rules respected, hidden files kept, `files.exclude` left out.
-    /// `recent` comes first, the most recent first, and leads the list
-    /// before anything is typed.
-    pub fn new(root: &Path, recent: Vec<PathBuf>) -> Self {
-        let files = WalkBuilder::new(root)
-            .hidden(false)
-            .ignore(false)
-            .filter_entry(|entry| !EXCLUDED.contains(&entry.file_name().to_string_lossy().as_ref()))
-            .build()
-            .flatten()
-            .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
-            .take(MAX_FILES)
-            .map(|entry| {
-                let path = entry.into_path();
-                let relative = path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .display()
-                    .to_string();
-                File { path, relative }
-            })
-            .collect();
+    /// Quick Open with `text` typed. `recent` files come first, the most
+    /// recent first, and lead the list before anything is typed; so do
+    /// `recent_commands` in the palette.
+    pub fn new(
+        root: &Path,
+        text: &str,
+        recent: Vec<PathBuf>,
+        recent_commands: Vec<Command>,
+    ) -> Self {
         let mut quick = Self {
-            field: Field::default(),
+            field: Field::new(text),
             items: Vec::new(),
             selected: 0,
             scroll: 0,
-            files,
+            root: root.to_path_buf(),
+            files: None,
             recent,
+            recent_commands,
+            keys: false,
             preview: None,
         };
         quick.update();
         quick
     }
 
-    /// Filters the files by what is typed: subsequence matches, best
-    /// first. Nothing typed lists the recently opened files, the one before
-    /// the current first, so Enter goes back to it.
+    /// The keyboard shortcuts list: every command with a key, filtered by
+    /// words of the title or the key.
+    pub fn keyboard_shortcuts(root: &Path) -> Self {
+        let mut quick = Self::new(root, "", Vec::new(), Vec::new());
+        quick.keys = true;
+        quick.update();
+        quick
+    }
+
+    /// Lists the workspace's files, as VS Code's search does: `.gitignore`
+    /// rules respected, hidden files kept, `files.exclude` left out.
+    fn files(&mut self) -> &[File] {
+        let root = &self.root;
+        self.files.get_or_insert_with(|| {
+            WalkBuilder::new(root)
+                .hidden(false)
+                .ignore(false)
+                .filter_entry(|entry| {
+                    !EXCLUDED.contains(&entry.file_name().to_string_lossy().as_ref())
+                })
+                .build()
+                .flatten()
+                .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
+                .take(MAX_FILES)
+                .map(|entry| {
+                    let path = entry.into_path();
+                    let relative = path
+                        .strip_prefix(root)
+                        .unwrap_or(&path)
+                        .display()
+                        .to_string();
+                    File { path, relative }
+                })
+                .collect()
+        })
+    }
+
+    /// Filters by what is typed. Files: subsequence matches, best first;
+    /// nothing typed lists the recently opened files, the one before the
+    /// current first, so Enter goes back to it. Commands: those with every
+    /// word typed, recently run ones first, then the rest alphabetically.
     pub fn update(&mut self) {
-        if self.mode() == Mode::Line {
-            self.items.clear();
-            return;
-        }
-        let (query, _) = split_line(&self.field.text);
-        let query: String = query.chars().filter(|c| !c.is_whitespace()).collect();
         self.selected = 0;
         self.scroll = 0;
+        match self.mode() {
+            Mode::Line => self.items.clear(),
+            Mode::Commands => self.update_commands(),
+            Mode::Keys => self.update_keys(),
+            Mode::Files => self.update_files(),
+        }
+    }
+
+    fn update_files(&mut self) {
+        let (query, _) = split_line(&self.field.text);
+        let query: String = query.chars().filter(|c| !c.is_whitespace()).collect();
         if query.is_empty() {
             self.items = self
                 .recent
                 .iter()
-                .map(|path| item(path, &relative_to_files(&self.files, path), Vec::new()))
+                .map(|path| {
+                    let relative = path.strip_prefix(&self.root).unwrap_or(path);
+                    file_item(path, &relative.display().to_string(), Vec::new())
+                })
                 .collect();
             self.selected = (self.items.len() > 1) as usize;
             return;
         }
+        let recent = std::mem::take(&mut self.recent);
         let mut scored: Vec<(i64, &File, Vec<usize>)> = self
-            .files
+            .files()
             .iter()
             .filter_map(|file| {
                 let (mut score, hits) = score_path(&query, &file.relative)?;
-                if let Some(rank) = self.recent.iter().position(|p| p == &file.path) {
+                if let Some(rank) = recent.iter().position(|p| p == &file.path) {
                     score += 200 - rank.min(100) as i64;
                 }
                 Some((score, file, hits))
@@ -132,16 +194,55 @@ impl QuickOpen {
                 .then_with(|| a.1.relative.len().cmp(&b.1.relative.len()))
                 .then_with(|| a.1.relative.cmp(&b.1.relative))
         });
-        self.items = scored
+        let items = scored
             .into_iter()
             .take(KEPT)
-            .map(|(_, file, hits)| item(&file.path, &file.relative, hits))
+            .map(|(_, file, hits)| file_item(&file.path, &file.relative, hits))
+            .collect();
+        self.items = items;
+        self.recent = recent;
+    }
+
+    fn update_commands(&mut self) {
+        let query = self.field.text.strip_prefix('>').unwrap_or_default();
+        let mut rest: Vec<Command> = Command::ALL
+            .into_iter()
+            .filter(|c| !self.recent_commands.contains(c))
+            .collect();
+        rest.sort_by_key(|c| c.title());
+        self.items = self
+            .recent_commands
+            .iter()
+            .chain(&rest)
+            .filter_map(|&command| {
+                let hits = commands::match_words(query, command.title())?;
+                Some(command_item(command, hits))
+            })
+            .collect();
+    }
+
+    fn update_keys(&mut self) {
+        let query = &self.field.text;
+        self.items = Command::ALL
+            .into_iter()
+            .filter(|c| !c.key().is_empty())
+            .filter_map(|command| {
+                let text = format!("{} {}", command.title(), command.key());
+                let hits = commands::match_words(query, &text)?;
+                let in_title = command.title().chars().count();
+                let hits = hits.into_iter().filter(|&i| i < in_title).collect();
+                Some(command_item(command, hits))
+            })
             .collect();
     }
 
     pub fn mode(&self) -> Mode {
+        if self.keys {
+            return Mode::Keys;
+        }
         match self.field.text.chars().next() {
             Some(':') => Mode::Line,
+            Some('>') => Mode::Commands,
             _ => Mode::Files,
         }
     }
@@ -195,17 +296,20 @@ impl QuickOpen {
     }
 }
 
-/// The path shown for a recent file: relative where it is in the workspace.
-fn relative_to_files(files: &[File], path: &Path) -> String {
-    files
-        .iter()
-        .find(|file| file.path == path)
-        .map_or_else(|| path.display().to_string(), |file| file.relative.clone())
+fn command_item(command: Command, hits: Vec<usize>) -> Item {
+    Item {
+        label: command.title().into(),
+        label_hits: hits,
+        description: String::new(),
+        description_hits: Vec::new(),
+        key: command.key(),
+        target: Target::Command(command),
+    }
 }
 
 /// A row for `relative`, with the hits (char indexes into it) split between
 /// the name and the folder.
-fn item(path: &Path, relative: &str, hits: Vec<usize>) -> Item {
+fn file_item(path: &Path, relative: &str, hits: Vec<usize>) -> Item {
     let chars: Vec<char> = relative.chars().collect();
     let name_start = chars
         .iter()
@@ -221,7 +325,8 @@ fn item(path: &Path, relative: &str, hits: Vec<usize>) -> Item {
             .collect(),
         description: chars[..folder_end].iter().collect(),
         description_hits: hits.into_iter().filter(|&i| i < folder_end).collect(),
-        path: path.to_path_buf(),
+        key: "",
+        target: Target::File(path.to_path_buf()),
     }
 }
 
@@ -423,8 +528,29 @@ mod tests {
     }
 
     #[test]
+    fn palette_lists_recent_commands_first_and_narrows_by_words() {
+        let root = Path::new(".");
+        let quick = QuickOpen::new(root, ">", Vec::new(), vec![Command::Save]);
+        assert_eq!(quick.mode(), Mode::Commands);
+        assert_eq!(quick.items.len(), Command::ALL.len());
+        assert_eq!(quick.items[0].target, Target::Command(Command::Save));
+        assert_eq!(
+            quick.items[1].label, "Change End of Line Sequence",
+            "then by title"
+        );
+        let quick = QuickOpen::new(root, ">line del", Vec::new(), Vec::new());
+        let labels: Vec<&str> = quick.items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["Delete Line"]);
+        let mut keys = QuickOpen::keyboard_shortcuts(root);
+        keys.field.insert("ctrl+shift");
+        keys.update();
+        assert!(keys.items.iter().all(|i| i.key.starts_with("Ctrl+Shift")));
+        assert!(!keys.items.is_empty());
+    }
+
+    #[test]
     fn items_split_name_and_folder() {
-        let it = item(Path::new("/w/src/app.rs"), "src/app.rs", vec![0, 4, 5]);
+        let it = file_item(Path::new("/w/src/app.rs"), "src/app.rs", vec![0, 4, 5]);
         assert_eq!(
             (it.label.as_str(), it.description.as_str()),
             ("app.rs", "src")

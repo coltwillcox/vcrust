@@ -822,11 +822,12 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let input = Rect::new(inner.x, inner.y, inner.width, 1);
     if quick.field.text.is_empty() {
+        let placeholder = match quick.mode() {
+            quick::Mode::Keys => "Type to search in keybindings",
+            _ => "Search files by name (append : to go to line, > for commands)",
+        };
         frame.render_widget(
-            Span::styled(
-                "Search files by name (append : to go to line)",
-                Style::new().fg(theme::PURPLE),
-            ),
+            Span::styled(placeholder, Style::new().fg(theme::PURPLE)),
             input,
         );
         frame.set_cursor_position((input.x, input.y));
@@ -861,10 +862,10 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
     if quick.items.is_empty() {
-        let empty = if quick.field.text.is_empty() {
-            " No recently opened files"
-        } else {
-            " No matching results"
+        let empty = match quick.mode() {
+            quick::Mode::Commands => " No matching commands",
+            _ if quick.field.text.is_empty() => " No recently opened files",
+            _ => " No matching results",
         };
         frame.render_widget(Span::styled(empty, Style::new().fg(theme::PURPLE)), list);
         return;
@@ -872,8 +873,10 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     let hit = Style::new().fg(theme::CYAN).add_modifier(Modifier::BOLD);
     let rows = quick.items.iter().enumerate().skip(quick.scroll);
     for (y, (i, item)) in (list.y..list.bottom()).zip(rows) {
+        let selected = i == quick.selected;
         let mut spans = vec![Span::raw(" ")];
-        if let Some(icon) = icons.file(&item.label) {
+        let is_file = matches!(item.target, quick::Target::File(_));
+        if is_file && let Some(icon) = icons.file(&item.label) {
             spans.push(Span::styled(
                 format!("{} ", icon.glyph),
                 Style::new().fg(icon.color),
@@ -902,10 +905,20 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         let row = Rect::new(list.x, y, list.width, 1);
         let mut line = Line::from(spans);
-        if i == quick.selected {
+        if selected {
             line = line.style(Style::new().bg(theme::PURPLE));
         }
         frame.render_widget(line, row);
+        // A command's key, at the right.
+        if !item.key.is_empty() {
+            let width = item.key.width() as u16 + 1;
+            let key_area = Rect::new(row.right().saturating_sub(width), y, width, 1);
+            let color = if selected { theme::FG } else { theme::MAGENTA };
+            frame.render_widget(
+                Span::styled(format!("{} ", item.key), Style::new().fg(color)),
+                key_area.intersection(row),
+            );
+        }
     }
 }
 

@@ -14,6 +14,8 @@ each has another way in.
 | `Ctrl+N` | New untitled file |
 | `Ctrl+P` | Quick Open: go to a file of the workspace |
 | `Ctrl+G` | Go to a line of the file |
+| `Ctrl+Shift+P` / `F1` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*; or `>` in Quick Open) |
+| `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
@@ -96,6 +98,18 @@ first.
 | `PageUp` / `PageDown` | A page up / down |
 | `Enter` | Open the file |
 | `Esc` | Close (a click elsewhere too) |
+
+## 🎛️ Command palette
+
+`Ctrl+Shift+P` or `F1` opens Quick Open with `>` typed: every command, its
+key at the right. `Ctrl+K Ctrl+S` lists the commands that have a key.
+
+| Key | Action |
+|-----|--------|
+| *typing* | Narrow by words of the title, in any order (in the keyboard shortcuts list, of the key too) |
+| `↑` `↓` | Choose; the commands run last come first |
+| `Enter` | Run the command |
+| `Esc` | Close |
 
 ## 🎯 Go to line
 

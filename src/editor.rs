@@ -372,9 +372,14 @@ impl Editor {
     /// inserts a tab (over a selection within one line).
     pub fn indent(&mut self) {
         match self.selection() {
-            Some((start, end)) if start.line != end.line => {}
-            _ => return self.insert_char('\t'),
+            Some((start, end)) if start.line != end.line => self.indent_lines(),
+            _ => self.insert_char('\t'),
         }
+    }
+
+    /// "Indent Line": indents the selected lines, or the cursor's, by a tab
+    /// (empty lines left alone).
+    pub fn indent_lines(&mut self) {
         let lines: Vec<usize> = self
             .selected_lines()
             .filter(|&line| self.buffer.line_len(line) > 0)
