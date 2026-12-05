@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-05
+
+### ✨ Added
+- 🔀 **Diff editor** - a changed file opened from Source Control shows as a diff, as VS Code's: `main.rs (Working Tree)` (the index against the file) or, for a staged one, `main.rs (Index)` (`HEAD` against the index). Side by side, each changed line faces what it became, filler hatched where one side has no line, removed lines tinted red and added ones green, both sides highlighted; or inline, the removed lines over the added ones, both line numbers and `-` / `+` in the gutter (the button right of the tabs, `Toggle Inline View`, or a window under 70 columns). The working tree's side is the file itself, edited in place with its cursor and selection; a staged diff is read-only and scrolls. `Git: Open Changes` diffs the active file, `Git: Open File` (or its button) opens the file at the line shown. `Alt+F5` / `Shift+Alt+F5` (`Go to Next Change` / `Go to Previous Change`) go between the changes of a diff or of a plain editor, wrapping. Clicking a gutter marker peeks at its change, as VS Code's dirty diff peek: a box under it with the old lines and the new, `2 of 5 changes`, and buttons to the previous and next one; `Esc` or a click on the marker again closes it
+
 ## [0.6.0] - 2026-12-05
 
 ### ✨ Added
@@ -20,7 +25,6 @@ All notable changes to VCRust will be documented in this file.
 - 🔤 **Encodings** - files open in UTF-8 (with or without a byte order mark), UTF-16 LE and BE, ISO 8859-1 and Windows 1252, told from a byte order mark or the bytes themselves; the status bar's encoding (or **Change File Encoding**) reopens the file in another one, as one undo step, or saves it in another one, refusing chars the encoding has no byte for
 - 🐘 **Large files** - files over 5 MB open read-only, without syntax highlighting, git change markers, word highlight or minimap, and say so in the status bar; moving, selecting, copying and find still work
 - 🖥️ **Integrated terminal** - Ctrl+\` (Ctrl+Space in legacy terminals) shows or hides a panel below the editors with your shell (`$SHELL`, or `%COMSPEC%` on Windows) in the workspace folder, through a pseudo terminal (portable-pty, ConPTY on Windows) parsed by vt100: colors, full-screen programs, bracketed paste, 5000 lines to scroll back with the wheel. Ctrl+Shift+\` or the + button starts another one in a tab of its own; the trash button kills it, and a shell that exits closes its tab. Keys go to the shell, but for Ctrl+\`, Ctrl+Q, Ctrl+P, Ctrl+Shift+P, F1, Ctrl+B and Ctrl+1..3
-- 🔀 **Diff editor** - a changed file opened from Source Control shows as a diff, as VS Code's: `main.rs (Working Tree)` (the index against the file) or, for a staged one, `main.rs (Index)` (`HEAD` against the index). Side by side, each changed line faces what it became, filler hatched where one side has no line, removed lines tinted red and added ones green, both sides highlighted; or inline, the removed lines over the added ones, both line numbers and `-` / `+` in the gutter (the button right of the tabs, `Toggle Inline View`, or a window under 70 columns). The working tree's side is the file itself, edited in place with its cursor and selection; a staged diff is read-only and scrolls. `Git: Open Changes` diffs the active file, `Git: Open File` (or its button) opens the file at the line shown. `Alt+F5` / `Shift+Alt+F5` (`Go to Next Change` / `Go to Previous Change`) go between the changes of a diff or of a plain editor, wrapping. Clicking a gutter marker peeks at its change, as VS Code's dirty diff peek: a box under it with the old lines and the new, `2 of 5 changes`, and buttons to the previous and next one; `Esc` or a click on the marker again closes it
 
 ## [0.5.0] - 2026-12-05
 
