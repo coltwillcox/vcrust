@@ -29,6 +29,7 @@ use crate::{
     find::{Button, Find, Input},
     git::Git,
     icons::{Activity, IconSet},
+    keybindings::{self, Context, Keybindings, Lookup, Stroke},
     layout::{Areas, LayoutState},
     minimap,
     navigation::{Location, Navigation},
@@ -214,8 +215,14 @@ pub struct App {
     window_focused: bool,
     /// Set after Ctrl+K: the next key finishes the chord.
     chord: bool,
-    /// When the settings file was last read, to read it again when saved.
+    /// When the settings and keybindings files were last read, to read
+    /// them again when saved.
     settings_stamp: Option<std::time::SystemTime>,
+    keybindings_stamp: Option<std::time::SystemTime>,
+    /// The user's keys, from keybindings.json.
+    keybindings: Keybindings,
+    /// The first key of a chord of the user's, waiting for the second.
+    user_chord: Option<Stroke>,
     /// Watches the folders of the open files, wherever they are.
     doc_watcher: Option<Box<dyn Watcher>>,
     watched: HashSet<PathBuf>,
@@ -283,6 +290,9 @@ impl App {
             window_focused: true,
             chord: false,
             settings_stamp: None,
+            keybindings_stamp: None,
+            keybindings: Keybindings::default(),
+            user_chord: None,
             replace_armed: None,
             resizing_sidebar: false,
             minimap_grab: None,
@@ -433,6 +443,10 @@ impl App {
         }
         if self.prompt.is_some() {
             return self.on_prompt_key(key);
+        }
+        if self.on_user_key(key) {
+            self.chord = false;
+            return;
         }
         if std::mem::take(&mut self.chord) {
             return self.on_chord_key(key);
@@ -1155,6 +1169,7 @@ impl App {
             Command::ExplorerDelete => self.ask_delete(),
             Command::FindInFiles => self.open_search(),
             Command::OpenSettings => self.open_settings(),
+            Command::OpenKeybindings => self.open_keybindings(),
             Command::GoBack => self.navigate(false),
             Command::GoForward => self.navigate(true),
             Command::FocusEditor => self.focus_group(0),
@@ -1355,11 +1370,7 @@ impl App {
     /// Reads the settings file and puts it in force; an error leaves the
     /// settings as they were and says what is wrong.
     pub fn load_settings(&mut self) {
-        let path = settings::path();
-        self.settings_stamp = path
-            .as_deref()
-            .and_then(|path| std::fs::metadata(path).ok())
-            .and_then(|meta| meta.modified().ok());
+        self.settings_stamp = stamp_of(settings::path());
         match settings::load() {
             Ok(loaded) => {
                 self.auto_save = AutoSave::from_settings(&loaded);
@@ -1369,16 +1380,73 @@ impl App {
         }
     }
 
-    /// The settings file saved (here or by another program): read again.
+    /// Reads the keybindings file; an error keeps the keys as they were.
+    pub fn load_keybindings(&mut self) {
+        self.keybindings_stamp = stamp_of(keybindings::path());
+        match keybindings::load() {
+            Ok(loaded) => {
+                crate::commands::set_user_keys(loaded.labels());
+                self.keybindings = loaded;
+            }
+            Err(err) => self.message = Some(err),
+        }
+    }
+
+    /// The settings or keybindings file saved (here or by another
+    /// program): read again.
     fn check_settings(&mut self) {
-        let stamp = settings::path()
-            .and_then(|path| std::fs::metadata(path).ok())
-            .and_then(|meta| meta.modified().ok());
-        if stamp != self.settings_stamp {
+        if stamp_of(settings::path()) != self.settings_stamp {
             self.load_settings();
             if self.message.is_none() {
                 self.message = Some("Settings applied".into());
             }
+        }
+        if stamp_of(keybindings::path()) != self.keybindings_stamp {
+            self.load_keybindings();
+            if self.message.is_none() {
+                self.message = Some("Keybindings applied".into());
+            }
+        }
+    }
+
+    /// A key by the user's keybindings: returns whether it was theirs.
+    /// Their chords take Ctrl+K's second key before the built-in ones.
+    fn on_user_key(&mut self, key: KeyEvent) -> bool {
+        if self.keybindings.is_empty() {
+            return false;
+        }
+        let Some(stroke) = Stroke::from_event(&key) else {
+            return false;
+        };
+        let context = match self.focus {
+            Focus::Editor => Context::Editor,
+            Focus::Sidebar if self.sidebar_view == Activity::Explorer => Context::Explorer,
+            Focus::Sidebar => Context::Anywhere,
+        };
+        let ctrl_k = Stroke::parse("ctrl+k");
+        let pending = self.user_chord.take();
+        let first = pending.clone().or(ctrl_k.clone().filter(|_| self.chord));
+        match self.keybindings.lookup(first.as_ref(), &stroke, context) {
+            Lookup::Run(command) => {
+                self.run_command(command);
+                true
+            }
+            Lookup::Freed => true,
+            // Ctrl+K starts the built-in chords too: left to them.
+            Lookup::Chord if Some(&stroke) == ctrl_k.as_ref() => false,
+            Lookup::Chord => {
+                self.message = Some(format!(
+                    "({}) was pressed. Waiting for second key of chord...",
+                    key_name(&key)
+                ));
+                self.user_chord = Some(stroke);
+                true
+            }
+            Lookup::None if pending.is_some() => {
+                self.message = Some("The key combination is not a command".into());
+                true
+            }
+            Lookup::None => false,
         }
     }
 
@@ -1389,8 +1457,22 @@ impl App {
             self.message = Some("No config directory (HOME is not set)".into());
             return;
         };
+        self.open_config(path, settings::TEMPLATE);
+    }
+
+    /// `Preferences: Open Keyboard Shortcuts (JSON)`: the keybindings file,
+    /// made from the template the first time.
+    fn open_keybindings(&mut self) {
+        let Some(path) = keybindings::path() else {
+            self.message = Some("No config directory (HOME is not set)".into());
+            return;
+        };
+        self.open_config(path, keybindings::TEMPLATE);
+    }
+
+    fn open_config(&mut self, path: PathBuf, template: &str) {
         if !path.exists()
-            && let Err(err) = crate::paths::write_atomically(&path, settings::TEMPLATE.as_bytes())
+            && let Err(err) = crate::paths::write_atomically(&path, template.as_bytes())
         {
             self.message = Some(format!("Cannot make {}: {err}", path.display()));
             return;
@@ -2385,6 +2467,27 @@ impl App {
             }
         }
     }
+}
+
+/// When a file was last written; `None` without one.
+fn stamp_of(path: Option<PathBuf>) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path?).ok()?.modified().ok()
+}
+
+/// A key as the chord message names it: `Ctrl+X`.
+fn key_name(key: &KeyEvent) -> String {
+    let mut name = String::new();
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        name.push_str("Ctrl+");
+    }
+    if key.modifiers.contains(KeyModifiers::ALT) {
+        name.push_str("Alt+");
+    }
+    match key.code {
+        KeyCode::Char(c) => name.extend(c.to_uppercase()),
+        code => name.push_str(&code.to_string()),
+    }
+    name
 }
 
 /// A path relative to the workspace when in it.

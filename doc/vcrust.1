@@ -265,6 +265,16 @@ on macOS,
 .I %APPDATA%\evcrust
 on Windows.)
 .TP
+.I $XDG_CONFIG_HOME/vcrust/keybindings.json
+The user's keys, in VS Code's format:
+.B {\(dqkey\(dq: \(dqctrl+shift+d\(dq, \(dqcommand\(dq: \(dqeditor.action.copyLinesDownAction\(dq}
+entries in a list, chords as
+.BR "ctrl+k ctrl+c" ,
+.B \-command
+to free a key.
+They come before the built-in keys.
+Saved, it applies at once.
+.TP
 .I $XDG_STATE_HOME/vcrust/sessions/
 Each folder's session, as it was left
 .RI ( ~/.local/state/vcrust

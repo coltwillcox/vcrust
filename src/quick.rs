@@ -53,7 +53,7 @@ pub struct Item {
     pub description: String,
     pub description_hits: Vec<usize>,
     /// A command's key, shown at the right.
-    pub key: &'static str,
+    pub key: String,
     pub target: Target,
 }
 
@@ -225,9 +225,9 @@ impl QuickOpen {
         let query = &self.field.text;
         self.items = Command::ALL
             .into_iter()
-            .filter(|c| !c.key().is_empty())
+            .filter(|c| !c.key_label().is_empty())
             .filter_map(|command| {
-                let text = format!("{} {}", command.title(), command.key());
+                let text = format!("{} {}", command.title(), command.key_label());
                 let hits = commands::match_words(query, &text)?;
                 let in_title = command.title().chars().count();
                 let hits = hits.into_iter().filter(|&i| i < in_title).collect();
@@ -302,7 +302,7 @@ fn command_item(command: Command, hits: Vec<usize>) -> Item {
         label_hits: hits,
         description: String::new(),
         description_hits: Vec::new(),
-        key: command.key(),
+        key: command.key_label(),
         target: Target::Command(command),
     }
 }
@@ -325,7 +325,7 @@ fn file_item(path: &Path, relative: &str, hits: Vec<usize>) -> Item {
             .collect(),
         description: chars[..folder_end].iter().collect(),
         description_hits: hits.into_iter().filter(|&i| i < folder_end).collect(),
-        key: "",
+        key: String::new(),
         target: Target::File(path.to_path_buf()),
     }
 }

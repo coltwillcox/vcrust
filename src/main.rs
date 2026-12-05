@@ -13,6 +13,7 @@ mod find;
 mod git;
 mod history;
 mod icons;
+mod keybindings;
 mod language;
 mod layout;
 mod minimap;
@@ -98,6 +99,7 @@ fn main() -> anyhow::Result<()> {
     // Windows reports keys themselves, so Ctrl+H is Ctrl+H there.
     app.ctrl_h_is_backspace = !session.keyboard_enhanced() && !cfg!(windows);
     app.load_settings();
+    app.load_keybindings();
     // The folder as it was left, unless files to open were named.
     if !files_given {
         app.restore_session();

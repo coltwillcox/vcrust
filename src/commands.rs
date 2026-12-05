@@ -2,6 +2,21 @@
 //! the keyboard shortcuts list (Ctrl+K Ctrl+S) show them, titled as VS Code
 //! titles its own.
 
+use std::{
+    collections::HashMap,
+    sync::{LazyLock, RwLock},
+};
+
+/// The keys keybindings.json gives commands, for the shortcuts list.
+static USER_KEYS: LazyLock<RwLock<HashMap<Command, String>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+pub fn set_user_keys(keys: HashMap<Command, String>) {
+    if let Ok(mut user) = USER_KEYS.write() {
+        *user = keys;
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
     NewFile,
@@ -55,14 +70,16 @@ pub enum Command {
     ShowAllCommands,
     KeyboardShortcuts,
     OpenSettings,
+    OpenKeybindings,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 51] = [
+    pub const ALL: [Self; 52] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
+        Self::OpenKeybindings,
         Self::QuickOpen,
         Self::GoToLine,
         Self::GoBack,
@@ -166,6 +183,7 @@ impl Command {
             Self::ShowAllCommands => "Show All Commands",
             Self::KeyboardShortcuts => "Preferences: Open Keyboard Shortcuts",
             Self::OpenSettings => "Preferences: Open User Settings (JSON)",
+            Self::OpenKeybindings => "Preferences: Open Keyboard Shortcuts (JSON)",
         }
     }
 
@@ -221,7 +239,80 @@ impl Command {
             Self::ShowAllCommands => "Ctrl+Shift+P",
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
+            Self::OpenKeybindings => "",
         }
+    }
+
+    /// VS Code's command id, as keybindings.json names it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::Save => "workbench.action.files.save",
+            Self::SaveAs => "workbench.action.files.saveAs",
+            Self::SaveAll => "workbench.action.files.saveAll",
+            Self::CloseEditor => "workbench.action.closeActiveEditor",
+            Self::Quit => "workbench.action.quit",
+            Self::QuickOpen => "workbench.action.quickOpen",
+            Self::GoToLine => "workbench.action.gotoLine",
+            Self::GoBack => "workbench.action.navigateBack",
+            Self::GoForward => "workbench.action.navigateForward",
+            Self::NextEditor => "workbench.action.nextEditor",
+            Self::PreviousEditor => "workbench.action.previousEditor",
+            Self::ToggleSidebar => "workbench.action.toggleSidebarVisibility",
+            Self::ShowExplorer => "workbench.view.explorer",
+            Self::ExplorerNewFile => "explorer.newFile",
+            Self::ExplorerNewFolder => "explorer.newFolder",
+            Self::ExplorerRename => "renameFile",
+            Self::ExplorerDelete => "deleteFile",
+            Self::ExplorerCollapse => "workbench.files.action.collapseExplorerFolders",
+            Self::ShowSourceControl => "workbench.view.scm",
+            Self::FindInFiles => "workbench.action.findInFiles",
+            Self::FocusEditor => "workbench.action.focusFirstEditorGroup",
+            Self::FocusSecondGroup => "workbench.action.focusSecondEditorGroup",
+            Self::FocusThirdGroup => "workbench.action.focusThirdEditorGroup",
+            Self::SplitEditor => "workbench.action.splitEditor",
+            Self::SplitEditorDown => "workbench.action.splitEditorDown",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
+            Self::Cut => "editor.action.clipboardCutAction",
+            Self::Copy => "editor.action.clipboardCopyAction",
+            Self::Paste => "editor.action.clipboardPasteAction",
+            Self::SelectAll => "editor.action.selectAll",
+            Self::Find => "actions.find",
+            Self::Replace => "editor.action.startFindReplaceAction",
+            Self::FindNext => "editor.action.nextMatchFindAction",
+            Self::FindPrevious => "editor.action.previousMatchFindAction",
+            Self::ToggleComment => "editor.action.commentLine",
+            Self::GoToBracket => "editor.action.jumpToBracket",
+            Self::DeleteLine => "editor.action.deleteLines",
+            Self::MoveLineUp => "editor.action.moveLinesUpAction",
+            Self::MoveLineDown => "editor.action.moveLinesDownAction",
+            Self::CopyLineUp => "editor.action.copyLinesUpAction",
+            Self::CopyLineDown => "editor.action.copyLinesDownAction",
+            Self::InsertLineBelow => "editor.action.insertLineAfter",
+            Self::InsertLineAbove => "editor.action.insertLineBefore",
+            Self::IndentLine => "editor.action.indentLines",
+            Self::OutdentLine => "editor.action.outdentLines",
+            Self::ChangeLineEnding => "workbench.action.editor.changeEOL",
+            Self::ShowAllCommands => "workbench.action.showCommands",
+            Self::KeyboardShortcuts => "workbench.action.openGlobalKeybindings",
+            Self::OpenSettings => "workbench.action.openSettingsJson",
+            Self::OpenKeybindings => "workbench.action.openGlobalKeybindingsFile",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|command| command.id() == id)
+    }
+
+    /// The key the keyboard shortcuts list shows: the user's own from
+    /// keybindings.json, else the built-in one.
+    pub fn key_label(self) -> String {
+        USER_KEYS
+            .read()
+            .ok()
+            .and_then(|keys| keys.get(&self).cloned())
+            .unwrap_or_else(|| self.key().to_string())
     }
 
     /// Whether it works on the text: it needs an open file, and the editor
@@ -281,6 +372,13 @@ mod tests {
         for command in Command::ALL {
             assert_eq!(Command::ALL.iter().filter(|&&c| c == command).count(), 1);
             assert!(!command.title().is_empty());
+        }
+    }
+
+    #[test]
+    fn every_command_has_its_own_vs_code_id() {
+        for command in Command::ALL {
+            assert_eq!(Command::from_id(command.id()), Some(command));
         }
     }
 

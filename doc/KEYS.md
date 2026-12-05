@@ -5,6 +5,12 @@ terminal that speaks the kitty keyboard protocol (kitty, WezTerm, foot,
 Ghostty, Alacritty, recent iTerm2); other terminals never send them, so
 each has another way in.
 
+Your own keys go in `keybindings.json`, beside `settings.json`, in VS Code's
+format: `{ "key": "ctrl+shift+d", "command": "editor.action.copyLinesDownAction" }`,
+chords as `ctrl+k ctrl+c`, `-command` to free a key. They come before the
+keys below; `Preferences: Open Keyboard Shortcuts (JSON)` in the palette
+opens the file.
+
 ## 📼 Everywhere
 
 | Key | Action |

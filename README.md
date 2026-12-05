@@ -96,6 +96,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `"files.autoSave": "onFocusChange"` (or `onWindowChange`, or `VCRUST_AUTOSAVE`) turns it on
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
+- ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
 - ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save; applied when saved
 - 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
 - 🌏 **Wide characters** - CJK and emoji take two cells; control characters show as `�`
@@ -220,7 +221,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🐕 **grep-searcher** + **grep-regex** - ripgrep's engine, for search in files
 - 👁️ **notify** - watching the files
 - 🗑️ **trash** - deleting to the trash, and restoring from it
-- 🗂️ **serde** + **serde_json** - the session and settings files
+- 🗂️ **serde** + **serde_json** - the session, settings and keybindings files
 - 📏 **unicode-width** - how wide each character is
 
 A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true color shows the gradients best.
