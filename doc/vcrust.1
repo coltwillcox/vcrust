@@ -1,5 +1,5 @@
 .\" Manual page for vcrust. View with: man ./doc/vcrust.1
-.TH VCRUST 1 "2026-12-05" "vcrust 0.4.1" "User Commands"
+.TH VCRUST 1 "2026-12-05" "vcrust 0.5.0" "User Commands"
 .SH NAME
 vcrust \- a synthwave terminal code editor in the image of VS Code
 .SH SYNOPSIS
@@ -10,10 +10,14 @@ vcrust \- a synthwave terminal code editor in the image of VS Code
 .SH DESCRIPTION
 .B vcrust
 is a code editor for the terminal laid out as VS Code is: an activity bar,
-a sidebar with the Explorer or Source Control, tabs with breadcrumbs over
-the editor, a minimap, and a status bar.
+a sidebar with the Explorer, Search or Source Control, tabs with
+breadcrumbs over the editor, a minimap, and a status bar.
+Quick Open goes to any file, the command palette runs any action, and the
+Search view searches every file of the folder.
 .PP
-It highlights 221 languages, colors bracket pairs by depth, and shows git:
+It highlights 221 languages, colors bracket pairs by depth, draws indent
+guides, tints the matching bracket and the word under the cursor, and shows
+git:
 changed files in the explorer and in the Source Control view, and changed
 lines in the gutter.
 Git is read, never written.

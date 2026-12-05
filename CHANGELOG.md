@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
 ### ✨ Added
 - 🔍 **Find in file** - `Ctrl+F` opens a find widget at the top right of the editor, on rows of its own so no match hides under it, as VS Code's `editor.find.addExtraSpaceOnTop` keeps them clear. The selection within a line, or the word at the cursor, becomes the query. Typing selects the first match from where the search started; `Enter` / `F3` go to the next, `Shift+Enter` / `Shift+F3` to the previous (*kitty*), wrapping around, the view centering on a match out of sight. The count reads `3 of 17`, `? of 17` when no match is selected, or `No results`. `Alt+C`, `Alt+W` and `Alt+R` toggle match case, whole word and regular expressions (the regex crate, pure Rust); the toggles, arrows and close button can be clicked. Matches are tinted `#eeeeee44` and the current one `#6688cc`, the theme's own find colors, and marked in the minimap. `Esc` closes it, leaving the match selected
 - 🚀 **Quick Open** - `Ctrl+P` lists every file of the workspace, as VS Code's quick input: `.gitignore` respected, hidden files kept, `files.exclude` left out. Typing matches the letters in order anywhere in the path, the file name first, word starts and runs scoring higher, the matched letters in cyan; recently opened files come first, and before anything is typed they are the list, the one before the current first, so `Ctrl+P Enter` goes back. Each file shows its icon and folder. `main.rs:42` (or `:42:7`) opens it at that line. `↑` `↓` or `Ctrl+P` again choose, `Enter` opens, `Esc` or a click elsewhere closes; listed on the welcome screen
