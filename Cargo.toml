@@ -1,6 +1,6 @@
 [package]
 name = "vcrust"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 # `if let` guards in `match` arms are stable from 1.95, as is the newest
 # dependency (gix's).

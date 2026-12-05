@@ -8,6 +8,15 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-05
+
+### 🔧 Changed
+- 📦 **crates.io** - a release tag publishes the crate too, once every platform has built and passed its tests, through crates.io's Trusted Publishing (no token stored); pre-release tags (`alpha`, `beta`, `rc`) stay on GitHub, and a tag that is not the version in `Cargo.toml` stops before anything goes out
+- 🪶 The crate leaves out the README's screenshot, which loads from GitHub: 202 KiB instead of 462 KiB
+
+### 🐛 Fixed
+- 📼 The README's logo lines up: each line of a centered `<pre>` is centered on its own, so the shorter lines are padded to the same width
+
 ## [0.7.0] - 2026-12-05
 
 ### ✨ Added
