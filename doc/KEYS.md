@@ -14,6 +14,7 @@ each has another way in.
 | `Ctrl+N` | New untitled file |
 | `Ctrl+P` | Quick Open: go to a file of the workspace |
 | `Ctrl+G` | Go to a line of the file |
+| `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
 | `Ctrl+Shift+P` / `F1` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*; or `>` in Quick Open) |
 | `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |

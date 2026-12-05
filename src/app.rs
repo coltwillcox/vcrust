@@ -30,6 +30,7 @@ use crate::{
     icons::{Activity, IconSet},
     layout::{Areas, LayoutState},
     minimap,
+    navigation::{Location, Navigation},
     prompt::Prompt,
     quick::{self, Mode, QuickOpen, Target},
     scm::ScmList,
@@ -142,6 +143,8 @@ pub struct App {
     pub find: Find,
     /// The Search view: search in files.
     pub search: SearchView,
+    /// Where the cursor has been, for Alt+Left / Alt+Right.
+    navigation: Navigation,
     /// For work on threads of its own (the search in files).
     tx: Sender<AppEvent>,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
@@ -216,6 +219,7 @@ impl App {
             clipboard: Clipboard::new(),
             find: Find::default(),
             search: SearchView::default(),
+            navigation: Navigation::default(),
             tx,
             ctrl_h_is_backspace: false,
             sidebar_view: Activity::Explorer,
@@ -362,6 +366,11 @@ impl App {
             }
         };
         self.track_recent();
+        // Quick Open's line preview is not a move until it is accepted.
+        if self.quick.is_none() {
+            let here = self.location();
+            self.navigation.track(here);
+        }
         let saved = self.auto_save_on_focus_change();
         self.sync_watches();
         let asked = self.ask_next_conflict() || saved;
@@ -427,6 +436,11 @@ impl App {
                 return;
             }
             KeyCode::Char('b') if ctrl => return self.toggle_sidebar(),
+            KeyCode::Left | KeyCode::Right
+                if alt && !ctrl && !key.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                return self.navigate(key.code == KeyCode::Right);
+            }
             // Ctrl+Shift+E is VS Code's "show explorer".
             KeyCode::Char('0') if ctrl => return self.show_explorer(),
             KeyCode::Char('e' | 'E') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
@@ -1012,6 +1026,8 @@ impl App {
             Command::ShowExplorer => self.show_explorer(),
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
             Command::FindInFiles => self.open_search(),
+            Command::GoBack => self.navigate(false),
+            Command::GoForward => self.navigate(true),
             Command::FocusEditor => self.focus = Focus::Editor,
             Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
             _ => self.run_edit_command(command),
@@ -1457,6 +1473,37 @@ impl App {
             }
             Err(err) => self.message = Some(format!("Cannot open {}: {err}", path.display())),
         }
+    }
+
+    /// The active file and its cursor; `None` for an untitled tab.
+    fn location(&self) -> Option<Location> {
+        let ed = self.workspace.active()?;
+        Some(Location {
+            path: ed.buffer.path()?.to_path_buf(),
+            position: ed.cursor(),
+        })
+    }
+
+    /// Alt+Left / Alt+Right: back or forward to where the cursor was,
+    /// opening the file again if it was closed.
+    fn navigate(&mut self, forward: bool) {
+        let target = if forward {
+            self.navigation.forward()
+        } else {
+            self.navigation.back()
+        };
+        let Some(target) = target else {
+            return;
+        };
+        let Location { path, position } = target;
+        self.open_file(path.clone(), true);
+        if let Some(ed) = self.workspace.active_mut()
+            && ed.buffer.path() == Some(path.as_path())
+        {
+            ed.go_to(position.line, position.col);
+        }
+        let here = self.location();
+        self.navigation.arrived(here);
     }
 
     /// Selects the active document in the explorer (`explorer.autoReveal`).

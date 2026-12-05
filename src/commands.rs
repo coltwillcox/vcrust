@@ -18,6 +18,8 @@ pub enum Command {
     ShowExplorer,
     ShowSourceControl,
     FindInFiles,
+    GoBack,
+    GoForward,
     FocusEditor,
     Undo,
     Redo,
@@ -47,11 +49,13 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 41] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::QuickOpen,
         Self::GoToLine,
+        Self::GoBack,
+        Self::GoForward,
         Self::NewFile,
         Self::Save,
         Self::SaveAs,
@@ -105,6 +109,8 @@ impl Command {
             Self::ShowExplorer => "View: Show Explorer",
             Self::ShowSourceControl => "View: Show Source Control",
             Self::FindInFiles => "Search: Find in Files",
+            Self::GoBack => "Go Back",
+            Self::GoForward => "Go Forward",
             Self::FocusEditor => "View: Focus Active Editor Group",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
@@ -150,6 +156,8 @@ impl Command {
             Self::ShowExplorer => "Ctrl+Shift+E",
             Self::ShowSourceControl => "Ctrl+Shift+G",
             Self::FindInFiles => "Ctrl+Shift+F",
+            Self::GoBack => "Alt+Left",
+            Self::GoForward => "Alt+Right",
             Self::FocusEditor => "Ctrl+1",
             Self::Undo => "Ctrl+Z",
             Self::Redo => "Ctrl+Y",

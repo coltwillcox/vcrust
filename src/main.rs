@@ -15,6 +15,7 @@ mod icons;
 mod language;
 mod layout;
 mod minimap;
+mod navigation;
 mod prompt;
 mod quick;
 mod scm;
