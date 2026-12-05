@@ -26,11 +26,15 @@ Files are edited as UTF\-8, with or without a byte order mark; each is saved
 with the line ending and byte order mark it was read with.
 The
 .B Tab
-key inserts a tab character, shown four columns wide.
+key inserts a tab character, shown four columns wide; in a file indented
+with spaces, or with
+.BR editor.insertSpaces ,
+spaces to the next tab stop.
 .B Enter
 keeps the line's indentation, one level more after an opening bracket; a
 closing bracket typed first on a line lines up with its opening one.
 A level is a tab, or four spaces in a file indented mostly with spaces.
+The settings file changes these.
 Brackets and quotes close themselves where no text follows them, and wrap
 a selection.
 .SH ARGUMENTS
@@ -92,6 +96,9 @@ opens one at line 42.
 The command palette: every action by name, with its key;
 .B Ctrl+K Ctrl+S
 lists every key.
+.TP
+.B Ctrl+,
+Open the settings file.
 .TP
 .BR Alt+Left ", " Alt+Right
 Go back / forward through where the cursor has been, across tabs: each jump
@@ -225,6 +232,7 @@ Start or end of the file.
 .BR Ctrl+2 ,
 .BR Ctrl+3 ,
 .BR Ctrl+\e ,
+.BR Ctrl+, ,
 .BR Ctrl+Shift+G ,
 .BR Ctrl+Shift+Z ,
 .BR Ctrl+Shift+P ,
@@ -236,6 +244,26 @@ and
 need a terminal with the kitty keyboard protocol; others do not send them.
 The activity bar and the branch in the status bar can be clicked instead.
 .SH FILES
+.TP
+.I $XDG_CONFIG_HOME/vcrust/settings.json
+The settings, with VS Code's names, as JSON with comments:
+.BR editor.tabSize ,
+.BR editor.insertSpaces ,
+.BR editor.detectIndentation ,
+.BR editor.minimap.enabled ,
+.BR editor.rulers ,
+.BR files.trimTrailingWhitespace ,
+.B files.insertFinalNewline
+and
+.BR files.autoSave .
+Saved, it applies at once.
+.RI ( ~/.config/vcrust
+without
+.BR XDG_CONFIG_HOME ;
+.I ~/Library/Application Support/vcrust
+on macOS,
+.I %APPDATA%\evcrust
+on Windows.)
 .TP
 .I $XDG_STATE_HOME/vcrust/sessions/
 Each folder's session, as it was left
@@ -281,6 +309,7 @@ unsaved changes are left alone.
 The values are those of VS Code's
 .BR files.autoSave ;
 the window's focus needs a terminal that reports it.
+Set, it wins over the setting.
 .TP
 .B COLORTERM
 24\-bit color is used everywhere but in Apple's Terminal.app, which gets the

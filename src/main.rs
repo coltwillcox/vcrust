@@ -23,6 +23,7 @@ mod quick;
 mod scm;
 mod search;
 mod session;
+mod settings;
 mod syntax;
 mod terminal;
 mod text;
@@ -91,11 +92,12 @@ fn main() -> anyhow::Result<()> {
         git,
         IconSet::from_env(),
         doc_watcher,
-        AutoSave::from_env(),
+        AutoSave::Off,
         tx,
     );
     // Windows reports keys themselves, so Ctrl+H is Ctrl+H there.
     app.ctrl_h_is_backspace = !session.keyboard_enhanced() && !cfg!(windows);
+    app.load_settings();
     // The folder as it was left, unless files to open were named.
     if !files_given {
         app.restore_session();

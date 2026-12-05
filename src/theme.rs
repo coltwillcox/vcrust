@@ -77,6 +77,9 @@ pub const MINIMAP_FIND: Color = rgb(0xd18616);
 pub const WORD_HIGHLIGHT: Color = rgb(0x575757);
 pub const WORD_HIGHLIGHT_ALPHA: f32 = 0xb8 as f32 / 255.0;
 pub const MINIMAP_OCCURRENCE: Color = rgb(0x676767);
+/// `editor.rulers`: VS Code's default `editorRuler.foreground` (the theme
+/// sets none).
+pub const RULER: Color = rgb(0x5a5a5a);
 /// Indent guides in the text: VS Code's default
 /// `editorIndentGuide.background1`, and the theme's
 /// `editorIndentGuide.activeBackground1` for the cursor's block.

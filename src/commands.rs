@@ -54,13 +54,15 @@ pub enum Command {
     ChangeLineEnding,
     ShowAllCommands,
     KeyboardShortcuts,
+    OpenSettings,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 50] = [
+    pub const ALL: [Self; 51] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
+        Self::OpenSettings,
         Self::QuickOpen,
         Self::GoToLine,
         Self::GoBack,
@@ -163,6 +165,7 @@ impl Command {
             Self::ChangeLineEnding => "Change End of Line Sequence",
             Self::ShowAllCommands => "Show All Commands",
             Self::KeyboardShortcuts => "Preferences: Open Keyboard Shortcuts",
+            Self::OpenSettings => "Preferences: Open User Settings (JSON)",
         }
     }
 
@@ -217,6 +220,7 @@ impl Command {
             Self::ChangeLineEnding => "",
             Self::ShowAllCommands => "Ctrl+Shift+P",
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
+            Self::OpenSettings => "Ctrl+,",
         }
     }
 

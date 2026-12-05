@@ -37,7 +37,7 @@ use crate::{
     scm::ScmList,
     search::{Row, SearchView},
     session::{GroupState, Session, TabState},
-    ui,
+    settings, ui,
     workspace::Workspace,
 };
 
@@ -132,12 +132,13 @@ pub enum AutoSave {
 impl AutoSave {
     /// From `VCRUST_AUTOSAVE`: `off` (the default), `onFocusChange` or
     /// `onWindowChange`, in any case.
-    pub fn from_env() -> Self {
-        match std::env::var("VCRUST_AUTOSAVE")
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-            .as_str()
-        {
+    /// `VCRUST_AUTOSAVE` where set, else the `files.autoSave` setting.
+    pub fn from_settings(settings: &crate::settings::Settings) -> Self {
+        let name = std::env::var("VCRUST_AUTOSAVE")
+            .ok()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| settings.auto_save.clone());
+        match name.to_ascii_lowercase().as_str() {
             "onfocuschange" => Self::OnFocusChange,
             "onwindowchange" => Self::OnWindowChange,
             _ => Self::Off,
@@ -213,6 +214,8 @@ pub struct App {
     window_focused: bool,
     /// Set after Ctrl+K: the next key finishes the chord.
     chord: bool,
+    /// When the settings file was last read, to read it again when saved.
+    settings_stamp: Option<std::time::SystemTime>,
     /// Watches the folders of the open files, wherever they are.
     doc_watcher: Option<Box<dyn Watcher>>,
     watched: HashSet<PathBuf>,
@@ -279,6 +282,7 @@ impl App {
             editing: None,
             window_focused: true,
             chord: false,
+            settings_stamp: None,
             replace_armed: None,
             resizing_sidebar: false,
             minimap_grab: None,
@@ -406,6 +410,7 @@ impl App {
             }
         };
         self.track_recent();
+        self.check_settings();
         // Quick Open's line preview is not a move until it is accepted.
         if self.quick.is_none() {
             let here = self.location();
@@ -463,6 +468,8 @@ impl App {
                 return self.open_quick(">");
             }
             KeyCode::F(1) => return self.open_quick(">"),
+            // VS Code's Ctrl+, (kitty): the settings file.
+            KeyCode::Char(',') if ctrl => return self.open_settings(),
             KeyCode::Char('f' | 'F') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
                 return self.open_search();
             }
@@ -1147,6 +1154,7 @@ impl App {
             Command::ExplorerRename => self.open_rename(),
             Command::ExplorerDelete => self.ask_delete(),
             Command::FindInFiles => self.open_search(),
+            Command::OpenSettings => self.open_settings(),
             Command::GoBack => self.navigate(false),
             Command::GoForward => self.navigate(true),
             Command::FocusEditor => self.focus_group(0),
@@ -1344,6 +1352,52 @@ impl App {
     }
 
     /// Puts the active file first among the recent ones.
+    /// Reads the settings file and puts it in force; an error leaves the
+    /// settings as they were and says what is wrong.
+    pub fn load_settings(&mut self) {
+        let path = settings::path();
+        self.settings_stamp = path
+            .as_deref()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .and_then(|meta| meta.modified().ok());
+        match settings::load() {
+            Ok(loaded) => {
+                self.auto_save = AutoSave::from_settings(&loaded);
+                settings::apply(loaded);
+            }
+            Err(err) => self.message = Some(err),
+        }
+    }
+
+    /// The settings file saved (here or by another program): read again.
+    fn check_settings(&mut self) {
+        let stamp = settings::path()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .and_then(|meta| meta.modified().ok());
+        if stamp != self.settings_stamp {
+            self.load_settings();
+            if self.message.is_none() {
+                self.message = Some("Settings applied".into());
+            }
+        }
+    }
+
+    /// `Preferences: Open User Settings (JSON)`: the settings file, made
+    /// from the template the first time.
+    fn open_settings(&mut self) {
+        let Some(path) = settings::path() else {
+            self.message = Some("No config directory (HOME is not set)".into());
+            return;
+        };
+        if !path.exists()
+            && let Err(err) = crate::paths::write_atomically(&path, settings::TEMPLATE.as_bytes())
+        {
+            self.message = Some(format!("Cannot make {}: {err}", path.display()));
+            return;
+        }
+        self.open_file(path, true);
+    }
+
     /// The folder as it is now, to come back to.
     pub fn session(&mut self) -> Session {
         let groups = self

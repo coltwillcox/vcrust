@@ -1,17 +1,29 @@
 //! Display-width math: maps char columns to terminal cell columns.
 //!
-//! Tabs expand to the next multiple of [`TAB_SIZE`], wide chars (CJK, most
+//! Tabs expand to the next multiple of [`tab_size`], wide chars (CJK, most
 //! emoji) take two cells, combining marks take none. Control chars are shown
 //! as one replacement char.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use unicode_width::UnicodeWidthChar;
 
-pub const TAB_SIZE: usize = 4;
+/// `editor.tabSize`: read for every tab drawn, so kept on its own.
+static TAB_SIZE: AtomicUsize = AtomicUsize::new(4);
+
+pub fn tab_size() -> usize {
+    TAB_SIZE.load(Ordering::Relaxed)
+}
+
+pub fn set_tab_size(size: usize) {
+    TAB_SIZE.store(size.clamp(1, 16), Ordering::Relaxed);
+}
 
 /// Cells taken by `c` when it starts at visual column `vcol`.
 pub fn char_width(c: char, vcol: usize) -> usize {
     if c == '\t' {
-        TAB_SIZE - vcol % TAB_SIZE
+        let tab = tab_size();
+        tab - vcol % tab
     } else {
         c.width().unwrap_or(1)
     }

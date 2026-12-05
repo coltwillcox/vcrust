@@ -438,6 +438,20 @@ impl Editor {
     pub fn indent(&mut self) {
         match self.selection() {
             Some((start, end)) if start.line != end.line => self.indent_lines(),
+            _ if self.indents_with_spaces() => {
+                // Spaces to the next tab stop.
+                let tab = text::tab_size();
+                let start = match self.selection() {
+                    Some((start, _)) => start,
+                    None => self.cursor,
+                };
+                let vcol = text::vcol_of(self.buffer.line_chars(start.line), start.col);
+                let clip = crate::clipboard::Clip {
+                    text: " ".repeat(tab - vcol % tab),
+                    linewise: false,
+                };
+                self.paste(&clip);
+            }
             _ => self.insert_char('\t'),
         }
     }
@@ -449,7 +463,12 @@ impl Editor {
             .selected_lines()
             .filter(|&line| self.buffer.line_len(line) > 0)
             .collect();
-        self.shift_lines(&lines, |_| (0, "\t"));
+        let unit = self.indent_unit();
+        let edits = lines
+            .iter()
+            .map(|&line| (line, 0, 0, unit.clone()))
+            .collect();
+        self.edit_lines(edits);
     }
 
     /// Shift+Tab: removes one level of indentation (a tab, or up to a tab's
@@ -463,7 +482,7 @@ impl Editor {
                 Some('\t') => 1,
                 Some(' ') => {
                     1 + chars
-                        .take(text::TAB_SIZE - 1)
+                        .take(text::tab_size() - 1)
                         .take_while(|&c| c == ' ')
                         .count()
                 }
@@ -482,18 +501,9 @@ impl Editor {
                 .find(|(l, _)| *l == line)
                 .map_or(0, |(_, n)| *n)
         };
-        self.shift_lines(&lines, |line| (count_of(line), ""));
-    }
-
-    /// Replaces the first `n` chars of each line with `text`, where `edit`
-    /// gives `(n, text)`; one step of undo.
-    fn shift_lines(&mut self, lines: &[usize], edit: impl Fn(usize) -> (usize, &'static str)) {
         let edits = lines
             .iter()
-            .map(|&line| {
-                let (remove, insert) = edit(line);
-                (line, 0, remove, insert.to_string())
-            })
+            .map(|&line| (line, 0, count_of(line), String::new()))
             .collect();
         self.edit_lines(edits);
     }
@@ -1157,7 +1167,7 @@ impl Editor {
         let mut col = indent.chars().count();
         if let Some(close) = opener {
             let unit = self.indent_unit();
-            inserted.push_str(unit);
+            inserted.push_str(&unit);
             col += unit.chars().count();
             if next == Some(close) {
                 inserted.push_str(&format!("{ending}{indent}"));
@@ -1223,19 +1233,35 @@ impl Editor {
         self.history.record_step(changes, before, self.cursor);
     }
 
-    /// One level of indentation: a tab, or a tab's width of spaces where
-    /// more lines of the file are indented with spaces than with tabs.
-    fn indent_unit(&self) -> &'static str {
-        let (mut tabs, mut spaces) = (0, 0);
-        for line in 0..self.buffer.len_lines().min(1000) {
-            let mut chars = self.buffer.line_chars(line);
-            match (chars.next(), chars.next()) {
-                (Some('\t'), _) => tabs += 1,
-                (Some(' '), Some(' ')) => spaces += 1,
-                _ => {}
+    /// Whether indentation is spaces here: the file's own way where it has
+    /// indented lines (`editor.detectIndentation`), else
+    /// `editor.insertSpaces`.
+    pub fn indents_with_spaces(&self) -> bool {
+        let settings = crate::settings::current();
+        if settings.detect_indentation {
+            let (mut tabs, mut spaces) = (0, 0);
+            for line in 0..self.buffer.len_lines().min(1000) {
+                let mut chars = self.buffer.line_chars(line);
+                match (chars.next(), chars.next()) {
+                    (Some('\t'), _) => tabs += 1,
+                    (Some(' '), Some(' ')) => spaces += 1,
+                    _ => {}
+                }
+            }
+            if tabs != spaces {
+                return spaces > tabs;
             }
         }
-        if spaces > tabs { "    " } else { "\t" }
+        settings.insert_spaces
+    }
+
+    /// One level of indentation: a tab, or a tab's width of spaces.
+    fn indent_unit(&self) -> String {
+        if self.indents_with_spaces() {
+            " ".repeat(text::tab_size())
+        } else {
+            "\t".into()
+        }
     }
 
     /// The indentation for closing bracket `c` typed with only indentation
@@ -1376,10 +1402,46 @@ impl Editor {
     }
 
     /// Saves the file; undo can come back to this state as unmodified.
+    /// `files.trimTrailingWhitespace` and `files.insertFinalNewline` tidy
+    /// it first, as one step of undo.
     pub fn save(&mut self) -> std::io::Result<()> {
+        self.tidy_for_save();
         self.buffer.save()?;
         self.history.mark_saved();
         Ok(())
+    }
+
+    fn tidy_for_save(&mut self) {
+        let settings = crate::settings::current();
+        let mut edits = Vec::new();
+        if settings.trim_trailing_whitespace {
+            for line in 0..self.buffer.len_lines() {
+                let chars: Vec<char> = self.buffer.line_chars(line).collect();
+                let kept = chars
+                    .iter()
+                    .rposition(|c| !c.is_whitespace())
+                    .map_or(0, |i| i + 1);
+                if kept < chars.len() {
+                    edits.push((line, kept, chars.len() - kept, String::new()));
+                }
+            }
+        }
+        let last = self.last_line();
+        if settings.insert_final_newline {
+            let trimmed = edits
+                .iter()
+                .find(|(line, ..)| *line == last)
+                .map_or(0, |(.., n, _)| *n);
+            if self.buffer.line_len(last) > trimmed {
+                let ending = self.buffer.line_ending().as_str().to_string();
+                edits.push((last, self.buffer.line_len(last), 0, ending));
+            }
+        }
+        if !edits.is_empty() {
+            self.history.seal();
+            self.edit_lines(edits);
+            self.history.seal();
+        }
     }
 
     /// Loads the file as another program left it, as one step of undo (undo
@@ -1490,7 +1552,7 @@ impl Editor {
         for c in self.buffer.line_chars(line) {
             match c {
                 ' ' => width += 1,
-                '\t' => width += text::TAB_SIZE - width % text::TAB_SIZE,
+                '\t' => width += text::tab_size() - width % text::tab_size(),
                 c if c.is_whitespace() => width += 1,
                 _ => return Some(width),
             }
@@ -1514,7 +1576,9 @@ impl Editor {
             (line + 1..=(line + GUIDE_SCAN_LINES).min(last)).find_map(|l| self.indent_width(l));
         match (above, below) {
             (Some(above), Some(below)) if above == below => above,
-            (Some(above), Some(below)) => (above.min(below) + text::TAB_SIZE).min(above.max(below)),
+            (Some(above), Some(below)) => {
+                (above.min(below) + text::tab_size()).min(above.max(below))
+            }
             _ => 0,
         }
     }
@@ -1543,7 +1607,7 @@ impl Editor {
             .take_while(|&l| inside(l))
             .last()
             .unwrap_or(start);
-        let column = (level - 1) / text::TAB_SIZE * text::TAB_SIZE;
+        let column = (level - 1) / text::tab_size() * text::tab_size();
         Some((column, first..=last))
     }
 

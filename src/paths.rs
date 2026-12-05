@@ -1,4 +1,5 @@
-//! Where VCRust keeps its files, by each platform's custom.
+//! Where VCRust keeps its files, by each platform's custom: state (the
+//! sessions) and configuration (settings and keybindings).
 
 use std::{env, path::PathBuf};
 
@@ -22,6 +23,20 @@ pub fn state_dir() -> Option<PathBuf> {
         home().map(|home| home.join("Library/Application Support"))
     } else {
         var("XDG_STATE_HOME").or_else(|| home().map(|home| home.join(".local/state")))
+    };
+    base.map(|base| base.join("vcrust"))
+}
+
+/// Linux and the BSDs: `$XDG_CONFIG_HOME/vcrust`, else `~/.config/vcrust`;
+/// macOS: `~/Library/Application Support/vcrust`; Windows:
+/// `%APPDATA%\vcrust`.
+pub fn config_dir() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        var("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        home().map(|home| home.join("Library/Application Support"))
+    } else {
+        var("XDG_CONFIG_HOME").or_else(|| home().map(|home| home.join(".config")))
     };
     base.map(|base| base.join("vcrust"))
 }

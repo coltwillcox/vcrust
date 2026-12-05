@@ -17,6 +17,7 @@ each has another way in.
 | `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
 | `Ctrl+Shift+P` / `F1` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*; or `>` in Quick Open) |
 | `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
+| `Ctrl+,` | Open settings.json, made the first time with every setting commented out (*kitty*; or `Preferences: Open User Settings (JSON)` in the palette) |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |

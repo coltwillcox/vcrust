@@ -93,9 +93,10 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔎 **Search in files** - the Search view, Ctrl+Shift+F: ripgrep's engine over the workspace, results grouped by file, a click away from the line
 - 🔍 **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step
 - 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
-- ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `VCRUST_AUTOSAVE=onFocusChange` or `onWindowChange` turns it on
+- ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `"files.autoSave": "onFocusChange"` (or `onWindowChange`, or `VCRUST_AUTOSAVE`) turns it on
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
-- ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide
+- ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
+- ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save; applied when saved
 - 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
 - 🌏 **Wide characters** - CJK and emoji take two cells; control characters show as `�`
 - 🚀 **Fast on big files** - highlighting runs only as far as you look, in slices that never block typing
@@ -121,6 +122,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+P` | Quick Open: go to a file (`name:42` for a line) |
 | `Ctrl+Shift+P` / `F1` | Command palette |
 | `Ctrl+K Ctrl+S` | Every key, searchable |
+| `Ctrl+,` | Settings (settings.json) |
 | `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
 | `Ctrl+Shift+F` | Search in files |
@@ -218,7 +220,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🐕 **grep-searcher** + **grep-regex** - ripgrep's engine, for search in files
 - 👁️ **notify** - watching the files
 - 🗑️ **trash** - deleting to the trash, and restoring from it
-- 🗂️ **serde** + **serde_json** - the session file
+- 🗂️ **serde** + **serde_json** - the session and settings files
 - 📏 **unicode-width** - how wide each character is
 
 A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true color shows the gradients best.

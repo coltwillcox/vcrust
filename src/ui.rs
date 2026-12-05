@@ -1430,7 +1430,8 @@ fn render_editor(
     let [body, scrollbar] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
     let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
-    let (body, minimap_area) = if body.width >= room {
+    let minimap_on = crate::settings::current().minimap;
+    let (body, minimap_area) = if minimap_on && body.width >= room {
         let [body, minimap_area] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(minimap::WIDTH)])
                 .areas(body);
@@ -1536,6 +1537,7 @@ fn render_editor(
             current,
         );
     }
+    paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
     paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
 
@@ -1622,6 +1624,26 @@ fn tint_range(
     }
 }
 
+/// `editor.rulers`: a faint line down each ruler's column, in the blank
+/// cells (VS Code's default `editorRuler.foreground`).
+fn paint_rulers(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
+    let rulers = crate::settings::current().rulers.clone();
+    let scroll_vcol = ed.scroll_vcol();
+    let rows = (visible.end - visible.start).min(text.height as usize) as u16;
+    for column in rulers {
+        if column < scroll_vcol || column >= scroll_vcol + text.width as usize {
+            continue;
+        }
+        let x = text.x + (column - scroll_vcol) as u16;
+        for y in text.y..text.y + text.height.max(rows) {
+            let cell = &mut buf[(x, y)];
+            if cell.symbol() == " " {
+                cell.set_symbol("│").set_fg(theme::RULER);
+            }
+        }
+    }
+}
+
 /// Indent guides: a faint `│` at each level of a line's indentation, in its
 /// blank cells, through blank lines too; the cursor's block a little
 /// brighter, as VS Code draws them.
@@ -1631,7 +1653,7 @@ fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<u
     for line in visible {
         let indent = ed.guide_indent(line);
         let y = text.y + (line - scroll_line) as u16;
-        for column in (0..indent).step_by(text::TAB_SIZE) {
+        for column in (0..indent).step_by(text::tab_size()) {
             if column < scroll_vcol || column >= scroll_vcol + text.width as usize {
                 continue;
             }
@@ -1906,7 +1928,13 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             position.push_str(&format!(" ({selected} selected)"));
         }
         items.push((position, None));
-        items.push((format!("Tab Size: {}", text::TAB_SIZE), None));
+        // As VS Code's indentation item: spaces or a tab, and the size.
+        let indentation = if ed.indents_with_spaces() {
+            "Spaces"
+        } else {
+            "Tab Size"
+        };
+        items.push((format!("{indentation}: {}", text::tab_size()), None));
         items.push((ed.buffer.encoding().label().into(), None));
         items.push((
             ed.buffer.line_ending().label().into(),
