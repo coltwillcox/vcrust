@@ -72,6 +72,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 ### ✍️ Editor
 - 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
 - 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
+- 🧲 **Matching brackets** - the pair at the cursor tinted, the guide of the pair around it drawn, Ctrl+Shift+\ to jump between them
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink

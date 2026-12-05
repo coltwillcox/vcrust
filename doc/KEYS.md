@@ -53,6 +53,7 @@ each has another way in.
 | `Shift+Alt+↑` / `Shift+Alt+↓` | Copy the selected lines, or the cursor's, above / below |
 | `Ctrl+Shift+K` / `Ctrl+K K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*) |
 | `Ctrl+Enter` / `Ctrl+Shift+Enter` | New line below / above, with the line's indentation (*kitty*) |
+| `Ctrl+Shift+\` / `Ctrl+\` | Go to the bracket matching the one at the cursor, or to the closing one of the pair around it (`Ctrl+Shift+\`: *kitty*; legacy terminals send `Ctrl+\` as `Ctrl+4`) |
 | `Ctrl+/` | Comment out the selected lines, or the cursor's, or uncomment them when all are; the language's own marker (`//`, `#`, `--`, `<!-- -->`...) |
 | `Ctrl+←` / `Ctrl+→` | Start of the word before / end of the word after; across line breaks at a line's edge |
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete to where `Ctrl+←` / `Ctrl+→` go, or the selection. In legacy terminals `Ctrl+Backspace` arrives as `Ctrl+H`, which does the same; `Alt+Backspace` too |

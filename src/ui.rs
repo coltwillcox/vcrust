@@ -1407,6 +1407,7 @@ fn render_editor(
             current,
         );
     }
+    paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
 
     if buffer_lines > text.height as usize {
         let mut state = ScrollbarState::new(buffer_lines.saturating_sub(text.height as usize))
@@ -1484,6 +1485,72 @@ fn tint_range(
                 _ => theme::BG,
             };
             cell.set_bg(theme::lerp(background, color, alpha));
+        }
+    }
+}
+
+/// The style a char was highlighted in, if its line is highlighted.
+fn style_at(ed: &Editor, p: crate::editor::Position) -> Option<Style> {
+    let mut at = 0;
+    for run in ed.highlighter().line(p.line)? {
+        if p.col < at + run.len {
+            return Some(run.style);
+        }
+        at += run.len;
+    }
+    None
+}
+
+/// Brackets: the pair at the cursor tinted, as VS Code outlines it, and the
+/// guide of the pair around the cursor drawn down the blank cells between
+/// them in the pair's color (`editor.guides.bracketPairs: active`).
+fn paint_brackets(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
+    let (scroll_line, scroll_vcol) = (ed.scroll_line(), ed.scroll_vcol());
+    let columns = scroll_vcol..scroll_vcol + text.width as usize;
+    let vcol = |line: usize, col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
+    let cell = |line: usize, vcol: usize| {
+        (visible.contains(&line) && columns.contains(&vcol)).then(|| {
+            (
+                text.x + (vcol - scroll_vcol) as u16,
+                text.y + (line - scroll_line) as u16,
+            )
+        })
+    };
+
+    if let Some((open, close)) = ed.enclosing_pair()
+        && close.line > open.line + 1
+    {
+        let color = style_at(ed, open)
+            .and_then(|style| style.fg)
+            .unwrap_or(theme::BRACKETS[0]);
+        let indent = ed
+            .buffer
+            .line_chars(open.line)
+            .take_while(|c| c.is_whitespace())
+            .count();
+        let guide = vcol(close.line, close.col).min(vcol(open.line, indent));
+        for line in open.line + 1..close.line {
+            if let Some(at) = cell(line, guide)
+                && buf[at].symbol() == " "
+            {
+                buf[at].set_symbol("│").set_fg(color);
+            }
+        }
+    }
+
+    if let Some((open, close)) = ed.bracket_pair() {
+        for p in [open, close] {
+            if let Some(at) = cell(p.line, vcol(p.line, p.col)) {
+                let background = match buf[at].bg {
+                    Color::Rgb(..) => buf[at].bg,
+                    _ => theme::BG,
+                };
+                buf[at].set_bg(theme::lerp(
+                    background,
+                    theme::BRACKET_MATCH,
+                    theme::BRACKET_MATCH_ALPHA,
+                ));
+            }
         }
     }
 }

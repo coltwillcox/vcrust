@@ -71,6 +71,10 @@ pub const FIND_HIGHLIGHT_ALPHA: f32 = 0x44 as f32 / 255.0;
 /// Find matches in the minimap: VS Code's default
 /// `minimap.findMatchHighlight` (the theme sets none).
 pub const MINIMAP_FIND: Color = rgb(0xd18616);
+/// The bracket pair at the cursor: VS Code's default
+/// `editorBracketMatch.border` (the theme sets none), as a tint.
+pub const BRACKET_MATCH: Color = rgb(0x888888);
+pub const BRACKET_MATCH_ALPHA: f32 = 0.4;
 /// "No results": VS Code's default `errorForeground`.
 pub const ERROR: Color = rgb(0xf48771);
 /// The minimap slider: `#8400de` at 20% (`.minimap-slider` in the neon CSS).

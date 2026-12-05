@@ -543,6 +543,10 @@ impl App {
                     // Ctrl+_).
                     KeyCode::Char('k' | 'K') if ctrl => ed.delete_lines(),
                     KeyCode::Char('/' | '7') if ctrl => ed.toggle_comment(),
+                    // Ctrl+Shift+\; legacy terminals send Ctrl+\ (with or
+                    // without Shift) as the byte Ctrl+4 sends too.
+                    KeyCode::Char('\\' | '|') if ctrl && shift => ed.go_to_bracket(),
+                    KeyCode::Char('4') if ctrl => ed.go_to_bracket(),
                     // Ctrl+Enter needs the kitty protocol; others send Enter.
                     KeyCode::Enter if ctrl => ed.insert_line(!shift),
                     // Legacy terminals send Ctrl+Backspace as Ctrl+H; macOS
@@ -1043,6 +1047,7 @@ impl App {
                 self.find.step(ed, command == Command::FindNext);
             }
             Command::ToggleComment => ed.toggle_comment(),
+            Command::GoToBracket => ed.go_to_bracket(),
             Command::DeleteLine => ed.delete_lines(),
             Command::MoveLineUp => ed.move_lines(true),
             Command::MoveLineDown => ed.move_lines(false),

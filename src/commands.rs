@@ -30,6 +30,7 @@ pub enum Command {
     FindNext,
     FindPrevious,
     ToggleComment,
+    GoToBracket,
     DeleteLine,
     MoveLineUp,
     MoveLineDown,
@@ -46,7 +47,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::QuickOpen,
@@ -75,6 +76,7 @@ impl Command {
         Self::FindNext,
         Self::FindPrevious,
         Self::ToggleComment,
+        Self::GoToBracket,
         Self::DeleteLine,
         Self::MoveLineUp,
         Self::MoveLineDown,
@@ -115,6 +117,7 @@ impl Command {
             Self::FindNext => "Find Next",
             Self::FindPrevious => "Find Previous",
             Self::ToggleComment => "Toggle Line Comment",
+            Self::GoToBracket => "Go to Bracket",
             Self::DeleteLine => "Delete Line",
             Self::MoveLineUp => "Move Line Up",
             Self::MoveLineDown => "Move Line Down",
@@ -159,6 +162,7 @@ impl Command {
             Self::FindNext => "F3",
             Self::FindPrevious => "Shift+F3",
             Self::ToggleComment => "Ctrl+/",
+            Self::GoToBracket => "Ctrl+Shift+\\",
             Self::DeleteLine => "Ctrl+Shift+K",
             Self::MoveLineUp => "Alt+Up",
             Self::MoveLineDown => "Alt+Down",
@@ -190,6 +194,7 @@ impl Command {
                 | Self::FindNext
                 | Self::FindPrevious
                 | Self::ToggleComment
+                | Self::GoToBracket
                 | Self::DeleteLine
                 | Self::MoveLineUp
                 | Self::MoveLineDown

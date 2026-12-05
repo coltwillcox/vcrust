@@ -36,6 +36,9 @@ impl ViewState {
     }
 }
 
+/// Lines a bracket search looks through at most, each way.
+const BRACKET_SCAN_LINES: usize = 5000;
+
 /// Mouse wheel step, in lines (VS Code's default).
 const WHEEL_LINES: usize = 3;
 
@@ -1407,6 +1410,141 @@ impl Editor {
         self.set_col(cursor.col.min(self.current_line_len()));
     }
 
+    // ── Brackets ────────────────────────────────────────────────────────
+
+    /// Whether the bracket at a place is code, not in a string or comment.
+    fn is_code_bracket(&self, line: usize, col: usize) -> bool {
+        match self.highlighter.code_brackets(line) {
+            Some(cols) => cols.binary_search(&col).is_ok(),
+            None => true,
+        }
+    }
+
+    fn bracket_at(&self, p: Position) -> Option<char> {
+        let c = self.buffer.line_chars(p.line).nth(p.col)?;
+        let bracket = closer_of(c).is_some() || opener_of(c).is_some();
+        (bracket && self.is_code_bracket(p.line, p.col)).then_some(c)
+    }
+
+    /// The partner of the bracket `c` at `at`: forward from an opening one,
+    /// back from a closing one, over brackets of its kind that are code.
+    fn partner(&self, at: Position, c: char) -> Option<Position> {
+        let (open, close) = match (closer_of(c), opener_of(c)) {
+            (Some(close), _) => (c, close),
+            (_, Some(open)) => (open, c),
+            _ => return None,
+        };
+        let forward = c == open;
+        let (first, step) = if forward {
+            (open, close)
+        } else {
+            (close, open)
+        };
+        let mut depth = 0usize;
+        let lines: Box<dyn Iterator<Item = usize>> = if forward {
+            Box::new(at.line..(at.line + BRACKET_SCAN_LINES).min(self.buffer.len_lines()))
+        } else {
+            Box::new((at.line.saturating_sub(BRACKET_SCAN_LINES)..=at.line).rev())
+        };
+        for line in lines {
+            let chars: Vec<char> = self.buffer.line_chars(line).collect();
+            let cols: Box<dyn Iterator<Item = usize>> = match (forward, line == at.line) {
+                (true, true) => Box::new(at.col..chars.len()),
+                (true, false) => Box::new(0..chars.len()),
+                (false, true) => Box::new((0..=at.col.min(chars.len().saturating_sub(1))).rev()),
+                (false, false) => Box::new((0..chars.len()).rev()),
+            };
+            for col in cols {
+                let ch = chars[col];
+                if (ch != first && ch != step) || !self.is_code_bracket(line, col) {
+                    continue;
+                }
+                if ch == first {
+                    depth += 1;
+                } else {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(Position { line, col });
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// The bracket just before the cursor, or else just after it, and its
+    /// partner: the pair VS Code outlines. The opening one first.
+    pub fn bracket_pair(&self) -> Option<(Position, Position)> {
+        let cursor = self.cursor;
+        let before = cursor
+            .col
+            .checked_sub(1)
+            .map(|col| Position { col, ..cursor });
+        for at in before.into_iter().chain([cursor]) {
+            if let Some(c) = self.bracket_at(at) {
+                let partner = self.partner(at, c)?;
+                return Some((at.min(partner), at.max(partner)));
+            }
+        }
+        None
+    }
+
+    /// The innermost pair of brackets around the cursor, the opening one
+    /// first: the active pair, whose guide is drawn.
+    pub fn enclosing_pair(&self) -> Option<(Position, Position)> {
+        let mut depth = [0usize; 3];
+        let kind = |c: char| match c {
+            '(' | ')' => 0,
+            '[' | ']' => 1,
+            _ => 2,
+        };
+        let first = self.cursor.line.saturating_sub(BRACKET_SCAN_LINES);
+        for line in (first..=self.cursor.line).rev() {
+            let chars: Vec<char> = self.buffer.line_chars(line).collect();
+            let end = if line == self.cursor.line {
+                self.cursor.col.min(chars.len())
+            } else {
+                chars.len()
+            };
+            for col in (0..end).rev() {
+                let c = chars[col];
+                let opening = closer_of(c).is_some();
+                if !(opening || opener_of(c).is_some()) || !self.is_code_bracket(line, col) {
+                    continue;
+                }
+                let k = kind(c);
+                if !opening {
+                    depth[k] += 1;
+                } else if depth[k] > 0 {
+                    depth[k] -= 1;
+                } else {
+                    let open = Position { line, col };
+                    return Some((open, self.partner(open, c)?));
+                }
+            }
+        }
+        None
+    }
+
+    /// Ctrl+Shift+\: to the partner of the bracket at the cursor; away
+    /// from brackets, to the closing one of the pair around the cursor.
+    pub fn go_to_bracket(&mut self) {
+        let target = match self.bracket_pair() {
+            Some((open, close)) => {
+                let at_open = open == self.cursor
+                    || (open.line == self.cursor.line && open.col + 1 == self.cursor.col);
+                if at_open { close } else { open }
+            }
+            None => match self.enclosing_pair() {
+                Some((_, close)) => close,
+                None => return,
+            },
+        };
+        self.anchor = None;
+        self.cursor.line = target.line;
+        self.set_col(target.col);
+    }
+
     // ── Viewport ────────────────────────────────────────────────────────
 
     /// Scrolls the view by `delta` wheel steps without moving the cursor.
@@ -2193,6 +2331,51 @@ mod tests {
         ed.undo();
         ed.undo();
         assert_eq!(ed.buffer.text(), "ab cd");
+    }
+
+    #[test]
+    fn brackets_pair_up_and_go_to_bracket_jumps() {
+        let mut ed = editor("fn a(b: [u8]) {\n    x(1);\n}");
+        ed.motion(false, Editor::move_end);
+        assert_eq!(
+            ed.bracket_pair(),
+            Some((pos(0, 14), pos(2, 0))),
+            "the brace before"
+        );
+        ed.go_to_bracket();
+        assert_eq!(ed.cursor(), pos(2, 0));
+        ed.go_to_bracket();
+        assert_eq!(ed.cursor(), pos(0, 14), "and back");
+        ed.click(0, 4, false);
+        assert_eq!(
+            ed.bracket_pair(),
+            Some((pos(0, 4), pos(0, 12))),
+            "the paren after"
+        );
+        ed.click(1, 6, false);
+        assert_eq!(ed.enclosing_pair(), Some((pos(1, 5), pos(1, 7))));
+        ed.click(1, 2, false);
+        assert_eq!(ed.bracket_pair(), None);
+        assert_eq!(ed.enclosing_pair(), Some((pos(0, 14), pos(2, 0))));
+        ed.go_to_bracket();
+        assert_eq!(
+            ed.cursor(),
+            pos(2, 0),
+            "away from brackets: the closing one"
+        );
+    }
+
+    #[test]
+    fn brackets_in_strings_do_not_count() {
+        let mut ed = Editor::new(Buffer::from_str("f(\")\", x)"));
+        ed.highlighter = Highlighter::new(Some(std::path::Path::new("a.rs")), "");
+        ed.highlight(10, Instant::now() + std::time::Duration::from_secs(5));
+        ed.click(0, 2, false);
+        assert_eq!(
+            ed.bracket_pair(),
+            Some((pos(0, 1), pos(0, 8))),
+            "not the one in quotes"
+        );
     }
 
     #[test]

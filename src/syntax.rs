@@ -210,6 +210,9 @@ pub struct Highlighter {
     /// The state at the start of the first line not highlighted yet.
     next: Option<LineState>,
     lines: Vec<Vec<Run>>,
+    /// For each highlighted line, the columns of its brackets that are code
+    /// (not in strings or comments), for bracket matching.
+    brackets: Vec<Vec<usize>>,
 }
 
 impl Highlighter {
@@ -237,12 +240,21 @@ impl Highlighter {
             checkpoints: start.clone().into_iter().collect(),
             next: start,
             lines: Vec::new(),
+            brackets: Vec::new(),
         }
     }
 
     /// The grammar's name, as `Rust` or `Bourne Again Shell (bash)`.
     pub fn syntax_name(&self) -> Option<&str> {
         self.syntax.map(|syntax| syntax.name.as_str())
+    }
+
+    /// The columns of a line's brackets that are code: `None` where it is
+    /// not known (the line is not highlighted yet, or there is no grammar,
+    /// and then every bracket counts).
+    pub fn code_brackets(&self, line: usize) -> Option<&[usize]> {
+        self.syntax?;
+        self.brackets.get(line).map(Vec::as_slice)
     }
 
     /// The styled runs of a highlighted line.
@@ -259,6 +271,7 @@ impl Highlighter {
         let k = line / CHECKPOINT_LINES;
         self.checkpoints.truncate(k + 1);
         self.lines.truncate(k * CHECKPOINT_LINES);
+        self.brackets.truncate(k * CHECKPOINT_LINES);
         self.next = self.checkpoints.get(k).cloned();
     }
 
@@ -271,18 +284,20 @@ impl Highlighter {
                 return true;
             };
             let line = self.lines.len();
-            let runs = match highlight_line(&mut state, buffer, line) {
-                Some(runs) => runs,
+            let (runs, brackets) = match highlight_line(&mut state, buffer, line) {
+                Some(line) => line,
                 None => {
                     // The grammar failed (an unsupported regex, most likely):
                     // show the file plain.
                     self.syntax = None;
                     self.checkpoints.clear();
                     self.lines.clear();
+                    self.brackets.clear();
                     return true;
                 }
             };
             self.lines.push(runs);
+            self.brackets.push(brackets);
             if self.lines.len().is_multiple_of(CHECKPOINT_LINES) {
                 self.checkpoints.push(state.clone());
             }
@@ -295,14 +310,20 @@ impl Highlighter {
     }
 }
 
-/// Highlights one line, advancing `state` past it. `None` if the grammar fails.
-fn highlight_line(state: &mut LineState, buffer: &Buffer, line: usize) -> Option<Vec<Run>> {
+/// Highlights one line, advancing `state` past it: its runs, and the
+/// columns of its code brackets. `None` if the grammar fails.
+fn highlight_line(
+    state: &mut LineState,
+    buffer: &Buffer,
+    line: usize,
+) -> Option<(Vec<Run>, Vec<usize>)> {
     let chars = buffer.line_len(line);
     if chars > MAX_LINE_CHARS {
-        return Some(vec![Run {
+        let run = Run {
             len: chars,
             style: Style::new(),
-        }]);
+        };
+        return Some((vec![run], Vec::new()));
     }
     let mut text: String = buffer.line_chars(line).collect();
     text.push('\n');
@@ -315,6 +336,8 @@ fn highlight_line(state: &mut LineState, buffer: &Buffer, line: usize) -> Option
         _ => {}
     };
 
+    let mut brackets = Vec::new();
+    let mut col = 0;
     let line_end = text.len() - 1;
     let mut pos = 0;
     let end_op = (line_end, ScopeStackOp::Noop);
@@ -329,17 +352,23 @@ fn highlight_line(state: &mut LineState, buffer: &Buffer, line: usize) -> Option
                 .iter()
                 .any(|scope| SCOPES.iter().any(|prefix| prefix.is_prefix_of(*scope)));
             if in_text {
-                push(segment.chars().count(), style);
+                let len = segment.chars().count();
+                push(len, style);
+                col += len;
             } else {
                 for c in segment.chars() {
+                    if matches!(c, '(' | ')' | '[' | ']' | '{' | '}') {
+                        brackets.push(col);
+                    }
                     push(1, bracket_style(c, &mut state.depth, style));
+                    col += 1;
                 }
             }
             pos = at;
         }
         state.scopes.apply(op).ok()?;
     }
-    Some(runs)
+    Some((runs, brackets))
 }
 
 /// Bracket pair colorization: `()`, `[]` and `{}` colored by nesting depth.
