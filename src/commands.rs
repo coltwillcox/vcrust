@@ -72,15 +72,21 @@ pub enum Command {
     KeyboardShortcuts,
     OpenSettings,
     OpenKeybindings,
+    ToggleTerminal,
+    NewTerminal,
+    KillTerminal,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 56] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
         Self::OpenKeybindings,
+        Self::ToggleTerminal,
+        Self::NewTerminal,
+        Self::KillTerminal,
         Self::QuickOpen,
         Self::GoToLine,
         Self::GoBack,
@@ -187,6 +193,9 @@ impl Command {
             Self::KeyboardShortcuts => "Preferences: Open Keyboard Shortcuts",
             Self::OpenSettings => "Preferences: Open User Settings (JSON)",
             Self::OpenKeybindings => "Preferences: Open Keyboard Shortcuts (JSON)",
+            Self::ToggleTerminal => "View: Toggle Terminal",
+            Self::NewTerminal => "Terminal: Create New Terminal",
+            Self::KillTerminal => "Terminal: Kill the Active Terminal Instance",
         }
     }
 
@@ -242,7 +251,9 @@ impl Command {
             Self::ShowAllCommands => "Ctrl+Shift+P",
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
-            Self::OpenKeybindings => "",
+            Self::OpenKeybindings | Self::KillTerminal => "",
+            Self::ToggleTerminal => "Ctrl+`",
+            Self::NewTerminal => "Ctrl+Shift+`",
         }
     }
 
@@ -302,6 +313,9 @@ impl Command {
             Self::KeyboardShortcuts => "workbench.action.openGlobalKeybindings",
             Self::OpenSettings => "workbench.action.openSettingsJson",
             Self::OpenKeybindings => "workbench.action.openGlobalKeybindingsFile",
+            Self::ToggleTerminal => "workbench.action.terminal.toggleTerminal",
+            Self::NewTerminal => "workbench.action.terminal.new",
+            Self::KillTerminal => "workbench.action.terminal.kill",
         }
     }
 

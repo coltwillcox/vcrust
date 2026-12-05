@@ -126,6 +126,19 @@ impl IconSet {
         }
     }
 
+    /// The terminal panel's header buttons, as VS Code's codicons.
+    pub fn panel_button(self, button: crate::app::PanelButton) -> &'static str {
+        use crate::app::PanelButton;
+        match (self, button) {
+            (Self::Nerd, PanelButton::New) => "\u{ea60}", // cod-add
+            (Self::Nerd, PanelButton::Kill) => "\u{ea81}", // cod-trash
+            (Self::Nerd, PanelButton::Close) => "\u{ea76}", // cod-close
+            (Self::Plain, PanelButton::New) => "+",
+            (Self::Plain, PanelButton::Kill) => "kill",
+            (Self::Plain, PanelButton::Close) => "×",
+        }
+    }
+
     /// The split button at the right of the tabs.
     pub fn split(self) -> &'static str {
         match self {

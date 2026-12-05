@@ -38,7 +38,9 @@ use crate::{
     scm::ScmList,
     search::{Row, SearchView},
     session::{GroupState, Session, TabState},
-    settings, ui,
+    settings,
+    shell::{self, Panel},
+    ui,
     workspace::Workspace,
 };
 
@@ -50,6 +52,16 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 pub enum Focus {
     Sidebar,
     Editor,
+    /// The terminal panel: keys go to its shell.
+    Terminal,
+}
+
+/// The terminal panel's header buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelButton {
+    New,
+    Kill,
+    Close,
 }
 
 /// Screen geometry from the last render, for mouse hit-testing.
@@ -84,6 +96,11 @@ pub struct View {
     pub groups: Vec<GroupHit>,
     /// The split buttons at the right of each group's tabs.
     pub split_buttons: Vec<(Rect, usize)>,
+    /// The terminal panel, its tabs, header buttons and screen.
+    pub panel: Rect,
+    pub panel_tabs: Vec<(Rect, usize)>,
+    pub panel_buttons: Vec<(Rect, PanelButton)>,
+    pub panel_screen: Rect,
     /// The minimap, and the first line it shows.
     pub minimap: Rect,
     pub minimap_top: usize,
@@ -224,6 +241,8 @@ pub struct App {
     pub drop_target: Option<PathBuf>,
     /// For work on threads of its own (the search in files).
     tx: Sender<AppEvent>,
+    /// The integrated terminal.
+    pub panel: Panel,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
     /// a word, and Ctrl+Alt+F opens replace instead (as on macOS).
     pub ctrl_h_is_backspace: bool,
@@ -298,6 +317,7 @@ impl App {
         tx: Sender<AppEvent>,
     ) -> Self {
         let mut app = Self {
+            panel: Panel::new(tx.clone()),
             workspace,
             explorer,
             git,
@@ -425,6 +445,12 @@ impl App {
                 prompt.edited();
                 true
             }
+            AppEvent::Input(Event::Paste(text)) if self.focus == Focus::Terminal => {
+                if let Some(shell) = self.panel.active_mut() {
+                    shell.paste(&text);
+                }
+                true
+            }
             AppEvent::Input(Event::Paste(text))
                 if self.focus == Focus::Editor && self.find.visible && self.find.focused =>
             {
@@ -471,6 +497,19 @@ impl App {
                 true
             }
             AppEvent::Blame { file, line, result } => self.blamed(file, line, result),
+            AppEvent::ShellOutput => {
+                for shell in &self.panel.shells {
+                    shell.seen();
+                }
+                self.panel.visible
+            }
+            AppEvent::ShellExited(id) => {
+                self.panel.exited(id);
+                if !self.panel.visible && self.focus == Focus::Terminal {
+                    self.focus = Focus::Editor;
+                }
+                true
+            }
             AppEvent::GitStatus(result) => {
                 if let Some(error) = self.git.finished(result) {
                     self.message = Some(error);
@@ -505,6 +544,9 @@ impl App {
         if self.prompt.is_some() {
             return self.on_prompt_key(key);
         }
+        if self.focus == Focus::Terminal && self.on_terminal_key(key) {
+            return;
+        }
         if self.on_user_key(key) {
             self.chord = false;
             return;
@@ -529,6 +571,12 @@ impl App {
                 return;
             }
             KeyCode::Char('q') if ctrl => return self.quit(quit_armed),
+            // Ctrl+Shift+` (kitty) starts another shell; Ctrl+` (sent as
+            // Ctrl+Space by legacy terminals) shows or hides the panel.
+            KeyCode::Char('`' | '~') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.new_terminal();
+            }
+            KeyCode::Char('`' | ' ') if ctrl => return self.toggle_terminal(),
             // Ctrl+Shift+S needs the kitty protocol; Ctrl+Alt+S works
             // everywhere.
             KeyCode::Char('s' | 'S')
@@ -617,6 +665,7 @@ impl App {
         }
 
         match self.focus {
+            Focus::Terminal => {}
             Focus::Sidebar if self.sidebar_view == Activity::Search => self.on_search_key(key),
             Focus::Sidebar if self.sidebar_view == Activity::SourceControl => {
                 let scm = &mut self.scm;
@@ -759,6 +808,9 @@ impl App {
         }
         let areas = self.view.areas;
         let hits = |rect: Option<Rect>| rect.is_some_and(|r| r.contains(at));
+        if let Some(redraw) = self.on_panel_mouse(mouse, at) {
+            return redraw;
+        }
 
         let close_armed = match mouse.kind {
             MouseEventKind::Down(_) => self.close_armed.take(),
@@ -1248,6 +1300,9 @@ impl App {
             Command::FindInFiles => self.open_search(),
             Command::OpenSettings => self.open_settings(),
             Command::OpenKeybindings => self.open_keybindings(),
+            Command::ToggleTerminal => self.toggle_terminal(),
+            Command::NewTerminal => self.new_terminal(),
+            Command::KillTerminal => self.kill_terminal(),
             Command::GoBack => self.navigate(false),
             Command::GoForward => self.navigate(true),
             Command::FocusEditor => self.focus_group(0),
@@ -1639,7 +1694,7 @@ impl App {
         let context = match self.focus {
             Focus::Editor => Context::Editor,
             Focus::Sidebar if self.sidebar_view == Activity::Explorer => Context::Explorer,
-            Focus::Sidebar => Context::Anywhere,
+            Focus::Sidebar | Focus::Terminal => Context::Anywhere,
         };
         let ctrl_k = Stroke::parse("ctrl+k");
         let pending = self.user_chord.take();
@@ -2482,6 +2537,108 @@ impl App {
                 Err(err) => format!("Cannot reload {}: {err}", ed.buffer.name()),
             }
         });
+    }
+
+    /// A key in the terminal: to the shell, but for the few the workbench
+    /// keeps (VS Code's `terminal.integrated.commandsToSkipShell`): the
+    /// panel's own keys, quit, Quick Open, the palette, the sidebar and
+    /// the editor groups. Returns whether the shell took it.
+    fn on_terminal_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let workbench = match key.code {
+            KeyCode::Char('`' | '~' | ' ' | 'q' | 'p' | 'P' | 'b' | '1' | '2' | '3') => ctrl,
+            KeyCode::F(1) => true,
+            _ => false,
+        };
+        if workbench {
+            return false;
+        }
+        let Some(shell) = self.panel.active_mut() else {
+            return false;
+        };
+        let application_cursor = shell.with_screen(|screen| screen.application_cursor());
+        if let Some(bytes) = shell::key_bytes(key, application_cursor) {
+            shell.write(&bytes);
+        }
+        true
+    }
+
+    /// View: Toggle Terminal. Hidden or elsewhere: shows the panel (with a
+    /// shell, if none yet) and focuses it; focused: hides it.
+    fn toggle_terminal(&mut self) {
+        if self.panel.visible && self.focus == Focus::Terminal {
+            self.panel.visible = false;
+            self.focus = Focus::Editor;
+        } else if self.panel.shells.is_empty() {
+            self.new_terminal();
+        } else {
+            self.panel.visible = true;
+            self.focus = Focus::Terminal;
+        }
+    }
+
+    /// Terminal: Create New Terminal, in the workspace folder.
+    fn new_terminal(&mut self) {
+        let screen = self.view.panel_screen;
+        let size = if screen.is_empty() {
+            // Not drawn yet: the size it will have.
+            let (_, panel) = crate::layout::split_panel(self.view.areas.editor);
+            panel.map_or((10, 80), |p| (p.height.saturating_sub(1), p.width))
+        } else {
+            (screen.height, screen.width)
+        };
+        let root = self.workspace.root().to_path_buf();
+        match self.panel.create(&root, size) {
+            Ok(()) => self.focus = Focus::Terminal,
+            Err(err) => self.message = Some(format!("Cannot start a shell: {err}")),
+        }
+    }
+
+    fn kill_terminal(&mut self) {
+        self.panel.kill_active();
+        if !self.panel.visible && self.focus == Focus::Terminal {
+            self.focus = Focus::Editor;
+        }
+    }
+
+    /// Clicks and the wheel in the terminal panel. `None` when the mouse is
+    /// not on it (or does something else there).
+    fn on_panel_mouse(&mut self, mouse: MouseEvent, at: Position) -> Option<bool> {
+        if !self.panel.visible || !self.view.panel.contains(at) {
+            return None;
+        }
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let button = self.view.panel_buttons.iter().find(|(r, _)| r.contains(at));
+                let tab = self.view.panel_tabs.iter().find(|(r, _)| r.contains(at));
+                match (button.map(|&(_, b)| b), tab.map(|&(_, t)| t)) {
+                    (Some(PanelButton::New), _) => self.new_terminal(),
+                    (Some(PanelButton::Kill), _) => self.kill_terminal(),
+                    (Some(PanelButton::Close), _) => {
+                        self.panel.visible = false;
+                        self.focus = Focus::Editor;
+                    }
+                    (None, Some(tab)) => {
+                        self.panel.active = tab;
+                        self.focus = Focus::Terminal;
+                    }
+                    (None, None) => self.focus = Focus::Terminal,
+                }
+                Some(true)
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let lines = if mouse.kind == MouseEventKind::ScrollUp {
+                    3
+                } else {
+                    -3
+                };
+                if let Some(shell) = self.panel.active_mut() {
+                    shell.scroll(lines);
+                }
+                Some(true)
+            }
+            _ => None,
+        }
     }
 
     /// A large file is opened read-only: says so instead of changing it.

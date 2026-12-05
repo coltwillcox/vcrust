@@ -95,9 +95,35 @@ impl Areas {
     }
 }
 
+/// The terminal panel's share of the editor part: the bottom third (at
+/// least a header and five lines), when the editors keep room too.
+pub fn split_panel(editor: Rect) -> (Rect, Option<Rect>) {
+    let height = (editor.height / 3).max(6);
+    if editor.height < height + 6 {
+        return (editor, None);
+    }
+    let [editor, panel] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(editor);
+    (editor, Some(panel))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panel_takes_the_bottom_third() {
+        let (editor, panel) = split_panel(Rect::new(0, 1, 80, 30));
+        assert_eq!(
+            (editor, panel),
+            (Rect::new(0, 1, 80, 20), Some(Rect::new(0, 21, 80, 10)))
+        );
+        assert_eq!(
+            split_panel(Rect::new(0, 1, 80, 10)).1,
+            None,
+            "too low for both"
+        );
+    }
 
     #[test]
     fn default_layout() {

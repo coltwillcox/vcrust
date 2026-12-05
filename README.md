@@ -63,6 +63,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🪟 **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
 - 💬 **Hovers** - full paths over tabs and breadcrumbs; the commit and author over a gutter marker
+- 🖥️ **Integrated terminal** - Ctrl+\` opens your shell in a panel below the editors; several, each in a tab
 - 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch, Ln/Col, Tab Size, encoding, line endings (click to convert) and language
 - 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll, middle-click a tab to close it
 
@@ -142,6 +143,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+Q` | Quit (twice with unsaved changes) |
 | `Ctrl+W` | Close the tab (twice with unsaved changes) |
 | `Ctrl+B` | Show / hide the sidebar |
+| ``Ctrl+` `` / ``Ctrl+Shift+` `` | Show / hide the terminal / a new terminal |
 | `Ctrl+Shift+E` / `Ctrl+0` | Explorer |
 | `Ctrl+Shift+G` | Source Control |
 | `Ctrl+1` / `Esc` | Back to the editor (`Ctrl+1`..`Ctrl+3`: that editor group) |
@@ -226,6 +228,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🗑️ **trash** - deleting to the trash, and restoring from it
 - 🗂️ **serde** + **serde_json** - the session, settings and keybindings files
 - 🔤 **encoding_rs** - UTF-16 and Windows 1252 files
+- 🐚 **portable-pty** + **vt100** - the integrated terminal's shells and their screens
 - 📏 **unicode-width** - how wide each character is
 
 A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true color shows the gradients best.

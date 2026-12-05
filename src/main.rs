@@ -25,6 +25,7 @@ mod scm;
 mod search;
 mod session;
 mod settings;
+mod shell;
 mod syntax;
 mod terminal;
 mod text;

@@ -29,6 +29,8 @@ opens the file.
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
 | `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |
 | `Ctrl+B` | Show / hide the sidebar |
+| ``Ctrl+` `` | Show the terminal panel and move there (with a shell, the first time); there, hide it. Legacy terminals send it as `Ctrl+Space`, which works too |
+| ``Ctrl+Shift+` `` | A new terminal, in a tab of its own (*kitty*; or the `+` in the panel's header) |
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
 | `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the branch) |
 | `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
@@ -206,6 +208,24 @@ respected) as you type; a selection within a line becomes the query.
 | `Enter` | Open the file and move to the editor |
 | `Space` | Open the file and stay in the list |
 | `Esc` | Back to the editor |
+
+## 🖥️ Terminal
+
+The panel below the editors runs your shell (`$SHELL`, or `%COMSPEC%` on
+Windows) in the workspace folder. Keys go to the shell, but for these, which
+the workbench keeps as VS Code does:
+
+| Key | Action |
+|-----|--------|
+| ``Ctrl+` `` | Hide the panel, back to the editor |
+| ``Ctrl+Shift+` `` | Another terminal |
+| `Ctrl+Q` / `Ctrl+P` / `Ctrl+Shift+P` / `F1` / `Ctrl+B` | As everywhere |
+| `Ctrl+1`...`Ctrl+3` | That editor group (*kitty*) |
+
+The header's tabs switch shells; its buttons start one, kill the active one
+and close the panel. The wheel scrolls back through 5000 lines; typing comes
+back to the bottom. A shell that exits closes its tab, and the last one the
+panel.
 
 ## 🖱️ Mouse
 

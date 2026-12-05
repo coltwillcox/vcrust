@@ -18,7 +18,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::{
     app::GroupHit,
-    app::{App, Focus, StatusItem, TabHit},
+    app::{App, Focus, PanelButton, StatusItem, TabHit},
     editor::Editor,
     field::Field,
     find::{Button, Input},
@@ -52,7 +52,24 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         Some(sidebar) => render_sidebar(frame, app, sidebar),
         None => app.view.sidebar_list = Rect::default(),
     }
-    render_editor_part(frame, app, areas.editor);
+    if app.focus == Focus::Terminal && !app.panel.visible {
+        app.focus = Focus::Editor;
+    }
+    let (editor, panel) = if app.panel.visible {
+        crate::layout::split_panel(areas.editor)
+    } else {
+        (areas.editor, None)
+    };
+    render_editor_part(frame, app, editor);
+    app.view.panel_tabs.clear();
+    app.view.panel_buttons.clear();
+    match panel {
+        Some(panel) => render_panel(frame, app, panel),
+        None => {
+            app.view.panel = Rect::default();
+            app.view.panel_screen = Rect::default();
+        }
+    }
     render_status_border(frame, &areas);
     render_status(frame, app, areas.status);
     if let Some(prompt) = &app.prompt {
@@ -70,6 +87,124 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             cell.bg = theme::to_ansi256(cell.bg);
             cell.underline_color = theme::to_ansi256(cell.underline_color);
         }
+    }
+}
+
+/// The terminal panel: a header with its title, a tab per shell and its
+/// buttons, over the active shell's screen.
+fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
+    app.view.panel = area;
+    let [header, screen] =
+        Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+    app.view.panel_screen = screen;
+    let focused = app.focus == Focus::Terminal;
+
+    // The header sits on the panel's top border, as VS Code's panel title.
+    frame.render_widget(purple_border(Borders::TOP), header);
+    let title_style = if focused {
+        Style::new()
+            .fg(theme::FG)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    } else {
+        Style::new().fg(theme::FG).add_modifier(Modifier::BOLD)
+    };
+    let mut x = header.x + 1;
+    let mut put = |frame: &mut Frame, text: &str, style: Style| {
+        let width = (text.width() as u16).min(header.right().saturating_sub(x));
+        let rect = Rect::new(x, header.y, width, 1);
+        frame.render_widget(Span::styled(text.to_string(), style), rect);
+        x += width;
+        rect
+    };
+    put(frame, " TERMINAL ", title_style);
+    for (i, label) in app.panel.labels().iter().enumerate() {
+        let style = if i == app.panel.active {
+            Style::new()
+                .fg(theme::YELLOW)
+                .bg(theme::BG_GLOW)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::PURPLE)
+        };
+        put(frame, " ", Style::new());
+        let rect = put(frame, &format!(" {label} "), style);
+        app.view.panel_tabs.push((rect, i));
+    }
+    let mut right = header.right().saturating_sub(1);
+    for button in [PanelButton::Close, PanelButton::Kill, PanelButton::New] {
+        let icon = app.icons.panel_button(button);
+        let width = icon.width() as u16 + 2;
+        if right < x + width {
+            break;
+        }
+        right -= width;
+        let rect = Rect::new(right, header.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {icon} "), Style::new().fg(theme::CYAN)),
+            rect,
+        );
+        app.view.panel_buttons.push((rect, button));
+    }
+
+    frame.render_widget(Clear, screen);
+    let Some(shell) = app.panel.active_mut() else {
+        return;
+    };
+    shell.resize(screen.height, screen.width);
+    let buf = frame.buffer_mut();
+    let cursor = shell.with_screen(|term| {
+        for row in 0..screen.height {
+            for col in 0..screen.width {
+                let Some(cell) = term.cell(row, col) else {
+                    continue;
+                };
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                let mut fg = terminal_color(cell.fgcolor(), theme::FG);
+                let mut bg = terminal_color(cell.bgcolor(), theme::BG);
+                if cell.inverse() {
+                    std::mem::swap(&mut fg, &mut bg);
+                }
+                let mut style = Style::new().fg(fg).bg(bg);
+                for (on, modifier) in [
+                    (cell.bold(), Modifier::BOLD),
+                    (cell.dim(), Modifier::DIM),
+                    (cell.italic(), Modifier::ITALIC),
+                    (cell.underline(), Modifier::UNDERLINED),
+                ] {
+                    if on {
+                        style = style.add_modifier(modifier);
+                    }
+                }
+                let symbol = if cell.has_contents() {
+                    cell.contents()
+                } else {
+                    " "
+                };
+                buf[(screen.x + col, screen.y + row)]
+                    .set_symbol(symbol)
+                    .set_style(style);
+            }
+        }
+        let shown = !term.hide_cursor() && term.scrollback() == 0;
+        shown.then(|| term.cursor_position())
+    });
+    if focused
+        && let Some((row, col)) = cursor
+        && row < screen.height
+        && col < screen.width
+    {
+        frame.set_cursor_position((screen.x + col, screen.y + row));
+    }
+}
+
+/// A shell's color: the program's own, or the theme's for the default.
+fn terminal_color(color: vt100::Color, default: Color) -> Color {
+    match color {
+        vt100::Color::Default => default,
+        vt100::Color::Idx(n) => Color::Indexed(n),
+        vt100::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
     }
 }
 

@@ -26,6 +26,10 @@ pub enum AppEvent {
     GitStatus(Result<Snapshot, String>),
     /// The search in files found a file, or finished.
     Search(SearchEvent),
+    /// A shell in the terminal panel wrote output.
+    ShellOutput,
+    /// A shell in the terminal panel ended.
+    ShellExited(usize),
     /// A line's commit, for a gutter marker's hover.
     Blame {
         file: PathBuf,
