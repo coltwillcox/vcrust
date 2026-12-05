@@ -23,8 +23,9 @@ use crate::{
     commands::Command,
     editor::Editor,
     events::AppEvent,
-    explorer::Explorer,
+    explorer::{self, Explorer},
     field::Field,
+    fileops::{Done, FileOps},
     find::{Button, Find, Input},
     git::Git,
     icons::{Activity, IconSet},
@@ -73,6 +74,8 @@ pub struct View {
     pub quick_list: Rect,
     /// The find widget's buttons and inputs.
     pub find_hits: Vec<(Rect, Button)>,
+    /// The explorer header's buttons.
+    pub explorer_hits: Vec<(Rect, explorer::Action)>,
     /// The Search view's input and toggles.
     pub search_hits: Vec<(Rect, Button)>,
     /// The minimap, and the first line it shows.
@@ -128,6 +131,13 @@ impl AutoSave {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PromptAction {
     SaveAs,
+    /// A new file or folder in the explorer.
+    NewEntry {
+        folder: bool,
+    },
+    Rename(PathBuf),
+    /// Move to the trash, or cancel.
+    Delete(PathBuf),
     /// The file changed on disk under unsaved changes: reload or keep.
     Conflict(PathBuf),
 }
@@ -145,6 +155,14 @@ pub struct App {
     pub search: SearchView,
     /// Where the cursor has been, for Alt+Left / Alt+Right.
     navigation: Navigation,
+    /// The explorer's file operations, for Ctrl+Z there.
+    file_ops: FileOps,
+    /// A file or folder copied (or cut, `true`) in the explorer.
+    file_clipboard: Option<(PathBuf, bool)>,
+    /// What a press in the explorer took hold of, to drag.
+    explorer_drag: Option<PathBuf>,
+    /// The folder a dragged entry would go into, highlighted.
+    pub drop_target: Option<PathBuf>,
     /// For work on threads of its own (the search in files).
     tx: Sender<AppEvent>,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
@@ -220,6 +238,10 @@ impl App {
             find: Find::default(),
             search: SearchView::default(),
             navigation: Navigation::default(),
+            file_ops: FileOps::default(),
+            file_clipboard: None,
+            explorer_drag: None,
+            drop_target: None,
             tx,
             ctrl_h_is_backspace: false,
             sidebar_view: Activity::Explorer,
@@ -520,6 +542,12 @@ impl App {
                     KeyCode::End => ex.select_last(),
                     KeyCode::Right => ex.expand_or_enter(),
                     KeyCode::Left => ex.collapse_or_leave(),
+                    KeyCode::F(2) => self.open_rename(),
+                    KeyCode::Delete => self.ask_delete(),
+                    KeyCode::Char('c') if ctrl => self.copy_entry(false),
+                    KeyCode::Char('x') if ctrl => self.copy_entry(true),
+                    KeyCode::Char('v') if ctrl => self.paste_entry(),
+                    KeyCode::Char('z') if ctrl => self.undo_file_op(),
                     // Enter opens and moves to the editor; Space opens and
                     // stays in the tree.
                     KeyCode::Enter | KeyCode::Char(' ') => {
@@ -647,6 +675,14 @@ impl App {
                 true
             }
             MouseEventKind::Down(MouseButton::Left)
+                if let Some(&(_, action)) =
+                    self.view.explorer_hits.iter().find(|(r, _)| r.contains(at)) =>
+            {
+                self.focus = Focus::Sidebar;
+                self.explorer_action(action);
+                true
+            }
+            MouseEventKind::Down(MouseButton::Left)
                 if let Some(&(_, button)) =
                     self.view.find_hits.iter().find(|(r, _)| r.contains(at)) =>
             {
@@ -700,8 +736,15 @@ impl App {
                             if let Some(path) = self.scm.click(row) {
                                 self.open_change(path, false);
                             }
-                        } else if let Some(path) = self.explorer.click(row) {
-                            self.open_file(path, false);
+                        } else {
+                            let opened = self.explorer.click(row);
+                            self.explorer_drag = self
+                                .explorer
+                                .selected_entry()
+                                .map(|entry| entry.path.clone());
+                            if let Some(path) = opened {
+                                self.open_file(path, false);
+                            }
                         }
                     }
                     true
@@ -730,15 +773,39 @@ impl App {
                 } else if self.selecting_text {
                     self.click_editor(at, true);
                     true
+                } else if let Some(source) = &self.explorer_drag {
+                    let list = self.view.sidebar_list;
+                    let target = list
+                        .contains(at)
+                        .then(|| self.explorer.row_at((at.y - list.y) as usize))
+                        .flatten()
+                        .map(|row| match row.entry.is_dir {
+                            true => row.entry.path.clone(),
+                            false => row.entry.path.parent().unwrap_or(&row.entry.path).into(),
+                        })
+                        .filter(|dir| {
+                            !dir.starts_with(source) && source.parent() != Some(dir.as_path())
+                        });
+                    let changed = target != self.drop_target;
+                    self.drop_target = target;
+                    changed
                 } else {
                     false
                 }
             }
             MouseEventKind::Up(MouseButton::Left) => {
+                let dropped = match (self.explorer_drag.take(), self.drop_target.take()) {
+                    (Some(source), Some(dir)) => {
+                        let result = self.file_ops.move_into(&source, &dir);
+                        self.apply_file_op(result, "move");
+                        true
+                    }
+                    _ => false,
+                };
                 self.resizing_sidebar = false;
                 self.minimap_grab = None;
                 self.selecting_text = false;
-                false
+                dropped
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let delta = if mouse.kind == MouseEventKind::ScrollUp {
@@ -1025,6 +1092,11 @@ impl App {
             Command::ToggleSidebar => self.toggle_sidebar(),
             Command::ShowExplorer => self.show_explorer(),
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
+            Command::ExplorerNewFile => self.explorer_action(explorer::Action::NewFile),
+            Command::ExplorerNewFolder => self.explorer_action(explorer::Action::NewFolder),
+            Command::ExplorerCollapse => self.explorer_action(explorer::Action::CollapseAll),
+            Command::ExplorerRename => self.open_rename(),
+            Command::ExplorerDelete => self.ask_delete(),
             Command::FindInFiles => self.open_search(),
             Command::GoBack => self.navigate(false),
             Command::GoForward => self.navigate(true),
@@ -1249,6 +1321,163 @@ impl App {
                 self.message = Some(format!("Line endings changed to {}", ending.label()));
             }
         }
+    }
+
+    /// A path as the prompt shows it: relative to the workspace when in it.
+    fn shown_path(&self, path: &std::path::Path) -> String {
+        match path.strip_prefix(self.workspace.root()) {
+            Ok(relative) => relative.display().to_string(),
+            Err(_) => path.display().to_string(),
+        }
+    }
+
+    /// The explorer header's buttons: New File and New Folder ask for a
+    /// path in the selected folder; Collapse closes every folder.
+    fn explorer_action(&mut self, action: explorer::Action) {
+        self.show_explorer();
+        if action == explorer::Action::CollapseAll {
+            return self.explorer.collapse_all();
+        }
+        let folder = action == explorer::Action::NewFolder;
+        let dir = self.explorer.target_dir();
+        let mut text = self.shown_path(&dir);
+        if !text.is_empty() {
+            text.push(std::path::MAIN_SEPARATOR);
+        }
+        let title = if folder { "New Folder" } else { "New File" };
+        self.prompt = Some(Prompt::new(title, text));
+        self.prompt_action = PromptAction::NewEntry { folder };
+    }
+
+    /// F2 in the explorer: a new name (or place) for the selected entry.
+    fn open_rename(&mut self) {
+        let Some(entry) = self.explorer.selected_entry() else {
+            return;
+        };
+        let path = entry.path.clone();
+        let title = format!("Rename {}", entry.name);
+        self.prompt = Some(Prompt::new(title, self.shown_path(&path)));
+        self.prompt_action = PromptAction::Rename(path);
+    }
+
+    /// Delete in the explorer: to the trash, once confirmed, as VS Code
+    /// asks (`explorer.confirmDelete`).
+    fn ask_delete(&mut self) {
+        let Some(entry) = self.explorer.selected_entry() else {
+            return;
+        };
+        let what = if entry.is_dir {
+            "the folder and its contents"
+        } else {
+            "the file"
+        };
+        self.prompt = Some(Prompt::choice(
+            format!("Delete '{}'?", entry.name),
+            &[
+                &format!("Move {what} to the trash (Ctrl+Z restores it)"),
+                "Cancel",
+            ],
+        ));
+        self.prompt_action = PromptAction::Delete(entry.path.clone());
+    }
+
+    fn copy_entry(&mut self, cut: bool) {
+        if let Some(entry) = self.explorer.selected_entry() {
+            let verb = if cut { "Cut" } else { "Copied" };
+            self.message = Some(format!("{verb} {}: Ctrl+V pastes it", entry.name));
+            self.file_clipboard = Some((entry.path.clone(), cut));
+        }
+    }
+
+    /// Ctrl+V in the explorer: the copied entry into the selected folder
+    /// (a free name if taken), or the cut one moved there.
+    fn paste_entry(&mut self) {
+        let Some((source, cut)) = self.file_clipboard.clone() else {
+            return;
+        };
+        let dir = self.explorer.target_dir();
+        if cut {
+            if source.parent() == Some(dir.as_path()) {
+                return;
+            }
+            self.file_clipboard = None;
+            let result = self.file_ops.move_into(&source, &dir);
+            self.apply_file_op(result, "move");
+        } else {
+            let result = self.file_ops.copy_into(&source, &dir);
+            self.apply_file_op(result, "paste");
+        }
+    }
+
+    /// Ctrl+Z in the explorer: the last file operation taken back.
+    fn undo_file_op(&mut self) {
+        if !self.file_ops.can_undo() {
+            self.message = Some("No file operation to undo".into());
+            return;
+        }
+        match self.file_ops.undo() {
+            Ok(Some(done)) => {
+                self.follow_file_op(&done);
+                let root = self.workspace.root();
+                self.message = Some(match &done {
+                    Done::Created(path) => format!("Restored {}", shown_in(path, root)),
+                    Done::Removed(path) => format!("Undid creating {}", shown_in(path, root)),
+                    Done::Moved { from, to } => format!(
+                        "Moved {} back to {}",
+                        shown_in(from, root),
+                        shown_in(to, root)
+                    ),
+                });
+            }
+            Ok(None) => {}
+            Err(err) => self.message = Some(format!("Cannot undo: {err}")),
+        }
+    }
+
+    /// Reports an operation's result and follows what it changed.
+    fn apply_file_op(&mut self, result: std::io::Result<Done>, verb: &str) {
+        match result {
+            Ok(done) => {
+                self.follow_file_op(&done);
+                self.message = Some(describe(&done, self.workspace.root()));
+            }
+            Err(err) => self.message = Some(format!("Cannot {verb}: {err}")),
+        }
+    }
+
+    /// Open tabs move with their files; the explorer shows the change at
+    /// once, the new place selected.
+    fn follow_file_op(&mut self, done: &Done) {
+        let changed: Vec<PathBuf> = match done {
+            Done::Created(path) | Done::Removed(path) => vec![path.clone()],
+            Done::Moved { from, to } => {
+                for ed in self.workspace.docs_mut() {
+                    let moved = ed
+                        .buffer
+                        .path()
+                        .and_then(|path| path.strip_prefix(from).ok())
+                        .map(|rest| {
+                            if rest.as_os_str().is_empty() {
+                                to.clone()
+                            } else {
+                                to.join(rest)
+                            }
+                        });
+                    if let Some(path) = moved {
+                        ed.moved_to(path);
+                    }
+                }
+                vec![from.clone(), to.clone()]
+            }
+        };
+        let mut paths = changed.clone();
+        paths.extend(changed.iter().filter_map(|p| p.parent().map(PathBuf::from)));
+        self.explorer.files_changed(&paths);
+        match done {
+            Done::Created(path) | Done::Moved { to: path, .. } => self.explorer.reveal(path),
+            Done::Removed(_) => {}
+        }
+        self.refresh_git();
     }
 
     fn show_explorer(&mut self) {
@@ -1698,6 +1927,63 @@ impl App {
         });
     }
 
+    /// The delete question: Enter on the first choice moves to the trash.
+    fn on_delete_key(&mut self, key: KeyEvent, path: PathBuf) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let delete = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = PromptAction::SaveAs;
+        if delete {
+            let result = self.file_ops.trash(&path);
+            self.apply_file_op(result, "delete");
+        }
+    }
+
+    /// Enter in the New File, New Folder or Rename prompt.
+    fn accept_path_prompt(&mut self) {
+        let Some(prompt) = &self.prompt else {
+            return;
+        };
+        let typed = prompt.field.text.trim();
+        if typed.is_empty() {
+            return;
+        }
+        let path = self.workspace.resolve(typed);
+        let result = match self.prompt_action.clone() {
+            PromptAction::NewEntry { folder: true } => self.file_ops.new_folder(&path),
+            PromptAction::NewEntry { folder: false } => self.file_ops.new_file(&path),
+            PromptAction::Rename(from) if from == path => {
+                self.prompt = None;
+                return;
+            }
+            PromptAction::Rename(from) => self.file_ops.rename(&from, &path),
+            _ => return,
+        };
+        match result {
+            Ok(done) => {
+                self.prompt = None;
+                self.prompt_action = PromptAction::SaveAs;
+                self.follow_file_op(&done);
+                self.message = Some(describe(&done, self.workspace.root()));
+                if let Done::Created(path) = done
+                    && path.is_file()
+                {
+                    self.open_file(path, true);
+                }
+            }
+            // The prompt stays open to fix the name.
+            Err(err) => self.message = Some(err.to_string()),
+        }
+    }
+
     /// Compares the open files among `paths` with the disk: an unedited
     /// one is reloaded, an edited one queued to ask about, a deleted one
     /// marked. Returns whether any changed.
@@ -1792,8 +2078,15 @@ impl App {
     }
 
     fn on_prompt_key(&mut self, key: KeyEvent) {
-        if let PromptAction::Conflict(path) = &self.prompt_action {
-            return self.on_conflict_key(key, path.clone());
+        match self.prompt_action.clone() {
+            PromptAction::Conflict(path) => return self.on_conflict_key(key, path),
+            PromptAction::Delete(path) => return self.on_delete_key(key, path),
+            PromptAction::NewEntry { .. } | PromptAction::Rename(_)
+                if key.code == KeyCode::Enter =>
+            {
+                return self.accept_path_prompt();
+            }
+            _ => {}
         }
         let Some(prompt) = &mut self.prompt else {
             return;
@@ -1844,6 +2137,24 @@ impl App {
                 }
             }
         }
+    }
+}
+
+/// A path relative to the workspace when in it.
+fn shown_in(path: &std::path::Path, root: &std::path::Path) -> String {
+    match path.strip_prefix(root) {
+        Ok(relative) if !relative.as_os_str().is_empty() => relative.display().to_string(),
+        _ => path.display().to_string(),
+    }
+}
+
+/// A file operation, as the status bar reports it.
+fn describe(done: &Done, root: &std::path::Path) -> String {
+    let shown = |path: &std::path::Path| shown_in(path, root);
+    match done {
+        Done::Created(path) => format!("Created {}", shown(path)),
+        Done::Moved { from, to } => format!("Moved {} to {}", shown(from), shown(to)),
+        Done::Removed(path) => format!("Moved {} to the trash", shown(path)),
     }
 }
 

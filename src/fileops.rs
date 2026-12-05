@@ -1,0 +1,288 @@
+//! The explorer's file operations: new file and folder, rename, move,
+//! copy, delete to the trash, and undoing them (Ctrl+Z in the explorer),
+//! as VS Code's explorer does.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+/// How to take an operation back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Undo {
+    /// Created (a new file or folder, or a copy): to the trash again.
+    Remove(PathBuf),
+    /// Renamed or moved from `from` to `to`: back.
+    Rename { from: PathBuf, to: PathBuf },
+    /// Moved to the trash: restored, where the platform can.
+    Restore(PathBuf),
+}
+
+/// Operations kept for undo.
+const KEEP: usize = 50;
+
+#[derive(Default)]
+pub struct FileOps {
+    undo: Vec<Undo>,
+}
+
+/// What an operation changed, for the app to follow: open tabs and the
+/// explorer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Done {
+    Created(PathBuf),
+    Moved { from: PathBuf, to: PathBuf },
+    Removed(PathBuf),
+}
+
+impl FileOps {
+    fn record(&mut self, undo: Undo) {
+        if self.undo.len() >= KEEP {
+            self.undo.remove(0);
+        }
+        self.undo.push(undo);
+    }
+
+    /// A new empty file, its missing folders with it.
+    pub fn new_file(&mut self, path: &Path) -> io::Result<Done> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        self.record(Undo::Remove(path.to_path_buf()));
+        Ok(Done::Created(path.to_path_buf()))
+    }
+
+    pub fn new_folder(&mut self, path: &Path) -> io::Result<Done> {
+        if path.exists() {
+            return Err(already_exists(path));
+        }
+        fs::create_dir_all(path)?;
+        self.record(Undo::Remove(path.to_path_buf()));
+        Ok(Done::Created(path.to_path_buf()))
+    }
+
+    /// Renames or moves `from` to `to`, which must not exist (a change of
+    /// case only is a rename of the same file).
+    pub fn rename(&mut self, from: &Path, to: &Path) -> io::Result<Done> {
+        if to.starts_with(from) && to != from {
+            return Err(io::Error::other("cannot move a folder into itself"));
+        }
+        let case_only = from.parent() == to.parent()
+            && from.file_name().map(|n| n.to_string_lossy().to_lowercase())
+                == to.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        if to.exists() && !case_only {
+            return Err(already_exists(to));
+        }
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(from, to)?;
+        self.record(Undo::Rename {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        });
+        Ok(Done::Moved {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        })
+    }
+
+    /// Moves `from` into the folder `dir`, keeping its name.
+    pub fn move_into(&mut self, from: &Path, dir: &Path) -> io::Result<Done> {
+        let name = from
+            .file_name()
+            .ok_or_else(|| io::Error::other("no name"))?;
+        self.rename(from, &dir.join(name))
+    }
+
+    /// Copies `from` (a folder with all it holds) into the folder `dir`;
+    /// where its name is taken, as `name copy.ext`, `name copy 2.ext`.
+    pub fn copy_into(&mut self, from: &Path, dir: &Path) -> io::Result<Done> {
+        if dir.starts_with(from) {
+            return Err(io::Error::other("cannot copy a folder into itself"));
+        }
+        let name = from
+            .file_name()
+            .ok_or_else(|| io::Error::other("no name"))?
+            .to_string_lossy();
+        let to = free_name(dir, &name, from.is_dir());
+        copy_all(from, &to)?;
+        self.record(Undo::Remove(to.clone()));
+        Ok(Done::Created(to))
+    }
+
+    /// To the trash (the Recycle Bin on Windows).
+    pub fn trash(&mut self, path: &Path) -> io::Result<Done> {
+        trash::delete(path).map_err(io::Error::other)?;
+        self.record(Undo::Restore(path.to_path_buf()));
+        Ok(Done::Removed(path.to_path_buf()))
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Takes the last operation back. `Ok(None)` when there is none.
+    pub fn undo(&mut self) -> io::Result<Option<Done>> {
+        let Some(undo) = self.undo.pop() else {
+            return Ok(None);
+        };
+        let done = match &undo {
+            Undo::Remove(path) => {
+                trash::delete(path).map_err(io::Error::other)?;
+                Done::Removed(path.clone())
+            }
+            Undo::Rename { from, to } => {
+                if from.exists() && !same_name_ignoring_case(from, to) {
+                    self.undo.push(undo.clone());
+                    return Err(already_exists(from));
+                }
+                fs::rename(to, from)?;
+                Done::Moved {
+                    from: to.clone(),
+                    to: from.clone(),
+                }
+            }
+            Undo::Restore(path) => {
+                restore(path)?;
+                Done::Created(path.clone())
+            }
+        };
+        Ok(Some(done))
+    }
+}
+
+fn already_exists(path: &Path) -> io::Error {
+    let name = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!("{name} already exists"),
+    )
+}
+
+fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// A name in `dir` not taken yet: `name`, then `stem copy.ext`, then
+/// `stem copy 2.ext` and on, as VS Code names a pasted copy.
+fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
+    let candidate = dir.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 && !is_dir => (&name[..dot], &name[dot..]),
+        _ => (name, ""),
+    };
+    (1..)
+        .map(|n| match n {
+            1 => dir.join(format!("{stem} copy{ext}")),
+            n => dir.join(format!("{stem} copy {n}{ext}")),
+        })
+        .find(|path| !path.exists())
+        .unwrap_or(candidate)
+}
+
+fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        fs::create_dir(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_all(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// Brings `path` back from the trash: the item deleted from there last.
+#[cfg(any(
+    target_os = "windows",
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )
+))]
+fn restore(path: &Path) -> io::Result<()> {
+    let items = trash::os_limited::list().map_err(io::Error::other)?;
+    let item = items
+        .into_iter()
+        .filter(|item| item.original_path() == path)
+        .max_by_key(|item| item.time_deleted)
+        .ok_or_else(|| io::Error::other("it is no longer in the trash"))?;
+    trash::os_limited::restore_all([item]).map_err(io::Error::other)
+}
+
+/// The macOS Trash cannot be read back through its API: Finder's Put Back
+/// restores it.
+#[cfg(not(any(
+    target_os = "windows",
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )
+)))]
+fn restore(_path: &Path) -> io::Result<()> {
+    Err(io::Error::other("restore it from the Trash with Put Back"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("vcrust-fileops-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn creates_renames_and_undoes() {
+        let dir = scratch("rename");
+        let mut ops = FileOps::default();
+        let file = dir.join("a/b.txt");
+        ops.new_file(&file).unwrap();
+        assert!(file.is_file(), "with its folder");
+        assert!(ops.new_file(&file).is_err(), "not over a file");
+        let moved = dir.join("c.txt");
+        ops.rename(&file, &moved).unwrap();
+        assert!(moved.is_file() && !file.exists());
+        ops.undo().unwrap();
+        assert!(file.is_file() && !moved.exists(), "renamed back");
+        assert!(ops.rename(&dir.join("a"), &dir.join("a/inner")).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn copies_take_a_free_name() {
+        let dir = scratch("copy");
+        let mut ops = FileOps::default();
+        fs::write(dir.join("x.rs"), "fn x() {}").unwrap();
+        fs::create_dir(dir.join("d")).unwrap();
+        fs::write(dir.join("d/y"), "y").unwrap();
+        let first = ops.copy_into(&dir.join("x.rs"), &dir).unwrap();
+        let second = ops.copy_into(&dir.join("x.rs"), &dir).unwrap();
+        assert_eq!(first, Done::Created(dir.join("x copy.rs")));
+        assert_eq!(second, Done::Created(dir.join("x copy 2.rs")));
+        ops.copy_into(&dir.join("d"), &dir).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("d copy/y")).unwrap(), "y");
+        assert!(ops.copy_into(&dir.join("d"), &dir.join("d")).is_err());
+        assert_eq!(free_name(&dir, ".env", false), dir.join(".env"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -126,6 +126,19 @@ impl IconSet {
         }
     }
 
+    /// The explorer header's buttons, as VS Code's codicons.
+    pub fn explorer_action(self, action: crate::explorer::Action) -> &'static str {
+        use crate::explorer::Action;
+        match (self, action) {
+            (Self::Nerd, Action::NewFile) => "\u{ea7f}", // cod-new_file
+            (Self::Nerd, Action::NewFolder) => "\u{ea80}", // cod-new_folder
+            (Self::Nerd, Action::CollapseAll) => "\u{eac5}", // cod-collapse_all
+            (Self::Plain, Action::NewFile) => "+F",
+            (Self::Plain, Action::NewFolder) => "+D",
+            (Self::Plain, Action::CollapseAll) => "--",
+        }
+    }
+
     pub fn activity(self, activity: Activity) -> &'static str {
         match (self, activity) {
             (Self::Nerd, Activity::Explorer) => "\u{eaf0}", // cod-files

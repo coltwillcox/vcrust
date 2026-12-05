@@ -1400,6 +1400,16 @@ impl Editor {
 
     /// Saves to `path` from now on (Save As). The language is found again
     /// from the new name; on failure the old path stays.
+    /// The file was renamed or moved: the tab follows it, highlighted for
+    /// its new name.
+    pub fn moved_to(&mut self, path: PathBuf) {
+        self.buffer.set_path(path);
+        let first_line: String = self.buffer.line_chars(0).collect();
+        self.highlighter = Highlighter::new(self.buffer.path(), &first_line);
+        self.comment = comment_for(&self.buffer, &self.highlighter);
+        self.markers_revision = None;
+    }
+
     pub fn save_as(&mut self, path: PathBuf) -> std::io::Result<()> {
         let old = self.buffer.path().map(PathBuf::from);
         self.buffer.set_path(path);

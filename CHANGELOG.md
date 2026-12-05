@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- 🗃️ **Explorer file operations** - the explorer's header has VS Code's New File, New Folder and Collapse Folders buttons (also `Explorer: New File...`, `Explorer: New Folder...` and `Explorer: Collapse Folders in Explorer` in the palette): a path is asked for in the selected folder, missing folders made on the way, and a new file opens. In the explorer `F2` renames (or moves, with a path), `Delete` moves to the trash once confirmed (the Recycle Bin on Windows, through the trash crate), `Ctrl+C` / `Ctrl+X` and `Ctrl+V` copy or move into the selected folder, a taken name pasted as `name copy.ext`, `name copy 2.ext`; dragging an entry onto a folder moves it there, the folder highlighted. `Ctrl+Z` in the explorer undoes them, the last 50: a new file or a copy goes to the trash, a rename goes back, a deleted file comes back from the trash (on macOS Finder's Put Back does that). Open tabs follow their files when renamed or moved
+
 ## [0.5.0] - 2026-12-05
 
 ### ✨ Added

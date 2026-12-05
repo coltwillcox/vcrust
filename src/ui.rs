@@ -39,6 +39,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     let areas = Areas::compute(frame.area(), &app.layout);
     app.view.search_hits.clear();
+    app.view.explorer_hits.clear();
     if areas.sidebar.is_none() && app.focus == Focus::Sidebar {
         app.focus = Focus::Editor;
     }
@@ -249,6 +250,22 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         Line::styled(" EXPLORER", sidebar_title_style(focused)),
         title,
     );
+    // New File, New Folder and Collapse, at the right of the title.
+    let mut x = title.right().saturating_sub(1);
+    for action in crate::explorer::Action::ALL.into_iter().rev() {
+        let label = icons.explorer_action(action);
+        let width = label.width() as u16 + 1;
+        x = x.saturating_sub(width);
+        if x <= title.x + 9 {
+            break;
+        }
+        let area = Rect::new(x, title.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {label}"), Style::new().fg(theme::FG)),
+            area,
+        );
+        app.view.explorer_hits.push((area, action));
+    }
     frame.render_widget(
         Line::styled(
             format!(
@@ -311,6 +328,13 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         });
 
         let line_area = Rect::new(tree.x, y, tree.width, 1);
+        // The folder a dragged entry would go into (`list.dropBackground`).
+        if app.drop_target.as_ref() == Some(&entry.path) {
+            frame.buffer_mut().set_style(
+                line_area,
+                Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.45)),
+            );
+        }
         render_list_row(frame, line_area, spans, decoration);
         // The theme's selected row: yellow label over a gradient border.
         if is_selected && focused {

@@ -56,6 +56,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 ### 🗂️ Workbench
 - 🧭 **Activity bar** - Explorer, Search and Source Control, a badge with the number of changed files
 - 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, the open file revealed as you switch
+- 🗃️ **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them
 - 👀 **Live** - files created, changed or deleted by other programs show up at once
 - 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
@@ -213,6 +214,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🌲 **ignore** - `.gitignore` rules for the explorer, Quick Open and search
 - 🐕 **grep-searcher** + **grep-regex** - ripgrep's engine, for search in files
 - 👁️ **notify** - watching the files
+- 🗑️ **trash** - deleting to the trash, and restoring from it
 - 📏 **unicode-width** - how wide each character is
 
 A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true color shows the gradients best.

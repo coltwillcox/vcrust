@@ -32,6 +32,18 @@ pub struct Entry {
     pub ignored: bool,
 }
 
+/// The buttons of the explorer's header, as VS Code shows over its tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    NewFile,
+    NewFolder,
+    CollapseAll,
+}
+
+impl Action {
+    pub const ALL: [Self; 3] = [Self::NewFile, Self::NewFolder, Self::CollapseAll];
+}
+
 /// One visible line of the tree.
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -94,6 +106,41 @@ impl Explorer {
     pub fn selected_index(&self) -> Option<usize> {
         let selected = self.selected.as_ref()?;
         self.rows.iter().position(|row| &row.entry.path == selected)
+    }
+
+    pub fn selected_entry(&self) -> Option<&Entry> {
+        self.selected_index().map(|i| &self.rows[i].entry)
+    }
+
+    /// The row drawn at a row of the viewport.
+    pub fn row_at(&self, row: usize) -> Option<&Row> {
+        self.rows.get(self.scroll + row)
+    }
+
+    /// Where a new file or a paste goes: the selected folder, or the folder
+    /// of the selected file; the root without a selection.
+    pub fn target_dir(&self) -> PathBuf {
+        match self.selected_entry() {
+            Some(entry) if entry.is_dir => entry.path.clone(),
+            Some(entry) => entry
+                .path
+                .parent()
+                .map_or_else(|| self.root.clone(), Path::to_path_buf),
+            None => self.root.clone(),
+        }
+    }
+
+    /// Collapses every folder, as the header's button does.
+    pub fn collapse_all(&mut self) {
+        self.expanded.clear();
+        let root = self.root.clone();
+        let keep = self.loaded.remove(&root);
+        self.unload(&root);
+        if let Some(keep) = keep {
+            self.loaded.insert(root, keep);
+        }
+        self.rebuild();
+        self.follow_selection = true;
     }
 
     /// The last listing or watching error, for the status bar.

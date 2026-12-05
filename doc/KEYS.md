@@ -159,7 +159,15 @@ which to keep (an unchanged file just reloads).
 | `←` | Close a folder, or go to the one above |
 | `Enter` | Open or close a folder, or open a file and move to the editor |
 | `Space` | Open or close a folder, or open a file and stay in the explorer |
+| `F2` | Rename the entry; a path moves it |
+| `Delete` | Move the entry to the trash, once confirmed |
+| `Ctrl+C` / `Ctrl+X` | Copy / cut the entry |
+| `Ctrl+V` | Paste it into the selected folder (a copy of a taken name as `name copy.ext`) |
+| `Ctrl+Z` | Undo the last file operation |
 | `Esc` | Back to the editor |
+
+The header's buttons make a new file or folder in the selected folder, or
+close every folder.
 
 ## 🔎 Search
 
@@ -196,6 +204,7 @@ respected) as you type; a selection within a line becomes the query.
 |-------|--------|
 | Activity bar | Show that view; click the shown one to hide the sidebar |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
+| Explorer | Drag an entry onto a folder to move it there; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it |
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close |

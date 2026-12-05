@@ -8,6 +8,7 @@ mod editor;
 mod events;
 mod explorer;
 mod field;
+mod fileops;
 mod find;
 mod git;
 mod history;
