@@ -81,6 +81,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔗 **Auto-close pairs** - brackets and quotes close themselves and wrap a selection, typing the closing one steps over it, Backspace takes an empty pair
 - ↪️ **Auto-indent** - Enter keeps the indentation, one level more after an opening bracket; a closing bracket typed on its own line lines up with its opener. Tabs or spaces, as the file is indented
 - 🚀 **Quick Open** - Ctrl+P: every file of the workspace, fuzzy matched, recent ones first, `file.rs:42` to land on a line
+- 🎯 **Go to line** - Ctrl+G, `line` or `line:column`, shown as you type, Esc to come back
 - 🔍 **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step
 - 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
 - ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `VCRUST_AUTOSAVE=onFocusChange` or `onWindowChange` turns it on
@@ -109,6 +110,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+K S` | Save all |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste (the line, without a selection) |
 | `Ctrl+P` | Quick Open: go to a file (`name:42` for a line) |
+| `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
 | `Ctrl+F` / `Ctrl+H` | Find / replace (`Enter`: next, `Esc`: close) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+←` / `Ctrl+→` | Word left / right (with `Shift`: select) |

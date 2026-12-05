@@ -802,7 +802,13 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     let Some(quick) = &mut app.quick else {
         return;
     };
-    let rows = quick.items.len().clamp(1, quick::SHOWN) as u16;
+    let line_mode = quick.mode() == quick::Mode::Line;
+    // The line mode's message takes two rows, to wrap in narrow editors.
+    let rows = if line_mode {
+        2
+    } else {
+        quick.items.len().clamp(1, quick::SHOWN) as u16
+    };
     let width = area.width.saturating_sub(4).min(80);
     let height = (3 + rows).min(area.height.saturating_sub(1));
     if width < 12 || height < 4 {
@@ -831,6 +837,29 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     let list = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 1);
     app.view.quick_list = list;
     quick.prepare_view(list.height as usize);
+    if line_mode {
+        let message = match app.workspace.active() {
+            Some(ed) => {
+                let total = ed.buffer.len_lines();
+                // While previewing, the cursor is on the line shown: say
+                // where it was.
+                let (line, col) = match quick.preview {
+                    Some(state) => state.cursor(),
+                    None => (ed.cursor().line, ed.cursor().col),
+                };
+                quick::go_to_message(quick.target_line(total), line, col, total)
+            }
+            None => "Open a text editor first to go to a line.".into(),
+        };
+        frame.render_widget(
+            Paragraph::new(message)
+                .style(Style::new().fg(theme::FG))
+                .wrap(ratatui::widgets::Wrap { trim: true })
+                .block(Block::new().padding(ratatui::widgets::Padding::horizontal(1))),
+            list,
+        );
+        return;
+    }
     if quick.items.is_empty() {
         let empty = if quick.field.text.is_empty() {
             " No recently opened files"

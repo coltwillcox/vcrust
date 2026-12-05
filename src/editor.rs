@@ -19,6 +19,23 @@ pub struct Position {
     pub col: usize,
 }
 
+/// Where the cursor and the view are, to come back to (Esc after a go to
+/// line preview).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewState {
+    cursor: Position,
+    anchor: Option<Position>,
+    scroll_line: usize,
+    scroll_vcol: usize,
+}
+
+impl ViewState {
+    /// The cursor's line and column.
+    pub fn cursor(&self) -> (usize, usize) {
+        (self.cursor.line, self.cursor.col)
+    }
+}
+
 /// Mouse wheel step, in lines (VS Code's default).
 const WHEEL_LINES: usize = 3;
 
@@ -267,6 +284,32 @@ impl Editor {
             .map_or(chars.len(), |i| col + i);
         let line_start = self.buffer.char_idx(self.cursor.line, 0);
         (start < end).then(|| line_start + start..line_start + end)
+    }
+
+    pub fn view_state(&self) -> ViewState {
+        ViewState {
+            cursor: self.cursor,
+            anchor: self.anchor,
+            scroll_line: self.scroll_line,
+            scroll_vcol: self.scroll_vcol,
+        }
+    }
+
+    /// Puts the cursor, the selection and the view back as they were.
+    pub fn restore_view(&mut self, state: ViewState) {
+        let clamp = |p: Position, ed: &Self| {
+            let line = p.line.min(ed.last_line());
+            Position {
+                line,
+                col: p.col.min(ed.buffer.line_len(line)),
+            }
+        };
+        self.cursor = clamp(state.cursor, self);
+        self.anchor = state.anchor.map(|a| clamp(a, self));
+        self.desired_vcol = self.cursor_vcol();
+        self.scroll_line = state.scroll_line.min(self.last_line());
+        self.scroll_vcol = state.scroll_vcol;
+        self.follow_cursor = false;
     }
 
     /// Puts the cursor at a line and column (counted from 0, clamped to the

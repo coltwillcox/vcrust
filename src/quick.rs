@@ -1,12 +1,13 @@
 //! Quick Open (Ctrl+P), as VS Code's quick input: every file of the
 //! workspace, fuzzy matched as you type, recently opened ones first.
-//! `file.rs:42` goes to line 42 of it.
+//! `file.rs:42` goes to line 42 of it. Text starting with `:` goes to a line
+//! of the active file instead (Ctrl+G).
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use ignore::WalkBuilder;
 
-use crate::{explorer::EXCLUDED, field::Field};
+use crate::{editor::ViewState, explorer::EXCLUDED, field::Field};
 
 /// Rows of results shown at most.
 pub const SHOWN: usize = 15;
@@ -14,6 +15,14 @@ pub const SHOWN: usize = 15;
 const KEPT: usize = 500;
 /// Files listed at most, so a huge folder cannot stall the editor.
 const MAX_FILES: usize = 200_000;
+
+/// What the text typed asks for, by its first char, as in VS Code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Files,
+    /// `:` - a line of the active file.
+    Line,
+}
 
 /// One row of results.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +53,9 @@ pub struct QuickOpen {
     files: Vec<File>,
     /// Recently opened files, the most recent first.
     recent: Vec<PathBuf>,
+    /// While going to a line: the active editor's view before, which Esc
+    /// brings back.
+    pub preview: Option<ViewState>,
 }
 
 impl QuickOpen {
@@ -77,6 +89,7 @@ impl QuickOpen {
             scroll: 0,
             files,
             recent,
+            preview: None,
         };
         quick.update();
         quick
@@ -86,6 +99,10 @@ impl QuickOpen {
     /// first. Nothing typed lists the recently opened files, the one before
     /// the current first, so Enter goes back to it.
     pub fn update(&mut self) {
+        if self.mode() == Mode::Line {
+            self.items.clear();
+            return;
+        }
         let (query, _) = split_line(&self.field.text);
         let query: String = query.chars().filter(|c| !c.is_whitespace()).collect();
         self.selected = 0;
@@ -120,6 +137,20 @@ impl QuickOpen {
             .take(KEPT)
             .map(|(_, file, hits)| item(&file.path, &file.relative, hits))
             .collect();
+    }
+
+    pub fn mode(&self) -> Mode {
+        match self.field.text.chars().next() {
+            Some(':') => Mode::Line,
+            _ => Mode::Files,
+        }
+    }
+
+    /// In line mode: the line and column typed (from 0) in a file of
+    /// `total` lines.
+    pub fn target_line(&self, total: usize) -> Option<(usize, Option<usize>)> {
+        let text = self.field.text.strip_prefix(':')?;
+        parse_go_to(text, total)
     }
 
     /// The line (and column) typed after the name, as `main.rs:42:7`, from 1.
@@ -196,6 +227,46 @@ fn item(path: &Path, relative: &str, hits: Vec<usize>) -> Item {
 
 fn is_separator(c: char) -> bool {
     c == '/' || c == MAIN_SEPARATOR
+}
+
+/// `line`, `line:column` or `line,column` (from 1) as a line and column
+/// from 0. A negative line counts from the end, `-1` the last one.
+fn parse_go_to(text: &str, total: usize) -> Option<(usize, Option<usize>)> {
+    let text = text.trim();
+    let (line, col) = match text.split_once([':', ',']) {
+        Some((line, col)) => (line.trim(), Some(col.trim())),
+        None => (text, None),
+    };
+    let line: isize = line.parse().ok()?;
+    let line = match line {
+        0 => return None,
+        n if n > 0 => (n as usize - 1).min(total.saturating_sub(1)),
+        n => total.saturating_sub(n.unsigned_abs()),
+    };
+    let col = match col {
+        None | Some("") => None,
+        Some(col) => Some(col.parse::<usize>().ok().filter(|&c| c > 0)? - 1),
+    };
+    Some((line, col))
+}
+
+/// What the line mode says: where the cursor is and what to type, or
+/// where Enter goes (`line` and `col` from 0; `total` lines).
+pub fn go_to_message(
+    target: Option<(usize, Option<usize>)>,
+    line: usize,
+    col: usize,
+    total: usize,
+) -> String {
+    match target {
+        Some((line, Some(col))) => format!("Go to line {}, character {}.", line + 1, col + 1),
+        Some((line, None)) => format!("Go to line {}.", line + 1),
+        None => format!(
+            "Current Line: {}, Character: {}. Type a line number between 1 and {total} to navigate to.",
+            line + 1,
+            col + 1
+        ),
+    }
 }
 
 /// Splits `name:line` or `name:line:column` (VS Code's go to line in Quick
@@ -337,6 +408,18 @@ mod tests {
         assert_eq!(split_line("main.rs:"), ("main.rs", None));
         assert_eq!(split_line("main.rs"), ("main.rs", None));
         assert_eq!(split_line("C:\\x:3"), ("C:\\x", Some((3, None))));
+    }
+
+    #[test]
+    fn go_to_lines_and_columns() {
+        assert_eq!(parse_go_to("42", 100), Some((41, None)));
+        assert_eq!(parse_go_to("42:7", 100), Some((41, Some(6))));
+        assert_eq!(parse_go_to(" 42,7 ", 100), Some((41, Some(6))));
+        assert_eq!(parse_go_to("500", 100), Some((99, None)), "clamped");
+        assert_eq!(parse_go_to("-1", 100), Some((99, None)), "from the end");
+        assert_eq!(parse_go_to("0", 100), None);
+        assert_eq!(parse_go_to("x", 100), None);
+        assert_eq!(parse_go_to("", 100), None);
     }
 
     #[test]

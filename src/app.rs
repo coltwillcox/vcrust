@@ -30,7 +30,7 @@ use crate::{
     layout::{Areas, LayoutState},
     minimap,
     prompt::Prompt,
-    quick::{self, QuickOpen},
+    quick::{self, Mode, QuickOpen},
     scm::ScmList,
     ui,
     workspace::Workspace,
@@ -285,6 +285,7 @@ impl App {
             AppEvent::Input(Event::Paste(text)) if let Some(quick) = &mut self.quick => {
                 quick.field.insert(&text);
                 quick.update();
+                self.preview_line();
                 true
             }
             AppEvent::Input(Event::Paste(text)) if let Some(prompt) = &mut self.prompt => {
@@ -391,7 +392,10 @@ impl App {
                 return self.open_save_as();
             }
             KeyCode::Char('s') if ctrl => return self.save(),
-            KeyCode::Char('p') if ctrl && !alt => return self.open_quick(),
+            KeyCode::Char('p') if ctrl && !alt => return self.open_quick(""),
+            KeyCode::Char('g') if ctrl && !alt && !key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.open_quick(":");
+            }
             KeyCode::Char('n') if ctrl => {
                 self.workspace.new_untitled();
                 self.focus = Focus::Editor;
@@ -910,10 +914,51 @@ impl App {
         }
     }
 
-    /// Ctrl+P: Quick Open, over whatever has focus.
-    fn open_quick(&mut self) {
+    /// Ctrl+P: Quick Open, over whatever has focus; Ctrl+G opens it with
+    /// `:`, to go to a line.
+    fn open_quick(&mut self, text: &str) {
         self.prompt = None;
-        self.quick = Some(QuickOpen::new(self.workspace.root(), self.recent.clone()));
+        let mut quick = QuickOpen::new(self.workspace.root(), self.recent.clone());
+        quick.field = Field::new(text);
+        quick.update();
+        self.quick = Some(quick);
+    }
+
+    /// Closes Quick Open; a line it was showing gives way to the view
+    /// before.
+    fn close_quick(&mut self) {
+        if let Some(state) = self.quick.take().and_then(|quick| quick.preview)
+            && let Some(ed) = self.workspace.active_mut()
+        {
+            ed.restore_view(state);
+        }
+    }
+
+    /// In line mode: shows the line typed, as VS Code previews it.
+    fn preview_line(&mut self) {
+        let Some(quick) = &mut self.quick else {
+            return;
+        };
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        if quick.mode() != Mode::Line {
+            if let Some(state) = quick.preview.take() {
+                ed.restore_view(state);
+            }
+            return;
+        }
+        match quick.target_line(ed.buffer.len_lines()) {
+            Some((line, col)) => {
+                quick.preview.get_or_insert(ed.view_state());
+                ed.go_to(line, col.unwrap_or(0));
+            }
+            None => {
+                if let Some(state) = quick.preview.take() {
+                    ed.restore_view(state);
+                }
+            }
+        }
     }
 
     /// Quick Open's keys: typing filters, Up / Down (or Ctrl+P again) choose,
@@ -925,8 +970,8 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let page = quick::SHOWN as isize;
         match key.code {
-            KeyCode::Esc => self.quick = None,
-            KeyCode::Char('q') if ctrl => self.quick = None,
+            KeyCode::Esc => self.close_quick(),
+            KeyCode::Char('q') if ctrl => self.close_quick(),
             KeyCode::Up => quick.move_selection(-1),
             KeyCode::Down => quick.move_selection(1),
             KeyCode::Char('p') if ctrl => quick.move_selection(1),
@@ -936,16 +981,24 @@ impl App {
             _ => {
                 if edit_field(&mut quick.field, key) {
                     quick.update();
+                    self.preview_line();
                 }
             }
         }
     }
 
-    /// Opens the chosen file, at the typed line if there is one.
+    /// Opens the chosen file, at the typed line if there is one; in line
+    /// mode, stays on the line shown.
     fn accept_quick(&mut self) {
         let Some(quick) = self.quick.take() else {
             return;
         };
+        if quick.mode() == Mode::Line {
+            if quick.preview.is_some() {
+                self.focus = Focus::Editor;
+            }
+            return;
+        }
         let Some(item) = quick.selected_item() else {
             return;
         };
@@ -974,7 +1027,7 @@ impl App {
                 true
             }
             MouseEventKind::Down(_) => {
-                self.quick = None;
+                self.close_quick();
                 true
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if list.contains(at) => {

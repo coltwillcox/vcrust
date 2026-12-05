@@ -13,6 +13,7 @@ each has another way in.
 | `Ctrl+Shift+S` / `Ctrl+Alt+S` | Save As: asks for a path (`Ctrl+Shift+S`: *kitty*) |
 | `Ctrl+N` | New untitled file |
 | `Ctrl+P` | Quick Open: go to a file of the workspace |
+| `Ctrl+G` | Go to a line of the file |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
@@ -95,6 +96,17 @@ first.
 | `PageUp` / `PageDown` | A page up / down |
 | `Enter` | Open the file |
 | `Esc` | Close (a click elsewhere too) |
+
+## 🎯 Go to line
+
+`Ctrl+G` opens Quick Open with `:` typed; `:` typed in Quick Open does the
+same.
+
+| Key | Action |
+|-----|--------|
+| *typing* | `42` or `42:7` (`42,7` too): the line, and the column, shown as you type; `-1` is the last line |
+| `Enter` | Stay there |
+| `Esc` | Back to where the cursor was |
 
 ## 💾 Save As
 
