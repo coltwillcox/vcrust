@@ -319,6 +319,23 @@ impl Command {
             .unwrap_or_else(|| self.key().to_string())
     }
 
+    /// Whether it changes the text, which a large file opened read-only
+    /// refuses.
+    pub fn changes_text(self) -> bool {
+        self.edits()
+            && !matches!(
+                self,
+                Self::Copy
+                    | Self::SelectAll
+                    | Self::Find
+                    | Self::Replace
+                    | Self::FindNext
+                    | Self::FindPrevious
+                    | Self::GoToBracket
+                    | Self::ChangeEncoding
+            )
+    }
+
     /// Whether it works on the text: it needs an open file, and the editor
     /// gets the focus.
     pub fn edits(self) -> bool {

@@ -1473,7 +1473,7 @@ fn render_editor(
     let [body, scrollbar] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
     let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
-    let minimap_on = crate::settings::current().minimap;
+    let minimap_on = crate::settings::current().minimap && !ed.buffer.is_large();
     let (body, minimap_area) = if minimap_on && body.width >= room {
         let [body, minimap_area] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(minimap::WIDTH)])
@@ -1964,6 +1964,9 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();
     if let Some(ed) = active {
+        if ed.buffer.is_large() {
+            items.push(("Large File: Read-only".into(), None));
+        }
         let cursor = ed.cursor();
         let mut position = format!("Ln {}, Col {}", cursor.line + 1, ed.cursor_vcol() + 1);
         let selected = ed.selected_chars();

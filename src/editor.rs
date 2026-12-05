@@ -103,7 +103,7 @@ pub struct Editor {
 impl Editor {
     pub fn new(buffer: Buffer) -> Self {
         let first_line: String = buffer.line_chars(0).collect();
-        let highlighter = Highlighter::new(buffer.path(), &first_line);
+        let highlighter = highlighter_for(&buffer, &first_line);
         let comment = comment_for(&buffer, &highlighter);
         Self {
             buffer,
@@ -157,7 +157,7 @@ impl Editor {
 
     /// A git change marker for each line, recomputed after edits.
     pub fn line_markers(&mut self) -> &[Option<LineMarker>] {
-        let Some(base) = &self.git_base else {
+        let Some(base) = self.git_base.as_ref().filter(|_| !self.buffer.is_large()) else {
             return &[];
         };
         let revision = self.buffer.revision();
@@ -1509,7 +1509,7 @@ impl Editor {
     pub fn moved_to(&mut self, path: PathBuf) {
         self.buffer.set_path(path);
         let first_line: String = self.buffer.line_chars(0).collect();
-        self.highlighter = Highlighter::new(self.buffer.path(), &first_line);
+        self.highlighter = highlighter_for(&self.buffer, &first_line);
         self.comment = comment_for(&self.buffer, &self.highlighter);
         self.markers_revision = None;
     }
@@ -1525,7 +1525,7 @@ impl Editor {
             return Err(err);
         }
         let first_line: String = self.buffer.line_chars(0).collect();
-        self.highlighter = Highlighter::new(self.buffer.path(), &first_line);
+        self.highlighter = highlighter_for(&self.buffer, &first_line);
         self.comment = comment_for(&self.buffer, &self.highlighter);
         self.markers_revision = None;
         Ok(())
@@ -1814,6 +1814,13 @@ impl Editor {
 
 /// How lines are commented out in a buffer's language: by its file name, or
 /// for files known only by their first line, by the grammar found.
+/// The grammar for the file; none for a large one, which would take too
+/// long to parse.
+fn highlighter_for(buffer: &Buffer, first_line: &str) -> Highlighter {
+    let path = buffer.path().filter(|_| !buffer.is_large());
+    Highlighter::new(path, first_line)
+}
+
 fn comment_for(buffer: &Buffer, highlighter: &Highlighter) -> Option<Comment> {
     buffer
         .path()

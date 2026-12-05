@@ -13,6 +13,10 @@ use ropey::Rope;
 
 const BOM: char = '\u{FEFF}';
 
+/// Files larger than this open read-only, without highlighting, git
+/// markers or minimap, as VS Code's large file optimizations do.
+pub const LARGE_FILE: usize = 5 << 20;
+
 /// Revisions are numbered across all buffers, so one names a buffer as well
 /// as its state: what is derived from a text (matches, highlights) is kept
 /// with the revision it is for.
@@ -252,6 +256,8 @@ pub struct Buffer {
     /// Changes with every edit, so derived data (like git line markers)
     /// knows when to recompute; see [`next_revision`].
     revision: u64,
+    /// Over [`LARGE_FILE`] when opened: read-only.
+    large: bool,
     /// The first line changed since [`Buffer::take_changed_from`] was last
     /// called (syntax highlighting restarts there).
     changed_from: Option<usize>,
@@ -267,6 +273,7 @@ impl Buffer {
         };
         let mut buffer = Self::from_rope(text);
         buffer.encoding = encoding;
+        buffer.large = buffer.text.len_bytes() > LARGE_FILE;
         buffer.path = Some(path.to_path_buf());
         buffer.disk = disk;
         Ok(buffer)
@@ -359,6 +366,7 @@ impl Buffer {
             dirty: false,
             revision: next_revision(),
             changed_from: None,
+            large: false,
         }
     }
 
@@ -474,6 +482,11 @@ impl Buffer {
     }
 
     /// Short display name for title and status bars.
+    /// Opened from a file over [`LARGE_FILE`]: shown, not edited.
+    pub fn is_large(&self) -> bool {
+        self.large
+    }
+
     pub fn name(&self) -> String {
         self.path
             .as_deref()
@@ -606,6 +619,21 @@ fn is_line_break(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_files_open_read_only() {
+        let dir = std::env::temp_dir().join(format!("vcrust-large-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (small, large) = (dir.join("small.rs"), dir.join("large.rs"));
+        std::fs::write(&small, "fn main() {}\n").unwrap();
+        std::fs::write(&large, "fn main() {}\n".repeat(LARGE_FILE / 13 + 1)).unwrap();
+        assert!(!Buffer::open(&small).unwrap().is_large());
+        let buf = Buffer::open(&large).unwrap();
+        assert!(buf.is_large());
+        let ed = crate::editor::Editor::new(buf);
+        assert_eq!(ed.highlighter().syntax_name(), None, "not highlighted");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn encodings_read_and_write_back() {

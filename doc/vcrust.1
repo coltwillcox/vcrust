@@ -25,7 +25,8 @@ Git is read, never written.
 Files are read as UTF\-8 (with or without a byte order mark), UTF\-16 LE or BE,
 ISO 8859\-1 or Windows 1252, told from a byte order mark or the bytes; each is
 saved with the encoding and line ending it was read with. Clicking the encoding
-in the status bar reopens or saves the file in another one.
+in the status bar reopens or saves the file in another one. Files over 5 MB
+open read\-only, without syntax highlighting, git markers or minimap.
 The
 .B Tab
 key inserts a tab character, shown four columns wide; in a file indented

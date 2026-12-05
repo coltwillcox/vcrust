@@ -431,6 +431,11 @@ impl App {
                 self.find_insert(&text);
                 true
             }
+            AppEvent::Input(Event::Paste(_))
+                if self.focus == Focus::Editor && self.refuse_read_only() =>
+            {
+                true
+            }
             AppEvent::Input(Event::Paste(text)) => match self.workspace.active_mut() {
                 Some(ed) if self.focus == Focus::Editor => {
                     ed.paste(&Clip {
@@ -661,6 +666,9 @@ impl App {
                 }
             }
             Focus::Editor => {
+                if key_changes_text(key) && self.refuse_read_only() {
+                    return;
+                }
                 let Some(ed) = self.workspace.active_mut() else {
                     return;
                 };
@@ -1094,6 +1102,9 @@ impl App {
         }
         let in_replace = find.replacing && find.input == Some(Input::Replace);
         match key.code {
+            KeyCode::Enter if (alt && find.replacing || in_replace) && ed.buffer.is_large() => {
+                self.message = Some(read_only_message(ed));
+            }
             KeyCode::Enter if alt && find.replacing => {
                 let count = find.replace_all(ed);
                 self.message = Some(replaced_message(count));
@@ -1156,6 +1167,9 @@ impl App {
                 find.step(ed, button == Button::Next);
             }
             Button::Close => find.close(),
+            Button::ReplaceOne | Button::ReplaceAll if ed.buffer.is_large() => {
+                self.message = Some(read_only_message(ed));
+            }
             Button::ReplaceOne => find.replace_one(ed),
             Button::ReplaceAll => {
                 let count = find.replace_all(ed);
@@ -1190,6 +1204,9 @@ impl App {
                 return;
             }
             self.focus = Focus::Editor;
+        }
+        if command.changes_text() && self.refuse_read_only() {
+            return;
         }
         match command {
             Command::NewFile => {
@@ -1777,6 +1794,9 @@ impl App {
     fn click_status_item(&mut self, item: StatusItem) {
         if item == StatusItem::Branch {
             return self.show_view(Activity::SourceControl);
+        }
+        if item == StatusItem::LineEnding && self.refuse_read_only() {
+            return;
         }
         let Some(ed) = self.workspace.active_mut() else {
             return;
@@ -2464,6 +2484,18 @@ impl App {
         });
     }
 
+    /// A large file is opened read-only: says so instead of changing it.
+    /// Returns whether the change was refused.
+    fn refuse_read_only(&mut self) -> bool {
+        match self.workspace.active() {
+            Some(ed) if ed.buffer.is_large() => {
+                self.message = Some(read_only_message(ed));
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The encoding pickers: reopen or save, then which encoding, the
     /// file's own chosen at first.
     fn on_encoding_key(&mut self, key: KeyEvent) {
@@ -2508,6 +2540,10 @@ impl App {
                 self.prompt_action = PromptAction::Encoding { save };
             }
             PromptAction::Encoding { save } => {
+                if save && ed.buffer.is_large() {
+                    self.message = Some(read_only_message(ed));
+                    return;
+                }
                 let encoding = Encoding::ALL[chosen.min(Encoding::ALL.len() - 1)];
                 let name = ed.buffer.name();
                 self.message = Some(if save {
@@ -2786,6 +2822,36 @@ fn describe(done: &Done, root: &std::path::Path) -> String {
         Done::Created(path) => format!("Created {}", shown(path)),
         Done::Moved { from, to } => format!("Moved {} to {}", shown(from), shown(to)),
         Done::Removed(path) => format!("Moved {} to the trash", shown(path)),
+    }
+}
+
+fn read_only_message(ed: &Editor) -> String {
+    format!(
+        "{} is read-only: files over {} MB are too large to edit",
+        ed.buffer.name(),
+        crate::buffer::LARGE_FILE >> 20
+    )
+}
+
+/// Whether a key in the editor changes the text: all but moving, selecting,
+/// copying and going to a bracket.
+fn key_changes_text(key: KeyEvent) -> bool {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => false,
+        KeyCode::PageUp | KeyCode::PageDown | KeyCode::Esc => false,
+        KeyCode::Up | KeyCode::Down => alt,
+        KeyCode::Char('a' | 'c' | '4' | '\\' | '|') if ctrl => false,
+        KeyCode::Char(_) if ctrl || alt => {
+            matches!(
+                key.code,
+                KeyCode::Char('z' | 'Z' | 'y' | 'x' | 'v' | 'k' | 'K' | '/' | '7' | 'h')
+            )
+        }
+        KeyCode::Char(_) | KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => true,
+        KeyCode::Backspace | KeyCode::Delete => true,
+        _ => false,
     }
 }
 
