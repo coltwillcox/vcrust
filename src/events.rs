@@ -12,7 +12,7 @@ use std::{
 use notify::{EventKind, Watcher};
 use ratatui::crossterm::event::{self, Event};
 
-use crate::git::Snapshot;
+use crate::{git::Snapshot, search::SearchEvent};
 
 pub enum AppEvent {
     Input(Event),
@@ -21,6 +21,8 @@ pub enum AppEvent {
     FilesChanged(Vec<PathBuf>),
     /// A git status run finished.
     GitStatus(Result<Snapshot, String>),
+    /// The search in files found a file, or finished.
+    Search(SearchEvent),
 }
 
 /// Creates the event channel and starts the terminal input thread.

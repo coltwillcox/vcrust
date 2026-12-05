@@ -17,6 +17,7 @@ pub enum Command {
     ToggleSidebar,
     ShowExplorer,
     ShowSourceControl,
+    FindInFiles,
     FocusEditor,
     Undo,
     Redo,
@@ -45,7 +46,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::QuickOpen,
@@ -61,6 +62,7 @@ impl Command {
         Self::ToggleSidebar,
         Self::ShowExplorer,
         Self::ShowSourceControl,
+        Self::FindInFiles,
         Self::FocusEditor,
         Self::Undo,
         Self::Redo,
@@ -100,6 +102,7 @@ impl Command {
             Self::ToggleSidebar => "View: Toggle Primary Side Bar Visibility",
             Self::ShowExplorer => "View: Show Explorer",
             Self::ShowSourceControl => "View: Show Source Control",
+            Self::FindInFiles => "Search: Find in Files",
             Self::FocusEditor => "View: Focus Active Editor Group",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
@@ -143,6 +146,7 @@ impl Command {
             Self::ToggleSidebar => "Ctrl+B",
             Self::ShowExplorer => "Ctrl+Shift+E",
             Self::ShowSourceControl => "Ctrl+Shift+G",
+            Self::FindInFiles => "Ctrl+Shift+F",
             Self::FocusEditor => "Ctrl+1",
             Self::Undo => "Ctrl+Z",
             Self::Redo => "Ctrl+Y",

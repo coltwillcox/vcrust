@@ -23,6 +23,7 @@ each has another way in.
 | `Ctrl+B` | Show / hide the sidebar |
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
 | `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the branch) |
+| `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
 | `Ctrl+1` | Move to the editor (*kitty*; or `Esc` in the sidebar) |
 | `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab |
 | `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab (*kitty*) |
@@ -158,6 +159,24 @@ which to keep (an unchanged file just reloads).
 | `Space` | Open or close a folder, or open a file and stay in the explorer |
 | `Esc` | Back to the editor |
 
+## 🔎 Search
+
+The Search view searches the workspace's files as saved (`.gitignore`
+respected) as you type; a selection within a line becomes the query.
+
+| Key | Action |
+|-----|--------|
+| *typing* | Edit the query, in the input; in the results, typing goes back to it |
+| `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression |
+| `Enter` *(in the input)* | Search again |
+| `↓` *(in the input)* | Go to the results |
+| `↑` `↓` | Move; up from the first row goes back to the input |
+| `PageUp` / `PageDown`, `Home` / `End` | A screen up / down, first / last row |
+| `Enter` | Open the match, selected, and move to the editor; on a file, fold or unfold it |
+| `Space` | Open the match and stay in the results |
+| `←` / `→` | Fold / unfold the file |
+| `Esc` | Back to the editor |
+
 ## 🌿 Source Control
 
 | Key | Action |
@@ -175,6 +194,7 @@ which to keep (an unchanged file just reloads).
 |-------|--------|
 | Activity bar | Show that view; click the shown one to hide the sidebar |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
+| Search | Click the input or a toggle; a match to open it, a file to fold it |
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close |
 | Breadcrumb | Click to find that folder or file in the explorer |

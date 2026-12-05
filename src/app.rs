@@ -3,7 +3,7 @@
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::mpsc::{Receiver, TryRecvError},
+    sync::mpsc::{Receiver, Sender, TryRecvError},
     time::{Duration, Instant},
 };
 
@@ -33,6 +33,7 @@ use crate::{
     prompt::Prompt,
     quick::{self, Mode, QuickOpen, Target},
     scm::ScmList,
+    search::{Row, SearchView},
     ui,
     workspace::Workspace,
 };
@@ -71,6 +72,8 @@ pub struct View {
     pub quick_list: Rect,
     /// The find widget's buttons and inputs.
     pub find_hits: Vec<(Rect, Button)>,
+    /// The Search view's input and toggles.
+    pub search_hits: Vec<(Rect, Button)>,
     /// The minimap, and the first line it shows.
     pub minimap: Rect,
     pub minimap_top: usize,
@@ -137,6 +140,10 @@ pub struct App {
     clipboard: Clipboard,
     /// The find widget, over the active editor.
     pub find: Find,
+    /// The Search view: search in files.
+    pub search: SearchView,
+    /// For work on threads of its own (the search in files).
+    tx: Sender<AppEvent>,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
     /// a word, and Ctrl+Alt+F opens replace instead (as on macOS).
     pub ctrl_h_is_backspace: bool,
@@ -198,6 +205,7 @@ impl App {
         icons: IconSet,
         doc_watcher: Option<Box<dyn Watcher>>,
         auto_save: AutoSave,
+        tx: Sender<AppEvent>,
     ) -> Self {
         let mut app = Self {
             workspace,
@@ -207,6 +215,8 @@ impl App {
             icons,
             clipboard: Clipboard::new(),
             find: Find::default(),
+            search: SearchView::default(),
+            tx,
             ctrl_h_is_backspace: false,
             sidebar_view: Activity::Explorer,
             layout: LayoutState::default(),
@@ -292,6 +302,12 @@ impl App {
                 self.preview_line();
                 true
             }
+            AppEvent::Input(Event::Paste(text)) if self.search_input_focused() => {
+                let line = text.lines().next().unwrap_or_default();
+                self.search.query.insert(line);
+                self.search.start(self.workspace.root(), &self.tx);
+                true
+            }
             AppEvent::Input(Event::Paste(text)) if let Some(prompt) = &mut self.prompt => {
                 prompt.field.insert(&text);
                 prompt.edited();
@@ -332,6 +348,10 @@ impl App {
                 self.refresh_git();
                 let docs = self.check_disk(&paths);
                 self.explorer.files_changed(&paths) | docs
+            }
+            AppEvent::Search(event) => {
+                self.search.on_event(event);
+                true
             }
             AppEvent::GitStatus(result) => {
                 if let Some(error) = self.git.finished(result) {
@@ -394,6 +414,9 @@ impl App {
                 return self.open_quick(">");
             }
             KeyCode::F(1) => return self.open_quick(">"),
+            KeyCode::Char('f' | 'F') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.open_search();
+            }
             KeyCode::Char('p') if ctrl && !alt => return self.open_quick(""),
             KeyCode::Char('g') if ctrl && !alt && !key.modifiers.contains(KeyModifiers::SHIFT) => {
                 return self.open_quick(":");
@@ -451,6 +474,7 @@ impl App {
         }
 
         match self.focus {
+            Focus::Sidebar if self.sidebar_view == Activity::Search => self.on_search_key(key),
             Focus::Sidebar if self.sidebar_view == Activity::SourceControl => {
                 let scm = &mut self.scm;
                 match key.code {
@@ -599,6 +623,13 @@ impl App {
             }
             MouseEventKind::Down(MouseButton::Left)
                 if let Some(&(_, button)) =
+                    self.view.search_hits.iter().find(|(r, _)| r.contains(at)) =>
+            {
+                self.click_search(button);
+                true
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if let Some(&(_, button)) =
                     self.view.find_hits.iter().find(|(r, _)| r.contains(at)) =>
             {
                 self.click_find(button);
@@ -641,7 +672,13 @@ impl App {
                         // A single click opens a file, as in VS Code, and
                         // keeps the focus in the sidebar.
                         let row = (at.y - list.y) as usize;
-                        if self.sidebar_view == Activity::SourceControl {
+                        if self.sidebar_view == Activity::Search {
+                            match self.search.click(row) {
+                                Some(Row::File(file)) => self.search.toggle(file),
+                                Some(row) => self.open_search_row(row, false),
+                                None => {}
+                            }
+                        } else if self.sidebar_view == Activity::SourceControl {
                             if let Some(path) = self.scm.click(row) {
                                 self.open_change(path, false);
                             }
@@ -694,6 +731,7 @@ impl App {
                 if hits(areas.sidebar) {
                     match self.sidebar_view {
                         Activity::SourceControl => self.scm.scroll_wheel(delta),
+                        Activity::Search => self.search.scroll_wheel(delta),
                         _ => self.explorer.scroll_wheel(delta),
                     }
                     true
@@ -969,6 +1007,7 @@ impl App {
             Command::ToggleSidebar => self.toggle_sidebar(),
             Command::ShowExplorer => self.show_explorer(),
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
+            Command::FindInFiles => self.open_search(),
             Command::FocusEditor => self.focus = Focus::Editor,
             Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
             _ => self.run_edit_command(command),
@@ -1204,15 +1243,152 @@ impl App {
     /// Clicking the shown view's icon hides the sidebar, as in VS Code.
     fn click_activity(&mut self, activity: Activity) {
         match activity {
-            Activity::Search => {
-                self.message = Some(format!("{} is coming in a later version", activity.title()));
-            }
             _ if self.layout.sidebar_visible && self.sidebar_view == activity => {
                 self.layout.sidebar_visible = false;
                 self.focus = Focus::Editor;
             }
+            Activity::Search => self.open_search(),
             _ => self.show_view(activity),
         }
+    }
+
+    fn search_input_focused(&self) -> bool {
+        self.focus == Focus::Sidebar
+            && self.sidebar_view == Activity::Search
+            && self.layout.sidebar_visible
+            && self.search.in_input
+    }
+
+    /// Ctrl+Shift+F: the Search view, the keys in its input. A selection
+    /// within a line becomes the query, as VS Code seeds it.
+    fn open_search(&mut self) {
+        let seed = self
+            .workspace
+            .active()
+            .filter(|_| self.focus == Focus::Editor)
+            .and_then(|ed| match ed.selection() {
+                Some((start, end)) if start.line == end.line => ed.selected_text(),
+                _ => None,
+            });
+        self.show_view(Activity::Search);
+        self.search.in_input = true;
+        match seed {
+            Some(seed) if seed != self.search.query.text => {
+                self.search.query.set_selected(seed);
+                self.search.start(self.workspace.root(), &self.tx);
+            }
+            _ => {
+                let text = std::mem::take(&mut self.search.query.text);
+                self.search.query.set_selected(text);
+            }
+        }
+    }
+
+    /// The Search view's keys. In the input: typing searches, Alt+C / Alt+W
+    /// / Alt+R toggle case, whole word and regex, Enter searches again, Down
+    /// goes to the results. In the results: Enter opens a match (Space
+    /// keeps the focus here), Left / Right fold a file, typing goes back to
+    /// the input.
+    fn on_search_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let search = &mut self.search;
+        let root = self.workspace.root().to_path_buf();
+        match key.code {
+            KeyCode::Esc => self.focus = Focus::Editor,
+            KeyCode::Char(c)
+                if alt && !ctrl && matches!(c.to_ascii_lowercase(), 'c' | 'w' | 'r') =>
+            {
+                let option = match c.to_ascii_lowercase() {
+                    'c' => &mut search.options.case,
+                    'w' => &mut search.options.word,
+                    _ => &mut search.options.regex,
+                };
+                *option = !*option;
+                search.start(&root, &self.tx);
+            }
+            _ if search.in_input => match key.code {
+                KeyCode::Enter => search.start(&root, &self.tx),
+                KeyCode::Down => {
+                    search.enter_results();
+                }
+                KeyCode::Char('v') if ctrl => {
+                    if let Some(clip) = self.clipboard.paste() {
+                        let line = clip.text.lines().next().unwrap_or_default().to_string();
+                        search.query.insert(&line);
+                        search.start(&root, &self.tx);
+                    }
+                }
+                _ => {
+                    if edit_field(&mut search.query, key) {
+                        search.start(&root, &self.tx);
+                    }
+                }
+            },
+            KeyCode::Up => search.move_selection(-1),
+            KeyCode::Down => search.move_selection(1),
+            KeyCode::PageUp => search.page(-1),
+            KeyCode::PageDown => search.page(1),
+            KeyCode::Home => search.move_selection(isize::MIN / 2),
+            KeyCode::End => search.move_selection(isize::MAX / 2),
+            KeyCode::Left | KeyCode::Right => {
+                let expand = key.code == KeyCode::Right;
+                match search.selected_row() {
+                    Some(Row::File(file)) if search.is_collapsed(file) == expand => {
+                        search.toggle(file)
+                    }
+                    Some(Row::Match(file, _)) if !expand => search.toggle(file),
+                    _ => {}
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => match search.selected_row() {
+                Some(Row::File(file)) => search.toggle(file),
+                Some(row) => self.open_search_row(row, key.code == KeyCode::Enter),
+                None => {}
+            },
+            KeyCode::Char(c) if !ctrl && !alt => {
+                search.in_input = true;
+                search.query.end();
+                search.query.insert(c.encode_utf8(&mut [0; 4]));
+                search.start(&root, &self.tx);
+            }
+            _ => {}
+        }
+    }
+
+    /// Opens a match's file with the match selected.
+    fn open_search_row(&mut self, row: Row, focus_editor: bool) {
+        let Some((file, found)) = self.search.row_match(row) else {
+            return;
+        };
+        let (path, line, range) = (file.path.clone(), found.line, found.range.clone());
+        self.open_file(path, focus_editor);
+        if let Some(ed) = self.workspace.active_mut()
+            && line < ed.buffer.len_lines()
+        {
+            let start = ed
+                .buffer
+                .char_idx(line, range.start.min(ed.buffer.line_len(line)));
+            let end = ed
+                .buffer
+                .char_idx(line, range.end.min(ed.buffer.line_len(line)));
+            ed.select_range(start..end);
+        }
+    }
+
+    fn click_search(&mut self, button: Button) {
+        self.show_view(Activity::Search);
+        let search = &mut self.search;
+        match button {
+            Button::Case => search.options.case = !search.options.case,
+            Button::Word => search.options.word = !search.options.word,
+            Button::Regex => search.options.regex = !search.options.regex,
+            _ => {
+                search.in_input = true;
+                return;
+            }
+        }
+        search.start(self.workspace.root(), &self.tx);
     }
 
     /// Starts a git status run that also loads the open files' indexed

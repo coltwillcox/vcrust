@@ -27,6 +27,7 @@ use crate::{
     layout::Areas,
     minimap, prompt, quick,
     scm::ScmRow,
+    search::Row,
     text, theme,
 };
 
@@ -37,6 +38,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     );
 
     let areas = Areas::compute(frame.area(), &app.layout);
+    app.view.search_hits.clear();
     if areas.sidebar.is_none() && app.focus == Focus::Sidebar {
         app.focus = Focus::Editor;
     }
@@ -227,6 +229,7 @@ fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_widget(block, area);
     match app.sidebar_view {
         Activity::SourceControl => render_source_control(frame, app, inner),
+        Activity::Search => render_search(frame, app, inner),
         _ => render_explorer(frame, app, inner),
     }
 }
@@ -314,6 +317,233 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
             underline_row(frame.buffer_mut(), line_area);
         }
     }
+}
+
+/// The Search view: the query with its case, whole word and regex toggles,
+/// the count, then each file with matches (its icon, name, folder and
+/// number of matches) and under it each match's line, the match tinted.
+fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
+    let [title, input, info, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(inner);
+    app.view.sidebar_list = list;
+    let focused = app.focus == Focus::Sidebar;
+    let icons = app.icons;
+    let search = &mut app.search;
+    frame.render_widget(
+        Line::styled(
+            format!(" {}", Activity::Search.title().to_uppercase()),
+            sidebar_title_style(focused),
+        ),
+        title,
+    );
+
+    // The input, with the toggles at its right end, as VS Code's.
+    let toggles = [
+        (Button::Case, search.options.case),
+        (Button::Word, search.options.word),
+        (Button::Regex, search.options.regex),
+    ];
+    let toggles_width: u16 = toggles
+        .iter()
+        .map(|&(b, _)| icons.find_button(b).width() as u16 + 1)
+        .sum();
+    let field = Rect::new(
+        input.x + 1,
+        input.y,
+        input.width.saturating_sub(2 + toggles_width),
+        1,
+    );
+    let input_style = Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.15));
+    frame.buffer_mut().set_style(
+        Rect::new(input.x + 1, input.y, input.width.saturating_sub(1), 1),
+        input_style,
+    );
+    let in_input = focused && search.in_input;
+    if search.query.text.is_empty() {
+        frame.render_widget(
+            Span::styled("Search", Style::new().fg(theme::PURPLE)),
+            field,
+        );
+        if in_input {
+            frame.set_cursor_position((field.x, field.y));
+        }
+    } else {
+        render_field(frame, &search.query, field, in_input);
+    }
+    app.view.search_hits.push((field, Button::FindInput));
+    let mut x = field.right();
+    for (b, on) in toggles {
+        let label = icons.find_button(b);
+        let area = Rect::new(x, input.y, label.width() as u16 + 1, 1).intersection(input);
+        let style = if on {
+            Style::new()
+                .fg(theme::YELLOW)
+                .bg(theme::lerp(theme::BG, theme::PURPLE, 0.45))
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::FG)
+        };
+        frame.render_widget(Span::styled(format!(" {label}"), style), area);
+        app.view.search_hits.push((area, b));
+        x = area.right();
+    }
+
+    let (matches, files) = search.counts();
+    let message = if let Some(error) = &search.error {
+        Span::styled(
+            format!(" {}", error.lines().last().unwrap_or("Invalid regex")),
+            Style::new().fg(theme::ERROR),
+        )
+    } else if search.query.text.is_empty() {
+        Span::raw("")
+    } else if matches == 0 && search.running {
+        Span::styled(" Searching...", Style::new().fg(theme::PURPLE))
+    } else if matches == 0 {
+        Span::styled(" No results found.", Style::new().fg(theme::PURPLE))
+    } else {
+        let results = if matches == 1 { "result" } else { "results" };
+        let in_files = if files == 1 { "file" } else { "files" };
+        let more = if search.limited { "+" } else { "" };
+        Span::styled(
+            format!(" {matches}{more} {results} in {files} {in_files}"),
+            Style::new().fg(theme::PURPLE),
+        )
+    };
+    frame.render_widget(message, info);
+
+    search.prepare_view(list.height as usize);
+    let selected = search
+        .selected_index()
+        .filter(|_| focused && !search.in_input);
+    let rows = search.rows().iter().enumerate().skip(search.scroll());
+    for (y, (i, &row)) in (list.y..list.bottom()).zip(rows) {
+        let line_area = Rect::new(list.x, y, list.width, 1);
+        let is_selected = selected == Some(i);
+        match row {
+            Row::File(f) => {
+                let file = &search.results()[f];
+                let (name, folder) = match file.relative.rsplit_once(['/', '\\']) {
+                    Some((folder, name)) => (name.to_string(), folder.to_string()),
+                    None => (file.relative.clone(), String::new()),
+                };
+                let mut spans = vec![
+                    Span::raw(" "),
+                    Span::styled(
+                        format!("{} ", icons.chevron(!search.is_collapsed(f))),
+                        Style::new().fg(theme::FG),
+                    ),
+                ];
+                if let Some(icon) = icons.file(&name) {
+                    spans.push(Span::styled(
+                        format!("{} ", icon.glyph),
+                        Style::new().fg(icon.color),
+                    ));
+                }
+                spans.push(Span::styled(
+                    name,
+                    label_style(is_selected, focused, theme::FG),
+                ));
+                if !folder.is_empty() {
+                    spans.push(Span::styled(
+                        format!(" {folder}"),
+                        Style::new().fg(theme::PURPLE),
+                    ));
+                }
+                let count = format!(" {} ", file.matches.len());
+                let [label, badge, _] = Layout::horizontal([
+                    Constraint::Fill(1),
+                    Constraint::Length(count.len() as u16),
+                    Constraint::Length(1),
+                ])
+                .areas(line_area);
+                frame.render_widget(Line::from(spans), label);
+                frame.render_widget(
+                    Line::from(gradient_spans(&count, theme::BADGE_GRADIENT, true)),
+                    badge,
+                );
+            }
+            Row::Match(..) => {
+                let Some((_, found)) = search.row_match(row) else {
+                    continue;
+                };
+                let indent = 5;
+                let room = line_area.width.saturating_sub(indent + 1) as usize;
+                let spans = match_spans(&found.text, found.range.clone(), room, is_selected);
+                let mut line = vec![Span::raw(" ".repeat(indent as usize))];
+                line.extend(spans);
+                frame.render_widget(Line::from(line), line_area);
+            }
+        }
+        if is_selected {
+            underline_row(frame.buffer_mut(), line_area);
+        }
+    }
+}
+
+/// A match's line for the Search view, fitted to `room` cells: leading
+/// whitespace dropped, and the start cut (`…`) when the match would sit
+/// far to the right; the match tinted as find matches are.
+fn match_spans(
+    text: &str,
+    range: std::ops::Range<usize>,
+    room: usize,
+    selected: bool,
+) -> Vec<Span<'static>> {
+    let chars: Vec<char> = text
+        .chars()
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .collect();
+    let lead = chars
+        .iter()
+        .take_while(|c| c.is_whitespace())
+        .count()
+        .min(range.start);
+    // Cut only when the match would not fit.
+    let (start, ellipsis) =
+        if range.end.saturating_sub(lead) > room && range.start > lead + room / 3 {
+            (range.start - room / 3 + 1, true)
+        } else {
+            (lead, false)
+        };
+    let fg = if selected { theme::YELLOW } else { theme::FG };
+    let base = Style::new().fg(fg);
+    let hit = Style::new()
+        .fg(theme::FG)
+        .bg(theme::lerp(
+            theme::BG,
+            theme::FIND_HIGHLIGHT,
+            theme::FIND_HIGHLIGHT_ALPHA,
+        ))
+        .add_modifier(Modifier::BOLD);
+    let mut spans = Vec::new();
+    let mut used = 0;
+    if ellipsis {
+        spans.push(Span::styled("…", Style::new().fg(theme::PURPLE)));
+        used += 1;
+    }
+    let mut take = |from: usize, to: usize, style: Style, spans: &mut Vec<Span<'static>>| {
+        let mut piece = String::new();
+        for &c in chars.iter().take(to).skip(from) {
+            let w = c.to_string().width();
+            if used + w > room {
+                break;
+            }
+            used += w;
+            piece.push(c);
+        }
+        if !piece.is_empty() {
+            spans.push(Span::styled(piece, style));
+        }
+    };
+    take(start, range.start, base, &mut spans);
+    take(range.start, range.end, hit, &mut spans);
+    take(range.end, chars.len(), base, &mut spans);
+    spans
 }
 
 /// The Source Control view: "Staged Changes" and "Changes", each file with

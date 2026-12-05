@@ -18,6 +18,7 @@ mod minimap;
 mod prompt;
 mod quick;
 mod scm;
+mod search;
 mod syntax;
 mod terminal;
 mod text;
@@ -79,7 +80,7 @@ fn main() -> anyhow::Result<()> {
     }
     // A third watcher on the open files' folders, wherever they are.
     let doc_watcher = events::file_watcher(tx.clone());
-    let git = Git::new(repo, tx);
+    let git = Git::new(repo, tx.clone());
     let mut app = App::new(
         workspace,
         explorer,
@@ -87,6 +88,7 @@ fn main() -> anyhow::Result<()> {
         IconSet::from_env(),
         doc_watcher,
         AutoSave::from_env(),
+        tx,
     );
     // Windows reports keys themselves, so Ctrl+H is Ctrl+H there.
     app.ctrl_h_is_backspace = !session.keyboard_enhanced() && !cfg!(windows);

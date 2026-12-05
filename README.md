@@ -25,7 +25,7 @@
 >
 > 🚧 *This is a work in progress!* 🚧
 >
-> No search across files yet.
+> No language servers yet.
 > Keep your files in git. Trust no one. Not even this README.
 >
 > *The tape is still being spliced, choom.* 🔧
@@ -54,7 +54,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 ## ⚡ Features
 
 ### 🗂️ Workbench
-- 🧭 **Activity bar** - Explorer and Source Control, a badge with the number of changed files
+- 🧭 **Activity bar** - Explorer, Search and Source Control, a badge with the number of changed files
 - 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, the open file revealed as you switch
 - 👀 **Live** - files created, changed or deleted by other programs show up at once
 - 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder
@@ -83,6 +83,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🚀 **Quick Open** - Ctrl+P: every file of the workspace, fuzzy matched, recent ones first, `file.rs:42` to land on a line
 - 🎯 **Go to line** - Ctrl+G, `line` or `line:column`, shown as you type, Esc to come back
 - 🎛️ **Command palette** - Ctrl+Shift+P or F1: every action with its key, narrowed by words, the last used first; Ctrl+K Ctrl+S lists the keys
+- 🔎 **Search in files** - the Search view, Ctrl+Shift+F: ripgrep's engine over the workspace, results grouped by file, a click away from the line
 - 🔍 **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step
 - 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
 - ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `VCRUST_AUTOSAVE=onFocusChange` or `onWindowChange` turns it on
@@ -114,6 +115,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+Shift+P` / `F1` | Command palette |
 | `Ctrl+K Ctrl+S` | Every key, searchable |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
+| `Ctrl+Shift+F` | Search in files |
 | `Ctrl+F` / `Ctrl+H` | Find / replace (`Enter`: next, `Esc`: close) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+←` / `Ctrl+→` | Word left / right (with `Shift`: select) |
@@ -203,7 +205,8 @@ tar -xzf vcrust-v*.tar.gz
 - 📋 **arboard** - the system clipboard
 - 🌿 **gix** - git, in pure Rust
 - 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine
-- 🌲 **ignore** - `.gitignore` rules for the explorer
+- 🌲 **ignore** - `.gitignore` rules for the explorer, Quick Open and search
+- 🐕 **grep-searcher** + **grep-regex** - ripgrep's engine, for search in files
 - 👁️ **notify** - watching the files
 - 📏 **unicode-width** - how wide each character is
 
