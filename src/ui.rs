@@ -1407,6 +1407,7 @@ fn render_editor(
             current,
         );
     }
+    paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
 
     if buffer_lines > text.height as usize {
@@ -1485,6 +1486,36 @@ fn tint_range(
                 _ => theme::BG,
             };
             cell.set_bg(theme::lerp(background, color, alpha));
+        }
+    }
+}
+
+/// Indent guides: a faint `│` at each level of a line's indentation, in its
+/// blank cells, through blank lines too; the cursor's block a little
+/// brighter, as VS Code draws them.
+fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
+    let (scroll_line, scroll_vcol) = (ed.scroll_line(), ed.scroll_vcol());
+    let active = ed.active_guide();
+    for line in visible {
+        let indent = ed.guide_indent(line);
+        let y = text.y + (line - scroll_line) as u16;
+        for column in (0..indent).step_by(text::TAB_SIZE) {
+            if column < scroll_vcol || column >= scroll_vcol + text.width as usize {
+                continue;
+            }
+            let cell = &mut buf[(text.x + (column - scroll_vcol) as u16, y)];
+            if cell.symbol() != " " {
+                continue;
+            }
+            let is_active = active
+                .as_ref()
+                .is_some_and(|(at, lines)| *at == column && lines.contains(&line));
+            let color = if is_active {
+                theme::INDENT_GUIDE_ACTIVE
+            } else {
+                theme::INDENT_GUIDE_TEXT
+            };
+            cell.set_symbol("│").set_fg(color);
         }
     }
 }

@@ -36,6 +36,9 @@ impl ViewState {
     }
 }
 
+/// Lines an indent guide search looks through at most, each way.
+const GUIDE_SCAN_LINES: usize = 500;
+
 /// Lines a bracket search looks through at most, each way.
 const BRACKET_SCAN_LINES: usize = 5000;
 
@@ -1410,6 +1413,71 @@ impl Editor {
         self.set_col(cursor.col.min(self.current_line_len()));
     }
 
+    // ── Indent guides ───────────────────────────────────────────────────
+
+    /// The width of a line's indentation in cells; `None` for a blank line.
+    fn indent_width(&self, line: usize) -> Option<usize> {
+        let mut width = 0;
+        for c in self.buffer.line_chars(line) {
+            match c {
+                ' ' => width += 1,
+                '\t' => width += text::TAB_SIZE - width % text::TAB_SIZE,
+                c if c.is_whitespace() => width += 1,
+                _ => return Some(width),
+            }
+        }
+        None
+    }
+
+    /// The indentation guides run through. A blank line belongs to the
+    /// block it is in, as VS Code carries guides through blank lines: one
+    /// level past the smaller indentation of the lines around it, up to the
+    /// larger (none at the start or end of the file).
+    pub fn guide_indent(&self, line: usize) -> usize {
+        if let Some(width) = self.indent_width(line) {
+            return width;
+        }
+        let last = self.last_line();
+        let above = (line.saturating_sub(GUIDE_SCAN_LINES)..line)
+            .rev()
+            .find_map(|l| self.indent_width(l));
+        let below =
+            (line + 1..=(line + GUIDE_SCAN_LINES).min(last)).find_map(|l| self.indent_width(l));
+        match (above, below) {
+            (Some(above), Some(below)) if above == below => above,
+            (Some(above), Some(below)) => (above.min(below) + text::TAB_SIZE).min(above.max(below)),
+            _ => 0,
+        }
+    }
+
+    /// The active indent guide (`editor.guides.highlightActiveIndentation`):
+    /// the innermost level of the block the cursor is in (or opens, on the
+    /// line before it), as its column in cells and the lines it runs down.
+    pub fn active_guide(&self) -> Option<(usize, std::ops::RangeInclusive<usize>)> {
+        let line = self.cursor.line;
+        let here = self.guide_indent(line);
+        let next = (line < self.last_line()).then(|| self.guide_indent(line + 1));
+        let (level, start) = match next {
+            Some(next) if next > here => (next, line + 1),
+            _ => (here, line),
+        };
+        if level == 0 {
+            return None;
+        }
+        let inside = |l: usize| self.guide_indent(l) >= level;
+        let first = (start.saturating_sub(GUIDE_SCAN_LINES)..start)
+            .rev()
+            .take_while(|&l| inside(l))
+            .last()
+            .unwrap_or(start);
+        let last = (start..=(start + GUIDE_SCAN_LINES).min(self.last_line()))
+            .take_while(|&l| inside(l))
+            .last()
+            .unwrap_or(start);
+        let column = (level - 1) / text::TAB_SIZE * text::TAB_SIZE;
+        Some((column, first..=last))
+    }
+
     // ── Brackets ────────────────────────────────────────────────────────
 
     /// Whether the bracket at a place is code, not in a string or comment.
@@ -2331,6 +2399,29 @@ mod tests {
         ed.undo();
         ed.undo();
         assert_eq!(ed.buffer.text(), "ab cd");
+    }
+
+    #[test]
+    fn indent_guides_run_through_blank_lines() {
+        let mut ed = editor("fn a() {\n\tif x {\n\n\t\ty();\n\t}\n  \n}");
+        let indents: Vec<usize> = (0..7).map(|l| ed.guide_indent(l)).collect();
+        assert_eq!(
+            indents,
+            [0, 4, 8, 8, 4, 4, 0],
+            "blank lines: in their block"
+        );
+        ed.click(3, 0, false);
+        assert_eq!(ed.active_guide(), Some((4, 2..=3)), "the innermost block");
+        ed.click(1, 0, false);
+        assert_eq!(
+            ed.active_guide(),
+            Some((4, 2..=3)),
+            "a line opening a block: its block"
+        );
+        ed.click(0, 0, false);
+        assert_eq!(ed.active_guide(), Some((0, 1..=5)));
+        ed.click(6, 0, false);
+        assert_eq!(ed.active_guide(), None);
     }
 
     #[test]

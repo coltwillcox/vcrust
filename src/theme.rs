@@ -71,6 +71,11 @@ pub const FIND_HIGHLIGHT_ALPHA: f32 = 0x44 as f32 / 255.0;
 /// Find matches in the minimap: VS Code's default
 /// `minimap.findMatchHighlight` (the theme sets none).
 pub const MINIMAP_FIND: Color = rgb(0xd18616);
+/// Indent guides in the text: VS Code's default
+/// `editorIndentGuide.background1`, and the theme's
+/// `editorIndentGuide.activeBackground1` for the cursor's block.
+pub const INDENT_GUIDE_TEXT: Color = rgb(0x404040);
+pub const INDENT_GUIDE_ACTIVE: Color = rgb(0x505050);
 /// The bracket pair at the cursor: VS Code's default
 /// `editorBracketMatch.border` (the theme sets none), as a tint.
 pub const BRACKET_MATCH: Color = rgb(0x888888);
