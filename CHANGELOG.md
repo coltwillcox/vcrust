@@ -6,6 +6,14 @@ All notable changes to VCRust will be documented in this file.
 
 ---
 
+## [0.4.1] - 2026-12-05
+
+### ✨ Added
+- 📸 **Screenshot** - the README shows VCRust at work, the explorer, tabs, highlighting, a selection and the status bar
+
+### 🐛 Fixed
+- 🪟 The tests pass on Windows: the editor tests no longer take the platform's line ending, CRLF there, for text without a line break
+
 ## [0.4.0] - 2026-12-04
 
 ### ✨ Added
