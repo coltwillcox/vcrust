@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 ### ✨ Added
 - 🗃️ **Explorer file operations** - the explorer's header has VS Code's New File, New Folder and Collapse Folders buttons (also `Explorer: New File...`, `Explorer: New Folder...` and `Explorer: Collapse Folders in Explorer` in the palette): a path is asked for in the selected folder, missing folders made on the way, and a new file opens. In the explorer `F2` renames (or moves, with a path), `Delete` moves to the trash once confirmed (the Recycle Bin on Windows, through the trash crate), `Ctrl+C` / `Ctrl+X` and `Ctrl+V` copy or move into the selected folder, a taken name pasted as `name copy.ext`, `name copy 2.ext`; dragging an entry onto a folder moves it there, the folder highlighted. `Ctrl+Z` in the explorer undoes them, the last 50: a new file or a copy goes to the trash, a rename goes back, a deleted file comes back from the trash (on macOS Finder's Put Back does that). Open tabs follow their files when renamed or moved
 - 🪟 **Split editors** - `Ctrl+\` (*kitty*; or the split button at the right of the tabs, or `View: Split Editor`) opens the file in a new group beside the focused one, `Ctrl+K Ctrl+\` below it (`View: Split Editor Down`); up to 4 groups, all lying the way of the last split. Each group has its own tabs, cursor and scroll; a file open in two groups is one document, so an edit in one shows in the other at once, and closing one of its tabs keeps its unsaved changes. `Ctrl+1`, `Ctrl+2` and `Ctrl+3` (the last two: *kitty*) focus a group, one past the last splits, as VS Code's; a click in a group focuses it, the wheel scrolls the group under the mouse. A group closes with its last tab
