@@ -12,7 +12,10 @@ use std::{
 use notify::{EventKind, Watcher};
 use ratatui::crossterm::event::{self, Event};
 
-use crate::{git::Snapshot, search::SearchEvent};
+use crate::{
+    git::{LineCommit, Snapshot},
+    search::SearchEvent,
+};
 
 pub enum AppEvent {
     Input(Event),
@@ -23,6 +26,12 @@ pub enum AppEvent {
     GitStatus(Result<Snapshot, String>),
     /// The search in files found a file, or finished.
     Search(SearchEvent),
+    /// A line's commit, for a gutter marker's hover.
+    Blame {
+        file: PathBuf,
+        line: usize,
+        result: Result<Option<LineCommit>, String>,
+    },
 }
 
 /// Creates the event channel and starts the terminal input thread.

@@ -3,7 +3,7 @@
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, TryRecvError},
+    sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError},
     time::{Duration, Instant},
 };
 
@@ -27,7 +27,7 @@ use crate::{
     field::Field,
     fileops::{Done, FileOps},
     find::{Button, Find, Input},
-    git::Git,
+    git::{self, Git, LineCommit, LineMarker},
     icons::{Activity, IconSet},
     keybindings::{self, Context, Keybindings, Lookup, Stroke},
     layout::{Areas, LayoutState},
@@ -95,6 +95,37 @@ pub enum StatusItem {
     Branch,
     /// `LF` / `CRLF`: converts the document to the other one.
     LineEnding,
+}
+
+/// How long the mouse rests on something before its hover shows
+/// (`workbench.hover.delay`).
+const HOVER_DELAY: Duration = Duration::from_millis(500);
+
+/// What the mouse rests on that has a hover.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HoverTarget {
+    Tab {
+        group: usize,
+        index: usize,
+    },
+    Breadcrumb(PathBuf),
+    /// A git change marker in the gutter.
+    Marker {
+        file: PathBuf,
+        marker: LineMarker,
+        /// Where the line stood in the git base, to blame.
+        base_line: Option<usize>,
+    },
+}
+
+/// A hover: its target, where the mouse is, and once shown, its lines.
+#[derive(Clone, Debug)]
+pub struct Hover {
+    pub target: HoverTarget,
+    pub at: Position,
+    since: Instant,
+    pub shown: bool,
+    pub lines: Vec<String>,
 }
 
 /// Where an editor group was drawn, for clicks in it.
@@ -219,6 +250,8 @@ pub struct App {
     /// them again when saved.
     settings_stamp: Option<std::time::SystemTime>,
     keybindings_stamp: Option<std::time::SystemTime>,
+    /// The hover under the mouse: waiting, or shown.
+    pub hover: Option<Hover>,
     /// The user's keys, from keybindings.json.
     keybindings: Keybindings,
     /// The first key of a chord of the user's, waiting for the second.
@@ -292,6 +325,7 @@ impl App {
             settings_stamp: None,
             keybindings_stamp: None,
             keybindings: Keybindings::default(),
+            hover: None,
             user_chord: None,
             replace_armed: None,
             resizing_sidebar: false,
@@ -331,6 +365,18 @@ impl App {
                         continue;
                     }
                     Err(TryRecvError::Disconnected) => anyhow::bail!("event channel closed"),
+                }
+            } else if let Some(wait) = self.hover_wait() {
+                // A hover waiting for the mouse to rest: shown when no
+                // event comes in time.
+                match events.recv_timeout(wait) {
+                    Ok(event) => event,
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.show_hover();
+                        redraw = true;
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => anyhow::bail!("event channel closed"),
                 }
             } else {
                 events.recv()?
@@ -411,6 +457,7 @@ impl App {
                 self.search.on_event(event);
                 true
             }
+            AppEvent::Blame { file, line, result } => self.blamed(file, line, result),
             AppEvent::GitStatus(result) => {
                 if let Some(error) = self.git.finished(result) {
                     self.message = Some(error);
@@ -438,6 +485,7 @@ impl App {
 
     fn on_key(&mut self, key: KeyEvent) {
         self.message = None;
+        self.hover = None;
         if self.quick.is_some() {
             return self.on_quick_key(key);
         }
@@ -678,6 +726,11 @@ impl App {
     /// Returns whether the screen needs a redraw.
     fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
         let at = Position::new(mouse.column, mouse.row);
+        if mouse.kind == MouseEventKind::Moved {
+            return self.hover_at(at);
+        }
+        // Anything else the mouse does closes a hover.
+        self.hover = None;
         if self.quick.is_some() {
             return self.on_quick_mouse(mouse, at);
         }
@@ -1378,6 +1431,145 @@ impl App {
             }
             Err(err) => self.message = Some(err),
         }
+    }
+
+    /// The mouse moved: a new target starts its wait; leaving one hides
+    /// its hover. Returns whether to redraw.
+    fn hover_at(&mut self, at: Position) -> bool {
+        let target = self.hover_target(at);
+        if let (Some(hover), Some(target)) = (&self.hover, &target)
+            && &hover.target == target
+        {
+            return false;
+        }
+        let was_shown = self.hover.as_ref().is_some_and(|hover| hover.shown);
+        self.hover = target.map(|target| Hover {
+            target,
+            at,
+            since: Instant::now(),
+            shown: false,
+            lines: Vec::new(),
+        });
+        was_shown
+    }
+
+    fn hover_target(&mut self, at: Position) -> Option<HoverTarget> {
+        if self.quick.is_some() || self.prompt.is_some() {
+            return None;
+        }
+        if let Some(tab) = self.view.tabs.iter().find(|tab| tab.area.contains(at)) {
+            return Some(HoverTarget::Tab {
+                group: tab.group,
+                index: tab.index,
+            });
+        }
+        if let Some((_, path)) = self.view.breadcrumbs.iter().find(|(r, _)| r.contains(at)) {
+            return Some(HoverTarget::Breadcrumb(path.clone()));
+        }
+        // The marker column: right of the line numbers.
+        let (group, hit) = self.view.groups.iter().enumerate().find(|(_, g)| {
+            !g.text.is_empty()
+                && at.x + 1 == g.text.x
+                && (g.text.y..g.text.bottom()).contains(&at.y)
+        })?;
+        let row = (at.y - hit.text.y) as usize;
+        self.workspace
+            .with_group(group, |ed| {
+                let line = ed.scroll_line() + row;
+                let marker = ed.line_markers().get(line).copied().flatten()?;
+                Some(HoverTarget::Marker {
+                    file: ed.buffer.path()?.to_path_buf(),
+                    marker,
+                    base_line: ed.git_base_line(line),
+                })
+            })
+            .flatten()
+    }
+
+    /// How long until the waiting hover shows; `None` without one.
+    fn hover_wait(&self) -> Option<Duration> {
+        let hover = self.hover.as_ref().filter(|hover| !hover.shown)?;
+        Some(HOVER_DELAY.saturating_sub(hover.since.elapsed()))
+    }
+
+    /// The mouse rested: the hover's text, a marker's commit asked of git.
+    fn show_hover(&mut self) {
+        let Some(hover) = &mut self.hover else {
+            return;
+        };
+        hover.shown = true;
+        hover.lines = match &hover.target {
+            HoverTarget::Tab { group, index } => {
+                let doc = self.workspace.group_tabs(*group).get(*index).copied();
+                let ed = doc.and_then(|doc| self.workspace.docs().get(doc));
+                match ed {
+                    Some(ed) => match ed.buffer.path() {
+                        Some(path) => vec![path.display().to_string()],
+                        None => vec![format!("{} (not saved yet)", ed.buffer.name())],
+                    },
+                    None => Vec::new(),
+                }
+            }
+            HoverTarget::Breadcrumb(path) => vec![path.display().to_string()],
+            HoverTarget::Marker {
+                file,
+                marker,
+                base_line,
+            } => {
+                let what = match marker {
+                    LineMarker::Added => "Added",
+                    LineMarker::Modified => "Changed",
+                    LineMarker::DeletedAbove | LineMarker::DeletedBelow => "Lines deleted",
+                };
+                let mut lines = vec![format!("{what}, not committed yet")];
+                if let Some(line) = *base_line {
+                    lines.push("Looking for the commit...".into());
+                    self.git.blame(file.clone(), line);
+                }
+                lines
+            }
+        };
+    }
+
+    /// A line's commit came: shown in the hover still waiting for it.
+    fn blamed(
+        &mut self,
+        file: PathBuf,
+        line: usize,
+        result: Result<Option<LineCommit>, String>,
+    ) -> bool {
+        let Some(hover) = &mut self.hover else {
+            return false;
+        };
+        let HoverTarget::Marker {
+            file: hovered,
+            base_line,
+            ..
+        } = &hover.target
+        else {
+            return false;
+        };
+        if *hovered != file || *base_line != Some(line) || hover.lines.len() < 2 {
+            return false;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        hover.lines.truncate(1);
+        match result {
+            Ok(Some(commit)) => {
+                hover.lines.push(format!(
+                    "Was {} by {}, {}",
+                    commit.id,
+                    commit.author,
+                    git::ago(commit.seconds, now)
+                ));
+                hover.lines.push(commit.summary);
+            }
+            Ok(None) => hover.lines.push("Was not committed either".into()),
+            Err(err) => hover.lines.push(format!("Blame failed: {err}")),
+        }
+        true
     }
 
     /// Reads the keybindings file; an error keeps the keys as they were.

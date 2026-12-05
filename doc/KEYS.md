@@ -216,10 +216,11 @@ respected) as you type; a selection within a line becomes the query.
 | Explorer | Drag an entry onto a folder to move it there; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it |
 | Sidebar's right edge | Drag to resize |
-| Tab | Click to switch, `×` or middle-click to close |
+| Tab | Click to switch, `×` or middle-click to close; rest on it for its full path |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
-| Breadcrumb | Click to find that folder or file in the explorer |
+| Breadcrumb | Click to find that folder or file in the explorer; rest on it for its full path |
+| Gutter marker | Rest on it for the commit the line was in, its author and message |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
 | Minimap | Click to jump there, drag the slider to scroll |
 | Quick Open | Click a file to open it, wheel to scroll |

@@ -149,6 +149,12 @@ impl Editor {
         }
     }
 
+    /// Where a marked line stood in the git base (see [`git::base_line`]).
+    pub fn git_base_line(&self, line: usize) -> Option<usize> {
+        let base = self.git_base.as_ref()?;
+        git::base_line(base, &self.buffer.contents(), line, self.buffer.len_lines())
+    }
+
     /// A git change marker for each line, recomputed after edits.
     pub fn line_markers(&mut self) -> &[Option<LineMarker>] {
         let Some(base) = &self.git_base else {

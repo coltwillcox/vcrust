@@ -16,7 +16,7 @@ exclude = [".github/"]
 [dependencies]
 anyhow = "1.0.105"
 arboard = { version = "3.7.0", default-features = false }
-gix = { version = "0.91.0", default-features = false, features = ["status", "blob-diff", "sha1"] }
+gix = { version = "0.91.0", default-features = false, features = ["status", "blob-diff", "blame", "sha1"] }
 grep-matcher = "0.1.10"
 grep-regex = "0.1.15"
 grep-searcher = "0.1.18"

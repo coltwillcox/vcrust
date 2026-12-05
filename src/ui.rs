@@ -62,6 +62,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     if app.quick.is_some() {
         render_quick(frame, app, areas.editor);
     }
+    render_hover(frame, app);
 
     if !theme::truecolor_supported() {
         for cell in &mut frame.buffer_mut().content {
@@ -70,6 +71,48 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             cell.underline_color = theme::to_ansi256(cell.underline_color);
         }
     }
+}
+
+/// A hover, as VS Code's: a bordered box under the mouse (over it near the
+/// bottom), kept inside the screen.
+fn render_hover(frame: &mut Frame, app: &App) {
+    let Some(hover) = app
+        .hover
+        .as_ref()
+        .filter(|h| h.shown && !h.lines.is_empty())
+    else {
+        return;
+    };
+    let screen = frame.area();
+    let widest = hover.lines.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
+    let width = (widest + 4).min(screen.width);
+    let height = (hover.lines.len() as u16 + 2).min(screen.height);
+    let x = hover.at.x.min(screen.right().saturating_sub(width));
+    let y = if hover.at.y + 1 + height <= screen.bottom() {
+        hover.at.y + 1
+    } else {
+        hover.at.y.saturating_sub(height)
+    };
+    let rect = Rect::new(x, y, width, height);
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let lines: Vec<Line> = hover
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, text)| {
+            // The first line says what it is; the rest are details.
+            let style = if i == 0 {
+                Style::new().fg(theme::FG).add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().fg(theme::FG)
+            };
+            Line::styled(format!(" {text}"), style)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 /// Splits `text` into one span per char, colored along a gradient: as the

@@ -62,13 +62,14 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - ⏏️ **Session restore** - a folder reopens as you left it: tabs, cursors, scroll, sidebar, open folders
 - 🪟 **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
+- 💬 **Hovers** - full paths over tabs and breadcrumbs; the commit and author over a gutter marker
 - 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch, Ln/Col, Tab Size, encoding, line endings (click to convert) and language
 - 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll, middle-click a tab to close it
 
 ### 🌿 Git
 - 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
-- ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them
+- ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before
 - 🔄 **Always current** - refreshed on save, on file changes, on focus, and when another tool commits or stages
 - 🔒 **Read-only** - VCRust shows git, it never writes to the repository
 

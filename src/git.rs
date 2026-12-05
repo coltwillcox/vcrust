@@ -217,6 +217,53 @@ impl Repo {
     }
 }
 
+/// The commit that last changed a line, for the gutter marker's hover.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineCommit {
+    /// Abbreviated, as `git log --oneline` shows it.
+    pub id: String,
+    pub author: String,
+    /// When it was authored, in seconds since the epoch.
+    pub seconds: i64,
+    pub summary: String,
+}
+
+impl Repo {
+    /// Blames one line of `file` as committed at `HEAD` (0-based).
+    /// `None` when the file or the line is not in `HEAD`.
+    pub fn blame_line(&self, file: &Path, line: usize) -> anyhow::Result<Option<LineCommit>> {
+        let repo = gix::open(&self.git_dir)?;
+        let Some(relative) = self.relative(file) else {
+            return Ok(None);
+        };
+        let Ok(head) = repo.head_id() else {
+            return Ok(None);
+        };
+        let n = line as u32 + 1;
+        let options = gix::repository::blame_file::Options {
+            ranges: gix::blame::BlameRanges::from_one_based_inclusive_range(n..=n)?,
+            ..Default::default()
+        };
+        let Ok(outcome) = repo.blame_file(relative.as_bytes().as_bstr(), head.detach(), options)
+        else {
+            return Ok(None);
+        };
+        let Some(entry) = outcome.entries.first() else {
+            return Ok(None);
+        };
+        let commit = repo.find_commit(entry.commit_id)?;
+        let author = commit.author()?;
+        let seconds = author.time().map(|time| time.seconds).unwrap_or_default();
+        let summary = commit.message()?.summary().to_string();
+        Ok(Some(LineCommit {
+            id: entry.commit_id.to_hex_with_len(8).to_string(),
+            author: author.name.to_string(),
+            seconds,
+            summary,
+        }))
+    }
+}
+
 /// Decorations for changed files (a working tree change wins over a staged
 /// one) and for the folders above them, up to the working tree root.
 fn decorations(snapshot: &Snapshot, workdir: &Path) -> HashMap<PathBuf, ChangeKind> {
@@ -281,6 +328,19 @@ impl Git {
         });
     }
 
+    /// Blames a line on a thread of its own; the answer comes back as
+    /// [`AppEvent::Blame`].
+    pub fn blame(&self, file: PathBuf, line: usize) {
+        let Some(repo) = &self.repo else {
+            return;
+        };
+        let (repo, tx) = (Arc::clone(repo), self.tx.clone());
+        thread::spawn(move || {
+            let result = repo.blame_line(&file, line).map_err(|err| err.to_string());
+            let _ = tx.send(AppEvent::Blame { file, line, result });
+        });
+    }
+
     /// Takes a finished run's result. Returns the error message of a failed run.
     pub fn finished(&mut self, result: Result<Snapshot, String>) -> Option<String> {
         self.running = false;
@@ -337,9 +397,76 @@ pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<
     markers
 }
 
+/// Where a marked line of `current` stood in `base`: the line it replaced,
+/// or the first of the lines deleted at it. `None` for an added or unmarked
+/// line.
+pub fn base_line(base: &str, current: &str, line: usize, line_count: usize) -> Option<usize> {
+    let input = InternedInput::new(base, current);
+    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+    diff.postprocess_lines(&input);
+    for hunk in diff.hunks() {
+        let (after, before) = (hunk.after.clone(), hunk.before.clone());
+        if before.is_empty() {
+            continue;
+        }
+        let (start, end) = (after.start as usize, after.end as usize);
+        if after.is_empty() {
+            let at_end = start >= line_count && line + 1 == line_count;
+            if start == line || at_end {
+                return Some(before.start as usize);
+            }
+        } else if (start..end).contains(&line) {
+            let offset = (line - start).min((before.end - before.start) as usize - 1);
+            return Some(before.start as usize + offset);
+        }
+    }
+    None
+}
+
+/// How long ago, as VS Code's hovers say it: `3 days ago`.
+pub fn ago(seconds: i64, now: i64) -> String {
+    let elapsed = (now - seconds).max(0);
+    let units = [
+        (365 * 86400, "year"),
+        (30 * 86400, "month"),
+        (7 * 86400, "week"),
+        (86400, "day"),
+        (3600, "hour"),
+        (60, "minute"),
+    ];
+    for (size, unit) in units {
+        let n = elapsed / size;
+        if n >= 1 {
+            let s = if n == 1 { "" } else { "s" };
+            return format!("{n} {unit}{s} ago");
+        }
+    }
+    "just now".into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marked_lines_map_back_to_the_base() {
+        let base = "a\nb\nc\nd\n";
+        assert_eq!(base_line(base, "a\nB\nc\nd\n", 1, 5), Some(1), "modified");
+        assert_eq!(base_line(base, "a\nb\nx\nc\nd\n", 2, 6), None, "added");
+        assert_eq!(
+            base_line(base, "a\nd\n", 1, 3),
+            Some(1),
+            "b and c deleted above d"
+        );
+        assert_eq!(
+            base_line(base, "a\nB\nC\nX\nd\n", 3, 6),
+            Some(2),
+            "past the old lines"
+        );
+        assert_eq!(ago(0, 3 * 86400 + 5), "3 days ago");
+        assert_eq!(ago(100, 100), "just now");
+        assert_eq!(ago(0, 3600), "1 hour ago");
+    }
 
     #[test]
     fn markers_for_added_modified_and_deleted_lines() {
