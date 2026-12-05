@@ -1380,8 +1380,14 @@ fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
 mod tests {
     use super::*;
 
+    /// Text without a line break gets LF, not the platform's own (CRLF on
+    /// Windows), so the expected texts hold everywhere.
     fn editor(text: &str) -> Editor {
-        Editor::new(Buffer::from_str(text))
+        let mut buffer = Buffer::from_str(text);
+        if !text.contains('\n') {
+            buffer.set_line_ending_kind(crate::buffer::LineEnding::Lf);
+        }
+        Editor::new(buffer)
     }
 
     fn pos(line: usize, col: usize) -> Position {
@@ -1390,7 +1396,7 @@ mod tests {
 
     #[test]
     fn typing_and_newline() {
-        let mut ed = editor("");
+        let mut ed = Editor::new(Buffer::from_str(""));
         for c in "hi".chars() {
             ed.insert_char(c);
         }
