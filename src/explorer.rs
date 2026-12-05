@@ -18,7 +18,7 @@ use ignore::WalkBuilder;
 use notify::{RecursiveMode, Watcher};
 
 /// VS Code's default `files.exclude`.
-const EXCLUDED: &[&str] = &[".git", ".svn", ".hg", "CVS", ".DS_Store", "Thumbs.db"];
+pub const EXCLUDED: &[&str] = &[".git", ".svn", ".hg", "CVS", ".DS_Store", "Thumbs.db"];
 
 /// Mouse wheel step, in rows.
 const WHEEL_ROWS: usize = 3;

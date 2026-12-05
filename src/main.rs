@@ -15,6 +15,7 @@ mod language;
 mod layout;
 mod minimap;
 mod prompt;
+mod quick;
 mod scm;
 mod syntax;
 mod terminal;

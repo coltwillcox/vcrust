@@ -30,6 +30,7 @@ use crate::{
     layout::{Areas, LayoutState},
     minimap,
     prompt::Prompt,
+    quick::{self, QuickOpen},
     scm::ScmList,
     ui,
     workspace::Workspace,
@@ -65,6 +66,8 @@ pub struct View {
     /// keeps drawing (each draw highlights for a few milliseconds) while no
     /// events arrive.
     pub highlight_pending: bool,
+    /// Quick Open's result rows.
+    pub quick_list: Rect,
     /// The find widget's buttons and inputs.
     pub find_hits: Vec<(Rect, Button)>,
     /// The minimap, and the first line it shows.
@@ -145,6 +148,10 @@ pub struct App {
     pub message: Option<String>,
     /// The prompt box, while it is open; it takes every key.
     pub prompt: Option<Prompt>,
+    /// Quick Open, while it is open; it takes every key.
+    pub quick: Option<QuickOpen>,
+    /// Files opened, the most recent first, for Quick Open.
+    recent: Vec<PathBuf>,
     /// What the prompt is asking for.
     prompt_action: PromptAction,
     /// Files changed on disk under unsaved changes, still to ask about.
@@ -204,6 +211,8 @@ impl App {
             view: View::default(),
             message: None,
             prompt: None,
+            quick: None,
+            recent: Vec::new(),
             prompt_action: PromptAction::SaveAs,
             conflicts: Vec::new(),
             doc_watcher,
@@ -273,6 +282,11 @@ impl App {
             AppEvent::Input(Event::Mouse(mouse)) => self.on_mouse(mouse),
             AppEvent::Input(Event::Resize(..)) => true,
             // The terminal's own paste (bracketed): one step of undo.
+            AppEvent::Input(Event::Paste(text)) if let Some(quick) = &mut self.quick => {
+                quick.field.insert(&text);
+                quick.update();
+                true
+            }
             AppEvent::Input(Event::Paste(text)) if let Some(prompt) = &mut self.prompt => {
                 prompt.field.insert(&text);
                 prompt.edited();
@@ -322,6 +336,7 @@ impl App {
                 true
             }
         };
+        self.track_recent();
         let saved = self.auto_save_on_focus_change();
         self.sync_watches();
         let asked = self.ask_next_conflict() || saved;
@@ -334,6 +349,9 @@ impl App {
 
     fn on_key(&mut self, key: KeyEvent) {
         self.message = None;
+        if self.quick.is_some() {
+            return self.on_quick_key(key);
+        }
         if self.prompt.is_some() {
             return self.on_prompt_key(key);
         }
@@ -373,6 +391,7 @@ impl App {
                 return self.open_save_as();
             }
             KeyCode::Char('s') if ctrl => return self.save(),
+            KeyCode::Char('p') if ctrl && !alt => return self.open_quick(),
             KeyCode::Char('n') if ctrl => {
                 self.workspace.new_untitled();
                 self.focus = Focus::Editor;
@@ -543,6 +562,9 @@ impl App {
     /// Returns whether the screen needs a redraw.
     fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
         let at = Position::new(mouse.column, mouse.row);
+        if self.quick.is_some() {
+            return self.on_quick_mouse(mouse, at);
+        }
         // As VS Code's quick input, the prompt closes on a click elsewhere.
         if self.prompt.is_some() {
             if !matches!(mouse.kind, MouseEventKind::Down(_)) {
@@ -885,6 +907,99 @@ impl App {
                 let count = find.replace_all(ed);
                 self.message = Some(replaced_message(count));
             }
+        }
+    }
+
+    /// Ctrl+P: Quick Open, over whatever has focus.
+    fn open_quick(&mut self) {
+        self.prompt = None;
+        self.quick = Some(QuickOpen::new(self.workspace.root(), self.recent.clone()));
+    }
+
+    /// Quick Open's keys: typing filters, Up / Down (or Ctrl+P again) choose,
+    /// Enter opens, Esc closes.
+    fn on_quick_key(&mut self, key: KeyEvent) {
+        let Some(quick) = &mut self.quick else {
+            return;
+        };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let page = quick::SHOWN as isize;
+        match key.code {
+            KeyCode::Esc => self.quick = None,
+            KeyCode::Char('q') if ctrl => self.quick = None,
+            KeyCode::Up => quick.move_selection(-1),
+            KeyCode::Down => quick.move_selection(1),
+            KeyCode::Char('p') if ctrl => quick.move_selection(1),
+            KeyCode::PageUp => quick.move_selection(-page),
+            KeyCode::PageDown => quick.move_selection(page),
+            KeyCode::Enter => self.accept_quick(),
+            _ => {
+                if edit_field(&mut quick.field, key) {
+                    quick.update();
+                }
+            }
+        }
+    }
+
+    /// Opens the chosen file, at the typed line if there is one.
+    fn accept_quick(&mut self) {
+        let Some(quick) = self.quick.take() else {
+            return;
+        };
+        let Some(item) = quick.selected_item() else {
+            return;
+        };
+        self.open_file(item.path.clone(), true);
+        if let Some((line, col)) = quick.line()
+            && let Some(ed) = self.workspace.active_mut()
+        {
+            ed.go_to(line - 1, col.map_or(0, |c| c - 1));
+        }
+    }
+
+    /// While Quick Open shows: a click on a result opens it, anywhere else
+    /// closes it; the wheel scrolls the results.
+    fn on_quick_mouse(&mut self, mouse: MouseEvent, at: Position) -> bool {
+        let list = self.view.quick_list;
+        let Some(quick) = &mut self.quick else {
+            return false;
+        };
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) if list.contains(at) => {
+                let row = quick.scroll + (at.y - list.y) as usize;
+                if row < quick.items.len() {
+                    quick.selected = row;
+                    self.accept_quick();
+                }
+                true
+            }
+            MouseEventKind::Down(_) => {
+                self.quick = None;
+                true
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if list.contains(at) => {
+                let delta = if mouse.kind == MouseEventKind::ScrollUp {
+                    -1
+                } else {
+                    1
+                };
+                quick.scroll_wheel(delta, list.height as usize);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Puts the active file first among the recent ones.
+    fn track_recent(&mut self) {
+        let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) else {
+            return;
+        };
+        if self.recent.first().map(PathBuf::as_path) != Some(path) {
+            let path = path.to_path_buf();
+            self.recent.retain(|p| p != &path);
+            self.recent.insert(0, path);
+            self.recent.truncate(50);
         }
     }
 

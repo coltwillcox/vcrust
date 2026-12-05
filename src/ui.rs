@@ -25,7 +25,7 @@ use crate::{
     icons::Activity,
     language,
     layout::Areas,
-    minimap, prompt,
+    minimap, prompt, quick,
     scm::ScmRow,
     text, theme,
 };
@@ -53,6 +53,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_status(frame, app, areas.status);
     if let Some(prompt) = &app.prompt {
         render_prompt(frame, prompt, areas.editor);
+    }
+    app.view.quick_list = Rect::default();
+    if app.quick.is_some() {
+        render_quick(frame, app, areas.editor);
     }
 
     if !theme::truecolor_supported() {
@@ -770,6 +774,112 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
+/// `text` as spans, the chars at `hits` (indexes) in `hit` style.
+fn hit_spans(text: &str, hits: &[usize], base: Style, hit: Style) -> Vec<Span<'static>> {
+    let mut spans: Vec<Span> = Vec::new();
+    let mut run = String::new();
+    let mut run_hit = false;
+    for (i, c) in text.chars().enumerate() {
+        let is_hit = hits.contains(&i);
+        if is_hit != run_hit && !run.is_empty() {
+            let style = if run_hit { hit } else { base };
+            spans.push(Span::styled(std::mem::take(&mut run), style));
+        }
+        run_hit = is_hit;
+        run.push(c);
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, if run_hit { hit } else { base }));
+    }
+    spans
+}
+
+/// Quick Open, as VS Code's quick input: the input at the top of the
+/// editor, the results below with their icons, names and folders, the
+/// matched chars in cyan, the chosen row on the theme's list selection.
+fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
+    let icons = app.icons;
+    let Some(quick) = &mut app.quick else {
+        return;
+    };
+    let rows = quick.items.len().clamp(1, quick::SHOWN) as u16;
+    let width = area.width.saturating_sub(4).min(80);
+    let height = (3 + rows).min(area.height.saturating_sub(1));
+    if width < 12 || height < 4 {
+        return;
+    }
+    let rect = Rect::new(area.x + (area.width - width) / 2, area.y + 1, width, height);
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let input = Rect::new(inner.x, inner.y, inner.width, 1);
+    if quick.field.text.is_empty() {
+        frame.render_widget(
+            Span::styled(
+                "Search files by name (append : to go to line)",
+                Style::new().fg(theme::PURPLE),
+            ),
+            input,
+        );
+        frame.set_cursor_position((input.x, input.y));
+    } else {
+        render_field(frame, &quick.field, input, true);
+    }
+
+    let list = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 1);
+    app.view.quick_list = list;
+    quick.prepare_view(list.height as usize);
+    if quick.items.is_empty() {
+        let empty = if quick.field.text.is_empty() {
+            " No recently opened files"
+        } else {
+            " No matching results"
+        };
+        frame.render_widget(Span::styled(empty, Style::new().fg(theme::PURPLE)), list);
+        return;
+    }
+    let hit = Style::new().fg(theme::CYAN).add_modifier(Modifier::BOLD);
+    let rows = quick.items.iter().enumerate().skip(quick.scroll);
+    for (y, (i, item)) in (list.y..list.bottom()).zip(rows) {
+        let mut spans = vec![Span::raw(" ")];
+        if let Some(icon) = icons.file(&item.label) {
+            spans.push(Span::styled(
+                format!("{} ", icon.glyph),
+                Style::new().fg(icon.color),
+            ));
+        }
+        spans.extend(hit_spans(
+            &item.label,
+            &item.label_hits,
+            Style::new().fg(theme::FG),
+            hit,
+        ));
+        if !item.description.is_empty() {
+            spans.push(Span::raw(" "));
+            // On the purple selection, the folder shows in white.
+            let folder = if i == quick.selected {
+                theme::FG
+            } else {
+                theme::PURPLE
+            };
+            spans.extend(hit_spans(
+                &item.description,
+                &item.description_hits,
+                Style::new().fg(folder),
+                hit,
+            ));
+        }
+        let row = Rect::new(list.x, y, list.width, 1);
+        let mut line = Line::from(spans);
+        if i == quick.selected {
+            line = line.style(Style::new().bg(theme::PURPLE));
+        }
+        frame.render_widget(line, row);
+    }
+}
+
 /// The Save As prompt, as VS Code's quick input: a box at the top of the
 /// editor with the input and, after an ambiguous Tab, what it can complete to.
 fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
@@ -872,6 +982,7 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
         Line::default(),
         key("vcrust FILE", "Open a file"),
         key("Ctrl+N", "New file"),
+        key("Ctrl+P", "Go to file"),
         key("Ctrl+B", "Toggle sidebar"),
         key("Ctrl+Q", "Eject"),
     ];

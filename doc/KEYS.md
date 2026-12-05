@@ -12,6 +12,7 @@ each has another way in.
 | `Ctrl+S` | Save the file (the status bar says *Recorded*); a new file asks for a name first |
 | `Ctrl+Shift+S` / `Ctrl+Alt+S` | Save As: asks for a path (`Ctrl+Shift+S`: *kitty*) |
 | `Ctrl+N` | New untitled file |
+| `Ctrl+P` | Quick Open: go to a file of the workspace |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
@@ -81,6 +82,20 @@ use `Ctrl+Alt+F` there).
 `F3`, `Shift+F3`, the toggles and `Esc` also work from the text while the
 widget shows; click the text to type there, or an input to go back.
 
+## 🚀 Quick Open
+
+`Ctrl+P` lists the workspace's files (`.gitignore` respected), recently
+opened ones first; before anything is typed, only those, the previous one
+first.
+
+| Key | Action |
+|-----|--------|
+| *typing* | Match the letters in order anywhere in the path, the file name first; `name:42` or `name:42:7` goes to that line and column |
+| `↑` `↓` / `Ctrl+P` | Choose (`Ctrl+P` goes down) |
+| `PageUp` / `PageDown` | A page up / down |
+| `Enter` | Open the file |
+| `Esc` | Close (a click elsewhere too) |
+
 ## 💾 Save As
 
 A box at the top of the editor asks for the path, relative to the workspace
@@ -139,6 +154,7 @@ which to keep (an unchanged file just reloads).
 | Breadcrumb | Click to find that folder or file in the explorer |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
 | Minimap | Click to jump there, drag the slider to scroll |
+| Quick Open | Click a file to open it, wheel to scroll |
 | Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
 | Status bar branch | Show Source Control |

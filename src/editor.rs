@@ -269,6 +269,15 @@ impl Editor {
         (start < end).then(|| line_start + start..line_start + end)
     }
 
+    /// Puts the cursor at a line and column (counted from 0, clamped to the
+    /// text), centered in the view if it was out of it.
+    pub fn go_to(&mut self, line: usize, col: usize) {
+        self.anchor = None;
+        self.cursor.line = line.min(self.last_line());
+        self.set_col(col.min(self.current_line_len()));
+        self.center_cursor = true;
+    }
+
     /// Selects a range of char indexes, the cursor at its end. When the
     /// cursor ends up out of view, the view centers on it, as VS Code
     /// reveals a match.
