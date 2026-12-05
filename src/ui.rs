@@ -19,6 +19,8 @@ use unicode_width::UnicodeWidthStr;
 use crate::{
     app::{App, Focus, StatusItem, TabHit},
     editor::Editor,
+    field::Field,
+    find::{Button, Input},
     git::{ChangeKind, LineMarker},
     icons::Activity,
     language,
@@ -414,6 +416,7 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.editor_text = Rect::default();
     app.view.highlight_pending = false;
     app.view.minimap = Rect::default();
+    app.view.find_hits.clear();
     if app.workspace.active().is_none() {
         return render_welcome(frame, area);
     }
@@ -427,15 +430,175 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     render_tabs(frame, app, tabs);
     render_breadcrumbs(frame, app, breadcrumbs);
 
-    let focused = app.focus == Focus::Editor;
+    let find = &mut app.find;
+    let focused = app.focus == Focus::Editor && !(find.visible && find.focused);
+    // The find widget takes rows of its own above the text (as VS Code's
+    // `editor.find.addExtraSpaceOnTop`), so no match is ever under it.
+    let band = if find.visible {
+        3 + find.replacing as u16
+    } else {
+        0
+    };
+    let [band, body] = Layout::vertical([
+        Constraint::Length(band.min(body.height / 2)),
+        Constraint::Fill(1),
+    ])
+    .areas(body);
     if let Some(ed) = app.workspace.active_mut() {
-        let drawn = render_editor(frame, ed, body, focused);
+        let found = if find.visible {
+            let current = find.current(ed);
+            Some((find.matches(ed), current))
+        } else {
+            None
+        };
+        let drawn = render_editor(frame, ed, body, focused, found);
         app.view.editor_body = drawn.body;
         app.view.editor_text = drawn.text;
         app.view.highlight_pending = drawn.highlight_pending;
         app.view.minimap = drawn.minimap;
         app.view.minimap_top = drawn.minimap_top;
+        // Right-aligned with the minimap, left of the scrollbar.
+        let region = Rect::new(band.x, band.y, band.width.saturating_sub(1), band.height);
+        if app.find.visible {
+            render_find(frame, app, region);
+        }
     }
+}
+
+/// The find widget, as VS Code's: at the top right of the editor, above the
+/// text. The find input with its case, whole word and regex
+/// toggles, the count, previous, next and close; below, when replacing, the
+/// replace input with replace and replace all. The chevron on the left
+/// shows or hides the replace row.
+fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
+    let icons = app.icons;
+    let Some(ed) = app.workspace.active() else {
+        return;
+    };
+    let find = &mut app.find;
+    let count = if find.invalid {
+        "Bad regex".to_string()
+    } else {
+        find.count(ed)
+    };
+    let has_matches = !find.matches(ed).is_empty();
+    let hits = &mut app.view.find_hits;
+
+    let rows = 1 + find.replacing as u16;
+    let width = region.width.min(54);
+    let rect = Rect::new(
+        region.right() - width,
+        region.y,
+        width,
+        (rows + 2).min(region.height),
+    );
+    if rect.width < 12 || rect.height < 3 {
+        return;
+    }
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    // Right of the find input: the toggles, the count, the arrows.
+    let toggles = [
+        (Button::Case, find.options.case),
+        (Button::Word, find.options.word),
+        (Button::Regex, find.options.regex),
+    ];
+    let label_width = |b: Button| icons.find_button(b).width() as u16 + 1;
+    let toggles_width: u16 = toggles.iter().map(|&(b, _)| label_width(b)).sum();
+    const COUNT_WIDTH: u16 = 13;
+    let arrows = [Button::Previous, Button::Next, Button::Close];
+    let arrows_width: u16 = arrows.iter().map(|&b| label_width(b)).sum::<u16>() + 1;
+    let field_width = inner
+        .width
+        .saturating_sub(2 + toggles_width + COUNT_WIDTH + arrows_width)
+        .max(4);
+
+    let chevron = Rect::new(inner.x, inner.y, 2, inner.height);
+    frame.render_widget(
+        Span::styled(icons.chevron(find.replacing), Style::new().fg(theme::FG)),
+        Rect::new(inner.x, inner.y, 1, 1),
+    );
+    hits.push((chevron, Button::ToggleReplace));
+
+    let input_style = Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.15));
+    let mut draw_input = |frame: &mut Frame, y: u16, field: &Field, which: Input, placeholder| {
+        let area = Rect::new(inner.x + 2, y, field_width, 1).intersection(inner);
+        frame.buffer_mut().set_style(area, input_style);
+        let focused = find.focused && find.input == Some(which);
+        if field.text.is_empty() {
+            frame.render_widget(
+                Span::styled(placeholder, Style::new().fg(theme::PURPLE)),
+                area,
+            );
+            if focused {
+                frame.set_cursor_position((area.x, area.y));
+            }
+        } else {
+            render_field(frame, field, area, focused);
+        }
+        let button = match which {
+            Input::Find => Button::FindInput,
+            Input::Replace => Button::ReplaceInput,
+        };
+        hits.push((area, button));
+        area.right()
+    };
+
+    // A button: a space, then its label.
+    let button = |frame: &mut Frame, x: &mut u16, y: u16, b: Button, style: Style| {
+        let label = icons.find_button(b);
+        let area = Rect::new(*x, y, label.width() as u16 + 1, 1).intersection(inner);
+        frame.render_widget(Span::styled(format!(" {label}"), style), area);
+        *x = area.right();
+        (area, b)
+    };
+
+    let mut x = draw_input(frame, inner.y, &find.query, Input::Find, "Find");
+    let mut row_hits = Vec::new();
+    for (b, on) in toggles {
+        let style = if on {
+            Style::new()
+                .fg(theme::YELLOW)
+                .bg(theme::lerp(theme::BG, theme::PURPLE, 0.45))
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::FG)
+        };
+        row_hits.push(button(frame, &mut x, inner.y, b, style));
+    }
+    let count_style = if !has_matches && !find.query.text.is_empty() {
+        Style::new().fg(theme::ERROR)
+    } else {
+        Style::new().fg(theme::FG)
+    };
+    let count_area = Rect::new(x, inner.y, COUNT_WIDTH, 1).intersection(inner);
+    frame.render_widget(Span::styled(format!("  {count}"), count_style), count_area);
+    x = count_area.right();
+    let arrow_style = Style::new().fg(if has_matches {
+        theme::FG
+    } else {
+        theme::PURPLE
+    });
+    for b in arrows {
+        let style = if b == Button::Close {
+            Style::new().fg(theme::FG)
+        } else {
+            arrow_style
+        };
+        row_hits.push(button(frame, &mut x, inner.y, b, style));
+    }
+
+    if find.replacing && inner.height > 1 {
+        let y = inner.y + 1;
+        let mut x = draw_input(frame, y, &find.replacement, Input::Replace, "Replace");
+        for b in [Button::ReplaceOne, Button::ReplaceAll] {
+            row_hits.push(button(frame, &mut x, y, b, arrow_style));
+        }
+    }
+    hits.extend(row_hits);
 }
 
 fn span_width(spans: &[Span]) -> u16 {
@@ -630,7 +793,8 @@ fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
     frame.render_widget(block, rect);
 
     if prompt.input {
-        render_prompt_input(frame, prompt, inner);
+        let input = Rect::new(inner.x, inner.y, inner.width, 1);
+        render_field(frame, &prompt.field, input, true);
     }
 
     // Completions or choices, the window following the chosen one.
@@ -662,11 +826,12 @@ fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
     }
 }
 
-/// The prompt's text, scrolled so the cursor shows.
-fn render_prompt_input(frame: &mut Frame, prompt: &prompt::Prompt, inner: Rect) {
-    let chars: Vec<char> = prompt.text.chars().collect();
-    let before: String = chars[..prompt.cursor].iter().collect();
-    let room = inner.width.saturating_sub(1) as usize;
+/// A one-line input, scrolled so the cursor shows; the terminal cursor
+/// goes there when `focused`. Selected text shows on the selection color.
+fn render_field(frame: &mut Frame, field: &Field, area: Rect, focused: bool) {
+    let chars: Vec<char> = field.text.chars().collect();
+    let before: String = chars[..field.cursor].iter().collect();
+    let room = area.width.saturating_sub(1) as usize;
     let skip = before.width().saturating_sub(room);
     let mut skipped = 0;
     let visible: String = chars
@@ -680,10 +845,19 @@ fn render_prompt_input(frame: &mut Frame, prompt: &prompt::Prompt, inner: Rect) 
             skip_it
         })
         .collect();
-    let input = Rect::new(inner.x, inner.y, inner.width, 1);
-    frame.render_widget(Span::styled(visible, Style::new().fg(theme::FG)), input);
-    let cursor_x = inner.x + (before.width() - skipped).min(room) as u16;
-    frame.set_cursor_position((cursor_x, inner.y));
+    let mut style = Style::new().fg(theme::FG);
+    if field.all_selected {
+        style = style.bg(theme::lerp(
+            theme::BG,
+            theme::SELECTION,
+            theme::SELECTION_ALPHA,
+        ));
+    }
+    frame.render_widget(Span::styled(visible, style), area);
+    if focused {
+        let cursor_x = area.x + (before.width() - skipped).min(room) as u16;
+        frame.set_cursor_position((cursor_x, area.y));
+    }
 }
 
 fn render_welcome(frame: &mut Frame, area: Rect) {
@@ -728,7 +902,16 @@ struct DrawnEditor {
 
 /// Draws a document: line numbers, text, minimap (when there is room) and
 /// scrollbar.
-fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) -> DrawnEditor {
+/// Find matches to show: their char ranges and which one is current.
+type Found<'a> = Option<(&'a [std::ops::Range<usize>], Option<usize>)>;
+
+fn render_editor(
+    frame: &mut Frame,
+    ed: &mut Editor,
+    area: Rect,
+    focused: bool,
+    found: Found,
+) -> DrawnEditor {
     let inner = area;
 
     paint_background_glow(frame.buffer_mut(), inner);
@@ -819,8 +1002,27 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
-    if let Some(selection) = ed.selection() {
-        paint_selection(frame.buffer_mut(), ed, selection, visible.clone(), text);
+    if let Some((start, end)) = ed.selection() {
+        let tint = (theme::SELECTION, theme::SELECTION_ALPHA);
+        tint_range(
+            frame.buffer_mut(),
+            ed,
+            visible.clone(),
+            text,
+            start,
+            end,
+            tint,
+        );
+    }
+    if let Some((matches, current)) = found {
+        paint_matches(
+            frame.buffer_mut(),
+            ed,
+            visible.clone(),
+            text,
+            matches,
+            current,
+        );
     }
 
     if buffer_lines > text.height as usize {
@@ -850,7 +1052,10 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
     let minimap_top = if minimap_area.is_empty() {
         0
     } else {
-        minimap::render(frame.buffer_mut(), minimap_area, ed)
+        let top = minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line);
+        let lines = top..top + 2 * minimap_area.height as usize;
+        let marks = found.map_or_else(Vec::new, |(matches, _)| minimap_marks(ed, matches, lines));
+        minimap::render(frame.buffer_mut(), minimap_area, ed, &marks)
     };
 
     DrawnEditor {
@@ -862,14 +1067,17 @@ fn render_editor(frame: &mut Frame, ed: &mut Editor, area: Rect, focused: bool) 
     }
 }
 
-/// Tints the selected cells. A line break inside the selection shows as one
-/// tinted cell after the line's text, as in VS Code.
-fn paint_selection(
+/// Tints the text from `start` to `end` with `color` at `alpha`. A line break
+/// inside the range shows as one tinted cell after the line's text, as VS
+/// Code shows a selected one.
+fn tint_range(
     buf: &mut Buffer,
     ed: &Editor,
-    (start, end): (crate::editor::Position, crate::editor::Position),
     visible: std::ops::Range<usize>,
     text: Rect,
+    start: crate::editor::Position,
+    end: crate::editor::Position,
+    (color, alpha): (Color, f32),
 ) {
     let scroll_line = ed.scroll_line();
     let scroll_vcol = ed.scroll_vcol();
@@ -892,13 +1100,80 @@ fn paint_selection(
                 Color::Rgb(..) => cell.bg,
                 _ => theme::BG,
             };
-            cell.set_bg(theme::lerp(
-                background,
-                theme::SELECTION,
-                theme::SELECTION_ALPHA,
-            ));
+            cell.set_bg(theme::lerp(background, color, alpha));
         }
     }
+}
+
+fn position(ed: &Editor, idx: usize) -> crate::editor::Position {
+    let (line, col) = ed.buffer.line_col(idx);
+    crate::editor::Position { line, col }
+}
+
+/// Tints the visible find matches; the current one in its own color.
+fn paint_matches(
+    buf: &mut Buffer,
+    ed: &Editor,
+    visible: std::ops::Range<usize>,
+    text: Rect,
+    matches: &[std::ops::Range<usize>],
+    current: Option<usize>,
+) {
+    if visible.is_empty() {
+        return;
+    }
+    let first = ed.buffer.char_idx(visible.start, 0);
+    let last_line = visible.end - 1;
+    let last = ed.buffer.char_idx(last_line, ed.buffer.line_len(last_line));
+    let from = matches.partition_point(|m| m.end <= first);
+    for (i, m) in matches.iter().enumerate().skip(from) {
+        if m.start > last {
+            break;
+        }
+        let tint = if current == Some(i) {
+            (theme::FIND_MATCH, 1.0)
+        } else {
+            (theme::FIND_HIGHLIGHT, theme::FIND_HIGHLIGHT_ALPHA)
+        };
+        let (start, end) = (position(ed, m.start), position(ed, m.end));
+        tint_range(buf, ed, visible.clone(), text, start, end, tint);
+    }
+}
+
+/// The find matches on `lines`, for the minimap: each on the line it starts
+/// on, to its end or the line's.
+fn minimap_marks(
+    ed: &Editor,
+    matches: &[std::ops::Range<usize>],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    let lines = lines.start..lines.end.min(ed.buffer.len_lines());
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let first = ed.buffer.char_idx(lines.start, 0);
+    let from = matches.partition_point(|m| m.end <= first);
+    let mut marks = Vec::new();
+    for m in &matches[from..] {
+        let start = position(ed, m.start);
+        if start.line >= lines.end {
+            break;
+        }
+        let end = position(ed, m.end);
+        let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(start.line), col);
+        let to = if end.line == start.line {
+            end.col
+        } else {
+            ed.buffer.line_len(start.line)
+        };
+        marks.push(minimap::Mark {
+            line: start.line,
+            from: vcol(start.col),
+            to: vcol(to).max(vcol(start.col) + 1),
+            color: theme::MINIMAP_FIND,
+        });
+    }
+    marks
 }
 
 /// The theme fades the editor background from black to plum over its

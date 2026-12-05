@@ -8,7 +8,7 @@ use std::env;
 
 use ratatui::style::Color;
 
-use crate::theme;
+use crate::{find::Button, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IconSet {
@@ -98,6 +98,31 @@ impl IconSet {
         match self {
             Self::Nerd => "\u{e0a0}",  // pl-branch
             Self::Plain => "\u{2387}", // alternative key symbol
+        }
+    }
+
+    /// The find widget's buttons, as VS Code's codicons (plain: letters
+    /// and arrows).
+    pub fn find_button(self, button: Button) -> &'static str {
+        match (self, button) {
+            (_, Button::FindInput | Button::ReplaceInput) => "",
+            (_, Button::ToggleReplace) => "",
+            (Self::Nerd, Button::Case) => "\u{eab1}", // cod-case_sensitive
+            (Self::Nerd, Button::Word) => "\u{eb7e}", // cod-whole_word
+            (Self::Nerd, Button::Regex) => "\u{eb38}", // cod-regex
+            (Self::Nerd, Button::Previous) => "\u{eaa1}", // cod-arrow_up
+            (Self::Nerd, Button::Next) => "\u{ea9a}", // cod-arrow_down
+            (Self::Nerd, Button::Close) => "\u{ea76}", // cod-close
+            (Self::Nerd, Button::ReplaceOne) => "\u{eb3d}", // cod-replace
+            (Self::Nerd, Button::ReplaceAll) => "\u{eb3c}", // cod-replace_all
+            (Self::Plain, Button::Case) => "Aa",
+            (Self::Plain, Button::Word) => "ab",
+            (Self::Plain, Button::Regex) => ".*",
+            (Self::Plain, Button::Previous) => "↑",
+            (Self::Plain, Button::Next) => "↓",
+            (Self::Plain, Button::Close) => "×",
+            (Self::Plain, Button::ReplaceOne) => "R1",
+            (Self::Plain, Button::ReplaceAll) => "RA",
         }
     }
 

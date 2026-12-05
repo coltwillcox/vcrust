@@ -6,6 +6,8 @@ mod clipboard;
 mod editor;
 mod events;
 mod explorer;
+mod field;
+mod find;
 mod git;
 mod history;
 mod icons;
@@ -84,6 +86,8 @@ fn main() -> anyhow::Result<()> {
         doc_watcher,
         AutoSave::from_env(),
     );
+    // Windows reports keys themselves, so Ctrl+H is Ctrl+H there.
+    app.ctrl_h_is_backspace = !session.keyboard_enhanced() && !cfg!(windows);
     let result = app.run(&mut terminal, &rx);
     drop(session);
     result

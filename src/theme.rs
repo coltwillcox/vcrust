@@ -63,6 +63,16 @@ pub const BRACKET_UNEXPECTED: Color = rgb(0xff1212);
 /// `editor.selectionBackground`).
 pub const SELECTION: Color = rgb(0xff008d);
 pub const SELECTION_ALPHA: f32 = 0.33;
+/// Find matches: the current one `#6688cc` (`editor.findMatchBackground`),
+/// the others `#eeeeee44` (`editor.findMatchHighlightBackground`).
+pub const FIND_MATCH: Color = rgb(0x6688cc);
+pub const FIND_HIGHLIGHT: Color = rgb(0xeeeeee);
+pub const FIND_HIGHLIGHT_ALPHA: f32 = 0x44 as f32 / 255.0;
+/// Find matches in the minimap: VS Code's default
+/// `minimap.findMatchHighlight` (the theme sets none).
+pub const MINIMAP_FIND: Color = rgb(0xd18616);
+/// "No results": VS Code's default `errorForeground`.
+pub const ERROR: Color = rgb(0xf48771);
 /// The minimap slider: `#8400de` at 20% (`.minimap-slider` in the neon CSS).
 pub const MINIMAP_SLIDER: Color = rgb(0x8400de);
 pub const MINIMAP_SLIDER_ALPHA: f32 = 0.2;

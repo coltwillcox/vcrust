@@ -6,11 +6,20 @@ use std::{
     io::{self, BufWriter, Write},
     ops::Range,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use ropey::Rope;
 
 const BOM: char = '\u{FEFF}';
+
+/// Revisions are numbered across all buffers, so one names a buffer as well
+/// as its state: what is derived from a text (matches, highlights) is kept
+/// with the revision it is for.
+fn next_revision() -> u64 {
+    static REVISIONS: AtomicU64 = AtomicU64::new(1);
+    REVISIONS.fetch_add(1, Ordering::Relaxed)
+}
 
 /// The line break that Enter inserts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,8 +131,8 @@ pub struct Buffer {
     dirty: bool,
     line_ending: LineEnding,
     encoding: Encoding,
-    /// Counts edits, so derived data (like git line markers) knows when to
-    /// recompute.
+    /// Changes with every edit, so derived data (like git line markers)
+    /// knows when to recompute; see [`next_revision`].
     revision: u64,
     /// The first line changed since [`Buffer::take_changed_from`] was last
     /// called (syntax highlighting restarts there).
@@ -214,7 +223,7 @@ impl Buffer {
             deleted: false,
             untitled: 0,
             dirty: false,
-            revision: 0,
+            revision: next_revision(),
             changed_from: None,
         }
     }
@@ -317,7 +326,7 @@ impl Buffer {
         if converted.len() != self.text.len_bytes() {
             self.text = Rope::from_str(&converted);
             self.dirty = true;
-            self.revision += 1;
+            self.revision = next_revision();
         }
         self.line_ending = ending;
     }
@@ -399,7 +408,7 @@ impl Buffer {
         self.mark_changed(char_idx);
         self.text.insert(char_idx, text);
         self.dirty = true;
-        self.revision += 1;
+        self.revision = next_revision();
     }
 
     pub fn remove(&mut self, range: Range<usize>) {
@@ -409,7 +418,7 @@ impl Buffer {
         self.mark_changed(range.start);
         self.text.remove(range);
         self.dirty = true;
-        self.revision += 1;
+        self.revision = next_revision();
     }
 
     #[cfg(test)]

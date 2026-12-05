@@ -76,6 +76,29 @@ Save all files with unsaved changes.
 .B Ctrl+K
 starts a chord, as in VS Code; the next key finishes it.
 .TP
+.B Ctrl+F
+Find in the file: the selection or the word at the cursor becomes the query.
+.B Enter
+or
+.B F3
+goes to the next match,
+.B Shift+F3
+to the previous;
+.BR Alt+C ", " Alt+W " and " Alt+R
+toggle match case, whole word and regular expressions;
+.B Esc
+closes it.
+.TP
+.BR Ctrl+H ", " Ctrl+Alt+F
+Replace in the file:
+.B Tab
+goes to the replace input, where
+.B Enter
+replaces the selected match and
+.B Ctrl+Alt+Enter
+replaces all.
+In legacy terminals Ctrl+H is Ctrl+Backspace; Ctrl+Alt+F works everywhere.
+.TP
 .B Ctrl+Z
 Undo: a run of typing, of Backspace or of Delete is one step.
 .TP
@@ -146,6 +169,7 @@ Start or end of the file.
 .BR Ctrl+1 ,
 .BR Ctrl+Shift+G ,
 .BR Ctrl+Shift+Z ,
+.BR Shift+F3 ,
 .B Ctrl+Enter
 and
 .B Ctrl+Tab

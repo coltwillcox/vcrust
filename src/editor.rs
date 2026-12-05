@@ -39,6 +39,9 @@ pub struct Editor {
     /// view. Mouse wheel scrolling leaves it unset so the view can move away
     /// from the cursor.
     follow_cursor: bool,
+    /// With `follow_cursor`: a cursor out of view is brought to the middle
+    /// of it rather than to its nearest edge.
+    center_cursor: bool,
     /// The file's content in the git index, if tracked.
     git_base: Option<String>,
     /// Gutter markers against `git_base`, and the buffer revision they are for.
@@ -65,6 +68,7 @@ impl Editor {
             viewport_width: 1,
             viewport_height: 1,
             follow_cursor: true,
+            center_cursor: false,
             git_base: None,
             markers: Vec::new(),
             markers_revision: None,
@@ -232,6 +236,49 @@ impl Editor {
         self.buffer.char_idx(p.line, p.col)
     }
 
+    fn position_of(&self, idx: usize) -> Position {
+        let (line, col) = self.buffer.line_col(idx);
+        Position { line, col }
+    }
+
+    /// The selection as a range of char indexes.
+    pub fn selection_range(&self) -> Option<std::ops::Range<usize>> {
+        self.selection()
+            .map(|(start, end)| self.idx(start)..self.idx(end))
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        self.selection_range().map(|range| self.buffer.slice(range))
+    }
+
+    /// The word (letters, digits, `_`) the cursor is in or at an edge of,
+    /// as a range of char indexes.
+    pub fn word_range_at_cursor(&self) -> Option<std::ops::Range<usize>> {
+        let chars: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
+        let is_word = |c: &char| char_class(*c) == 0;
+        let col = self.cursor.col.min(chars.len());
+        let start = chars[..col]
+            .iter()
+            .rposition(|c| !is_word(c))
+            .map_or(0, |i| i + 1);
+        let end = chars[col..]
+            .iter()
+            .position(|c| !is_word(c))
+            .map_or(chars.len(), |i| col + i);
+        let line_start = self.buffer.char_idx(self.cursor.line, 0);
+        (start < end).then(|| line_start + start..line_start + end)
+    }
+
+    /// Selects a range of char indexes, the cursor at its end. When the
+    /// cursor ends up out of view, the view centers on it, as VS Code
+    /// reveals a match.
+    pub fn select_range(&mut self, range: std::ops::Range<usize>) {
+        self.anchor = Some(self.position_of(range.start));
+        self.cursor = self.position_of(range.end);
+        self.set_col(self.cursor.col);
+        self.center_cursor = true;
+    }
+
     /// Puts the cursor at `p`, dropping the selection.
     fn place(&mut self, p: Position) {
         self.anchor = None;
@@ -370,6 +417,39 @@ impl Editor {
         }
         self.cursor.line = cursor.line;
         self.set_col(cursor.col.min(self.current_line_len()));
+        self.history.record_step(changes, before, self.cursor);
+    }
+
+    /// Replaces ranges of char indexes, which must not overlap, as one
+    /// step of undo. The cursor moves with the text around it; inside a
+    /// replaced range, it goes to the end of the new text.
+    pub fn replace_ranges(&mut self, mut edits: Vec<(std::ops::Range<usize>, String)>) {
+        if edits.is_empty() {
+            return;
+        }
+        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let before = self.cursor;
+        let mut cursor = self.cursor_idx();
+        let mut changes = Vec::new();
+        for (range, with) in &edits {
+            let removed = self.buffer.slice(range.clone());
+            self.buffer.remove(range.clone());
+            self.buffer.insert(range.start, with);
+            let inserted = with.chars().count();
+            if cursor >= range.end {
+                cursor = cursor - range.len() + inserted;
+            } else if cursor > range.start {
+                cursor = range.start + inserted;
+            }
+            changes.push(Change {
+                at: range.start,
+                removed,
+                inserted: with.clone(),
+            });
+        }
+        self.anchor = None;
+        self.cursor = self.position_of(cursor);
+        self.set_col(self.cursor.col);
         self.history.record_step(changes, before, self.cursor);
     }
 
@@ -866,6 +946,10 @@ impl Editor {
 
     // ── Editing ─────────────────────────────────────────────────────────
 
+    pub fn cursor_index(&self) -> usize {
+        self.cursor_idx()
+    }
+
     fn cursor_idx(&self) -> usize {
         self.buffer.char_idx(self.cursor.line, self.cursor.col)
     }
@@ -1291,12 +1375,17 @@ impl Editor {
         self.viewport_width = width.max(1);
         self.viewport_height = height.max(1);
         self.scroll_line = self.scroll_line.min(self.last_line());
+        let center = std::mem::take(&mut self.center_cursor);
         if !std::mem::take(&mut self.follow_cursor) {
             return;
         }
 
         let (w, h) = (self.viewport_width, self.viewport_height);
-        if self.cursor.line < self.scroll_line {
+        let out_of_view =
+            self.cursor.line < self.scroll_line || self.cursor.line >= self.scroll_line + h;
+        if center && out_of_view {
+            self.scroll_line = self.cursor.line.saturating_sub(h / 2);
+        } else if self.cursor.line < self.scroll_line {
             self.scroll_line = self.cursor.line;
         } else if self.cursor.line >= self.scroll_line + h {
             self.scroll_line = self.cursor.line + 1 - h;

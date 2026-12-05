@@ -22,6 +22,15 @@ const COLS_PER_CELL: usize = 8;
 /// The text area keeps at least this width; narrower editors hide the minimap.
 pub const MIN_TEXT_WIDTH: u16 = 40;
 
+/// Text marked in the minimap in a color of its own (find matches): a line
+/// and visual columns `from..to`.
+pub struct Mark {
+    pub line: usize,
+    pub from: usize,
+    pub to: usize,
+    pub color: Color,
+}
+
 /// One half of a cell: a color and how much of the cell's columns it covers.
 type Half = Option<(Color, f32)>;
 
@@ -93,9 +102,9 @@ fn shade(base: Color, half: Half) -> Color {
     }
 }
 
-/// Draws the minimap of `ed` into `area`, over the background already there.
-/// Returns the first line shown.
-pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor) -> usize {
+/// Draws the minimap of `ed` into `area`, over the background already there,
+/// with `marks` (sorted by line) over the text. Returns the first line shown.
+pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usize {
     let total = ed.buffer.len_lines();
     let capacity = area.height as usize * 2;
     let scroll = ed.scroll_line();
@@ -111,7 +120,15 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor) -> usize {
             .iter()
             .flat_map(|run| std::iter::repeat_n(run.style, run.len))
             .chain(std::iter::repeat(Style::new()));
-        line_halves(ed.buffer.line_chars(line), styles)
+        let mut halves = line_halves(ed.buffer.line_chars(line), styles);
+        let first = marks.partition_point(|mark| mark.line < line);
+        for mark in marks[first..].iter().take_while(|mark| mark.line == line) {
+            let cells = mark.from / COLS_PER_CELL..mark.to.div_ceil(COLS_PER_CELL);
+            for half in halves.iter_mut().take(cells.end).skip(cells.start) {
+                *half = Some((mark.color, 1.0));
+            }
+        }
+        halves
     };
 
     for row in 0..area.height {

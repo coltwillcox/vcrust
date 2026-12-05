@@ -25,7 +25,7 @@
 >
 > 🚧 *This is a work in progress!* 🚧
 >
-> No find and replace yet.
+> No search across files yet.
 > Keep your files in git. Trust no one. Not even this README.
 >
 > *The tape is still being spliced, choom.* 🔧
@@ -80,6 +80,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 📏 **Line editing** - Alt+Up / Alt+Down move lines, Shift+Alt+Up / Down copy them, Ctrl+Shift+K deletes them, Ctrl+Enter / Ctrl+Shift+Enter open a line below / above, Ctrl+/ toggles comments with the language's own marker
 - 🔗 **Auto-close pairs** - brackets and quotes close themselves and wrap a selection, typing the closing one steps over it, Backspace takes an empty pair
 - ↪️ **Auto-indent** - Enter keeps the indentation, one level more after an opening bracket; a closing bracket typed on its own line lines up with its opener. Tabs or spaces, as the file is indented
+- 🔍 **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step
 - 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
 - ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `VCRUST_AUTOSAVE=onFocusChange` or `onWindowChange` turns it on
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
@@ -106,6 +107,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+N` | New file |
 | `Ctrl+K S` | Save all |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste (the line, without a selection) |
+| `Ctrl+F` / `Ctrl+H` | Find / replace (`Enter`: next, `Esc`: close) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+←` / `Ctrl+→` | Word left / right (with `Shift`: select) |
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete a word left / right |
@@ -190,6 +192,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🦀 **Rust** 1.95 or newer (2024 edition)
 - 🖥️ **ratatui** + **crossterm** - TUI framework and terminal magic
 - 🧵 **ropey** - the text, as a rope
+- 🔍 **regex** - find, with regular expressions
 - 📋 **arboard** - the system clipboard
 - 🌿 **gix** - git, in pure Rust
 - 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine

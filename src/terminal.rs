@@ -31,6 +31,12 @@ pub struct TerminalSession {
 }
 
 impl TerminalSession {
+    /// Whether keys arrive by the kitty keyboard protocol, which tells
+    /// apart combinations legacy terminals send alike.
+    pub fn keyboard_enhanced(&self) -> bool {
+        self.keyboard_enhanced
+    }
+
     pub fn start() -> (DefaultTerminal, Self) {
         let terminal = ratatui::init();
         let mut out = io::stdout();

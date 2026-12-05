@@ -3086,6 +3086,7 @@ dependencies = [
  "ignore",
  "notify",
  "ratatui",
+ "regex",
  "ropey",
  "syntect",
  "two-face",

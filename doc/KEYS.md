@@ -53,9 +53,33 @@ each has another way in.
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete to where `Ctrl+←` / `Ctrl+→` go, or the selection. In legacy terminals `Ctrl+Backspace` arrives as `Ctrl+H`, which does the same; `Alt+Backspace` too |
 | `Home` / `End` | Start / end of the line |
 | `Ctrl+Home` / `Ctrl+End` | Start / end of the file |
+| `Ctrl+F` | Find in the file |
+| `Ctrl+H` / `Ctrl+Alt+F` | Replace in the file (`Ctrl+H`: *kitty* and Windows) |
 | `Ctrl+Z` | Undo: a run of typing, of `Backspace` or of `Delete` is one step; moving the cursor, `Enter` or a pause of a second starts the next |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | Redo (`Ctrl+Shift+Z`: *kitty*) |
 | `PageUp` / `PageDown` | A screen up / down |
+
+## 🔍 Find and replace
+
+`Ctrl+F` opens the find widget at the top right of the editor; the selection
+within a line, or the word at the cursor, becomes the query. `Ctrl+H` opens
+it with the replace row (in legacy terminals `Ctrl+H` is `Ctrl+Backspace`:
+use `Ctrl+Alt+F` there).
+
+| Key | Action |
+|-----|--------|
+| *typing* | Edit the query; the first match from where the search started is selected |
+| `Enter` / `F3` | Next match, wrapping around |
+| `Shift+Enter` / `Shift+F3` | Previous match (*kitty*; or click `↑`) |
+| `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression |
+| `Tab` | Go between the find and replace inputs |
+| `Enter` *(in replace)* | Replace the selected match and go to the next |
+| `Ctrl+Alt+Enter` | Replace all, as one undo step; `$1` and `${name}` in regex mode |
+| `Ctrl+V` | Paste into the input |
+| `Esc` | Close, leaving the match selected |
+
+`F3`, `Shift+F3`, the toggles and `Esc` also work from the text while the
+widget shows; click the text to type there, or an input to go back.
 
 ## 💾 Save As
 
@@ -115,6 +139,7 @@ which to keep (an unchanged file just reloads).
 | Breadcrumb | Click to find that folder or file in the explorer |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
 | Minimap | Click to jump there, drag the slider to scroll |
+| Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
 | Status bar branch | Show Source Control |
 | Status bar `LF` / `CRLF` | Convert the file to the other line ending |

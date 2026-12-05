@@ -6,6 +6,12 @@ All notable changes to VCRust will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### ✨ Added
+- 🔍 **Find in file** - `Ctrl+F` opens a find widget at the top right of the editor, on rows of its own so no match hides under it, as VS Code's `editor.find.addExtraSpaceOnTop` keeps them clear. The selection within a line, or the word at the cursor, becomes the query. Typing selects the first match from where the search started; `Enter` / `F3` go to the next, `Shift+Enter` / `Shift+F3` to the previous (*kitty*), wrapping around, the view centering on a match out of sight. The count reads `3 of 17`, `? of 17` when no match is selected, or `No results`. `Alt+C`, `Alt+W` and `Alt+R` toggle match case, whole word and regular expressions (the regex crate, pure Rust); the toggles, arrows and close button can be clicked. Matches are tinted `#eeeeee44` and the current one `#6688cc`, the theme's own find colors, and marked in the minimap. `Esc` closes it, leaving the match selected
+- 🔁 **Replace** - `Ctrl+H` (`Ctrl+Alt+F` in legacy terminals, where `Ctrl+H` is `Ctrl+Backspace`) adds the replace row; the chevron shows or hides it too. `Tab` goes between the inputs; `Enter` in the replace input replaces the selected match and goes to the next, `Ctrl+Alt+Enter` replaces all, as one undo step. In regex mode `$1` and `${name}` bring in the groups
+
 ## [0.4.1] - 2026-12-05
 
 ### ✨ Added

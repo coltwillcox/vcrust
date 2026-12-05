@@ -23,6 +23,8 @@ use crate::{
     editor::Editor,
     events::AppEvent,
     explorer::Explorer,
+    field::Field,
+    find::{Button, Find, Input},
     git::Git,
     icons::{Activity, IconSet},
     layout::{Areas, LayoutState},
@@ -63,6 +65,8 @@ pub struct View {
     /// keeps drawing (each draw highlights for a few milliseconds) while no
     /// events arrive.
     pub highlight_pending: bool,
+    /// The find widget's buttons and inputs.
+    pub find_hits: Vec<(Rect, Button)>,
     /// The minimap, and the first line it shows.
     pub minimap: Rect,
     pub minimap_top: usize,
@@ -127,6 +131,11 @@ pub struct App {
     pub scm: ScmList,
     pub icons: IconSet,
     clipboard: Clipboard,
+    /// The find widget, over the active editor.
+    pub find: Find,
+    /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
+    /// a word, and Ctrl+Alt+F opens replace instead (as on macOS).
+    pub ctrl_h_is_backspace: bool,
     /// The view the sidebar shows: Explorer or Source Control.
     pub sidebar_view: Activity,
     pub layout: LayoutState,
@@ -187,6 +196,8 @@ impl App {
             scm: ScmList::default(),
             icons,
             clipboard: Clipboard::new(),
+            find: Find::default(),
+            ctrl_h_is_backspace: false,
             sidebar_view: Activity::Explorer,
             layout: LayoutState::default(),
             focus: Focus::Editor,
@@ -263,7 +274,14 @@ impl App {
             AppEvent::Input(Event::Resize(..)) => true,
             // The terminal's own paste (bracketed): one step of undo.
             AppEvent::Input(Event::Paste(text)) if let Some(prompt) = &mut self.prompt => {
-                prompt.insert(&text);
+                prompt.field.insert(&text);
+                prompt.edited();
+                true
+            }
+            AppEvent::Input(Event::Paste(text))
+                if self.focus == Focus::Editor && self.find.visible && self.find.focused =>
+            {
+                self.find_insert(&text);
                 true
             }
             AppEvent::Input(Event::Paste(text)) => match self.workspace.active_mut() {
@@ -409,6 +427,10 @@ impl App {
             _ => {}
         }
 
+        if self.focus == Focus::Editor && self.on_find_key(key) {
+            return;
+        }
+
         match self.focus {
             Focus::Sidebar if self.sidebar_view == Activity::SourceControl => {
                 let scm = &mut self.scm;
@@ -551,6 +573,13 @@ impl App {
             }
             MouseEventKind::Down(MouseButton::Middle) if let Some(tab) = tab_at => {
                 self.close_tab(tab.index, close_armed);
+                true
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if let Some(&(_, button)) =
+                    self.view.find_hits.iter().find(|(r, _)| r.contains(at)) =>
+            {
+                self.click_find(button);
                 true
             }
             MouseEventKind::Down(MouseButton::Left)
@@ -704,6 +733,7 @@ impl App {
         };
         self.last_click = Some((now, at, count));
         self.selecting_text = true;
+        self.find.focused = false;
         self.click_editor(at, shift && count == 1);
         let Some(ed) = self.workspace.active_mut() else {
             return;
@@ -727,6 +757,134 @@ impl App {
         let cell = at.x.saturating_sub(text.x).min(text.width - 1);
         if let Some(ed) = self.workspace.active_mut() {
             ed.click(row as usize, cell as usize, extend);
+        }
+    }
+
+    /// Find keys: Ctrl+F opens the widget, Ctrl+H with replace (Ctrl+Alt+F
+    /// where Ctrl+H is Ctrl+Backspace); while it shows, F3 / Shift+F3 step
+    /// through the matches, Alt+C / Alt+W / Alt+R toggle case, whole word and
+    /// regex, and Esc closes it. While it has focus it takes the typing:
+    /// Enter steps (Shift: back), and in the replace input replaces;
+    /// Ctrl+Alt+Enter replaces all, Tab goes between the inputs. Returns
+    /// whether the key was for it.
+    fn on_find_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        let find = &mut self.find;
+        let open = match key.code {
+            KeyCode::Char('f' | 'F') if ctrl && alt => Some(true),
+            KeyCode::Char('f' | 'F') if ctrl => Some(false),
+            KeyCode::Char('h' | 'H') if ctrl && !self.ctrl_h_is_backspace => Some(true),
+            _ => None,
+        };
+        if let Some(replacing) = open {
+            find.open(ed, replacing);
+            return true;
+        }
+        if !find.visible {
+            return false;
+        }
+        match key.code {
+            KeyCode::F(3) => {
+                find.step(ed, !shift);
+                return true;
+            }
+            KeyCode::Esc => {
+                find.close();
+                return true;
+            }
+            KeyCode::Char(c)
+                if alt && !ctrl && matches!(c.to_ascii_lowercase(), 'c' | 'w' | 'r') =>
+            {
+                let option = match c.to_ascii_lowercase() {
+                    'c' => &mut find.options.case,
+                    'w' => &mut find.options.word,
+                    _ => &mut find.options.regex,
+                };
+                *option = !*option;
+                if find.focused {
+                    find.search_from_origin(ed);
+                }
+                return true;
+            }
+            _ => {}
+        }
+        if !find.focused {
+            return false;
+        }
+        let in_replace = find.replacing && find.input == Some(Input::Replace);
+        match key.code {
+            KeyCode::Enter if alt && find.replacing => {
+                let count = find.replace_all(ed);
+                self.message = Some(replaced_message(count));
+            }
+            KeyCode::Enter if in_replace => find.replace_one(ed),
+            KeyCode::Enter => {
+                find.step(ed, !shift);
+            }
+            KeyCode::Tab | KeyCode::BackTab => find.switch_input(),
+            KeyCode::Char('v') if ctrl => {
+                if let Some(clip) = self.clipboard.paste() {
+                    self.find_insert(&clip.text);
+                }
+            }
+            _ => {
+                if edit_field(find.field(), key) && !in_replace {
+                    find.search_from_origin(ed);
+                }
+            }
+        }
+        true
+    }
+
+    /// Pasted text goes into the find widget's input with the keys, as one
+    /// line.
+    fn find_insert(&mut self, text: &str) {
+        let find = &mut self.find;
+        let line = text.lines().next().unwrap_or_default();
+        find.field().insert(line);
+        if find.input == Some(Input::Find)
+            && let Some(ed) = self.workspace.active_mut()
+        {
+            find.search_from_origin(ed);
+        }
+    }
+
+    fn click_find(&mut self, button: Button) {
+        self.focus = Focus::Editor;
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        let find = &mut self.find;
+        match button {
+            Button::ToggleReplace => {
+                find.replacing = !find.replacing;
+                find.input = Some(Input::Find);
+            }
+            Button::FindInput | Button::ReplaceInput => {
+                find.focused = true;
+                find.input = Some(if button == Button::FindInput {
+                    Input::Find
+                } else {
+                    Input::Replace
+                });
+            }
+            Button::Case => find.options.case = !find.options.case,
+            Button::Word => find.options.word = !find.options.word,
+            Button::Regex => find.options.regex = !find.options.regex,
+            Button::Previous | Button::Next => {
+                find.step(ed, button == Button::Next);
+            }
+            Button::Close => find.close(),
+            Button::ReplaceOne => find.replace_one(ed),
+            Button::ReplaceAll => {
+                let count = find.replace_all(ed);
+                self.message = Some(replaced_message(count));
+            }
         }
     }
 
@@ -1131,16 +1289,9 @@ impl App {
         match key.code {
             KeyCode::Esc => self.prompt = None,
             KeyCode::Char('q') if ctrl => self.prompt = None,
-            KeyCode::Char(c) if !ctrl => prompt.insert(c.encode_utf8(&mut [0; 4])),
-            KeyCode::Backspace => prompt.backspace(),
-            KeyCode::Delete => prompt.delete(),
-            KeyCode::Left => prompt.left(),
-            KeyCode::Right => prompt.right(),
-            KeyCode::Home => prompt.home(),
-            KeyCode::End => prompt.end(),
             KeyCode::Tab => prompt.complete(self.workspace.root()),
             KeyCode::Enter => {
-                let typed = prompt.text.trim();
+                let typed = prompt.field.text.trim();
                 if typed.is_empty() {
                     return;
                 }
@@ -1173,7 +1324,53 @@ impl App {
                     Err(err) => self.message = Some(format!("Save failed: {err}")),
                 }
             }
-            _ => {}
+            _ => {
+                if edit_field(&mut prompt.field, key) {
+                    prompt.edited();
+                }
+            }
         }
+    }
+}
+
+fn replaced_message(count: usize) -> String {
+    match count {
+        1 => "Replaced 1 occurrence".into(),
+        n => format!("Replaced {n} occurrences"),
+    }
+}
+
+/// Keys that edit a one-line input, wherever one has focus. Returns whether
+/// the text changed.
+fn edit_field(field: &mut Field, key: KeyEvent) -> bool {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Char(c) if !ctrl && !alt => {
+            field.insert(c.encode_utf8(&mut [0; 4]));
+            true
+        }
+        // Legacy terminals send Ctrl+Backspace as Ctrl+H.
+        KeyCode::Backspace if ctrl || alt => field.delete_word(),
+        KeyCode::Char('h') if ctrl => field.delete_word(),
+        KeyCode::Backspace => field.backspace(),
+        KeyCode::Delete => field.delete(),
+        KeyCode::Left => {
+            field.left();
+            false
+        }
+        KeyCode::Right => {
+            field.right();
+            false
+        }
+        KeyCode::Home => {
+            field.home();
+            false
+        }
+        KeyCode::End => {
+            field.end();
+            false
+        }
+        _ => false,
     }
 }
