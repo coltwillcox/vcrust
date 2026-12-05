@@ -36,6 +36,11 @@ impl ViewState {
     }
 }
 
+/// Word highlight leaves files over this many chars alone, and stops at
+/// this many occurrences.
+const OCCURRENCES_MAX_CHARS: usize = 4 << 20;
+const OCCURRENCES_LIMIT: usize = 10_000;
+
 /// Lines an indent guide search looks through at most, each way.
 const GUIDE_SCAN_LINES: usize = 500;
 
@@ -71,6 +76,10 @@ pub struct Editor {
     markers: Vec<Option<LineMarker>>,
     markers_revision: Option<u64>,
     highlighter: Highlighter,
+    /// The word under the cursor's occurrences, and the revision and word
+    /// they are for.
+    occurrences: Vec<std::ops::Range<usize>>,
+    occurrences_of: Option<(u64, String)>,
     history: History,
     /// How Ctrl+/ comments out lines in this file's language.
     comment: Option<Comment>,
@@ -95,6 +104,8 @@ impl Editor {
             git_base: None,
             markers: Vec::new(),
             markers_revision: None,
+            occurrences: Vec::new(),
+            occurrences_of: None,
             highlighter,
             history: History::default(),
             comment,
@@ -290,6 +301,28 @@ impl Editor {
             .map_or(chars.len(), |i| col + i);
         let line_start = self.buffer.char_idx(self.cursor.line, 0);
         (start < end).then(|| line_start + start..line_start + end)
+    }
+
+    /// Word highlight (`editor.occurrencesHighlight`): every occurrence of
+    /// the word the cursor is in or at an edge of, as a whole word; none
+    /// with a selection, or in a file too large to scan on each move.
+    pub fn word_occurrences(&mut self) -> &[std::ops::Range<usize>] {
+        let word = self
+            .word_range_at_cursor()
+            .filter(|_| self.anchor.is_none_or(|a| a == self.cursor))
+            .filter(|_| self.buffer.len_chars() <= OCCURRENCES_MAX_CHARS)
+            .map(|range| self.buffer.slice(range));
+        let Some(word) = word else {
+            self.occurrences_of = None;
+            self.occurrences.clear();
+            return &[];
+        };
+        let key = (self.buffer.revision(), word);
+        if self.occurrences_of.as_ref() != Some(&key) {
+            self.occurrences = self.buffer.whole_words(&key.1, OCCURRENCES_LIMIT);
+            self.occurrences_of = Some(key);
+        }
+        &self.occurrences
     }
 
     pub fn view_state(&self) -> ViewState {
@@ -2399,6 +2432,19 @@ mod tests {
         ed.undo();
         ed.undo();
         assert_eq!(ed.buffer.text(), "ab cd");
+    }
+
+    #[test]
+    fn the_word_at_the_cursor_is_found_as_a_whole_word() {
+        let mut ed = editor("let ab = ab_c + ab;\nab(cab, ab)");
+        ed.click(0, 5, false);
+        assert_eq!(ed.word_occurrences(), [4..6, 16..18, 20..22, 28..30]);
+        ed.click(0, 7, false);
+        assert!(ed.word_occurrences().is_empty(), "not in a word");
+        ed.click(0, 6, false);
+        assert_eq!(ed.word_occurrences().len(), 4, "at its end");
+        ed.motion(true, Editor::move_left);
+        assert!(ed.word_occurrences().is_empty(), "not with a selection");
     }
 
     #[test]

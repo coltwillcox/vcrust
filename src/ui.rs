@@ -1397,6 +1397,10 @@ fn render_editor(
             tint,
         );
     }
+    // Word highlight, under the find matches, which take its place in the
+    // minimap while the find widget is open.
+    let occurrences = ed.word_occurrences().to_vec();
+    paint_occurrences(frame.buffer_mut(), ed, visible.clone(), text, &occurrences);
     if let Some((matches, current)) = found {
         paint_matches(
             frame.buffer_mut(),
@@ -1439,7 +1443,10 @@ fn render_editor(
     } else {
         let top = minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line);
         let lines = top..top + 2 * minimap_area.height as usize;
-        let marks = found.map_or_else(Vec::new, |(matches, _)| minimap_marks(ed, matches, lines));
+        let marks = match found {
+            Some((matches, _)) => minimap_marks(ed, matches, lines, theme::MINIMAP_FIND),
+            None => minimap_marks(ed, &occurrences, lines, theme::MINIMAP_OCCURRENCE),
+        };
         minimap::render(frame.buffer_mut(), minimap_area, ed, &marks)
     };
 
@@ -1621,12 +1628,36 @@ fn paint_matches(
     }
 }
 
-/// The find matches on `lines`, for the minimap: each on the line it starts
-/// on, to its end or the line's.
+/// Tints the visible occurrences of the word under the cursor.
+fn paint_occurrences(
+    buf: &mut Buffer,
+    ed: &Editor,
+    visible: std::ops::Range<usize>,
+    text: Rect,
+    occurrences: &[std::ops::Range<usize>],
+) {
+    if visible.is_empty() {
+        return;
+    }
+    let first = ed.buffer.char_idx(visible.start, 0);
+    let from = occurrences.partition_point(|m| m.end <= first);
+    let tint = (theme::WORD_HIGHLIGHT, theme::WORD_HIGHLIGHT_ALPHA);
+    for m in &occurrences[from..] {
+        let (start, end) = (position(ed, m.start), position(ed, m.end));
+        if start.line >= visible.end {
+            break;
+        }
+        tint_range(buf, ed, visible.clone(), text, start, end, tint);
+    }
+}
+
+/// Matches on `lines`, for the minimap: each on the line it starts on, to
+/// its end or the line's.
 fn minimap_marks(
     ed: &Editor,
     matches: &[std::ops::Range<usize>],
     lines: std::ops::Range<usize>,
+    color: Color,
 ) -> Vec<minimap::Mark> {
     let lines = lines.start..lines.end.min(ed.buffer.len_lines());
     if lines.is_empty() {
@@ -1651,7 +1682,7 @@ fn minimap_marks(
             line: start.line,
             from: vcol(start.col),
             to: vcol(to).max(vcol(start.col) + 1),
-            color: theme::MINIMAP_FIND,
+            color,
         });
     }
     marks

@@ -22,7 +22,7 @@ const COLS_PER_CELL: usize = 8;
 /// The text area keeps at least this width; narrower editors hide the minimap.
 pub const MIN_TEXT_WIDTH: u16 = 40;
 
-/// Text marked in the minimap in a color of its own (find matches): a line
+/// Text marked in the minimap in a color of its own (find matches, the word under the cursor): a line
 /// and visual columns `from..to`.
 pub struct Mark {
     pub line: usize,

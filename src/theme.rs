@@ -71,6 +71,12 @@ pub const FIND_HIGHLIGHT_ALPHA: f32 = 0x44 as f32 / 255.0;
 /// Find matches in the minimap: VS Code's default
 /// `minimap.findMatchHighlight` (the theme sets none).
 pub const MINIMAP_FIND: Color = rgb(0xd18616);
+/// Word highlight: VS Code's default `editor.wordHighlightBackground`
+/// (`#575757b8`) and `minimap.selectionOccurrenceHighlight` (`#676767`),
+/// the theme setting neither.
+pub const WORD_HIGHLIGHT: Color = rgb(0x575757);
+pub const WORD_HIGHLIGHT_ALPHA: f32 = 0xb8 as f32 / 255.0;
+pub const MINIMAP_OCCURRENCE: Color = rgb(0x676767);
 /// Indent guides in the text: VS Code's default
 /// `editorIndentGuide.background1`, and the theme's
 /// `editorIndentGuide.activeBackground1` for the cursor's block.

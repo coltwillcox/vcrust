@@ -366,6 +366,36 @@ impl Buffer {
         self.text.line(line).chars().take(self.line_len(line))
     }
 
+    /// Where `word` stands as a whole word (no word char, letters, digits or
+    /// `_`, runs on past either end), as char ranges; at most `limit`.
+    pub fn whole_words(&self, word: &str, limit: usize) -> Vec<Range<usize>> {
+        let word: Vec<char> = word.chars().collect();
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let mut found = Vec::new();
+        let (mut start, mut run) = (0, Vec::new());
+        for (i, c) in self.text.chars().chain(std::iter::once(' ')).enumerate() {
+            if is_word(c) {
+                if run.is_empty() {
+                    start = i;
+                }
+                run.push(c);
+                continue;
+            }
+            if run == word {
+                found.push(start..i);
+                if found.len() >= limit {
+                    break;
+                }
+            }
+            run.clear();
+        }
+        found
+    }
+
+    pub fn len_chars(&self) -> usize {
+        self.text.len_chars()
+    }
+
     /// Length of a line in chars, excluding its line break.
     pub fn line_len(&self, line: usize) -> usize {
         let slice = self.text.line(line);
