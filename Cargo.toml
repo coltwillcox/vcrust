@@ -11,7 +11,7 @@ repository = "https://github.com/coltwillcox/vcrust"
 readme = "README.md"
 keywords = ["editor", "tui", "terminal", "synthwave", "vscode"]
 categories = ["command-line-utilities", "text-editors"]
-exclude = [".github/"]
+exclude = [".github/", "images/"]
 
 [dependencies]
 anyhow = "1.0.105"
