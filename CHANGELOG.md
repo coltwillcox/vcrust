@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-05
+
+### 🔧 Changed
+- 🔁 Released again, the same as 0.7.1: no changes to VCRust
+
 ## [0.7.1] - 2026-12-05
 
 ### 🔧 Changed
