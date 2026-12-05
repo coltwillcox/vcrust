@@ -3218,6 +3218,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "encoding_rs",
  "gix",
  "grep-matcher",
  "grep-regex",

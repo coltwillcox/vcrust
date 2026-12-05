@@ -3,7 +3,7 @@
 use std::{path::PathBuf, time::Instant};
 
 use crate::{
-    buffer::{Buffer, LineEnding},
+    buffer::{Buffer, Encoding, LineEnding},
     clipboard::Clip,
     git::{self, LineMarker},
     history::{Change, EditKind, History, Step},
@@ -1454,7 +1454,17 @@ impl Editor {
     /// brings the text before back). Only what differs is replaced, so the
     /// cursor, the view and the highlighting stay where they were.
     pub fn reload(&mut self) -> std::io::Result<()> {
-        let Some((fresh, disk)) = self.buffer.read_disk()? else {
+        self.reload_as(None)
+    }
+
+    /// Reopen with Encoding: the file read again in `encoding`, as one step
+    /// of undo.
+    pub fn reopen_with(&mut self, encoding: Encoding) -> std::io::Result<()> {
+        self.reload_as(Some(encoding))
+    }
+
+    fn reload_as(&mut self, encoding: Option<Encoding>) -> std::io::Result<()> {
+        let Some((fresh, disk)) = self.buffer.read_disk(encoding)? else {
             return Ok(());
         };
         let old: Vec<char> = self.buffer.contents().chars().collect();

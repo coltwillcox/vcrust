@@ -1978,7 +1978,10 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             "Tab Size"
         };
         items.push((format!("{indentation}: {}", text::tab_size()), None));
-        items.push((ed.buffer.encoding().label().into(), None));
+        items.push((
+            ed.buffer.encoding().label().into(),
+            Some(StatusItem::Encoding),
+        ));
         items.push((
             ed.buffer.line_ending().label().into(),
             Some(StatusItem::LineEnding),

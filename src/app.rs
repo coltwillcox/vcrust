@@ -18,7 +18,7 @@ use ratatui::{
 };
 
 use crate::{
-    buffer::{DiskState, LineEnding},
+    buffer::{DiskState, Encoding, LineEnding},
     clipboard::{Clip, Clipboard},
     commands::Command,
     editor::{Editor, ViewState},
@@ -95,6 +95,8 @@ pub enum StatusItem {
     Branch,
     /// `LF` / `CRLF`: converts the document to the other one.
     LineEnding,
+    /// `UTF-8`: reopen or save in another encoding.
+    Encoding,
 }
 
 /// How long the mouse rests on something before its hover shows
@@ -189,6 +191,12 @@ enum PromptAction {
     Rename(PathBuf),
     /// Move to the trash, or cancel.
     Delete(PathBuf),
+    /// Reopen with Encoding, or Save with Encoding.
+    EncodingAction,
+    /// The encoding to reopen in (`save`: to save in).
+    Encoding {
+        save: bool,
+    },
     /// The file changed on disk under unsaved changes: reload or keep.
     Conflict(PathBuf),
 }
@@ -1231,6 +1239,7 @@ impl App {
             Command::SplitEditor => self.split(false),
             Command::SplitEditorDown => self.split(true),
             Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
+            Command::ChangeEncoding => self.click_status_item(StatusItem::Encoding),
             _ => self.run_edit_command(command),
         }
     }
@@ -1774,6 +1783,13 @@ impl App {
         };
         match item {
             StatusItem::Branch => {}
+            StatusItem::Encoding => {
+                self.prompt = Some(Prompt::choice(
+                    "Select Action",
+                    &["Reopen with Encoding", "Save with Encoding"],
+                ));
+                self.prompt_action = PromptAction::EncodingAction;
+            }
             StatusItem::LineEnding => {
                 let ending = match ed.buffer.line_ending() {
                     LineEnding::Lf => LineEnding::Crlf,
@@ -2448,6 +2464,76 @@ impl App {
         });
     }
 
+    /// The encoding pickers: reopen or save, then which encoding, the
+    /// file's own chosen at first.
+    fn on_encoding_key(&mut self, key: KeyEvent) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => {}
+            KeyCode::Esc => {
+                self.prompt = None;
+                self.prompt_action = PromptAction::SaveAs;
+                return;
+            }
+            _ => return,
+        }
+        let chosen = prompt.chosen.unwrap_or(0);
+        self.prompt = None;
+        let action = std::mem::replace(&mut self.prompt_action, PromptAction::SaveAs);
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        match action {
+            PromptAction::EncodingAction => {
+                let save = chosen == 1;
+                if !save && ed.buffer.path().is_none() {
+                    self.message = Some("Save the file first: it has nothing to reopen".into());
+                    return;
+                }
+                let names: Vec<&str> = Encoding::ALL.iter().map(|e| e.name()).collect();
+                let title = if save {
+                    "Select File Encoding to Save with"
+                } else {
+                    "Select File Encoding to Reopen File"
+                };
+                let mut prompt = Prompt::choice(title, &names);
+                prompt.chosen = Encoding::ALL
+                    .iter()
+                    .position(|&e| e == ed.buffer.encoding());
+                self.prompt = Some(prompt);
+                self.prompt_action = PromptAction::Encoding { save };
+            }
+            PromptAction::Encoding { save } => {
+                let encoding = Encoding::ALL[chosen.min(Encoding::ALL.len() - 1)];
+                let name = ed.buffer.name();
+                self.message = Some(if save {
+                    let previous = ed.buffer.encoding();
+                    ed.buffer.set_encoding(encoding);
+                    match ed.save() {
+                        Ok(()) => format!("Recorded {name} in {}", encoding.label()),
+                        Err(err) => {
+                            ed.buffer.set_encoding(previous);
+                            format!("Cannot save in {}: {err}", encoding.label())
+                        }
+                    }
+                } else {
+                    match ed.reopen_with(encoding) {
+                        Ok(()) => {
+                            format!("Reopened {name} in {} (Ctrl+Z goes back)", encoding.label())
+                        }
+                        Err(err) => format!("Cannot reopen {name}: {err}"),
+                    }
+                });
+                self.refresh_git();
+            }
+            _ => {}
+        }
+    }
+
     /// The delete question: Enter on the first choice moves to the trash.
     fn on_delete_key(&mut self, key: KeyEvent, path: PathBuf) {
         let Some(prompt) = &mut self.prompt else {
@@ -2602,6 +2688,9 @@ impl App {
         match self.prompt_action.clone() {
             PromptAction::Conflict(path) => return self.on_conflict_key(key, path),
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
+            PromptAction::EncodingAction | PromptAction::Encoding { .. } => {
+                return self.on_encoding_key(key);
+            }
             PromptAction::NewEntry { .. } | PromptAction::Rename(_)
                 if key.code == KeyCode::Enter =>
             {

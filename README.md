@@ -99,7 +99,8 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
 - ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save; applied when saved
-- 📜 **Line endings and BOM kept** - LF or CRLF, UTF-8 with or without a byte order mark, saved as they were read
+- 📜 **Line endings and encodings kept** - LF or CRLF; UTF-8 (with or without a byte order mark), UTF-16, ISO 8859-1 or Windows 1252, saved as they were read
+- 🔤 **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - 🌏 **Wide characters** - CJK and emoji take two cells; control characters show as `�`
 - 🚀 **Fast on big files** - highlighting runs only as far as you look, in slices that never block typing
 
@@ -223,6 +224,7 @@ tar -xzf vcrust-v*.tar.gz
 - 👁️ **notify** - watching the files
 - 🗑️ **trash** - deleting to the trash, and restoring from it
 - 🗂️ **serde** + **serde_json** - the session, settings and keybindings files
+- 🔤 **encoding_rs** - UTF-16 and Windows 1252 files
 - 📏 **unicode-width** - how wide each character is
 
 A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true color shows the gradients best.

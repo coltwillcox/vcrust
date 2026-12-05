@@ -228,3 +228,4 @@ respected) as you type; a selection within a line becomes the query.
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
 | Status bar branch | Show Source Control |
 | Status bar `LF` / `CRLF` | Convert the file to the other line ending |
+| Status bar encoding | Reopen or save the file in another encoding |

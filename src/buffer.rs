@@ -64,19 +64,140 @@ impl LineEnding {
     }
 }
 
-/// Only UTF-8 is supported; a byte order mark is kept if the file had one.
+/// A file's encoding, as VS Code names them. UTF-16 is written with its
+/// byte order mark, as VS Code writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
     Utf8,
     Utf8Bom,
+    Utf16Le,
+    Utf16Be,
+    /// ISO 8859-1: each byte the char of that number.
+    Latin1,
+    Windows1252,
 }
 
 impl Encoding {
+    pub const ALL: [Self; 6] = [
+        Self::Utf8,
+        Self::Utf8Bom,
+        Self::Utf16Le,
+        Self::Utf16Be,
+        Self::Latin1,
+        Self::Windows1252,
+    ];
+
+    /// As the status bar shows it.
     pub fn label(self) -> &'static str {
         match self {
             Self::Utf8 => "UTF-8",
             Self::Utf8Bom => "UTF-8 with BOM",
+            Self::Utf16Le => "UTF-16 LE",
+            Self::Utf16Be => "UTF-16 BE",
+            Self::Latin1 => "ISO 8859-1",
+            Self::Windows1252 => "Windows 1252",
         }
+    }
+
+    /// As VS Code's encoding picker names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Utf8 => "UTF-8",
+            Self::Utf8Bom => "UTF-8 with BOM",
+            Self::Utf16Le => "UTF-16 LE",
+            Self::Utf16Be => "UTF-16 BE",
+            Self::Latin1 => "Western (ISO 8859-1)",
+            Self::Windows1252 => "Western (Windows 1252)",
+        }
+    }
+
+    /// A file's encoding by its bytes: a byte order mark, else UTF-16 when
+    /// nearly every other byte is zero (ASCII text in it), else UTF-8 when
+    /// they are valid UTF-8, else Windows 1252, which reads any byte.
+    pub fn detect(bytes: &[u8]) -> Self {
+        match bytes {
+            [0xEF, 0xBB, 0xBF, ..] => return Self::Utf8Bom,
+            [0xFF, 0xFE, ..] => return Self::Utf16Le,
+            [0xFE, 0xFF, ..] => return Self::Utf16Be,
+            _ => {}
+        }
+        let pairs = bytes.len() / 2;
+        if pairs > 0 && bytes.contains(&0) {
+            let zeros = |odd: usize| {
+                bytes
+                    .iter()
+                    .skip(odd)
+                    .step_by(2)
+                    .filter(|&&b| b == 0)
+                    .count()
+            };
+            if zeros(1) * 10 >= pairs * 9 {
+                return Self::Utf16Le;
+            }
+            if zeros(0) * 10 >= pairs * 9 {
+                return Self::Utf16Be;
+            }
+        }
+        if std::str::from_utf8(bytes).is_ok() {
+            return Self::Utf8;
+        }
+        Self::Windows1252
+    }
+
+    /// The text of a file's bytes, its byte order mark left out. Bytes not
+    /// valid in the encoding become `U+FFFD`.
+    pub fn decode(self, bytes: &[u8]) -> String {
+        let strip = |bom: &[u8]| bytes.strip_prefix(bom).unwrap_or(bytes);
+        let decode = |encoding: &'static encoding_rs::Encoding, bytes: &[u8]| {
+            encoding.decode_without_bom_handling(bytes).0.into_owned()
+        };
+        match self {
+            Self::Utf8 | Self::Utf8Bom => {
+                String::from_utf8_lossy(strip(&[0xEF, 0xBB, 0xBF])).into_owned()
+            }
+            Self::Utf16Le => decode(encoding_rs::UTF_16LE, strip(&[0xFF, 0xFE])),
+            Self::Utf16Be => decode(encoding_rs::UTF_16BE, strip(&[0xFE, 0xFF])),
+            Self::Latin1 => bytes.iter().map(|&b| b as char).collect(),
+            Self::Windows1252 => decode(encoding_rs::WINDOWS_1252, bytes),
+        }
+    }
+
+    /// The bytes to write for `text`. Fails on a char the encoding has no
+    /// byte for, naming it, rather than writing something else.
+    pub fn encode(self, text: &str) -> io::Result<Vec<u8>> {
+        let unmappable = |c: char| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{} has no {c:?} (U+{:04X})", self.label(), c as u32),
+            )
+        };
+        Ok(match self {
+            Self::Utf8 => text.as_bytes().to_vec(),
+            Self::Utf8Bom => [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat(),
+            Self::Utf16Le => [0xFF, 0xFE]
+                .into_iter()
+                .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
+                .collect(),
+            Self::Utf16Be => [0xFE, 0xFF]
+                .into_iter()
+                .chain(text.encode_utf16().flat_map(u16::to_be_bytes))
+                .collect(),
+            Self::Latin1 => text
+                .chars()
+                .map(|c| u8::try_from(c as u32).map_err(|_| unmappable(c)))
+                .collect::<io::Result<_>>()?,
+            Self::Windows1252 => {
+                let (bytes, _, errors) = encoding_rs::WINDOWS_1252.encode(text);
+                if errors {
+                    let bad = text
+                        .chars()
+                        .find(|c| encoding_rs::WINDOWS_1252.encode(&c.to_string()).2)
+                        .unwrap_or('?');
+                    return Err(unmappable(bad));
+                }
+                bytes.into_owned()
+            }
+        })
     }
 }
 
@@ -89,21 +210,18 @@ pub enum DiskState {
     Deleted,
 }
 
-/// Reads a file as UTF-8, with its fingerprint; `None` if it does not exist.
-fn read(path: &Path) -> io::Result<Option<(Rope, u64)>> {
+/// Reads a file, in `encoding` or else the one its bytes tell, with its
+/// fingerprint; `None` if it does not exist.
+fn read(path: &Path, encoding: Option<Encoding>) -> io::Result<Option<(Rope, Encoding, u64)>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
     };
     let disk = fingerprint([bytes.as_slice()]);
-    let text = String::from_utf8(bytes).map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            "not UTF-8 (other encodings are not supported yet)",
-        )
-    })?;
-    Ok(Some((Rope::from_str(&text), disk)))
+    let encoding = encoding.unwrap_or_else(|| Encoding::detect(&bytes));
+    let text = encoding.decode(&bytes);
+    Ok(Some((Rope::from_str(&text), encoding, disk)))
 }
 
 /// A fingerprint of a file's bytes, given in any number of pieces.
@@ -143,11 +261,12 @@ impl Buffer {
     /// Opens `path`. A file that does not exist yet becomes an empty buffer
     /// that will be created on first save.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let (text, disk) = match read(path)? {
-            Some((text, disk)) => (text, Some(disk)),
-            None => (Rope::new(), None),
+        let (text, encoding, disk) = match read(path, None)? {
+            Some((text, encoding, disk)) => (text, encoding, Some(disk)),
+            None => (Rope::new(), Encoding::Utf8, None),
         };
         let mut buffer = Self::from_rope(text);
+        buffer.encoding = encoding;
         buffer.path = Some(path.to_path_buf());
         buffer.disk = disk;
         Ok(buffer)
@@ -187,13 +306,28 @@ impl Buffer {
         self.disk = disk;
     }
 
-    /// The file's text as on disk now, its fingerprint, and its byte order
-    /// mark and line endings.
-    pub fn read_disk(&self) -> io::Result<Option<(Self, u64)>> {
+    /// The file's text as on disk now, read in `encoding` (else the one
+    /// its bytes tell), its fingerprint, and its encoding and line endings.
+    pub fn read_disk(&self, encoding: Option<Encoding>) -> io::Result<Option<(Self, u64)>> {
         let Some(path) = &self.path else {
             return Ok(None);
         };
-        Ok(read(path)?.map(|(text, disk)| (Self::from_rope(text), disk)))
+        // ISO 8859-1 is never guessed: a file reopened in it stays in it.
+        let encoding = encoding.or((self.encoding == Encoding::Latin1).then_some(Encoding::Latin1));
+        Ok(read(path, encoding)?.map(|(text, encoding, disk)| {
+            let mut buffer = Self::from_rope(text);
+            buffer.encoding = encoding;
+            (buffer, disk)
+        }))
+    }
+
+    /// Save with Encoding: the next save writes the file in `encoding`.
+    pub fn set_encoding(&mut self, encoding: Encoding) {
+        if self.encoding != encoding {
+            self.encoding = encoding;
+            self.dirty = true;
+            self.revision = next_revision();
+        }
     }
 
     /// Takes the encoding and line endings of `other`, as read from disk.
@@ -262,18 +396,22 @@ impl Buffer {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
-        let mut writer = BufWriter::new(File::create(path)?);
-        let bom = if self.encoding == Encoding::Utf8Bom {
-            BOM.encode_utf8(&mut [0; 4]).to_string()
-        } else {
-            String::new()
+        // Encoded first, so a char the encoding cannot hold fails the save
+        // before the file is touched.
+        let bytes = match self.encoding {
+            Encoding::Utf8 => None,
+            encoding => Some(encoding.encode(&self.text.to_string())?),
         };
-        writer.write_all(bom.as_bytes())?;
-        self.text.write_to(&mut writer)?;
+        let mut writer = BufWriter::new(File::create(path)?);
+        match &bytes {
+            Some(bytes) => writer.write_all(bytes)?,
+            None => self.text.write_to(&mut writer)?,
+        }
         writer.flush()?;
-        self.disk = Some(fingerprint(
-            std::iter::once(bom.as_bytes()).chain(self.text.chunks().map(str::as_bytes)),
-        ));
+        self.disk = Some(match &bytes {
+            Some(bytes) => fingerprint([bytes.as_slice()]),
+            None => fingerprint(self.text.chunks().map(str::as_bytes)),
+        });
         self.deleted = false;
         self.dirty = false;
         Ok(())
@@ -470,6 +608,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn encodings_read_and_write_back() {
+        let text = "café ünïcode\n";
+        for encoding in Encoding::ALL {
+            let bytes = encoding.encode(text).unwrap();
+            assert_eq!(
+                Encoding::detect(&bytes) == encoding,
+                encoding != Encoding::Latin1
+            );
+            assert_eq!(encoding.decode(&bytes), text, "{encoding:?}");
+        }
+        assert_eq!(Encoding::detect("plain".as_bytes()), Encoding::Utf8);
+        let without_bom: Vec<u8> = "ab".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(Encoding::detect(&without_bom), Encoding::Utf16Le);
+        assert_eq!(
+            Encoding::detect(&[0x63, 0x61, 0x66, 0xE9]),
+            Encoding::Windows1252
+        );
+        assert_eq!(Encoding::Windows1252.decode(&[0x80]), "€");
+        assert_eq!(Encoding::Latin1.decode(&[0x80]), "\u{80}");
+        let err = Encoding::Latin1.encode("€").unwrap_err();
+        assert!(err.to_string().contains("U+20AC"), "{err}");
+        assert!(Encoding::Windows1252.encode("€").is_ok());
+        assert!(Encoding::Windows1252.encode("ж").is_err());
+    }
+
+    #[test]
     fn line_len_excludes_line_breaks() {
         let buf = Buffer::from_str("abc\nde\r\nf");
         assert_eq!(buf.len_lines(), 3);
@@ -548,9 +712,12 @@ mod tests {
         buf.save().unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "\u{FEFF}hi!\n");
 
-        std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
-        let err = Buffer::open(&path).err().unwrap();
-        assert!(err.to_string().contains("not UTF-8"));
+        std::fs::write(&path, [0xff, 0xfe, b'h', 0x00]).unwrap();
+        let buf = Buffer::open(&path).unwrap();
+        assert_eq!(
+            (buf.encoding(), buf.text()),
+            (Encoding::Utf16Le, "h".into())
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -575,7 +742,7 @@ mod tests {
         let DiskState::Changed(disk) = buf.disk_state() else {
             panic!("another write");
         };
-        let (fresh, fresh_disk) = buf.read_disk().unwrap().unwrap();
+        let (fresh, fresh_disk) = buf.read_disk(None).unwrap().unwrap();
         assert_eq!((fresh.text().as_str(), fresh_disk), ("two\n", disk));
         buf.acknowledge_disk(Some(disk));
         assert_eq!(buf.disk_state(), DiskState::Same);

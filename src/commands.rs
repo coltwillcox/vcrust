@@ -67,6 +67,7 @@ pub enum Command {
     IndentLine,
     OutdentLine,
     ChangeLineEnding,
+    ChangeEncoding,
     ShowAllCommands,
     KeyboardShortcuts,
     OpenSettings,
@@ -75,7 +76,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 53] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -128,6 +129,7 @@ impl Command {
         Self::IndentLine,
         Self::OutdentLine,
         Self::ChangeLineEnding,
+        Self::ChangeEncoding,
     ];
 
     pub fn title(self) -> &'static str {
@@ -180,6 +182,7 @@ impl Command {
             Self::IndentLine => "Indent Line",
             Self::OutdentLine => "Outdent Line",
             Self::ChangeLineEnding => "Change End of Line Sequence",
+            Self::ChangeEncoding => "Change File Encoding",
             Self::ShowAllCommands => "Show All Commands",
             Self::KeyboardShortcuts => "Preferences: Open Keyboard Shortcuts",
             Self::OpenSettings => "Preferences: Open User Settings (JSON)",
@@ -235,7 +238,7 @@ impl Command {
             Self::InsertLineAbove => "Ctrl+Shift+Enter",
             Self::IndentLine => "Tab",
             Self::OutdentLine => "Shift+Tab",
-            Self::ChangeLineEnding => "",
+            Self::ChangeLineEnding | Self::ChangeEncoding => "",
             Self::ShowAllCommands => "Ctrl+Shift+P",
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
@@ -294,6 +297,7 @@ impl Command {
             Self::IndentLine => "editor.action.indentLines",
             Self::OutdentLine => "editor.action.outdentLines",
             Self::ChangeLineEnding => "workbench.action.editor.changeEOL",
+            Self::ChangeEncoding => "workbench.action.editor.changeEncoding",
             Self::ShowAllCommands => "workbench.action.showCommands",
             Self::KeyboardShortcuts => "workbench.action.openGlobalKeybindings",
             Self::OpenSettings => "workbench.action.openSettingsJson",
@@ -342,6 +346,7 @@ impl Command {
                 | Self::IndentLine
                 | Self::OutdentLine
                 | Self::ChangeLineEnding
+                | Self::ChangeEncoding
         )
     }
 }
