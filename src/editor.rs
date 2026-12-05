@@ -149,6 +149,61 @@ impl Editor {
         }
     }
 
+    /// What the gutter markers compare against: the file in the index.
+    pub fn git_base(&self) -> Option<&str> {
+        self.git_base.as_deref()
+    }
+
+    /// The changes against the git base, as the gutter marks them.
+    pub fn change_hunks(&self) -> Vec<crate::diff::Hunk> {
+        match &self.git_base {
+            Some(base) if !self.buffer.is_large() => {
+                crate::diff::hunks(base, &self.buffer.contents())
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Go to Next Change (Alt+F5; `forward: false`, the previous one):
+    /// the cursor to the start of the next change, wrapping. Returns the
+    /// change's index and how many there are.
+    pub fn go_to_change(&mut self, forward: bool) -> Option<(usize, usize)> {
+        let hunks = self.change_hunks();
+        if hunks.is_empty() {
+            return None;
+        }
+        let here = self.cursor.line;
+        let lines = self.buffer.len_lines();
+        let index = if forward {
+            hunks
+                .iter()
+                .position(|h| h.line().min(lines - 1) > here)
+                .unwrap_or(0)
+        } else {
+            hunks
+                .iter()
+                .rposition(|h| h.line().min(lines - 1) < here && !h.touches(here, lines))
+                .unwrap_or(hunks.len() - 1)
+        };
+        self.go_to(hunks[index].line().min(lines - 1), 0);
+        Some((index, hunks.len()))
+    }
+
+    /// A click at `line` (a diff's row), `cell` columns into the view.
+    pub fn click_line(&mut self, line: usize, cell: usize, extend: bool) {
+        if extend {
+            self.anchor.get_or_insert(self.cursor);
+        } else {
+            self.anchor = None;
+        }
+        self.cursor.line = line.min(self.last_line());
+        let col = text::col_at_vcol(
+            self.buffer.line_chars(self.cursor.line),
+            self.scroll_vcol + cell,
+        );
+        self.set_col(col);
+    }
+
     /// Where a marked line stood in the git base (see [`git::base_line`]).
     pub fn git_base_line(&self, line: usize) -> Option<usize> {
         let base = self.git_base.as_ref()?;
@@ -1900,6 +1955,20 @@ mod tests {
 
     fn pos(line: usize, col: usize) -> Position {
         Position { line, col }
+    }
+
+    #[test]
+    fn alt_f5_goes_between_changes_wrapping() {
+        let mut ed = editor("a\nB\nc\nd\nE\n");
+        assert_eq!(ed.go_to_change(true), None, "no base, no changes");
+        ed.set_git_base(Some("a\nb\nc\nd\ne\n".into()));
+        assert_eq!(ed.go_to_change(true), Some((0, 2)));
+        assert_eq!(ed.cursor(), pos(1, 0));
+        assert_eq!(ed.go_to_change(true), Some((1, 2)));
+        assert_eq!(ed.cursor(), pos(4, 0));
+        assert_eq!(ed.go_to_change(true), Some((0, 2)), "wraps");
+        assert_eq!(ed.go_to_change(false), Some((1, 2)), "back, wrapping");
+        assert_eq!(ed.go_to_change(false), Some((0, 2)));
     }
 
     #[test]

@@ -41,6 +41,13 @@ pub const GIT_DELETED: Color = rgb(0xc74e39);
 pub const GIT_UNTRACKED: Color = rgb(0x73c991);
 pub const GIT_CONFLICT: Color = rgb(0xe4676b);
 /// VS Code's default gutter change markers (`editorGutter.*Background`).
+/// The diff editor's backgrounds: the theme's `diffEditor.inserted` /
+/// `removedTextBackground` (`#0beb9935`, `#fe445035`) over the background;
+/// filler rows are hatched with `diffEditor.diagonalFill`.
+pub const DIFF_INSERTED: Color = rgb(0x023223);
+pub const DIFF_REMOVED: Color = rgb(0x350e0f);
+pub const DIFF_FILLER: Color = rgb(0x3a2a55);
+
 pub const GUTTER_ADDED: Color = rgb(0x2ea043);
 pub const GUTTER_MODIFIED: Color = rgb(0x0078d4);
 pub const GUTTER_DELETED: Color = rgb(0xf85149);

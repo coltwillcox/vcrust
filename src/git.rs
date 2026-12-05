@@ -77,6 +77,9 @@ pub struct Snapshot {
     /// The indexed content of each requested file: what its line markers
     /// compare against. `None` if the file is not tracked.
     pub bases: HashMap<PathBuf, Option<String>>,
+    /// The content at `HEAD` of each requested file, for staged diffs.
+    /// `None` if it is not in `HEAD`.
+    pub heads: HashMap<PathBuf, Option<String>>,
 }
 
 impl Snapshot {
@@ -199,17 +202,19 @@ impl Repo {
         snapshot.decorations = decorations(&snapshot, &self.workdir);
 
         let index = repo.index_or_empty()?;
+        let head_tree = repo.head_tree().ok();
         for file in files {
+            let head = head_tree.as_ref().and_then(|tree| {
+                let relative = self.relative(file)?;
+                let entry = tree.lookup_entry_by_path(&relative).ok()??;
+                let data = entry.object().ok()?.detach().data;
+                text_of(data)
+            });
+            snapshot.heads.insert(file.clone(), head);
             let base = self.relative(file).and_then(|relative| {
                 let entry = index.entry_by_path(relative.as_bytes().as_bstr())?;
                 let data = repo.find_object(entry.id).ok()?.detach().data;
-                let text = String::from_utf8(data).ok()?;
-                // The editor does not show the byte order mark either.
-                Some(
-                    text.strip_prefix('\u{FEFF}')
-                        .map(str::to_owned)
-                        .unwrap_or(text),
-                )
+                text_of(data)
             });
             snapshot.bases.insert(file.clone(), base);
         }
@@ -262,6 +267,17 @@ impl Repo {
             summary,
         }))
     }
+}
+
+/// A blob's text, without the byte order mark (the editor does not show it
+/// either); `None` if it is not UTF-8.
+fn text_of(data: Vec<u8>) -> Option<String> {
+    let text = String::from_utf8(data).ok()?;
+    Some(
+        text.strip_prefix('\u{FEFF}')
+            .map(str::to_owned)
+            .unwrap_or(text),
+    )
 }
 
 /// Decorations for changed files (a working tree change wins over a staged

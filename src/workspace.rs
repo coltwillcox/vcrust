@@ -7,6 +7,7 @@ use std::{
 
 use crate::{
     buffer::Buffer,
+    diff::DiffKind,
     editor::{Editor, ViewState},
 };
 
@@ -27,6 +28,8 @@ struct Tab {
     /// active tab activates the most recently used one (VS Code's
     /// `workbench.editor.focusRecentEditorAfterClose`).
     activated: u64,
+    /// A diff tab: the document compared with git.
+    diff: Option<DiffKind>,
 }
 
 /// An editor group: its tabs and the active one, as VS Code's.
@@ -203,7 +206,8 @@ impl Workspace {
             .map(|g| {
                 let mut active = None;
                 let mut tabs = Vec::new();
-                for (i, tab) in g.tabs.iter().enumerate() {
+                // Diff tabs are not kept.
+                for (i, tab) in g.tabs.iter().enumerate().filter(|(_, t)| t.diff.is_none()) {
                     let ed = &self.docs[tab.doc];
                     let Some(path) = ed.buffer.path() else {
                         continue;
@@ -253,6 +257,7 @@ impl Workspace {
                     doc,
                     view: Some(view),
                     activated: 0,
+                    diff: None,
                 });
             }
             if !group.tabs.is_empty() {
@@ -313,31 +318,72 @@ impl Workspace {
     /// Shows a document: its tab in the focused group, or else in another
     /// group (focusing it), or else a new tab in the focused group.
     pub fn activate_doc(&mut self, doc: usize) {
-        if let Some(tab) = self.groups[self.focused]
-            .tabs
-            .iter()
-            .position(|t| t.doc == doc)
-        {
+        let is_doc = |t: &Tab| t.doc == doc && t.diff.is_none();
+        if let Some(tab) = self.groups[self.focused].tabs.iter().position(is_doc) {
             return self.activate(tab);
         }
         for group in 0..self.groups.len() {
-            if let Some(tab) = self.groups[group].tabs.iter().position(|t| t.doc == doc) {
+            if let Some(tab) = self.groups[group].tabs.iter().position(is_doc) {
                 self.focus_group(group);
                 return self.activate(tab);
             }
         }
-        self.add_tab(doc);
+        self.add_tab(doc, None);
+    }
+
+    /// The diff a tab of `group` shows, if it is a diff tab.
+    pub fn tab_diff(&self, group: usize, tab: usize) -> Option<DiffKind> {
+        self.groups.get(group)?.tabs.get(tab)?.diff
+    }
+
+    /// The diff the active tab of `group` shows.
+    pub fn group_diff(&self, group: usize) -> Option<DiffKind> {
+        self.tab_diff(group, self.groups.get(group)?.active?)
+    }
+
+    /// The diff the active tab of the focused group shows.
+    pub fn active_diff(&self) -> Option<DiffKind> {
+        self.group_diff(self.focused)
+    }
+
+    /// Opens a diff of `path` in the focused group, or switches to it.
+    pub fn open_diff(&mut self, path: &Path, kind: DiffKind) -> io::Result<()> {
+        let doc = self.doc_for(path)?;
+        match self.groups[self.focused]
+            .tabs
+            .iter()
+            .position(|t| t.doc == doc && t.diff == Some(kind))
+        {
+            Some(tab) => self.activate(tab),
+            None => self.add_tab(doc, Some(kind)),
+        }
+        Ok(())
+    }
+
+    /// The document of `path`, opened if it is not.
+    fn doc_for(&mut self, path: &Path) -> io::Result<usize> {
+        let path = &fs::canonicalize(path).or_else(|_| std::path::absolute(path))?;
+        if let Some(doc) = self
+            .docs
+            .iter()
+            .position(|doc| doc.buffer.path().is_some_and(|p| same_file(p, path)))
+        {
+            return Ok(doc);
+        }
+        self.docs.push(Editor::new(Buffer::open(path)?));
+        Ok(self.docs.len() - 1)
     }
 
     /// A new tab for `doc` in the focused group, at the end (VS Code's
     /// `openPositioning: last`), activated.
-    fn add_tab(&mut self, doc: usize) {
+    fn add_tab(&mut self, doc: usize, diff: Option<DiffKind>) {
         self.leave();
         let g = &mut self.groups[self.focused];
         g.tabs.push(Tab {
             doc,
             view: None,
             activated: 0,
+            diff,
         });
         g.active = Some(g.tabs.len() - 1);
         self.enter();
@@ -348,25 +394,14 @@ impl Workspace {
     /// Paths are stored absolute, so the explorer can find them in its
     /// tree.
     pub fn open(&mut self, path: &Path) -> io::Result<()> {
-        let path = &fs::canonicalize(path).or_else(|_| std::path::absolute(path))?;
-        let doc = match self
-            .docs
-            .iter()
-            .position(|doc| doc.buffer.path().is_some_and(|p| same_file(p, path)))
-        {
-            Some(doc) => doc,
-            None => {
-                self.docs.push(Editor::new(Buffer::open(path)?));
-                self.docs.len() - 1
-            }
-        };
+        let doc = self.doc_for(path)?;
         match self.groups[self.focused]
             .tabs
             .iter()
-            .position(|t| t.doc == doc)
+            .position(|t| t.doc == doc && t.diff.is_none())
         {
             Some(tab) => self.activate(tab),
-            None => self.add_tab(doc),
+            None => self.add_tab(doc, None),
         }
         Ok(())
     }
@@ -383,7 +418,7 @@ impl Workspace {
             })
             .unwrap_or(1);
         self.docs.push(Editor::new(Buffer::untitled(number)));
-        self.add_tab(self.docs.len() - 1);
+        self.add_tab(self.docs.len() - 1, None);
     }
 
     /// Where `typed` points: relative paths are in the root.

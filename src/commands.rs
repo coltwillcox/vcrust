@@ -75,11 +75,16 @@ pub enum Command {
     ToggleTerminal,
     NewTerminal,
     KillTerminal,
+    OpenChanges,
+    OpenFileOfDiff,
+    ToggleInlineDiff,
+    NextChange,
+    PreviousChange,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 61] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -87,6 +92,11 @@ impl Command {
         Self::ToggleTerminal,
         Self::NewTerminal,
         Self::KillTerminal,
+        Self::OpenChanges,
+        Self::OpenFileOfDiff,
+        Self::ToggleInlineDiff,
+        Self::NextChange,
+        Self::PreviousChange,
         Self::QuickOpen,
         Self::GoToLine,
         Self::GoBack,
@@ -196,6 +206,11 @@ impl Command {
             Self::ToggleTerminal => "View: Toggle Terminal",
             Self::NewTerminal => "Terminal: Create New Terminal",
             Self::KillTerminal => "Terminal: Kill the Active Terminal Instance",
+            Self::OpenChanges => "Git: Open Changes",
+            Self::OpenFileOfDiff => "Git: Open File",
+            Self::ToggleInlineDiff => "Toggle Inline View",
+            Self::NextChange => "Go to Next Change",
+            Self::PreviousChange => "Go to Previous Change",
         }
     }
 
@@ -252,6 +267,9 @@ impl Command {
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
             Self::OpenKeybindings | Self::KillTerminal => "",
+            Self::OpenChanges | Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
+            Self::NextChange => "Alt+F5",
+            Self::PreviousChange => "Shift+Alt+F5",
             Self::ToggleTerminal => "Ctrl+`",
             Self::NewTerminal => "Ctrl+Shift+`",
         }
@@ -316,6 +334,11 @@ impl Command {
             Self::ToggleTerminal => "workbench.action.terminal.toggleTerminal",
             Self::NewTerminal => "workbench.action.terminal.new",
             Self::KillTerminal => "workbench.action.terminal.kill",
+            Self::OpenChanges => "git.openChange",
+            Self::OpenFileOfDiff => "git.openFile",
+            Self::ToggleInlineDiff => "toggle.diff.renderSideBySide",
+            Self::NextChange => "workbench.action.editor.nextChange",
+            Self::PreviousChange => "workbench.action.editor.previousChange",
         }
     }
 
@@ -347,6 +370,8 @@ impl Command {
                     | Self::FindPrevious
                     | Self::GoToBracket
                     | Self::ChangeEncoding
+                    | Self::NextChange
+                    | Self::PreviousChange
             )
     }
 
@@ -378,6 +403,8 @@ impl Command {
                 | Self::OutdentLine
                 | Self::ChangeLineEnding
                 | Self::ChangeEncoding
+                | Self::NextChange
+                | Self::PreviousChange
         )
     }
 }

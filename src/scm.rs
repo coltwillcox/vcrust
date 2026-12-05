@@ -87,6 +87,14 @@ impl ScmList {
             })
     }
 
+    /// The selected file's change, and whether it is staged.
+    pub fn selected_file(&self) -> Option<(Change, bool)> {
+        match self.rows.get(self.selected?) {
+            Some(ScmRow::File { change, staged }) => Some((change.clone(), *staged)),
+            _ => None,
+        }
+    }
+
     pub fn selected_change(&self) -> Option<&Change> {
         match self.rows.get(self.selected?) {
             Some(ScmRow::File { change, .. }) => Some(change),

@@ -1,7 +1,7 @@
 //! Application loop, key bindings and mouse handling.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError},
     time::{Duration, Instant},
@@ -21,13 +21,14 @@ use crate::{
     buffer::{DiskState, Encoding, LineEnding},
     clipboard::{Clip, Clipboard},
     commands::Command,
+    diff::{DiffDoc, DiffKind},
     editor::{Editor, ViewState},
     events::AppEvent,
     explorer::{self, Explorer},
     field::Field,
     fileops::{Done, FileOps},
     find::{Button, Find, Input},
-    git::{self, Git, LineCommit, LineMarker},
+    git::{self, ChangeKind, Git, LineCommit, LineMarker},
     icons::{Activity, IconSet},
     keybindings::{self, Context, Keybindings, Lookup, Stroke},
     layout::{Areas, LayoutState},
@@ -54,6 +55,39 @@ pub enum Focus {
     Editor,
     /// The terminal panel: keys go to its shell.
     Terminal,
+}
+
+/// The peek at a change, below its gutter marker: the change's index among
+/// the file's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Peek {
+    pub path: PathBuf,
+    pub hunk: usize,
+}
+
+/// The peek's buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeekButton {
+    Previous,
+    Next,
+    Close,
+}
+
+/// A diff tab's buttons, right of its group's tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffButton {
+    OpenFile,
+    ToggleInline,
+}
+
+/// Where a diff was drawn: its new side's text, and the new line on each
+/// row shown (`None`: filler or a removed line).
+#[derive(Clone, Debug, Default)]
+pub struct DiffHit {
+    pub group: usize,
+    pub area: Rect,
+    pub text: Rect,
+    pub lines: Vec<Option<usize>>,
 }
 
 /// The terminal panel's header buttons.
@@ -96,6 +130,11 @@ pub struct View {
     pub groups: Vec<GroupHit>,
     /// The split buttons at the right of each group's tabs.
     pub split_buttons: Vec<(Rect, usize)>,
+    /// The diffs drawn, their buttons, and the peek's box and buttons.
+    pub diff_hits: Vec<DiffHit>,
+    pub diff_buttons: Vec<(Rect, usize, DiffButton)>,
+    pub peek: Rect,
+    pub peek_buttons: Vec<(Rect, PeekButton)>,
     /// The terminal panel, its tabs, header buttons and screen.
     pub panel: Rect,
     pub panel_tabs: Vec<(Rect, usize)>,
@@ -243,6 +282,13 @@ pub struct App {
     tx: Sender<AppEvent>,
     /// The integrated terminal.
     pub panel: Panel,
+    /// Each diff tab's state, by file and what it compares.
+    pub diffs: HashMap<(PathBuf, DiffKind), DiffDoc>,
+    /// Diffs inline rather than side by side (`diffEditor.renderSideBySide`
+    /// off).
+    pub diff_inline: bool,
+    /// The change peeked at, under its gutter marker.
+    pub peek: Option<Peek>,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
     /// a word, and Ctrl+Alt+F opens replace instead (as on macOS).
     pub ctrl_h_is_backspace: bool,
@@ -318,6 +364,9 @@ impl App {
     ) -> Self {
         let mut app = Self {
             panel: Panel::new(tx.clone()),
+            diffs: HashMap::new(),
+            diff_inline: false,
+            peek: None,
             workspace,
             explorer,
             git,
@@ -571,6 +620,10 @@ impl App {
                 return;
             }
             KeyCode::Char('q') if ctrl => return self.quit(quit_armed),
+            // Alt+F5 / Shift+Alt+F5: the next / previous change.
+            KeyCode::F(5) if alt && self.focus == Focus::Editor => {
+                return self.go_to_change(!key.modifiers.contains(KeyModifiers::SHIFT));
+            }
             // Ctrl+Shift+` (kitty) starts another shell; Ctrl+` (sent as
             // Ctrl+Space by legacy terminals) shows or hides the panel.
             KeyCode::Char('`' | '~') if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
@@ -678,10 +731,7 @@ impl App {
                     KeyCode::Home => scm.move_selection(isize::MIN),
                     KeyCode::End => scm.move_selection(isize::MAX),
                     KeyCode::Enter | KeyCode::Char(' ') => {
-                        if let Some(change) = scm.selected_change() {
-                            let path = change.path.clone();
-                            self.open_change(path, key.code == KeyCode::Enter);
-                        }
+                        self.open_selected_change(key.code == KeyCode::Enter);
                     }
                     _ => {}
                 }
@@ -715,6 +765,12 @@ impl App {
                 }
             }
             Focus::Editor => {
+                if key.code == KeyCode::Esc && self.peek.take().is_some() {
+                    return;
+                }
+                if self.workspace.active_diff() == Some(DiffKind::Staged) {
+                    return self.on_staged_diff_key(key);
+                }
                 if key_changes_text(key) && self.refuse_read_only() {
                     return;
                 }
@@ -921,8 +977,8 @@ impl App {
                                 None => {}
                             }
                         } else if self.sidebar_view == Activity::SourceControl {
-                            if let Some(path) = self.scm.click(row) {
-                                self.open_change(path, false);
+                            if self.scm.click(row).is_some() {
+                                self.open_selected_change(false);
                             }
                         } else {
                             let opened = self.explorer.click(row);
@@ -937,8 +993,34 @@ impl App {
                     }
                     true
                 } else if areas.editor.contains(at) {
+                    if let Some(&(_, button)) =
+                        self.view.peek_buttons.iter().find(|(r, _)| r.contains(at))
+                    {
+                        match button {
+                            PeekButton::Close => self.peek = None,
+                            PeekButton::Previous => self.go_to_change(false),
+                            PeekButton::Next => self.go_to_change(true),
+                        }
+                        return true;
+                    }
+                    if self.view.peek.contains(at) {
+                        return false;
+                    }
+                    if let Some(&(_, group, button)) =
+                        self.view.diff_buttons.iter().find(|(r, ..)| r.contains(at))
+                    {
+                        self.focus_group(group);
+                        match button {
+                            DiffButton::OpenFile => self.open_file_of_diff(),
+                            DiffButton::ToggleInline => self.diff_inline = !self.diff_inline,
+                        }
+                        return true;
+                    }
                     self.focus_group_at(at);
                     self.focus = Focus::Editor;
+                    if self.press_marker(at) {
+                        return true;
+                    }
                     if self.view.minimap.contains(at) {
                         self.press_minimap(at);
                         return true;
@@ -1013,6 +1095,12 @@ impl App {
                 } else if areas.editor.contains(at) {
                     let group = self.view.groups.iter().position(|g| g.area.contains(at));
                     let group = group.unwrap_or(self.workspace.focused_group());
+                    if let Some(key) = self.diff_key(group) {
+                        if let Some(doc) = self.diffs.get_mut(&key) {
+                            doc.scroll_by(delta * 3);
+                        }
+                        return true;
+                    }
                     self.workspace
                         .with_group(group, |ed| ed.scroll_wheel(delta))
                         .is_some()
@@ -1085,6 +1173,20 @@ impl App {
     /// column). Outside the text, as while dragging past its edges, the
     /// nearest cell.
     fn click_editor(&mut self, at: Position, extend: bool) {
+        let group = self.workspace.focused_group();
+        if let Some(hit) = self.view.diff_hits.iter().find(|h| h.group == group) {
+            let text = hit.text;
+            if text.is_empty() || !hit.area.contains(at) && !extend {
+                return;
+            }
+            let row = (at.y.clamp(text.y, text.bottom() - 1) - text.y) as usize;
+            let cell = at.x.saturating_sub(text.x).min(text.width - 1) as usize;
+            let line = hit.lines.get(row).copied().flatten();
+            if let (Some(line), Some(ed)) = (line, self.workspace.active_mut()) {
+                ed.click_line(line, cell, extend);
+            }
+            return;
+        }
         let text = self.view.editor_text;
         if text.is_empty() {
             return;
@@ -1301,6 +1403,11 @@ impl App {
             Command::OpenSettings => self.open_settings(),
             Command::OpenKeybindings => self.open_keybindings(),
             Command::ToggleTerminal => self.toggle_terminal(),
+            Command::OpenChanges => self.open_changes(),
+            Command::OpenFileOfDiff => self.open_file_of_diff(),
+            Command::ToggleInlineDiff => self.diff_inline = !self.diff_inline,
+            Command::NextChange => self.go_to_change(true),
+            Command::PreviousChange => self.go_to_change(false),
             Command::NewTerminal => self.new_terminal(),
             Command::KillTerminal => self.kill_terminal(),
             Command::GoBack => self.navigate(false),
@@ -2216,13 +2323,188 @@ impl App {
         self.scm.update(snapshot);
     }
 
-    /// Opens a file from the changes list; a deleted file has nothing to open.
-    fn open_change(&mut self, path: PathBuf, focus_editor: bool) {
-        if path.exists() {
-            self.open_file(path, focus_editor);
-        } else {
+    /// Opens the selected change, as VS Code's Source Control does: a
+    /// changed file as a diff (against the index; a staged one, the index
+    /// against `HEAD`), a new one as itself. A deleted file has nothing to
+    /// open.
+    fn open_selected_change(&mut self, focus_editor: bool) {
+        let Some((change, staged)) = self.scm.selected_file() else {
+            return;
+        };
+        let path = change.path;
+        if !path.exists() {
             let name = path.file_name().unwrap_or(path.as_os_str());
             self.message = Some(format!("{} is deleted", name.to_string_lossy()));
+            return;
+        }
+        let kind = match change.kind {
+            ChangeKind::Modified | ChangeKind::Renamed | ChangeKind::Conflict => Some(if staged {
+                DiffKind::Staged
+            } else {
+                DiffKind::WorkingTree
+            }),
+            ChangeKind::Added if staged => Some(DiffKind::Staged),
+            _ => None,
+        };
+        match kind {
+            Some(kind) => self.open_diff(path, kind, focus_editor),
+            None => self.open_file(path, focus_editor),
+        }
+    }
+
+    /// Opens a diff tab of `path`.
+    fn open_diff(&mut self, path: PathBuf, kind: DiffKind, focus_editor: bool) {
+        match self.workspace.open_diff(&path, kind) {
+            Ok(()) => {
+                self.peek = None;
+                self.reveal_active();
+                self.refresh_git();
+                if focus_editor {
+                    self.focus = Focus::Editor;
+                }
+            }
+            Err(err) => self.message = Some(format!("Cannot open {}: {err}", path.display())),
+        }
+    }
+
+    /// The file and what it compares, of the diff tab active in `group`.
+    fn diff_key(&self, group: usize) -> Option<(PathBuf, DiffKind)> {
+        let kind = self.workspace.group_diff(group)?;
+        let path = self.workspace.group_editor(group)?.buffer.path()?;
+        Some((path.to_path_buf(), kind))
+    }
+
+    /// Git: Open Changes: the active file against the index.
+    fn open_changes(&mut self) {
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        match (ed.buffer.path(), ed.git_base()) {
+            (Some(path), Some(_)) => {
+                let path = path.to_path_buf();
+                self.open_diff(path, DiffKind::WorkingTree, true);
+            }
+            _ => self.message = Some(format!("{} is not tracked by git", ed.buffer.name())),
+        }
+    }
+
+    /// Git: Open File: from a diff, the file itself, at the line shown.
+    fn open_file_of_diff(&mut self) {
+        let group = self.workspace.focused_group();
+        let Some(key) = self.diff_key(group) else {
+            self.message = Some("Git: Open File works from a diff".into());
+            return;
+        };
+        let line = match key.1 {
+            DiffKind::WorkingTree => self.workspace.active().map(|ed| ed.cursor().line),
+            DiffKind::Staged => self.diffs.get(&key).and_then(|doc| {
+                let row = doc.current.unwrap_or(doc.scroll);
+                doc.rows[row.min(doc.rows.len().saturating_sub(1))..]
+                    .iter()
+                    .find_map(|row| row.new)
+            }),
+        };
+        self.open_file(key.0, true);
+        if let (Some(line), Some(ed)) = (line, self.workspace.active_mut()) {
+            ed.go_to(line, 0);
+        }
+    }
+
+    /// Alt+F5 / Shift+Alt+F5: the next or previous change, the peek
+    /// following it while open.
+    fn go_to_change(&mut self, forward: bool) {
+        let group = self.workspace.focused_group();
+        if self.workspace.active_diff() == Some(DiffKind::Staged) {
+            let Some(doc) = self
+                .diff_key(group)
+                .and_then(|key| self.diffs.get_mut(&key))
+            else {
+                return;
+            };
+            let starts = doc.hunk_rows();
+            let (Some(&first), Some(&last)) = (starts.first(), starts.last()) else {
+                self.message = Some("No changes".into());
+                return;
+            };
+            let row = match (doc.current, forward) {
+                (None, true) => first,
+                (None, false) => last,
+                (Some(at), true) => starts.iter().copied().find(|&r| r > at).unwrap_or(first),
+                (Some(at), false) => starts.iter().copied().rfind(|&r| r < at).unwrap_or(last),
+            };
+            doc.reveal(row);
+            return;
+        }
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        match ed.go_to_change(forward) {
+            Some((index, _)) => {
+                if let Some(peek) = &mut self.peek {
+                    peek.hunk = index;
+                }
+            }
+            None => self.message = Some("No changes".into()),
+        }
+    }
+
+    /// A click on a gutter marker peeks at the change (again: closes it).
+    fn press_marker(&mut self, at: Position) -> bool {
+        let group = self.workspace.focused_group();
+        let Some(text) = self.view.groups.get(group).map(|g| g.text) else {
+            return false;
+        };
+        if text.is_empty() || at.x + 1 != text.x || !(text.y..text.bottom()).contains(&at.y) {
+            return false;
+        }
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        let line = ed.scroll_line() + (at.y - text.y) as usize;
+        if ed.line_markers().get(line).copied().flatten().is_none() {
+            return false;
+        }
+        let lines = ed.buffer.len_lines();
+        let Some(hunk) = ed
+            .change_hunks()
+            .iter()
+            .position(|h| h.touches(line, lines))
+        else {
+            return false;
+        };
+        let Some(path) = ed.buffer.path().map(PathBuf::from) else {
+            return false;
+        };
+        let peek = Peek { path, hunk };
+        self.peek = (self.peek.as_ref() != Some(&peek)).then_some(peek);
+        true
+    }
+
+    /// A staged diff is read-only: keys scroll it, or go between changes.
+    fn on_staged_diff_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let group = self.workspace.focused_group();
+        let Some(doc) = self
+            .diff_key(group)
+            .and_then(|key| self.diffs.get_mut(&key))
+        else {
+            return;
+        };
+        let page = doc.height.max(2) as isize - 1;
+        match key.code {
+            KeyCode::Up => doc.scroll_by(-1),
+            KeyCode::Down => doc.scroll_by(1),
+            KeyCode::PageUp => doc.scroll_by(-page),
+            KeyCode::PageDown => doc.scroll_by(page),
+            KeyCode::Home if ctrl => doc.scroll = 0,
+            KeyCode::End if ctrl => doc.scroll_by(isize::MAX / 2),
+            KeyCode::Left => doc.scroll_vcol = doc.scroll_vcol.saturating_sub(4),
+            KeyCode::Right => doc.scroll_vcol += 4,
+            KeyCode::Home => doc.scroll_vcol = 0,
+            _ if key_changes_text(key) => {
+                self.message = Some(STAGED_READ_ONLY.into());
+            }
+            _ => {}
         }
     }
 
@@ -2644,6 +2926,10 @@ impl App {
     /// A large file is opened read-only: says so instead of changing it.
     /// Returns whether the change was refused.
     fn refuse_read_only(&mut self) -> bool {
+        if self.workspace.active_diff() == Some(DiffKind::Staged) {
+            self.message = Some(STAGED_READ_ONLY.into());
+            return true;
+        }
         match self.workspace.active() {
             Some(ed) if ed.buffer.is_large() => {
                 self.message = Some(read_only_message(ed));
@@ -2981,6 +3267,8 @@ fn describe(done: &Done, root: &std::path::Path) -> String {
         Done::Removed(path) => format!("Moved {} to the trash", shown(path)),
     }
 }
+
+const STAGED_READ_ONLY: &str = "Staged changes are read-only here: open the file to edit it";
 
 fn read_only_message(ed: &Editor) -> String {
     format!(

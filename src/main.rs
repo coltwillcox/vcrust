@@ -4,6 +4,7 @@ mod app;
 mod buffer;
 mod clipboard;
 mod commands;
+mod diff;
 mod editor;
 mod events;
 mod explorer;

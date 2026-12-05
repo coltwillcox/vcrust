@@ -23,8 +23,9 @@ trash, and undoes that.
 It highlights 221 languages, colors bracket pairs by depth, draws indent
 guides, tints the matching bracket and the word under the cursor, and shows
 git:
-changed files in the explorer and in the Source Control view, and changed
-lines in the gutter.
+changed files in the explorer and in the Source Control view, changed
+lines in the gutter, and a changed file against the index, or a staged one
+against HEAD, side by side or inline.
 Git is read, never written.
 .PP
 Files are read as UTF\-8 (with or without a byte order mark), UTF\-16 LE or BE,
@@ -136,6 +137,11 @@ Go to a line:
 shown as you type;
 .B Esc
 goes back.
+.TP
+.BR Alt+F5 ", " Shift+Alt+F5
+Go to the next or previous change against git, wrapping: in a diff, or the
+changes the gutter marks.
+Clicking a marker peeks at its change: the old lines and the new, under it.
 .TP
 .B Ctrl+Shift+F
 Search in files: the Search view, searching the folder's files as you type

@@ -70,7 +70,8 @@ the way down: no C libraries, so it builds anywhere cargo does.
 ### 🌿 Git
 - 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
-- ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before
+- ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines
+- 🔀 **Diff editor** - changed files open from Source Control against the index (or staged ones against HEAD), side by side or inline; Alt+F5 / Shift+Alt+F5 jump between changes
 - 🔄 **Always current** - refreshed on save, on file changes, on focus, and when another tool commits or stages
 - 🔒 **Read-only** - VCRust shows git, it never writes to the repository
 
@@ -130,6 +131,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+,` | Settings (settings.json) |
 | `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
+| `Alt+F5` / `Shift+Alt+F5` | Next / previous change against git |
 | `Ctrl+Shift+F` | Search in files |
 | `Ctrl+F` / `Ctrl+H` | Find / replace (`Enter`: next, `Esc`: close) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |

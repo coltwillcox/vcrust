@@ -391,7 +391,7 @@ impl Buffer {
         self.path = Some(path);
     }
 
-    #[cfg(test)]
+    /// A buffer of `text`, with no file (the old side of a diff).
     pub fn from_str(text: &str) -> Self {
         Self::from_rope(Rope::from_str(text))
     }

@@ -139,6 +139,17 @@ impl IconSet {
         }
     }
 
+    /// A diff tab's buttons, as VS Code's codicons.
+    pub fn diff_button(self, button: crate::app::DiffButton) -> &'static str {
+        use crate::app::DiffButton;
+        match (self, button) {
+            (Self::Nerd, DiffButton::OpenFile) => "\u{ea94}", // cod-go_to_file
+            (Self::Nerd, DiffButton::ToggleInline) => "\u{eae1}", // cod-diff
+            (Self::Plain, DiffButton::OpenFile) => "open",
+            (Self::Plain, DiffButton::ToggleInline) => "+-",
+        }
+    }
+
     /// The split button at the right of the tabs.
     pub fn split(self) -> &'static str {
         match self {

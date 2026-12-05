@@ -20,6 +20,7 @@ opens the file.
 | `Ctrl+N` | New untitled file |
 | `Ctrl+P` | Quick Open: go to a file of the workspace |
 | `Ctrl+G` | Go to a line of the file |
+| `Alt+F5` / `Shift+Alt+F5` | Go to the next / previous change against git, wrapping: in a diff, or the gutter markers' changes in a file; an open peek follows |
 | `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
 | `Ctrl+Shift+P` / `F1` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*; or `>` in Quick Open) |
 | `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
@@ -205,9 +206,19 @@ respected) as you type; a selection within a line becomes the query.
 | `↑` `↓` | Move between files (section headers are skipped) |
 | `PageUp` / `PageDown` | A screen up / down |
 | `Home` / `End` | First / last file |
-| `Enter` | Open the file and move to the editor |
-| `Space` | Open the file and stay in the list |
+| `Enter` | Open the change and move to the editor: a changed file as a diff against the index (a staged one, the index against HEAD), a new one as itself |
+| `Space` | Open the change and stay in the list |
 | `Esc` | Back to the editor |
+
+### 🔀 Diffs
+
+A diff shows the old text left and the new right, a changed line facing
+what it became, or inline: the removed lines over the added ones. The
+buttons right of its tabs open the file and switch to inline (or
+`Git: Open File` and `Toggle Inline View` in the palette); `Git: Open
+Changes` diffs the active file. In `name (Working Tree)` the right side is
+the file: keys edit it as anywhere. `name (Index)` shows staged changes and
+is read-only: arrows and pages scroll it.
 
 ## 🖥️ Terminal
 
@@ -240,7 +251,7 @@ panel.
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer; rest on it for its full path |
-| Gutter marker | Rest on it for the commit the line was in, its author and message |
+| Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it) |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
 | Minimap | Click to jump there, drag the slider to scroll |
 | Quick Open | Click a file to open it, wheel to scroll |
