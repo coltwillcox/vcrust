@@ -1042,6 +1042,9 @@ impl App {
             Command::GitFetch => self.run_git(Op::Fetch),
             Command::GitSync => self.run_git(Op::Sync),
             Command::GitPublish => self.run_git(Op::Publish),
+            Command::FocusGraph => self.focus_graph(),
+            Command::GitCopyCommitId => self.copy_commit(false),
+            Command::GitCopyCommitMessage => self.copy_commit(true),
             Command::GitStage => self.stage_target(),
             Command::GitUnstage => self.unstage_target(),
             Command::GitDiscard => self.discard_target(),
@@ -1300,6 +1303,11 @@ impl App {
     fn put_settings_in_force(&mut self, settings: settings::Settings) {
         self.auto_save = AutoSave::from_settings(&settings);
         settings::apply(settings);
+        // The graph turned on (or off): read (or not) from the start.
+        if self.git.snapshot.refs_stamp != 0 {
+            self.graph
+                .refs_changed(self.git.snapshot.refs_stamp, &self.git);
+        }
     }
 
     /// Sets `key` in settings.json, or takes it out with `None`, and puts

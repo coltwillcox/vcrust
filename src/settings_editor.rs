@@ -216,7 +216,7 @@ mod tests {
             .iter()
             .filter(|r| matches!(r, Row::Group(_)))
             .count();
-        assert_eq!(groups, 3);
+        assert_eq!(groups, 4);
 
         editor.search = Field::new("tab SIZE");
         assert_eq!(editor.shown(&settings), [index("editor.tabSize")]);

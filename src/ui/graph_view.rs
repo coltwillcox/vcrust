@@ -32,6 +32,10 @@ const LANES: [Color; 6] = [
 /// least half of `height`, or all the changes do not take; folded, its
 /// heading. The changes' height, then the graph's with its heading.
 pub(super) fn split(app: &App, height: u16) -> (u16, u16) {
+    // Off (`scm.showHistoryGraph`): the changes alone.
+    if !crate::settings::current().show_history_graph {
+        return (height, 0);
+    }
     if height == 0 {
         return (0, 0);
     }

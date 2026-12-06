@@ -106,6 +106,9 @@ pub enum Command {
     GitFetch,
     GitSync,
     GitPublish,
+    FocusGraph,
+    GitCopyCommitId,
+    GitCopyCommitMessage,
     GoToDefinition,
     FindReferences,
     RenameSymbol,
@@ -122,7 +125,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 99] = [
+    pub const ALL: [Self; 102] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -154,6 +157,9 @@ impl Command {
         Self::GitFetch,
         Self::GitSync,
         Self::GitPublish,
+        Self::FocusGraph,
+        Self::GitCopyCommitId,
+        Self::GitCopyCommitMessage,
         Self::GoToDefinition,
         Self::FindReferences,
         Self::RenameSymbol,
@@ -313,6 +319,9 @@ impl Command {
             Self::GitFetch => "Git: Fetch",
             Self::GitSync => "Git: Sync",
             Self::GitPublish => "Git: Publish Branch",
+            Self::FocusGraph => "Source Control: Focus on Graph View",
+            Self::GitCopyCommitId => "Git: Copy Commit ID",
+            Self::GitCopyCommitMessage => "Git: Copy Commit Message",
             Self::GoToDefinition => "Go to Definition",
             Self::FindReferences => "Go to References",
             Self::RenameSymbol => "Rename Symbol",
@@ -415,7 +424,10 @@ impl Command {
             | Self::GitPull
             | Self::GitFetch
             | Self::GitSync
-            | Self::GitPublish => "",
+            | Self::GitPublish
+            | Self::FocusGraph
+            | Self::GitCopyCommitId
+            | Self::GitCopyCommitMessage => "",
             Self::GoToDefinition => "F12",
             Self::FindReferences => "Shift+F12",
             Self::RenameSymbol => "F2",
@@ -519,6 +531,9 @@ impl Command {
             Self::GitFetch => "git.fetch",
             Self::GitSync => "git.sync",
             Self::GitPublish => "git.publish",
+            Self::FocusGraph => "workbench.scm.history.focus",
+            Self::GitCopyCommitId => "git.copyCommitId",
+            Self::GitCopyCommitMessage => "git.copyCommitMessage",
             Self::GoToDefinition => "editor.action.revealDefinition",
             Self::FindReferences => "editor.action.goToReferences",
             Self::RenameSymbol => "editor.action.rename",

@@ -60,8 +60,15 @@ pub struct GraphList {
 }
 
 impl GraphList {
-    /// After a status run: the history read again if the refs moved.
+    /// After a status run, or the settings read: the history read again
+    /// if the refs moved. Not with the graph off (`scm.showHistoryGraph`):
+    /// then once it is on again.
     pub fn refs_changed(&mut self, stamp: u64, git: &Git) {
+        if !crate::settings::current().show_history_graph {
+            self.stamp = None;
+            self.active = false;
+            return;
+        }
         if self.stamp == Some(stamp) || !git.has_repo() {
             return;
         }
@@ -88,9 +95,9 @@ impl GraphList {
         git.history(self.generation, self.commits.len(), PAGE);
     }
 
-    /// Whether it shows commits: open, with some read.
+    /// Whether it shows commits: on, open, with some read.
     pub fn shows_commits(&self) -> bool {
-        !self.collapsed && !self.commits.is_empty()
+        crate::settings::current().show_history_graph && !self.collapsed && !self.commits.is_empty()
     }
 
     /// The list's rows: each commit, an expanded one's files under it.
@@ -142,7 +149,6 @@ impl GraphList {
     }
 
     /// The selected commit, or the commit of the selected file.
-    #[cfg(test)]
     pub fn selected_commit(&self) -> Option<&Commit> {
         self.commits.get(self.selected?.commit())
     }

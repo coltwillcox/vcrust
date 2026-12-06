@@ -269,6 +269,24 @@ respected) as you type; a selection within a line becomes the query.
 | `Ctrl+Enter` | Commit |
 | `Esc` | Back to the editor |
 
+### 🕸️ Graph
+
+Under the changes, the history: each commit with its lanes, its branches
+and tags, its summary, author and age. Commits on the upstream not yet
+pulled are hollow (`○`). More are read as the list nears its end. Folded
+(click its heading), it waits at the bottom; its `↻` reads it again.
+`scm.showHistoryGraph` turns it off.
+
+| Key | Action |
+|-----|--------|
+| `↓` from the last file, `Tab` | Into the graph (`Tab` again, or `↑` from the first commit: back to the changes) |
+| `↑` `↓`, `PageUp` / `PageDown`, `Home` / `End` | Move between commits and files |
+| `Enter` / `Space` on a commit, `→` / `←` | List the files it changed under it / fold them |
+| `Enter` on a file | What the commit did to it: a read-only diff, `name (2776ab5)`, against the commit's first parent; `Space` opens it and stays in the graph |
+
+The palette has `Source Control: Focus on Graph View`, and `Git: Copy
+Commit ID` and `Git: Copy Commit Message` for the selected commit.
+
 At the top are the commit message and the Commit button. In the message,
 `Enter` commits what is staged (`↓` goes back to the list). With nothing
 staged, it offers to stage every change, untracked files too, and commit
@@ -291,7 +309,8 @@ buttons right of its tabs open the file and switch to inline (or
 `Git: Open File` and `Toggle Inline View` in the palette); `Git: Open
 Changes` diffs the active file. In `name (Working Tree)` the right side is
 the file: keys edit it as anywhere. `name (Index)` shows staged changes and
-is read-only: arrows and pages scroll it.
+is read-only: arrows and pages scroll it, as in `name (2776ab5)`, what a
+commit of the graph did to the file.
 
 ## 🧠 Language servers
 
@@ -364,6 +383,7 @@ panel.
 | Gutter chevron | Fold or unfold the region starting on that line |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Source Control | The message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
+| Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it, its `↻` reads it again |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs |
 | Problems view | Click a problem to open it |
 | Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |

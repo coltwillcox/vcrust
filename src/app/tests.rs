@@ -438,7 +438,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("12 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("13 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -929,6 +929,43 @@ fn the_graph_lists_the_commits_under_the_changes() {
     fx.click(folded);
     let screen = fx.screen();
     assert!(screen.contains("Third"), "{screen}");
+
+    // The palette: to the graph, and a commit's ID or message copied.
+    fx.app.focus = Focus::Editor;
+    fx.app.run_command(Command::FocusGraph);
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    assert!(fx.app.graph.active);
+    fx.press(KeyCode::Home);
+    fx.press(KeyCode::Down);
+    let second = fx.app.graph.commits[1].id;
+    fx.app.run_command(Command::GitCopyCommitId);
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, second.to_string());
+    let short = second.to_hex_with_len(7).to_string();
+    assert_eq!(fx.app.message, Some(format!("Copied the ID of {short}")));
+    fx.app.run_command(Command::GitCopyCommitMessage);
+    assert_eq!(
+        fx.app.clipboard.paste().unwrap().text,
+        "Second\n\nWhy it was."
+    );
+
+    // Off, there is no graph; on again, it is read again.
+    fx.app
+        .set_setting("scm.showHistoryGraph", Some(false.into()));
+    let screen = fx.screen();
+    assert!(
+        !screen.contains("Graph") && !screen.contains("Third"),
+        "{screen}"
+    );
+    assert!(!fx.app.graph.active);
+    fx.app.run_command(Command::FocusGraph);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("The graph is off (scm.showHistoryGraph)")
+    );
+    fx.app.set_setting("scm.showHistoryGraph", None);
+    assert!(fx.app.graph.loading);
+    fx.wait_until("the history again", |app| !app.graph.loading);
+    assert!(fx.screen().contains("Third"));
 }
 
 #[test]

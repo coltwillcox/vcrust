@@ -69,6 +69,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 
 ### 🌿 Git
 - 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter; stage, unstage and discard a file or all of them, and commit with the message box (nothing staged: stage everything and commit it)
+- 🕸️ **Source Control Graph** - the history under the changes, as VS Code's graph: each commit with its lanes, its branches and tags, its summary, author and age, incoming ones (on the upstream, not pulled) hollow; rest on one for its whole message. Expand a commit for the files it changed, and open one to see what the commit did to it; `scm.showHistoryGraph` turns it off
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
 - ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines and stage or revert that change alone
 - 🔀 **Diff editor** - changed files open from Source Control against the index (or staged ones against HEAD), side by side or inline; Alt+F5 / Shift+Alt+F5 jump between changes
@@ -114,7 +115,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
-- ⚙️ **Settings** - the Settings editor (`Ctrl+,`, or the gear): every setting by group, searchable, changed with a key or a click and written to `settings.json` at once, your comments kept. Or `settings.json` itself, with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame, format on save, suggestions as you type; applied when saved
+- ⚙️ **Settings** - the Settings editor (`Ctrl+,`, or the gear): every setting by group, searchable, changed with a key or a click and written to `settings.json` at once, your comments kept. Or `settings.json` itself, with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame, the history graph, format on save, suggestions as you type; applied when saved
 - 📜 **Line endings and encodings kept** - LF or CRLF; UTF-8 (with or without a byte order mark), UTF-16, ISO 8859-1 or Windows 1252, saved as they were read
 - 🔤 **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - 🐘 **Large files** - over 5 MB they open fast and read-only, without highlighting or minimap

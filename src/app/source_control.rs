@@ -224,6 +224,40 @@ impl App {
         }
     }
 
+    /// `Source Control: Focus on Graph View`: the graph, open, its
+    /// selected commit (or its first) taking the keys.
+    pub(super) fn focus_graph(&mut self) {
+        if !crate::settings::current().show_history_graph {
+            self.message = Some("The graph is off (scm.showHistoryGraph)".into());
+            return;
+        }
+        self.show_view(Activity::SourceControl);
+        self.focus = Focus::Sidebar;
+        self.scm.in_input = false;
+        self.graph.collapsed = false;
+        self.graph.enter();
+    }
+
+    /// `Git: Copy Commit ID` / `Git: Copy Commit Message`: the graph's
+    /// selected commit's.
+    pub(super) fn copy_commit(&mut self, message: bool) {
+        let Some(commit) = self.graph.selected_commit() else {
+            self.message = Some("Select a commit in the Source Control Graph first".into());
+            return;
+        };
+        let (text, what) = if message {
+            (commit.message.clone(), "message")
+        } else {
+            (commit.id.to_string(), "ID")
+        };
+        let short = commit.id.to_hex_with_len(7).to_string();
+        self.clipboard.copy(crate::clipboard::Clip {
+            text,
+            linewise: false,
+        });
+        self.message = Some(format!("Copied the {what} of {short}"));
+    }
+
     /// From the graph up to the changes' last file, or to the message
     /// without any.
     fn leave_graph(&mut self) {

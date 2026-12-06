@@ -48,6 +48,9 @@ pub struct Settings {
     /// `editor.quickSuggestions`: suggestions as words are typed (else
     /// only on trigger characters and Ctrl+Space).
     pub quick_suggestions: bool,
+    /// `scm.showHistoryGraph`: the Source Control view's Graph, under the
+    /// changes.
+    pub show_history_graph: bool,
 }
 
 impl Default for Settings {
@@ -66,6 +69,7 @@ impl Default for Settings {
             format_on_save: false,
             confirm_sync: true,
             quick_suggestions: true,
+            show_history_graph: true,
         }
     }
 }
@@ -75,6 +79,7 @@ impl Default for Settings {
 pub enum Group {
     TextEditor,
     Files,
+    SourceControl,
     Git,
 }
 
@@ -83,6 +88,7 @@ impl Group {
         match self {
             Self::TextEditor => "Text Editor",
             Self::Files => "Files",
+            Self::SourceControl => "Source Control",
             Self::Git => "Git",
         }
     }
@@ -249,6 +255,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.insert_final_newline),
         set: |s, v| s.insert_final_newline = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "scm.showHistoryGraph",
+        group: Group::SourceControl,
+        title: "Show History Graph",
+        description: "The commits as a graph under the changes, in the Source Control view.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.show_history_graph),
+        set: |s, v| s.show_history_graph = v.as_bool().unwrap_or_default(),
     },
     Spec {
         key: "git.blame.editorDecoration.enabled",
@@ -563,6 +578,7 @@ mod tests {
             format_on_save,
             confirm_sync,
             quick_suggestions,
+            show_history_graph,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -576,6 +592,7 @@ mod tests {
         assert_ne!(*format_on_save, defaults.format_on_save);
         assert_ne!(*confirm_sync, defaults.confirm_sync);
         assert_ne!(*quick_suggestions, defaults.quick_suggestions);
+        assert_ne!(*show_history_graph, defaults.show_history_graph);
         // And settings.json fills them as the table does.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()
