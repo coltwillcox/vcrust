@@ -1,5 +1,6 @@
 //! VCRust: a blazing-fast, synthwave-themed terminal code editor.
 
+mod about;
 mod app;
 mod buffer;
 mod clipboard;
@@ -143,7 +144,7 @@ fn workspace_from_args() -> anyhow::Result<Option<(Workspace, bool)>> {
                     return Ok(None);
                 }
                 Some("-V" | "--version") => {
-                    println!("vcrust {}", env!("CARGO_PKG_VERSION"));
+                    println!("{}", about::version_line());
                     return Ok(None);
                 }
                 Some("--") => {
