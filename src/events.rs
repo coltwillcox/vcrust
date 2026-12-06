@@ -4,6 +4,7 @@
 
 use std::{
     io,
+    panic::{self, AssertUnwindSafe},
     path::PathBuf,
     sync::mpsc::{self, Receiver, Sender},
     thread,
@@ -42,21 +43,35 @@ pub enum AppEvent {
 pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>) {
     let (tx, rx) = mpsc::channel();
     let input_tx = tx.clone();
-    thread::spawn(move || {
-        loop {
-            let event = match event::read() {
-                Ok(event) => AppEvent::Input(event),
-                Err(err) => {
-                    let _ = input_tx.send(AppEvent::InputFailed(err));
-                    return;
-                }
-            };
-            if input_tx.send(event).is_err() {
-                return; // The app has exited.
+    thread::Builder::new()
+        .name("input".into())
+        .spawn(move || {
+            // Without this thread no key would ever arrive, Ctrl+Q included:
+            // should it panic, the app ends as when the input fails.
+            let read = panic::catch_unwind(AssertUnwindSafe(|| read_input(&input_tx)));
+            if read.is_err() {
+                let err = io::Error::other("reading the terminal's input panicked");
+                let _ = input_tx.send(AppEvent::InputFailed(err));
             }
-        }
-    });
+        })
+        .expect("failed to start the input thread");
     (tx, rx)
+}
+
+/// Sends the terminal's input on until it fails or the app has exited.
+fn read_input(tx: &Sender<AppEvent>) {
+    loop {
+        let event = match event::read() {
+            Ok(event) => AppEvent::Input(event),
+            Err(err) => {
+                let _ = tx.send(AppEvent::InputFailed(err));
+                return;
+            }
+        };
+        if tx.send(event).is_err() {
+            return; // The app has exited.
+        }
+    }
 }
 
 /// A file watcher that reports changes as [`AppEvent::FilesChanged`]. It

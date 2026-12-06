@@ -71,7 +71,8 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     };
 
-    let (mut terminal, session) = TerminalSession::start();
+    let (mut terminal, session) =
+        TerminalSession::start().context("failed to set up the terminal")?;
     // The input thread starts here: after the terminal setup, which reads
     // the terminal's replies from stdin itself.
     let (tx, rx) = events::channel();
