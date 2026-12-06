@@ -107,7 +107,11 @@ impl FileOps {
             .ok_or_else(|| io::Error::other("no name"))?
             .to_string_lossy();
         let to = free_name(dir, &name, from.is_dir());
-        copy_all(from, &to)?;
+        if let Err(err) = copy_all(from, &to) {
+            // Not half a copy left behind.
+            let _ = remove_all(&to);
+            return Err(err);
+        }
         self.record(Undo::Remove(to.clone()));
         Ok(Done::Created(to))
     }
@@ -208,8 +212,14 @@ fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
         .unwrap_or(candidate)
 }
 
+/// Copies a file, or a folder with all it holds. Links are copied as
+/// links, never followed: one to a folder above would copy it into itself
+/// on and on.
 fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
-    if from.is_dir() {
+    let kind = fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() {
+        copy_link(from, to)
+    } else if kind.is_dir() {
         fs::create_dir(to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
@@ -218,6 +228,38 @@ fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
         Ok(())
     } else {
         fs::copy(from, to).map(|_| ())
+    }
+}
+
+#[cfg(unix)]
+fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(fs::read_link(from)?, to)
+}
+
+#[cfg(windows)]
+fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::fs::{FileTypeExt, symlink_dir, symlink_file};
+    let target = fs::read_link(from)?;
+    if fs::symlink_metadata(from)?.file_type().is_symlink_dir() {
+        symlink_dir(target, to)
+    } else {
+        symlink_file(target, to)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
+    fs::copy(from, to).map(|_| ())
+}
+
+/// Deletes a file, a link or a folder with all it holds (links in it
+/// deleted, not followed).
+fn remove_all(path: &Path) -> io::Result<()> {
+    let kind = fs::symlink_metadata(path)?.file_type();
+    if kind.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
     }
 }
 
@@ -376,6 +418,35 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("d copy/y")).unwrap(), "y");
         assert!(ops.copy_into(&dir.join("d"), &dir.join("d")).is_err());
         assert_eq!(free_name(&dir, ".env", false), dir.join(".env"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copies_keep_links_and_leave_nothing_when_they_fail() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = scratch("links");
+        let mut ops = FileOps::default();
+        let d = dir.join("d");
+        fs::create_dir(&d).unwrap();
+        fs::write(d.join("f"), "f").unwrap();
+        symlink("..", d.join("up")).unwrap();
+        symlink("f", d.join("lnk")).unwrap();
+        ops.copy_into(&d, &dir).unwrap();
+        let copy = dir.join("d copy");
+        assert_eq!(fs::read_link(copy.join("up")).unwrap(), Path::new(".."));
+        assert_eq!(fs::read_link(copy.join("lnk")).unwrap(), Path::new("f"));
+        assert_eq!(fs::read_to_string(copy.join("f")).unwrap(), "f");
+
+        // An unreadable file fails the copy: nothing of it stays.
+        let locked = d.join("locked");
+        fs::write(&locked, "x").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read(&locked).is_err() {
+            assert!(ops.copy_into(&d, &dir).is_err());
+            assert!(!dir.join("d copy 2").exists());
+        }
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
         fs::remove_dir_all(&dir).unwrap();
     }
 }
