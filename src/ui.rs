@@ -23,6 +23,7 @@ use diff::{render_diff, render_peek};
 use crate::{
     app::GroupHit,
     app::{App, DiffButton, Focus, PanelButton, StatusItem, TabHit},
+    diff::DiffKind,
     editor::Editor,
     field::Field,
     find::{Button, Input},
@@ -916,11 +917,19 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     render_tabs(frame, app, tabs, group);
     render_breadcrumbs(frame, app, breadcrumbs, group);
 
-    if app.workspace.group_diff(group).is_some() {
+    if let Some(kind) = app.workspace.group_diff(group) {
         let focused = group == app.workspace.focused_group() && app.focus == Focus::Editor;
         render_diff(frame, app, group, body, focused);
+        // Presses in a working tree diff place the editor's cursor (by the
+        // diff's own rows); a staged diff shows no cursor. No text area:
+        // a diff has no gutter markers to hover or click.
+        let body = match kind {
+            DiffKind::WorkingTree => body,
+            DiffKind::Staged => Rect::default(),
+        };
         app.view.groups.push(GroupHit {
             area,
+            body,
             ..GroupHit::default()
         });
         return;

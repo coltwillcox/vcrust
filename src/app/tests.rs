@@ -434,6 +434,55 @@ fn a_diff_shows_the_old_text_beside_the_new() {
     assert!(removed.y < added.y);
 }
 
+#[test]
+fn clicks_in_a_diff_place_the_cursor_on_the_new_side() {
+    let mut fx = Fixture::new("diff-click", &[("main.rs", RUST)]);
+    fx.resize(140, 30);
+    fx.open("main.rs");
+    fx.set_git_base(
+        "main.rs",
+        "fn main() {\n    let a = 0;\n    let c = 3;\n}\n",
+    );
+    let path = fx.path("main.rs");
+    fx.app.open_diff(path.clone(), DiffKind::WorkingTree, true);
+    let screen = fx.screen();
+    let at = find_on(&screen, "let b").unwrap();
+    fx.click(at);
+    assert_eq!(fx.cursor(), (2, 4));
+
+    // A drag selects, past the filler row, down to the line dragged to.
+    let end = find_on(&screen, "println").unwrap();
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        Position::new(at.x + 1, at.y),
+    );
+    fx.mouse(MouseEventKind::Drag(MouseButton::Left), end);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), end);
+    let selection = fx.app.workspace.active().unwrap().selection().unwrap();
+    assert_eq!((selection.0.line, selection.1.line), (2, 3));
+    assert_eq!(fx.cursor(), (3, 4));
+
+    // Inline, the added line's row takes the click.
+    fx.app.diff_inline = true;
+    let screen = fx.screen();
+    let at = find_on(&screen, "+     let a = 1;").unwrap();
+    fx.click(Position::new(at.x + 6, at.y));
+    assert_eq!(fx.cursor(), (1, 4));
+
+    // The old side has no cursor of its own: a click there goes to the
+    // new line facing it, at its start.
+    fx.app.diff_inline = false;
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "let c").unwrap());
+    assert_eq!(fx.cursor(), (2, 0));
+
+    // A staged diff is read-only, its cursor not shown: clicks do nothing.
+    fx.app.open_diff(path, DiffKind::Staged, true);
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "let a = 0;").unwrap());
+    assert_eq!(fx.cursor(), (2, 0));
+}
+
 // The session.
 
 #[test]
