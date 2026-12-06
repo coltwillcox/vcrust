@@ -25,6 +25,7 @@ opens the file.
 | `Ctrl+Shift+P` / `F1` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*; or `>` in Quick Open) |
 | `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
 | `Ctrl+,` | The Settings editor (*kitty*; or the gear's `Settings`, or `Preferences: Open Settings`); `Preferences: Open User Settings (JSON)` opens settings.json, made the first time with every setting commented out |
+| `Ctrl+K Ctrl+T` | Color theme: the 18 themes, each shown as it is chosen; `Enter` keeps it (as `workbench.colorTheme` in settings.json), `Esc` goes back to the one before (or the gear's `Themes`, or `Preferences: Color Theme`) |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
@@ -370,7 +371,7 @@ panel.
 | Where | Action |
 |-------|--------|
 | Activity bar | Show that view; click the shown one to hide the sidebar; rest on an icon for its name |
-| Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
+| Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
 | Explorer | Drag an entry onto a folder to move it there; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it |

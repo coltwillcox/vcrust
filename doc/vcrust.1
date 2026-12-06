@@ -149,6 +149,13 @@ written to the settings file at once.
 .B Preferences: Open User Settings (JSON)
 in the palette opens the file itself.
 .TP
+.B Ctrl+K Ctrl+T
+Pick a color theme, of 18: each is shown as it is chosen,
+.B Enter
+keeps it and
+.B Esc
+goes back.
+.TP
 .B Ctrl+\`
 Show the terminal panel, with the user's shell in the workspace folder, and
 move there; there, hide it. Legacy terminals send it as
@@ -382,9 +389,11 @@ The settings, with VS Code's names, as JSON with comments:
 .BR editor.detectIndentation ,
 .BR editor.minimap.enabled ,
 .BR editor.rulers ,
+.BR workbench.colorTheme ,
 .BR files.trimTrailingWhitespace ,
 .BR files.insertFinalNewline ,
 .BR files.autoSave ,
+.BR scm.showHistoryGraph ,
 .BR git.blame.editorDecoration.enabled ,
 .BR git.confirmSync ,
 .B editor.formatOnSave

@@ -115,7 +115,8 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
-- ⚙️ **Settings** - the Settings editor (`Ctrl+,`, or the gear): every setting by group, searchable, changed with a key or a click and written to `settings.json` at once, your comments kept. Or `settings.json` itself, with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame, the history graph, format on save, suggestions as you type; applied when saved
+- 🎨 **Color themes** - 18 of them, `Ctrl+K Ctrl+T` (or the gear's `Themes`): each shown as you go through the list, `Enter` keeps it, `Esc` goes back. Synthwave x Fluoromachine by default, then fm84's: Outrun, Vaporwave, High Contrast, Military, Picard and Pacman, and Dracula, Monokai, Nord, Gruvbox, Solarized, Tokyo Night, Catppuccin and GitHub, light ones too. The editor, its syntax colors and every panel change at once; `workbench.colorTheme` keeps the choice
+- ⚙️ **Settings** - the Settings editor (`Ctrl+,`, or the gear): every setting by group, searchable, changed with a key or a click and written to `settings.json` at once, your comments kept. Or `settings.json` itself, with VS Code's names: tab size, spaces, minimap, rulers, the color theme, trimming and a final newline on save, inline blame, the history graph, format on save, suggestions as you type; applied when saved
 - 📜 **Line endings and encodings kept** - LF or CRLF; UTF-8 (with or without a byte order mark), UTF-16, ISO 8859-1 or Windows 1252, saved as they were read
 - 🔤 **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - 🐘 **Large files** - over 5 MB they open fast and read-only, without highlighting or minimap
@@ -144,6 +145,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+Shift+P` / `F1` | Command palette |
 | `Ctrl+K Ctrl+S` | Every key, searchable |
 | `Ctrl+,` | Settings editor |
+| `Ctrl+K Ctrl+T` | Color theme |
 | `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
 | `Alt+F5` / `Shift+Alt+F5` | Next / previous change against git |
@@ -271,7 +273,8 @@ A terminal with a [Nerd Font](https://www.nerdfonts.com/) shows the icons; true 
 </pre>
 </div>
 
-The palette of the Synthwave x Fluoromachine theme, with the neon of its CSS:
+The default theme is Synthwave x Fluoromachine, with the neon of its CSS
+(`Ctrl+K Ctrl+T` for the 17 others):
 - 🖤 **Black background** - `#000000`, glowing to plum `#3D0B43` at the bottom
 - 💜 **Violet borders** - `#743AD5`
 - 💗 **Pink and magenta** - `#FC28A8`, `#F222FF`
