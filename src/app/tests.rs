@@ -840,6 +840,98 @@ fn source_control_stages_commits_and_discards() {
 }
 
 #[test]
+fn the_graph_lists_the_commits_under_the_changes() {
+    let Some(mut fx) = Fixture::with_git("graph", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    fs::write(fx.path("a.txt"), "a\nb\n").unwrap();
+    assert!(Fixture::git(
+        &root,
+        &["commit", "-qam", "Second\n\nWhy it was."]
+    ));
+    assert!(Fixture::git(&root, &["tag", "v1"]));
+    fs::write(fx.path("c.txt"), "c\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the history", |app| {
+        app.graph.commits.len() == 2 && names(&app.git.snapshot.unstaged) == ["c.txt"]
+    });
+
+    fx.key(
+        KeyCode::Char('g'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let screen = fx.screen();
+    assert!(screen.contains("Graph"), "{screen}");
+    let second = find_on(&screen, "Second").expect(&screen);
+    let first = find_on(&screen, "First").expect(&screen);
+    assert!(second.y < first.y, "newest first");
+    assert!(screen.contains("● ⎇ main # v1 Second"), "{screen}");
+    let changes = find_on(&screen, "c.txt").unwrap();
+    assert!(changes.y < second.y, "under the changes");
+
+    // From the last file, Down goes on to the graph; Up from its first
+    // commit comes back.
+    fx.press(KeyCode::Down);
+    assert!(fx.app.graph.active);
+    assert_eq!(fx.app.graph.selected_commit().unwrap().summary, "Second");
+    fx.press(KeyCode::Down);
+    assert_eq!(fx.app.graph.selected_commit().unwrap().summary, "First");
+    fx.press(KeyCode::Up);
+    fx.press(KeyCode::Up);
+    assert!(!fx.app.graph.active);
+    assert_eq!(fx.app.scm.selected_file().unwrap().0.path, fx.path("c.txt"));
+    fx.press(KeyCode::Tab);
+    assert!(fx.app.graph.active);
+    fx.press(KeyCode::Tab);
+    assert!(!fx.app.graph.active);
+
+    // A click selects a commit; its hover says all about it.
+    fx.click(first);
+    assert!(fx.app.graph.active);
+    assert_eq!(fx.app.graph.selected_commit().unwrap().summary, "First");
+    let target = fx.app.hover_target(second).expect("a commit's hover");
+    fx.app.hover = Some(Hover {
+        target,
+        at: second,
+        since: Instant::now(),
+        shown: false,
+        lines: Vec::new(),
+    });
+    fx.app.show_hover();
+    let lines = fx.app.hover.as_ref().unwrap().lines.clone();
+    assert_eq!(lines[0], "Second");
+    assert!(
+        lines[1].starts_with("Test <test@example.com>, "),
+        "{lines:?}"
+    );
+    assert_eq!(lines[3], "main, v1");
+    assert_eq!(lines[5], "Why it was.");
+
+    // A new commit is read in; the heading folds it.
+    assert!(Fixture::git(&root, &["add", "c.txt"]));
+    assert!(Fixture::git(&root, &["commit", "-qm", "Third"]));
+    fx.app.refresh_git();
+    fx.wait_until("the new commit", |app| app.graph.commits.len() == 3);
+    assert_eq!(
+        fx.app.graph.selected_commit().unwrap().summary,
+        "First",
+        "still selected"
+    );
+    let heading = find_on(&fx.screen(), "Graph").unwrap();
+    fx.click(heading);
+    let screen = fx.screen();
+    assert!(!screen.contains("Third"), "{screen}");
+    assert!(!fx.app.graph.active);
+    // Folded, it is at the bottom.
+    let folded = find_on(&screen, "Graph").unwrap();
+    assert!(folded.y > heading.y, "{screen}");
+    fx.click(folded);
+    let screen = fx.screen();
+    assert!(screen.contains("Third"), "{screen}");
+}
+
+#[test]
 fn changes_stage_and_revert_from_the_gutter() {
     let base = "one\ntwo\nthree\nfour\nfive\n";
     let Some(mut fx) = Fixture::with_git("hunks", &[("a.txt", base)]) else {

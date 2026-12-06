@@ -17,6 +17,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 mod diff;
+mod graph_view;
 mod lsp;
 mod settings_view;
 
@@ -48,6 +49,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     let areas = Areas::compute(frame.area(), &app.layout);
     app.view.search_hits.clear();
     app.view.scm_hits.clear();
+    app.view.graph_list = Rect::default();
     app.view.explorer_hits.clear();
     app.view.diff_hits.clear();
     app.view.diff_buttons.clear();
@@ -928,6 +930,16 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
         );
         return;
     };
+    // The changes, then the graph under its heading.
+    let (changes, graph) = graph_view::split(app, list.height);
+    let heading = Rect::new(list.x, list.y + changes, list.width, graph.min(1));
+    let graph = Rect::new(
+        list.x,
+        heading.bottom(),
+        list.width,
+        graph.saturating_sub(1),
+    );
+    let list = Rect::new(list.x, list.y, list.width, changes);
     app.view.sidebar_list = list;
     let icons = app.icons;
 
@@ -1060,13 +1072,16 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                     let right = line_area.right().saturating_sub(2);
                     render_row_buttons(frame, icons, right, y, buttons, &mut hits);
                 }
-                if is_selected && focused && !scm.in_input {
+                if is_selected && focused && !scm.in_input && !app.graph.active {
                     underline_row(frame.buffer_mut(), line_area);
                 }
             }
         }
     }
     app.view.scm_hits.extend(hits);
+    if heading.height > 0 {
+        graph_view::render_graph(frame, app, heading, graph, focused);
+    }
 }
 
 /// Buttons ending at column `right` of row `y`, each its icon with a space

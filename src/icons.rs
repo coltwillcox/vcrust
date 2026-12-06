@@ -150,6 +150,26 @@ impl IconSet {
         }
     }
 
+    /// The Source Control Graph's refresh button.
+    pub fn refresh(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{eb37}",  // cod-refresh
+            Self::Plain => "\u{21bb}", // clockwise open circle arrow
+        }
+    }
+
+    /// Before a label in the graph: a branch, a remote one or a tag.
+    pub fn git_ref(self, kind: crate::git::RefKind) -> &'static str {
+        use crate::git::RefKind;
+        match (self, kind) {
+            (_, RefKind::Head | RefKind::Branch) => self.branch(),
+            (Self::Nerd, RefKind::Remote) => "\u{ebaa}", // cod-cloud
+            (Self::Nerd, RefKind::Tag) => "\u{ea66}",    // cod-tag
+            (Self::Plain, RefKind::Remote) => "\u{2601}", // cloud
+            (Self::Plain, RefKind::Tag) => "#",
+        }
+    }
+
     /// The split button at the right of the tabs.
     /// The sync item, beside the branch.
     pub fn sync(self) -> &'static str {

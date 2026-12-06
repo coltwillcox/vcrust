@@ -117,6 +117,13 @@ impl ScmList {
         self.selected.is_some() && self.selected == self.nearest_file(0)
     }
 
+    /// Whether the selection is on the list's last file (or there is no
+    /// file): Down goes on to the graph.
+    pub fn at_last_file(&self) -> bool {
+        let last = (0..self.rows.len()).rev().find(|&i| self.is_file(i));
+        last.is_none() || self.selected == last
+    }
+
     pub fn selected_change(&self) -> Option<&Change> {
         match self.rows.get(self.selected?) {
             Some(ScmRow::File { change, .. }) => Some(change),

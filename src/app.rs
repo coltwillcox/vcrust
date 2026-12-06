@@ -155,6 +155,8 @@ pub struct View {
     pub search_hits: Vec<(Rect, Button)>,
     /// The Source Control view's input and buttons.
     pub scm_hits: Vec<(Rect, ScmButton)>,
+    /// The Source Control Graph's commits.
+    pub graph_list: Rect,
     /// Where the active editor's cursor was drawn: the popups' anchor.
     pub cursor_cell: Option<Position>,
     /// The panel's PROBLEMS and TERMINAL titles (`true`: Problems).
@@ -216,6 +218,8 @@ pub enum HoverTarget {
         line: usize,
         col: usize,
     },
+    /// A commit of the Source Control Graph: all about it.
+    Commit(gix::ObjectId),
     /// A git change marker in the gutter.
     Marker {
         file: PathBuf,
@@ -223,6 +227,46 @@ pub enum HoverTarget {
         /// Where the line stood in the git base, to blame.
         base_line: Option<usize>,
     },
+}
+
+/// A commit's hover: its summary, who and when, its id, the rest of its
+/// message (its first lines) and the branches and tags at it.
+fn commit_lines(commit: &crate::git::Commit) -> Vec<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let mut lines = vec![
+        commit.summary.clone(),
+        format!(
+            "{} <{}>, {}",
+            commit.author,
+            commit.email,
+            crate::git::ago(commit.seconds, now)
+        ),
+        commit.id.to_string(),
+    ];
+    if commit.incoming {
+        lines.push("Incoming: not pulled yet".into());
+    }
+    if !commit.refs.is_empty() {
+        let names: Vec<&str> = commit.refs.iter().map(|r| r.name.as_str()).collect();
+        lines.push(names.join(", "));
+    }
+    const BODY: usize = 10;
+    let body: Vec<&str> = commit
+        .message
+        .lines()
+        .skip(1)
+        .skip_while(|l| l.trim().is_empty())
+        .collect();
+    if !body.is_empty() {
+        lines.push(String::new());
+        lines.extend(body.iter().take(BODY).map(|l| l.to_string()));
+        if body.len() > BODY {
+            lines.push("...".into());
+        }
+    }
+    lines
 }
 
 /// A hover: its target, where the mouse is, and once shown, its lines.
@@ -1301,6 +1345,13 @@ impl App {
         {
             return Some(HoverTarget::Activity(hit));
         }
+        let graph = self.view.graph_list;
+        if self.sidebar_view == Activity::SourceControl
+            && graph.contains(at)
+            && let Some(i) = self.graph.commit_at((at.y - graph.y) as usize)
+        {
+            return Some(HoverTarget::Commit(self.graph.commits[i].id));
+        }
         if let Some(tab) = self.view.tabs.iter().find(|tab| tab.area.contains(at)) {
             return Some(HoverTarget::Tab {
                 group: tab.group,
@@ -1384,6 +1435,10 @@ impl App {
                 }
                 .to_string(),
             ],
+            HoverTarget::Commit(id) => match self.graph.commits.iter().find(|c| c.id == *id) {
+                Some(commit) => commit_lines(commit),
+                None => Vec::new(),
+            },
             HoverTarget::Marker {
                 file,
                 marker,

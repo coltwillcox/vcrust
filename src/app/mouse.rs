@@ -202,6 +202,12 @@ impl App {
     /// click opens it, as in VS Code, and keeps the focus in the sidebar.
     fn press_sidebar(&mut self, at: Position) {
         self.focus = Focus::Sidebar;
+        let graph = self.view.graph_list;
+        if self.sidebar_view == Activity::SourceControl && graph.contains(at) {
+            self.scm.in_input = false;
+            self.graph.click((at.y - graph.y) as usize);
+            return;
+        }
         let list = self.view.sidebar_list;
         if !list.contains(at) {
             return;
@@ -214,6 +220,7 @@ impl App {
                 None => {}
             },
             Activity::SourceControl => {
+                self.graph.active = false;
                 if self.scm.click(row).is_some() {
                     self.open_selected_change(false);
                 }
@@ -365,6 +372,9 @@ impl App {
         let areas = self.view.areas;
         if areas.sidebar.is_some_and(|r| r.contains(at)) {
             match self.sidebar_view {
+                Activity::SourceControl if self.view.graph_list.contains(at) => {
+                    self.graph.scroll_wheel(delta);
+                }
                 Activity::SourceControl => self.scm.scroll_wheel(delta),
                 Activity::Search => self.search.scroll_wheel(delta),
                 Activity::Explorer => self.explorer.scroll_wheel(delta),

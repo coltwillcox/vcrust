@@ -24,7 +24,7 @@ use crate::{events::AppEvent, theme};
 mod history;
 mod ops;
 
-pub use history::{Commit, Page};
+pub use history::{Commit, Page, RefKind};
 pub use ops::{Op, OpDone, OpKind};
 
 /// How a file differs, as VS Code's git decorations show it.

@@ -28,6 +28,9 @@ pub enum ScmButton {
     Stage(usize),
     Unstage(usize),
     Discard(usize),
+    /// The graph's heading folds it; its button reads the history again.
+    GraphHeading,
+    GraphRefresh,
 }
 
 impl App {
@@ -55,12 +58,20 @@ impl App {
             }
             return;
         }
+        if self.graph.active {
+            return self.on_graph_key(key);
+        }
         let scm = &mut self.scm;
         match key.code {
             KeyCode::Esc => self.focus = Focus::Editor,
             KeyCode::Enter if ctrl => self.commit(),
             KeyCode::Up if scm.selected_file().is_none() || scm.at_first_file() => {
                 scm.in_input = true;
+            }
+            // On to the graph.
+            KeyCode::Tab if self.graph.shows_commits() => self.graph.enter(),
+            KeyCode::Down if scm.at_last_file() && self.graph.shows_commits() => {
+                self.graph.enter();
             }
             KeyCode::Up => scm.move_selection(-1),
             KeyCode::Down => scm.move_selection(1),
@@ -95,12 +106,69 @@ impl App {
         }
     }
 
+    /// The graph's keys: Up and Down through the commits (Up from the
+    /// first one back to the changes), Tab back to the changes; typing
+    /// goes to the message, as from the changes.
+    fn on_graph_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let graph = &mut self.graph;
+        match key.code {
+            KeyCode::Esc => self.focus = Focus::Editor,
+            KeyCode::Enter if ctrl => self.commit(),
+            KeyCode::Up => {
+                if !graph.move_selection(-1) {
+                    self.leave_graph();
+                }
+            }
+            KeyCode::Down => {
+                graph.move_selection(1);
+            }
+            KeyCode::PageUp => graph.page(-1),
+            KeyCode::PageDown => graph.page(1),
+            KeyCode::Home => {
+                graph.move_selection(isize::MIN);
+            }
+            KeyCode::End => {
+                graph.move_selection(isize::MAX);
+            }
+            KeyCode::Tab | KeyCode::BackTab => self.leave_graph(),
+            KeyCode::Char(c) if !ctrl && !alt => {
+                graph.active = false;
+                let scm = &mut self.scm;
+                scm.in_input = true;
+                scm.message.end();
+                scm.message.insert(c.encode_utf8(&mut [0; 4]));
+            }
+            _ => {}
+        }
+    }
+
+    /// From the graph up to the changes' last file, or to the message
+    /// without any.
+    fn leave_graph(&mut self) {
+        self.graph.active = false;
+        self.scm.move_selection(isize::MAX);
+        if self.scm.selected_file().is_none() {
+            self.scm.in_input = true;
+        }
+    }
+
     pub(super) fn click_scm(&mut self, button: ScmButton) {
         self.show_view(Activity::SourceControl);
         let snapshot = &self.git.snapshot;
         let paths = |changes: &[Change]| changes.iter().map(|c| c.path.clone()).collect();
         match button {
-            ScmButton::Input => self.scm.in_input = true,
+            ScmButton::Input => {
+                self.graph.active = false;
+                self.scm.in_input = true;
+            }
+            ScmButton::GraphHeading => {
+                let graph = &mut self.graph;
+                graph.collapsed = !graph.collapsed;
+                graph.active &= !graph.collapsed;
+            }
+            ScmButton::GraphRefresh => self.graph.reload(&self.git),
             ScmButton::Commit => self.commit(),
             ScmButton::StageAll => {
                 let paths = paths(&snapshot.unstaged);

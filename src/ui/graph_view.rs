@@ -1,0 +1,176 @@
+//! The Source Control Graph, under the changes as in VS Code: its heading,
+//! then a commit a row, the lanes at the left, then the branches and tags
+//! at the commit, its summary and its author.
+
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::{label_style, underline_row};
+use crate::{
+    app::{App, ScmButton},
+    git::RefKind,
+    theme,
+};
+
+/// The lanes' colors, in turn.
+const LANES: [Color; 6] = [
+    theme::MAGENTA,
+    theme::CYAN,
+    theme::YELLOW,
+    theme::GIT_ADDED,
+    theme::TOKEN_ORANGE,
+    theme::DIAGNOSTIC_INFO,
+];
+
+/// The rows the changes above leave the graph: with commits to show, at
+/// least half of `height`, or all the changes do not take; folded, its
+/// heading. The changes' height, then the graph's with its heading.
+pub(super) fn split(app: &App, height: u16) -> (u16, u16) {
+    if height == 0 {
+        return (0, 0);
+    }
+    let room = height - 1;
+    let changes = app.scm.rows().len() as u16;
+    if app.graph.collapsed {
+        return (room, 1);
+    }
+    let graph = (app.graph.commits.len() as u16).max(1);
+    let changes = changes.min((room / 2).max(room.saturating_sub(graph)));
+    (changes, height - changes)
+}
+
+/// The heading in `heading`, the commits in `area`.
+pub(super) fn render_graph(
+    frame: &mut Frame,
+    app: &mut App,
+    heading: Rect,
+    area: Rect,
+    focused: bool,
+) {
+    let icons = app.icons;
+    let open = !app.graph.collapsed;
+    frame.render_widget(
+        Line::from(vec![
+            Span::raw(" "),
+            Span::styled(
+                format!("{} ", icons.chevron(open)),
+                Style::new().fg(theme::FG),
+            ),
+            Span::styled(
+                "Graph",
+                Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        heading,
+    );
+    app.view.scm_hits.push((heading, ScmButton::GraphHeading));
+    if heading.width > 12 {
+        let refresh = Rect::new(heading.right() - 3, heading.y, 3, 1);
+        frame.render_widget(
+            Span::styled(format!(" {} ", icons.refresh()), Style::new().fg(theme::FG)),
+            refresh,
+        );
+        // Ahead of the heading: found first.
+        app.view
+            .scm_hits
+            .insert(0, (refresh, ScmButton::GraphRefresh));
+    }
+    app.view.graph_list = area;
+    if !open || area.height == 0 {
+        return;
+    }
+
+    let graph = &mut app.graph;
+    if graph.commits.is_empty() {
+        let text = if graph.loading {
+            " Loading..."
+        } else {
+            " No commits yet"
+        };
+        frame.render_widget(Span::styled(text, Style::new().fg(theme::PURPLE)), area);
+        return;
+    }
+    if graph.prepare_view(area.height as usize) {
+        graph.load_more(&app.git);
+    }
+    let graph = &app.graph;
+    let active = focused && graph.active;
+    // The lanes take a third of the row at most.
+    let lanes_room = (area.width as usize / 3).max(3);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let shown = graph
+        .commits
+        .iter()
+        .zip(&graph.rows)
+        .enumerate()
+        .skip(graph.scroll());
+    for (y, (i, (commit, row))) in (area.y..area.bottom()).zip(shown) {
+        let line = Rect::new(area.x, y, area.width, 1);
+        let selected = graph.selected() == Some(i);
+        let mut spans = vec![Span::raw(" ")];
+        let mut cells = row.cells.iter().take(lanes_room).peekable();
+        while let Some(cell) = cells.next() {
+            let mut ch = cell.ch.to_string();
+            if cells.peek().is_none() && row.cells.len() > lanes_room {
+                ch = "…".into();
+            }
+            spans.push(Span::styled(
+                ch,
+                Style::new().fg(LANES[cell.color % LANES.len()]),
+            ));
+        }
+        spans.push(Span::raw(" "));
+        for label in &commit.refs {
+            let color = match label.kind {
+                RefKind::Head => theme::MAGENTA,
+                RefKind::Branch => theme::PINK,
+                RefKind::Remote => theme::CYAN,
+                RefKind::Tag => theme::YELLOW,
+            };
+            let mut style = Style::new().fg(color);
+            if label.kind == RefKind::Head {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            spans.push(Span::styled(
+                format!("{} {} ", icons.git_ref(label.kind), label.name),
+                style,
+            ));
+        }
+        let color = if commit.incoming {
+            theme::IGNORED
+        } else {
+            theme::FG
+        };
+        spans.push(Span::styled(
+            commit.summary.clone(),
+            label_style(selected, active, color),
+        ));
+        let used: usize = spans.iter().map(|s| s.content.width()).sum();
+        let author = format!(
+            "  {}, {}",
+            commit.author,
+            crate::git::ago(commit.seconds, now)
+        );
+        if used + author.width() <= area.width as usize {
+            spans.push(Span::styled(author, Style::new().fg(theme::PURPLE)));
+        }
+        frame.render_widget(Line::from(spans), line);
+        if selected && active {
+            underline_row(frame.buffer_mut(), line);
+        }
+    }
+    let end = (area.y as usize + graph.commits.len() - graph.scroll()) as u16;
+    if graph.loading && end < area.bottom() {
+        frame.render_widget(
+            Span::styled(" Loading...", Style::new().fg(theme::PURPLE)),
+            Rect::new(area.x, end, area.width, 1),
+        );
+    }
+}
