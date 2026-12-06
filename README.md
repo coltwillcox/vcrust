@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.7.3** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.8.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -136,6 +136,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
 | `Alt+F5` / `Shift+Alt+F5` | Next / previous change against git |
+| `Ctrl+K Ctrl+Alt+S` / `Ctrl+K Ctrl+R` | Stage / revert the changes the selection touches |
 | `Ctrl+Shift+F` | Search in files |
 | `Ctrl+F` / `Ctrl+H` | Find / replace (`Enter`: next, `Esc`: close) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
@@ -169,6 +170,8 @@ cargo install --locked --git https://github.com/coltwillcox/vcrust
 
 *`--locked` builds with the exact dependency versions VCRust was tested against. The binary lands in `~/.cargo/bin`.*
 
+*Reading git needs nothing more; staging, committing and switching branches need the `git` command on the `PATH`, as in VS Code.*
+
 ```bash
 # 🦀 Clone the future
 git clone https://github.com/coltwillcox/vcrust.git
@@ -189,7 +192,7 @@ vcrust ~/code/project      # that folder, as you left it
 vcrust src/main.rs a.toml  # the current directory, with two files open
 vcrust ~/code/p ~/code/p/README.md   # a folder and a file in it
 vcrust --help              # usage
-vcrust --version           # vcrust 0.7.3
+vcrust --version           # vcrust 0.8.0
 ```
 
 📖 `man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`.
@@ -226,7 +229,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🧵 **ropey** - the text, as a rope
 - 🔍 **regex** - find, with regular expressions
 - 📋 **arboard** - the system clipboard
-- 🌿 **gix** - git, in pure Rust
+- 🌿 **gix** - reading git (status, blobs, blame, branches), in pure Rust; staging, commits and checkouts run the `git` binary
 - 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine
 - 🌲 **ignore** - `.gitignore` rules for the explorer, Quick Open and search
 - 🐕 **grep-searcher** + **grep-regex** - ripgrep's engine, for search in files
@@ -283,5 +286,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.7.3 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.8.0 ▄▀▄▀▄▀</code>
 </p>
