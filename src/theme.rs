@@ -222,12 +222,12 @@ pub const PALETTES: &[&Palette] = &[&SYNTHWAVE];
 #[cfg(not(test))]
 static CURRENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The palette in force.
+/// The palette in force, by its index in [`PALETTES`].
 #[cfg(not(test))]
-pub fn palette() -> &'static Palette {
-    PALETTES[CURRENT
+pub fn index() -> usize {
+    CURRENT
         .load(std::sync::atomic::Ordering::Relaxed)
-        .min(PALETTES.len() - 1)]
+        .min(PALETTES.len() - 1)
 }
 
 // Tests run side by side, each on a thread of its own: a theme one puts in
@@ -238,8 +238,13 @@ thread_local! {
 }
 
 #[cfg(test)]
+pub fn index() -> usize {
+    CURRENT.with(|c| c.get()).min(PALETTES.len() - 1)
+}
+
+/// The palette in force.
 pub fn palette() -> &'static Palette {
-    PALETTES[CURRENT.with(|c| c.get()).min(PALETTES.len() - 1)]
+    PALETTES[index()]
 }
 
 /// Samples a multi-stop gradient at `t` in `0.0..=1.0`. Non-RGB stops are

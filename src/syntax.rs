@@ -19,9 +19,12 @@ use syntect::{
 use crate::{buffer::Buffer, theme};
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
-static THEME: LazyLock<Theme> = LazyLock::new(token_theme);
-static STYLER: LazyLock<highlighting::Highlighter<'static>> =
-    LazyLock::new(|| highlighting::Highlighter::new(&THEME));
+/// Each palette's token colors, as syntect takes them, and what styles a
+/// line's scopes with them.
+static THEMES: LazyLock<Vec<Theme>> =
+    LazyLock::new(|| theme::PALETTES.iter().map(|p| token_theme(p)).collect());
+static STYLERS: LazyLock<Vec<highlighting::Highlighter<'static>>> =
+    LazyLock::new(|| THEMES.iter().map(highlighting::Highlighter::new).collect());
 static SCOPES: LazyLock<[Scope; 2]> = LazyLock::new(|| {
     [
         Scope::new("string").unwrap(),
@@ -47,8 +50,7 @@ type Rule = (
 
 /// The theme's `tokenColors` with the colors and italics of
 /// `synthwave-lowspec.css`, which restyles them by color class.
-fn token_theme() -> Theme {
-    let p = theme::palette();
+fn token_theme(p: &theme::Palette) -> Theme {
     const NONE: Option<FontStyle> = None;
     const PLAIN: Option<FontStyle> = Some(FontStyle::empty());
     const BOLD: Option<FontStyle> = Some(FontStyle::BOLD);
@@ -235,6 +237,9 @@ pub struct Highlighter {
     /// For each highlighted line, the columns of its brackets that are code
     /// (not in strings or comments), for bracket matching.
     brackets: Vec<Vec<usize>>,
+    /// The palette the lines were styled with: another theme, and they are
+    /// styled again.
+    palette: usize,
 }
 
 impl Highlighter {
@@ -263,6 +268,7 @@ impl Highlighter {
             next: start,
             lines: Vec::new(),
             brackets: Vec::new(),
+            palette: theme::index(),
         }
     }
 
@@ -300,6 +306,12 @@ impl Highlighter {
     /// Highlights lines up to `end` (exclusive), stopping at `deadline`.
     /// Returns whether `end` was reached.
     pub fn highlight_until(&mut self, buffer: &Buffer, end: usize, deadline: Instant) -> bool {
+        // Another theme: every line styled again (the parser's states do
+        // not depend on it).
+        if self.palette != theme::index() {
+            self.palette = theme::index();
+            self.invalidate_from(0);
+        }
         let end = end.min(buffer.len_lines());
         while self.lines.len() < end {
             let Some(mut state) = self.next.take() else {
@@ -367,7 +379,8 @@ fn highlight_line(
         let at = (*at).min(line_end);
         if at > pos {
             let segment = &text[pos..at];
-            let style = to_style(STYLER.style_mod_for_stack(state.scopes.as_slice()));
+            let styler = &STYLERS[theme::index()];
+            let style = to_style(styler.style_mod_for_stack(state.scopes.as_slice()));
             let in_text = state
                 .scopes
                 .as_slice()
@@ -433,6 +446,34 @@ mod tests {
             .iter()
             .flat_map(|run| std::iter::repeat_n(run.style, run.len))
             .collect()
+    }
+
+    #[test]
+    fn token_colors_are_the_palettes() {
+        let mut palette = theme::SYNTHWAVE.clone();
+        palette.comment = Color::Rgb(1, 2, 3);
+        let styler_theme = token_theme(&palette);
+        let styler = highlighting::Highlighter::new(&styler_theme);
+        let scopes = ScopeStack::from_str("source.rust comment.line").unwrap();
+        let style = to_style(styler.style_mod_for_stack(scopes.as_slice()));
+        assert_eq!(style.fg, Some(Color::Rgb(1, 2, 3)));
+    }
+
+    #[test]
+    fn another_theme_styles_the_lines_again() {
+        let (mut hl, buffer) = highlight("a.rs", "// one\nfn two() {}\n");
+        assert_eq!(hl.lines.len(), 3);
+        // As if the lines were styled with another palette.
+        hl.palette = usize::MAX;
+        hl.lines[0].clear();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        assert!(hl.highlight_until(&buffer, 1, deadline));
+        assert_eq!(hl.palette, theme::index());
+        assert!(
+            styles(&hl, 0)
+                .iter()
+                .all(|s| s.fg == Some(theme::palette().comment))
+        );
     }
 
     #[test]
