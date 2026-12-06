@@ -199,8 +199,8 @@ which to keep (an unchanged file just reloads).
 
 ## ⚙️ Settings editor
 
-Every setting by group, each with its name in settings.json, what it does
-and its value. A change is written to settings.json at once, the rest of
+Every setting by group (Text Editor, Workbench, Files, Source Control,
+Git), each with its name in settings.json, what it does and its value. A change is written to settings.json at once, the rest of
 the file (your comments too) left as it was; one changed from its default
 is marked `• Modified`. A settings.json in error is not written over.
 
@@ -210,7 +210,7 @@ is marked `• Modified`. A settings.json in error is not written over.
 | `↓` / `Enter` | From the search box to the settings |
 | `↑` / `↓`, `PgUp` / `PgDn`, `Home` / `End` | Go through the settings (up from the first: the search box) |
 | `Space` / `Enter` | Turn a setting on or off; type a number or columns (`80, 100`), `Enter` to set it, `Esc` to leave it |
-| `←` / `→` | The choice before or after (`files.autoSave`) |
+| `←` / `→` | The choice before or after (`files.autoSave`, `workbench.colorTheme`) |
 | `Delete` | Back to the default: out of settings.json |
 | `Esc` | Back to the search box; there, empty it |
 | `Ctrl+F` | The search box |
@@ -372,7 +372,7 @@ panel.
 | Where | Action |
 |-------|--------|
 | Activity bar | Show that view; click the shown one to hide the sidebar; rest on an icon for its name |
-| Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
+| Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON); `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
 | Explorer | Drag an entry onto a folder to move it there; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it |
