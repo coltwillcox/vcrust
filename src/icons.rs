@@ -151,6 +151,20 @@ impl IconSet {
     }
 
     /// The split button at the right of the tabs.
+    /// Source Control's actions, as VS Code's codicons draw them.
+    pub fn git(self, action: GitAction) -> &'static str {
+        match (self, action) {
+            (Self::Nerd, GitAction::Stage) => "\u{ea60}", // cod-add
+            (Self::Nerd, GitAction::Unstage) => "\u{eb3b}", // cod-remove
+            (Self::Nerd, GitAction::Discard) => "\u{eae2}", // cod-discard
+            (Self::Nerd, GitAction::Commit) => "\u{eab2}", // cod-check
+            (Self::Plain, GitAction::Stage) => "+",
+            (Self::Plain, GitAction::Unstage) => "-",
+            (Self::Plain, GitAction::Discard) => "↶",
+            (Self::Plain, GitAction::Commit) => "✓",
+        }
+    }
+
     pub fn split(self) -> &'static str {
         match self {
             Self::Nerd => "\u{eb56}", // cod-split_horizontal
@@ -184,6 +198,15 @@ impl IconSet {
 }
 
 /// The views of VS Code's activity bar.
+/// What Source Control's buttons do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitAction {
+    Stage,
+    Unstage,
+    Discard,
+    Commit,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activity {
     Explorer,

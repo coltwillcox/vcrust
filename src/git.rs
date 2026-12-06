@@ -1,7 +1,8 @@
 //! Git state of the workspace's repository, read with gix (pure Rust).
 //!
-//! Read-only: nothing here writes to the repository. A status run happens on
-//! a background thread and its [`Snapshot`] arrives as an app event.
+//! A status run happens on a background thread and its [`Snapshot`] arrives
+//! as an app event. Writing (staging, committing) is [`ops`]'s, through the
+//! git binary.
 
 use std::{
     collections::HashMap,
@@ -19,6 +20,10 @@ use gix::{
 use ratatui::style::Color;
 
 use crate::{events::AppEvent, theme};
+
+mod ops;
+
+pub use ops::{Op, OpDone, OpKind};
 
 /// How a file differs, as VS Code's git decorations show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -308,6 +313,8 @@ pub struct Git {
     running: bool,
     /// Files whose indexed content to load in the next run.
     queued: Option<Vec<PathBuf>>,
+    /// Where operations go, once the first one starts their thread.
+    ops: Option<Sender<Op>>,
     pub snapshot: Snapshot,
 }
 
@@ -318,6 +325,7 @@ impl Git {
             tx,
             running: false,
             queued: None,
+            ops: None,
             snapshot: Snapshot::default(),
         }
     }
@@ -325,6 +333,25 @@ impl Git {
     /// The working tree's root, for showing paths relative to it.
     pub fn workdir(&self) -> Option<&Path> {
         self.repo.as_deref().map(|repo| repo.workdir.as_path())
+    }
+
+    /// Whether the workspace is in a repository.
+    pub fn has_repo(&self) -> bool {
+        self.repo.is_some()
+    }
+
+    /// Queues an operation on the repository; its outcome comes back as
+    /// [`AppEvent::GitOp`]. Returns whether there is a repository to run
+    /// it on.
+    pub fn run(&mut self, op: Op) -> bool {
+        let Some(repo) = &self.repo else {
+            return false;
+        };
+        let tx = &self.tx;
+        let ops = self
+            .ops
+            .get_or_insert_with(|| ops::start(Arc::clone(repo), tx.clone()));
+        ops.send(op).is_ok()
     }
 
     /// Asks for a new snapshot that includes the bases of `files`.

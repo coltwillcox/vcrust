@@ -135,24 +135,6 @@ impl App {
         true
     }
 
-    /// The Source Control view's list.
-    fn on_scm_key(&mut self, key: KeyEvent) {
-        let scm = &mut self.scm;
-        match key.code {
-            KeyCode::Esc => self.focus = Focus::Editor,
-            KeyCode::Up => scm.move_selection(-1),
-            KeyCode::Down => scm.move_selection(1),
-            KeyCode::PageUp => scm.page(-1),
-            KeyCode::PageDown => scm.page(1),
-            KeyCode::Home => scm.move_selection(isize::MIN),
-            KeyCode::End => scm.move_selection(isize::MAX),
-            KeyCode::Enter | KeyCode::Char(' ') => {
-                self.open_selected_change(key.code == KeyCode::Enter);
-            }
-            _ => {}
-        }
-    }
-
     /// The explorer's tree, and its file operations.
     fn on_explorer_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);

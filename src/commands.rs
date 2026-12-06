@@ -80,11 +80,20 @@ pub enum Command {
     ToggleInlineDiff,
     NextChange,
     PreviousChange,
+    GitCommit,
+    GitStage,
+    GitUnstage,
+    GitDiscard,
+    GitStageAll,
+    GitUnstageAll,
+    GitDiscardAll,
+    GitStageRanges,
+    GitRevertRanges,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 70] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -97,6 +106,15 @@ impl Command {
         Self::ToggleInlineDiff,
         Self::NextChange,
         Self::PreviousChange,
+        Self::GitCommit,
+        Self::GitStage,
+        Self::GitUnstage,
+        Self::GitDiscard,
+        Self::GitStageAll,
+        Self::GitUnstageAll,
+        Self::GitDiscardAll,
+        Self::GitStageRanges,
+        Self::GitRevertRanges,
         Self::QuickOpen,
         Self::GoToLine,
         Self::GoBack,
@@ -211,6 +229,15 @@ impl Command {
             Self::ToggleInlineDiff => "Toggle Inline View",
             Self::NextChange => "Go to Next Change",
             Self::PreviousChange => "Go to Previous Change",
+            Self::GitCommit => "Git: Commit",
+            Self::GitStage => "Git: Stage Changes",
+            Self::GitUnstage => "Git: Unstage Changes",
+            Self::GitDiscard => "Git: Discard Changes",
+            Self::GitStageAll => "Git: Stage All Changes",
+            Self::GitUnstageAll => "Git: Unstage All Changes",
+            Self::GitDiscardAll => "Git: Discard All Changes",
+            Self::GitStageRanges => "Git: Stage Selected Ranges",
+            Self::GitRevertRanges => "Git: Revert Selected Ranges",
         }
     }
 
@@ -272,6 +299,15 @@ impl Command {
             Self::PreviousChange => "Shift+Alt+F5",
             Self::ToggleTerminal => "Ctrl+`",
             Self::NewTerminal => "Ctrl+Shift+`",
+            Self::GitStageRanges => "Ctrl+K Ctrl+Alt+S",
+            Self::GitRevertRanges => "Ctrl+K Ctrl+R",
+            Self::GitCommit
+            | Self::GitStage
+            | Self::GitUnstage
+            | Self::GitDiscard
+            | Self::GitStageAll
+            | Self::GitUnstageAll
+            | Self::GitDiscardAll => "",
         }
     }
 
@@ -339,6 +375,15 @@ impl Command {
             Self::ToggleInlineDiff => "toggle.diff.renderSideBySide",
             Self::NextChange => "workbench.action.editor.nextChange",
             Self::PreviousChange => "workbench.action.editor.previousChange",
+            Self::GitCommit => "git.commit",
+            Self::GitStage => "git.stage",
+            Self::GitUnstage => "git.unstage",
+            Self::GitDiscard => "git.clean",
+            Self::GitStageAll => "git.stageAll",
+            Self::GitUnstageAll => "git.unstageAll",
+            Self::GitDiscardAll => "git.cleanAll",
+            Self::GitStageRanges => "git.stageSelectedRanges",
+            Self::GitRevertRanges => "git.revertSelectedRanges",
         }
     }
 
@@ -372,6 +417,7 @@ impl Command {
                     | Self::ChangeEncoding
                     | Self::NextChange
                     | Self::PreviousChange
+                    | Self::GitStageRanges
             )
     }
 
@@ -405,6 +451,8 @@ impl Command {
                 | Self::ChangeEncoding
                 | Self::NextChange
                 | Self::PreviousChange
+                | Self::GitStageRanges
+                | Self::GitRevertRanges
         )
     }
 }

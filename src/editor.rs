@@ -164,6 +164,71 @@ impl Editor {
         }
     }
 
+    /// The changes the selection's lines touch, else the one at the
+    /// cursor's line (VS Code's "selected ranges").
+    pub fn selected_hunks(&self) -> Vec<crate::diff::Hunk> {
+        let (first, last) = match self.selection() {
+            Some((start, end)) => (start.line, end.line),
+            None => (self.cursor.line, self.cursor.line),
+        };
+        let lines = self.buffer.len_lines();
+        self.change_hunks()
+            .into_iter()
+            .filter(|hunk| {
+                if hunk.new.is_empty() {
+                    (first..=last).contains(&hunk.new.start.min(lines - 1))
+                } else {
+                    hunk.new.start <= last && hunk.new.end > first
+                }
+            })
+            .collect()
+    }
+
+    /// The git base with `hunks` of the current text in it: what the
+    /// index holds once those changes are staged. `None` without a base.
+    pub fn base_with(&self, hunks: &[crate::diff::Hunk]) -> Option<String> {
+        let base = self.git_base.as_ref()?;
+        let current = self.buffer.contents();
+        // The lines as the diff counts them, each with its line break.
+        let old: Vec<&str> = base.split_inclusive('\n').collect();
+        let new: Vec<&str> = current.split_inclusive('\n').collect();
+        let mut hunks = hunks.to_vec();
+        hunks.sort_by_key(|hunk| hunk.old.start);
+        let mut text = String::with_capacity(base.len());
+        let mut at = 0;
+        for hunk in &hunks {
+            text.extend(old[at..hunk.old.start].iter().copied());
+            text.extend(new[hunk.new.clone()].iter().copied());
+            at = hunk.old.end;
+        }
+        text.extend(old[at..].iter().copied());
+        Some(text)
+    }
+
+    /// Puts the git base's lines back in place of `hunks` (VS Code's
+    /// Revert Change), as one step of undo.
+    pub fn revert_hunks(&mut self, hunks: &[crate::diff::Hunk]) {
+        let Some(base) = self.git_base.clone() else {
+            return;
+        };
+        let old: Vec<&str> = base.split_inclusive('\n').collect();
+        let line_start = |line: usize| {
+            if line < self.buffer.len_lines() {
+                self.buffer.char_idx(line, 0)
+            } else {
+                self.buffer.len_chars()
+            }
+        };
+        let edits = hunks
+            .iter()
+            .map(|hunk| {
+                let range = line_start(hunk.new.start)..line_start(hunk.new.end);
+                (range, old[hunk.old.clone()].concat())
+            })
+            .collect();
+        self.replace_ranges(edits);
+    }
+
     /// Go to Next Change (Alt+F5; `forward: false`, the previous one):
     /// the cursor to the start of the next change, wrapping. Returns the
     /// change's index and how many there are.
@@ -2116,6 +2181,42 @@ mod tests {
         assert_eq!(ed.cursor(), pos(1, 2), "right half of 本");
         ed.click(9, 0, false);
         assert_eq!(ed.cursor(), pos(1, 0), "below the last line");
+    }
+
+    #[test]
+    fn changes_stage_and_revert_one_at_a_time() {
+        // b changed, d added; the base's lines end in CRLF, its last has no
+        // line break.
+        let base = "a\r\nb\r\nc\r\ne";
+        let mut ed = editor("a\r\nB\r\nc\r\nd\r\ne");
+        ed.set_git_base(Some(base.into()));
+        assert_eq!(ed.change_hunks().len(), 2);
+
+        ed.go_to(1, 0);
+        let first = ed.selected_hunks();
+        assert_eq!(first.len(), 1, "only the change at the cursor");
+        assert_eq!(ed.base_with(&first).unwrap(), "a\r\nB\r\nc\r\ne");
+        ed.go_to(3, 0);
+        let second = ed.selected_hunks();
+        assert_eq!(ed.base_with(&second).unwrap(), "a\r\nb\r\nc\r\nd\r\ne");
+
+        // A selection over both takes both.
+        ed.go_to(0, 0);
+        ed.motion(true, Editor::move_doc_end);
+        assert_eq!(ed.selected_hunks().len(), 2);
+
+        ed.clear_selection();
+        ed.revert_hunks(&second);
+        assert_eq!(ed.buffer.contents(), "a\r\nB\r\nc\r\ne");
+        ed.revert_hunks(&ed.change_hunks());
+        assert_eq!(ed.buffer.contents(), base);
+        assert!(ed.change_hunks().is_empty());
+        ed.undo();
+        assert_eq!(
+            ed.buffer.contents(),
+            "a\r\nB\r\nc\r\ne",
+            "one step of undo each"
+        );
     }
 
     #[test]

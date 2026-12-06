@@ -1,7 +1,13 @@
 //! The app driven as the terminal drives it: keys and mouse events in,
 //! the screen drawn to a test backend.
 
-use std::{fs, sync::mpsc};
+use std::{
+    fs,
+    path::Path,
+    process::Command as Process,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 use ratatui::{
     Terminal,
@@ -10,6 +16,7 @@ use ratatui::{
 };
 
 use super::*;
+use crate::git::Repo;
 
 /// An app on a folder of its own, with nothing from the user's settings,
 /// keybindings or clipboard.
@@ -17,12 +24,31 @@ struct Fixture {
     app: App,
     root: PathBuf,
     terminal: Terminal<TestBackend>,
-    _events: Receiver<AppEvent>,
+    events: Receiver<AppEvent>,
 }
 
 impl Fixture {
     /// A folder named after the test, holding `files` (path, contents).
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        Self::build(name, files, false).unwrap()
+    }
+
+    /// The same, a git repository with `files` committed; `None` where git
+    /// is not installed.
+    fn with_git(name: &str, files: &[(&str, &str)]) -> Option<Self> {
+        Self::build(name, files, true)
+    }
+
+    /// Runs git in the folder; whether it succeeded.
+    fn git(root: &Path, args: &[&str]) -> bool {
+        Process::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    }
+
+    fn build(name: &str, files: &[(&str, &str)], git: bool) -> Option<Self> {
         let dir = std::env::temp_dir().join(format!("vcrust-app-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -32,11 +58,28 @@ impl Fixture {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, contents).unwrap();
         }
+        let repo = if git {
+            if !Self::git(&root, &["init", "-q", "-b", "main"]) {
+                return None;
+            }
+            for args in [
+                ["config", "user.name", "Test"],
+                ["config", "user.email", "test@example.com"],
+                ["config", "commit.gpgsign", "false"],
+            ] {
+                assert!(Self::git(&root, &args));
+            }
+            assert!(Self::git(&root, &["add", "-A"]));
+            assert!(Self::git(&root, &["commit", "-q", "-m", "First"]));
+            Repo::discover(&root)
+        } else {
+            None
+        };
         let (tx, rx) = mpsc::channel();
         let mut app = App::new(
             Workspace::new(root.clone()),
             Explorer::new(root.clone(), None),
-            Git::new(None, tx.clone()),
+            Git::new(repo, tx.clone()),
             IconSet::Plain,
             None,
             AutoSave::Off,
@@ -47,11 +90,23 @@ impl Fixture {
         // read again.
         app.settings_stamp = stamp_of(settings::path());
         app.keybindings_stamp = stamp_of(keybindings::path());
-        Self {
+        Some(Self {
             app,
             root,
             terminal: Terminal::new(TestBackend::new(100, 30)).unwrap(),
-            _events: rx,
+            events: rx,
+        })
+    }
+
+    /// Handles the events of work on other threads (git) until `done`
+    /// holds; fails after a few seconds.
+    fn wait_until(&mut self, what: &str, done: impl Fn(&App) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(&self.app) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            if let Ok(event) = self.events.recv_timeout(Duration::from_millis(50)) {
+                self.app.handle(event).unwrap();
+            }
         }
     }
 
@@ -507,4 +562,122 @@ fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.txt");
     assert_eq!(fx.cursor(), (1, 1));
     assert!(!fx.app.layout.sidebar_visible);
+}
+
+// Source Control.
+
+fn names(changes: &[git::Change]) -> Vec<String> {
+    changes
+        .iter()
+        .map(|c| c.path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn source_control_stages_commits_and_discards() {
+    let Some(mut fx) = Fixture::with_git("scm", &[("a.txt", "a\nb\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "a\nB\n").unwrap();
+    fs::write(fx.path("c.txt"), "c\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the changes", |app| app.git.snapshot.unstaged.len() == 2);
+
+    // The list's first file is a.txt: + stages it.
+    fx.key(
+        KeyCode::Char('g'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(fx.app.scm.selected_file().unwrap().0.path, fx.path("a.txt"));
+    fx.press(KeyCode::Char('+'));
+    fx.wait_until("a.txt staged", |app| app.git.snapshot.staged.len() == 1);
+    assert_eq!(names(&fx.app.git.snapshot.staged), ["a.txt"]);
+    let screen = fx.screen();
+    assert!(screen.contains("Staged Changes"), "{screen}");
+    assert!(screen.contains("Message (Enter to commit on"), "{screen}");
+
+    // Typing in the list goes to the message; Enter commits the staged.
+    fx.type_text("Fix b");
+    assert!(fx.app.scm.in_input);
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the commit", |app| app.git.snapshot.staged.is_empty());
+    assert!(fx.app.message.as_deref().unwrap().ends_with(" Fix b"));
+    assert_eq!(fx.app.scm.message.text, "", "the message is used up");
+    assert_eq!(names(&fx.app.git.snapshot.unstaged), ["c.txt"]);
+
+    // Nothing staged: Enter offers to stage everything and commit it.
+    fs::write(fx.path("a.txt"), "a\nB\nmore\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("a.txt changed", |app| app.git.snapshot.unstaged.len() == 2);
+    fx.type_text("Everything");
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.prompt.is_some());
+    fx.press(KeyCode::Enter);
+    fx.wait_until("everything committed", |app| {
+        app.git.snapshot.unstaged.is_empty() && app.message.as_deref() != Some("")
+    });
+
+    // Delete discards a tracked file's changes, once confirmed.
+    fs::write(fx.path("a.txt"), "changed\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("a.txt changed", |app| app.git.snapshot.unstaged.len() == 1);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Delete);
+    assert!(fx.screen().contains("Discard the changes in 'a.txt'?"));
+    fx.press(KeyCode::Enter);
+    fx.wait_until("a.txt discarded", |app| {
+        app.git.snapshot.unstaged.is_empty()
+    });
+    assert_eq!(
+        fs::read_to_string(fx.path("a.txt")).unwrap(),
+        "a\nB\nmore\n"
+    );
+}
+
+#[test]
+fn changes_stage_and_revert_from_the_gutter() {
+    let base = "one\ntwo\nthree\nfour\nfive\n";
+    let Some(mut fx) = Fixture::with_git("hunks", &[("a.txt", base)]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "ONE\ntwo\nthree\nfour\nFIVE\n").unwrap();
+    fx.open("a.txt");
+    fx.wait_until("the markers", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+
+    // Ctrl+K Ctrl+Alt+S stages the change at the cursor, only that one.
+    fx.ctrl('k');
+    fx.key(
+        KeyCode::Char('s'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    );
+    let path = fx.path("a.txt");
+    fx.wait_until("the first change staged", |app| {
+        app.git
+            .snapshot
+            .bases
+            .get(&path)
+            .cloned()
+            .flatten()
+            .as_deref()
+            == Some("ONE\ntwo\nthree\nfour\nfive\n")
+    });
+
+    // The peek's Revert puts the indexed line back in place of the other.
+    let screen = fx.screen();
+    let marker = find_on(&screen, "▎FIVE").expect(&screen);
+    fx.click(marker);
+    assert!(fx.app.peek.is_some(), "{screen}");
+    fx.draw();
+    let revert = fx
+        .app
+        .view
+        .peek_buttons
+        .iter()
+        .find(|(_, b)| *b == PeekButton::Revert)
+        .unwrap()
+        .0;
+    fx.click(revert.as_position());
+    assert_eq!(fx.text(), "ONE\ntwo\nthree\nfour\nfive\n");
 }

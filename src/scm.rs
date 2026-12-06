@@ -1,9 +1,13 @@
-//! The Source Control view's list: "Staged Changes" (when there are any)
-//! and "Changes", each file under its section, as in VS Code.
+//! The Source Control view: the commit message input, then the list,
+//! "Staged Changes" (when there are any) and "Changes", each file under its
+//! section, as in VS Code.
 
 use std::path::PathBuf;
 
-use crate::git::{Change, Snapshot};
+use crate::{
+    field::Field,
+    git::{Change, Snapshot},
+};
 
 /// Mouse wheel step, in rows.
 const WHEEL_ROWS: usize = 3;
@@ -16,6 +20,10 @@ pub enum ScmRow {
 
 #[derive(Default)]
 pub struct ScmList {
+    /// The commit message.
+    pub message: Field,
+    /// Whether the keys go to the message (else to the list).
+    pub in_input: bool,
     rows: Vec<ScmRow>,
     selected: Option<usize>,
     scroll: usize,
@@ -93,6 +101,20 @@ impl ScmList {
             Some(ScmRow::File { change, staged }) => Some((change.clone(), *staged)),
             _ => None,
         }
+    }
+
+    /// The file at row `index` of the list, and whether it is staged.
+    pub fn file_at(&self, index: usize) -> Option<(Change, bool)> {
+        match self.rows.get(index) {
+            Some(ScmRow::File { change, staged }) => Some((change.clone(), *staged)),
+            _ => None,
+        }
+    }
+
+    /// Whether the selection is on the list's first file: Up goes on to
+    /// the message input.
+    pub fn at_first_file(&self) -> bool {
+        self.selected.is_some() && self.selected == self.nearest_file(0)
     }
 
     pub fn selected_change(&self) -> Option<&Change> {

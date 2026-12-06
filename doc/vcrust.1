@@ -26,7 +26,11 @@ git:
 changed files in the explorer and in the Source Control view, changed
 lines in the gutter, and a changed file against the index, or a staged one
 against HEAD, side by side or inline.
-Git is read, never written.
+Source Control stages, unstages and discards files, and commits with the
+message typed there; single changes stage or revert from the gutter.
+Writing to the repository runs
+.BR git (1),
+as VS Code does.
 .PP
 Files are read as UTF\-8 (with or without a byte order mark), UTF\-16 LE or BE,
 ISO 8859\-1 or Windows 1252, told from a byte order mark or the bytes; each is
@@ -49,7 +53,7 @@ a selection.
 .SH ARGUMENTS
 .TP
 .I FOLDER
-The workspace: the folder the explorer shows and git is read from.
+The workspace: the folder the explorer shows and git works in.
 Only one may be given.
 Without it, the current directory.
 Without files, it opens as it was left: its tabs, cursors, scroll
@@ -141,7 +145,12 @@ goes back.
 .BR Alt+F5 ", " Shift+Alt+F5
 Go to the next or previous change against git, wrapping: in a diff, or the
 changes the gutter marks.
-Clicking a marker peeks at its change: the old lines and the new, under it.
+Clicking a marker peeks at its change: the old lines and the new, under it,
+with buttons to stage or revert it.
+.TP
+.BR "Ctrl+K Ctrl+Alt+S" ", " "Ctrl+K Ctrl+R"
+Stage, or revert, the changes the selection touches, or the one at the
+cursor.
 .TP
 .B Ctrl+Shift+F
 Search in files: the Search view, searching the folder's files as you type
@@ -238,6 +247,14 @@ undoes them.
 .TP
 .B Ctrl+Shift+G
 Show Source Control and move there.
+There
+.BR + " and " \-
+stage and unstage the selected file,
+.B Delete
+discards its changes, once confirmed (untracked files go to the trash),
+and typing goes to the commit message, where
+.B Enter
+commits what is staged.
 .TP
 .BR Ctrl+1 ", " Esc
 Move to the editor

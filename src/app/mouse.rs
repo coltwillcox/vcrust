@@ -109,6 +109,8 @@ impl App {
             }
         } else if let Some(&(_, button)) = view.search_hits.iter().find(|(r, _)| on(r)) {
             self.click_search(button);
+        } else if let Some(&(_, button)) = view.scm_hits.iter().find(|(r, _)| on(r)) {
+            self.click_scm(button);
         } else if let Some(&(_, action)) = view.explorer_hits.iter().find(|(r, _)| on(r)) {
             self.focus = Focus::Sidebar;
             self.explorer_action(action);
@@ -177,7 +179,10 @@ impl App {
     /// gutter marker, the minimap, or the text. Returns whether to redraw.
     fn press_editor_area(&mut self, at: Position, shift: bool) -> bool {
         if let Some(&(_, button)) = self.view.peek_buttons.iter().find(|(r, _)| r.contains(at)) {
+            let hunk = self.peek.as_ref().map(|peek| peek.hunk);
             match button {
+                PeekButton::Stage => self.stage_hunks(hunk),
+                PeekButton::Revert => self.revert_hunks(hunk),
                 PeekButton::Close => self.peek = None,
                 PeekButton::Previous => self.go_to_change(false),
                 PeekButton::Next => self.go_to_change(true),

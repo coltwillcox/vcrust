@@ -21,6 +21,7 @@ use crate::{
     diff::{DiffDoc, DiffKind, Row as DiffRow},
     editor::{Editor, Position},
     find::Button,
+    icons::GitAction,
     text, theme,
 };
 
@@ -484,7 +485,8 @@ fn tint_row(buf: &mut Buffer, row: Rect, bg: Color) {
 
 /// The peek at a change (a gutter marker clicked), as VS Code's: a box
 /// under the change with its removed lines and the ones added, the change's
-/// number, and buttons to the previous and next one. `None` when the
+/// number, and buttons to stage or revert it and to go to the previous and
+/// next one. `None` when the
 /// change is gone; nothing is drawn when its line is out of view.
 pub(super) fn render_peek(
     frame: &mut Frame,
@@ -564,6 +566,8 @@ pub(super) fn render_peek(
         (PeekButton::Close, icons.find_button(Button::Close)),
         (PeekButton::Next, icons.find_button(Button::Next)),
         (PeekButton::Previous, icons.find_button(Button::Previous)),
+        (PeekButton::Revert, icons.git(GitAction::Discard)),
+        (PeekButton::Stage, icons.git(GitAction::Stage)),
     ] {
         let width = icon.width() as u16 + 2;
         right = right.saturating_sub(width);

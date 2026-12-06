@@ -69,12 +69,12 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll, middle-click a tab to close it
 
 ### 🌿 Git
-- 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter
+- 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter; stage, unstage and discard a file or all of them, and commit with the message box (nothing staged: stage everything and commit it)
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
-- ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines
+- ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines and stage or revert that change alone
 - 🔀 **Diff editor** - changed files open from Source Control against the index (or staged ones against HEAD), side by side or inline; Alt+F5 / Shift+Alt+F5 jump between changes
 - 🔄 **Always current** - refreshed on save, on file changes, on focus, and when another tool commits or stages
-- 🔒 **Read-only** - VCRust shows git, it never writes to the repository
+- 🧰 **The git you know** - staging and commits run the `git` binary, as VS Code does: hooks, signing and your config apply as on the command line
 
 ### ✍️ Editor
 - 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors

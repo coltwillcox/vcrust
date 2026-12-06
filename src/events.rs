@@ -14,7 +14,7 @@ use notify::{EventKind, Watcher};
 use ratatui::crossterm::event::{self, Event};
 
 use crate::{
-    git::{LineCommit, Snapshot},
+    git::{LineCommit, OpDone, Snapshot},
     search::SearchEvent,
 };
 
@@ -25,6 +25,8 @@ pub enum AppEvent {
     FilesChanged(Vec<PathBuf>),
     /// A git status run finished.
     GitStatus(Result<Snapshot, String>),
+    /// A git operation (staging, a commit) finished.
+    GitOp(OpDone),
     /// The search in files found a file, or finished.
     Search(SearchEvent),
     /// A shell in the terminal panel wrote output.

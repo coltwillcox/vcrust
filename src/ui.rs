@@ -22,13 +22,13 @@ use diff::{render_diff, render_peek};
 
 use crate::{
     app::GroupHit,
-    app::{App, DiffButton, Focus, PanelButton, StatusItem, TabHit},
+    app::{App, DiffButton, Focus, PanelButton, ScmButton, StatusItem, TabHit},
     diff::DiffKind,
     editor::Editor,
     field::Field,
     find::{Button, Input},
     git::{ChangeKind, LineMarker},
-    icons::Activity,
+    icons::{Activity, GitAction},
     language,
     layout::Areas,
     minimap, prompt, quick,
@@ -45,6 +45,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     let areas = Areas::compute(frame.area(), &app.layout);
     app.view.search_hits.clear();
+    app.view.scm_hits.clear();
     app.view.explorer_hits.clear();
     app.view.diff_hits.clear();
     app.view.diff_buttons.clear();
@@ -758,31 +759,82 @@ fn match_spans(
     spans
 }
 
-/// The Source Control view: "Staged Changes" and "Changes", each file with
-/// its icon, its folder (dimmed) and its status letter.
+/// The Source Control view: the commit message and the Commit button, then
+/// "Staged Changes" and "Changes", each file with its icon, its folder
+/// (dimmed) and its status letter. The sections' buttons stage, unstage or
+/// discard them all; the selected file's, that file.
 fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
-    let [title, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-    app.view.sidebar_list = list;
+    let [title, input, button, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(inner);
     let focused = app.focus == Focus::Sidebar;
     frame.render_widget(
         Line::styled(" SOURCE CONTROL", sidebar_title_style(focused)),
         title,
     );
 
-    let Some(workdir) = app.git.workdir() else {
+    let Some(workdir) = app.git.workdir().map(Path::to_path_buf) else {
+        let rest = Rect::new(input.x, input.y, input.width, inner.bottom() - input.y);
+        app.view.sidebar_list = rest;
         frame.render_widget(
             Paragraph::new(" The folder currently open doesn't have a git repository.")
                 .style(Style::new().fg(theme::PURPLE))
                 .wrap(ratatui::widgets::Wrap { trim: false }),
-            list,
+            rest,
         );
         return;
     };
-
+    app.view.sidebar_list = list;
     let icons = app.icons;
+
+    // The message, as VS Code's input: what Enter does, where.
+    let field = Rect::new(input.x + 1, input.y, input.width.saturating_sub(2), 1);
+    frame.buffer_mut().set_style(
+        field,
+        Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.15)),
+    );
+    let in_input = focused && app.scm.in_input;
+    if app.scm.message.text.is_empty() {
+        let branch = app.git.snapshot.branch.as_deref().unwrap_or("HEAD");
+        frame.render_widget(
+            Span::styled(
+                format!("Message (Enter to commit on '{branch}')"),
+                Style::new().fg(theme::PURPLE),
+            ),
+            field,
+        );
+        if in_input {
+            frame.set_cursor_position((field.x, field.y));
+        }
+    } else {
+        render_field(frame, &app.scm.message, field, in_input);
+    }
+    app.view.scm_hits.push((field, ScmButton::Input));
+
+    let commit = format!("{} Commit", icons.git(GitAction::Commit));
+    let button = Rect::new(input.x + 1, button.y, input.width.saturating_sub(2), 1);
+    frame.render_widget(
+        Line::styled(
+            commit,
+            Style::new()
+                .fg(theme::FG)
+                .bg(theme::lerp(theme::BG, theme::PINK, 0.45))
+                .add_modifier(Modifier::BOLD),
+        )
+        .centered()
+        .style(Style::new().bg(theme::lerp(theme::BG, theme::PINK, 0.45))),
+        button,
+    );
+    app.view.scm_hits.push((button, ScmButton::Commit));
+
     let scm = &mut app.scm;
     scm.prepare_view(list.height as usize);
     let selected = scm.selected_index();
+    let mut hits = Vec::new();
     let rows = scm.rows().iter().enumerate().skip(scm.scroll());
     for (y, (i, row)) in (list.y..list.bottom()).zip(rows) {
         let line_area = Rect::new(list.x, y, list.width, 1);
@@ -812,8 +864,17 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                     Line::from(gradient_spans(&count, theme::BADGE_GRADIENT, true)),
                     badge,
                 );
+                let buttons: &[(GitAction, ScmButton)] = if *title == "Staged Changes" {
+                    &[(GitAction::Unstage, ScmButton::UnstageAll)]
+                } else {
+                    &[
+                        (GitAction::Discard, ScmButton::DiscardAll),
+                        (GitAction::Stage, ScmButton::StageAll),
+                    ]
+                };
+                render_row_buttons(frame, icons, badge.x, y, buttons, &mut hits);
             }
-            ScmRow::File { change, .. } => {
+            ScmRow::File { change, staged } => {
                 let name = change
                     .path
                     .file_name()
@@ -822,7 +883,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                 let folder = change
                     .path
                     .parent()
-                    .and_then(|p| p.strip_prefix(workdir).ok())
+                    .and_then(|p| p.strip_prefix(&workdir).ok())
                     .map(|p| p.display().to_string())
                     .unwrap_or_default();
                 let mut spans = vec![Span::raw("     ")];
@@ -847,11 +908,53 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                 let letter =
                     Span::styled(change.kind.letter(), Style::new().fg(change.kind.color()));
                 render_list_row(frame, line_area, spans, Some(letter));
-                if is_selected && focused {
+                if is_selected {
+                    let buttons: &[(GitAction, ScmButton)] = if *staged {
+                        &[(GitAction::Unstage, ScmButton::Unstage(i))]
+                    } else {
+                        &[
+                            (GitAction::Discard, ScmButton::Discard(i)),
+                            (GitAction::Stage, ScmButton::Stage(i)),
+                        ]
+                    };
+                    let right = line_area.right().saturating_sub(2);
+                    render_row_buttons(frame, icons, right, y, buttons, &mut hits);
+                }
+                if is_selected && focused && !scm.in_input {
                     underline_row(frame.buffer_mut(), line_area);
                 }
             }
         }
+    }
+    app.view.scm_hits.extend(hits);
+}
+
+/// Buttons ending at column `right` of row `y`, each its icon with a space
+/// either side, noted for clicks.
+fn render_row_buttons(
+    frame: &mut Frame,
+    icons: crate::icons::IconSet,
+    right: u16,
+    y: u16,
+    buttons: &[(GitAction, ScmButton)],
+    hits: &mut Vec<(Rect, ScmButton)>,
+) {
+    let mut x = right;
+    for &(action, button) in buttons.iter().rev() {
+        let icon = icons.git(action);
+        let width = icon.width() as u16 + 2;
+        x = x.saturating_sub(width);
+        let area = Rect::new(x, y, width, 1);
+        frame.render_widget(
+            Span::styled(
+                format!(" {icon} "),
+                Style::new()
+                    .fg(theme::CYAN)
+                    .bg(theme::lerp(theme::BG, theme::PURPLE, 0.25)),
+            ),
+            area,
+        );
+        hits.push((area, button));
     }
 }
 

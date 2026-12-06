@@ -76,6 +76,8 @@ opens the file.
 | `Ctrl+H` / `Ctrl+Alt+F` | Replace in the file (`Ctrl+H`: *kitty* and Windows) |
 | `Ctrl+Z` | Undo: a run of typing, of `Backspace` or of `Delete` is one step; moving the cursor, `Enter` or a pause of a second starts the next |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | Redo (`Ctrl+Shift+Z`: *kitty*) |
+| `Ctrl+K Ctrl+Alt+S` | Stage the changes the selection touches, or the one at the cursor: only they go into the index, saved or not |
+| `Ctrl+K Ctrl+R` | Revert the changes the selection touches, or the one at the cursor: the indexed lines back in their place, one step of undo |
 | `PageUp` / `PageDown` | A screen up / down |
 
 ## 🔍 Find and replace
@@ -203,12 +205,26 @@ respected) as you type; a selection within a line becomes the query.
 
 | Key | Action |
 |-----|--------|
-| `↑` `↓` | Move between files (section headers are skipped) |
+| `↑` `↓` | Move between files (section headers are skipped); `↑` from the first file goes to the message |
 | `PageUp` / `PageDown` | A screen up / down |
 | `Home` / `End` | First / last file |
 | `Enter` | Open the change and move to the editor: a changed file as a diff against the index (a staged one, the index against HEAD), a new one as itself |
 | `Space` | Open the change and stay in the list |
+| `+` / `-` | Stage / unstage the selected file |
+| `Delete` | Discard the selected file's changes, once confirmed: a tracked file goes back to the index, an untracked one to the trash |
+| Typing | Goes to the message |
+| `Ctrl+Enter` | Commit |
 | `Esc` | Back to the editor |
+
+At the top are the commit message and the Commit button. In the message,
+`Enter` commits what is staged (`↓` goes back to the list). With nothing
+staged, it offers to stage every change, untracked files too, and commit
+them. The palette has `Git: Commit`, `Git: Stage Changes`, `Git: Unstage
+Changes` and `Git: Discard Changes` (the selected file, or the active
+one), and `Git: Stage All Changes`, `Git: Unstage All Changes` and `Git:
+Discard All Changes`. Git itself does the work, the `git` binary as VS
+Code runs it, so hooks and your config apply; its own words say why when
+it refuses.
 
 ### 🔀 Diffs
 
@@ -251,7 +267,8 @@ panel.
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer; rest on it for its full path |
-| Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it) |
+| Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
+| Source Control | The message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
 | Minimap | Click to jump there, drag the slider to scroll |
 | Quick Open | Click a file to open it, wheel to scroll |

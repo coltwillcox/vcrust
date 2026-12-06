@@ -1,0 +1,353 @@
+//! Source Control's actions, as VS Code's: staging, unstaging and
+//! discarding files from the Source Control view or the palette, staging
+//! and reverting single changes from the gutter's peek or the selection,
+//! and committing what is staged with the message typed in the view.
+
+use std::path::PathBuf;
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::{App, Focus, PromptAction, edit_field};
+use crate::{
+    diff::Hunk,
+    git::{Change, ChangeKind, Op, OpDone, OpKind},
+    icons::Activity,
+    prompt::Prompt,
+};
+
+/// The Source Control view's buttons, and its message input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScmButton {
+    Input,
+    Commit,
+    StageAll,
+    UnstageAll,
+    DiscardAll,
+    /// A file's buttons, by its row in the list.
+    Stage(usize),
+    Unstage(usize),
+    Discard(usize),
+}
+
+impl App {
+    /// The Source Control view's keys. In the message input: typing, Enter
+    /// commits, Down goes to the list. In the list: `+` stages the selected
+    /// file, `-` unstages it, Delete discards its changes (once confirmed),
+    /// Up from the first file goes to the input and typing goes there too.
+    pub(super) fn on_scm_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if self.scm.in_input {
+            match key.code {
+                KeyCode::Esc => self.focus = Focus::Editor,
+                KeyCode::Enter => self.commit(),
+                KeyCode::Down | KeyCode::Tab => self.scm.in_input = false,
+                KeyCode::Char('v') if ctrl => {
+                    if let Some(clip) = self.clipboard.paste() {
+                        let line = clip.text.split_whitespace().collect::<Vec<_>>().join(" ");
+                        self.scm.message.insert(&line);
+                    }
+                }
+                _ => {
+                    edit_field(&mut self.scm.message, key);
+                }
+            }
+            return;
+        }
+        let scm = &mut self.scm;
+        match key.code {
+            KeyCode::Esc => self.focus = Focus::Editor,
+            KeyCode::Enter if ctrl => self.commit(),
+            KeyCode::Up if scm.selected_file().is_none() || scm.at_first_file() => {
+                scm.in_input = true;
+            }
+            KeyCode::Up => scm.move_selection(-1),
+            KeyCode::Down => scm.move_selection(1),
+            KeyCode::PageUp => scm.page(-1),
+            KeyCode::PageDown => scm.page(1),
+            KeyCode::Home => scm.move_selection(isize::MIN),
+            KeyCode::End => scm.move_selection(isize::MAX),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                self.open_selected_change(key.code == KeyCode::Enter);
+            }
+            KeyCode::Char('+') if !ctrl && !alt => {
+                if let Some((change, _)) = scm.selected_file() {
+                    self.run_git(Op::Stage(vec![change.path]));
+                }
+            }
+            KeyCode::Char('-') if !ctrl && !alt => {
+                if let Some((change, true)) = scm.selected_file() {
+                    self.run_git(Op::Unstage(vec![change.path]));
+                }
+            }
+            KeyCode::Delete => {
+                if let Some((change, false)) = scm.selected_file() {
+                    self.ask_discard(vec![change]);
+                }
+            }
+            KeyCode::Char(c) if !ctrl && !alt => {
+                scm.in_input = true;
+                scm.message.end();
+                scm.message.insert(c.encode_utf8(&mut [0; 4]));
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn click_scm(&mut self, button: ScmButton) {
+        self.show_view(Activity::SourceControl);
+        let snapshot = &self.git.snapshot;
+        let paths = |changes: &[Change]| changes.iter().map(|c| c.path.clone()).collect();
+        match button {
+            ScmButton::Input => self.scm.in_input = true,
+            ScmButton::Commit => self.commit(),
+            ScmButton::StageAll => {
+                let paths = paths(&snapshot.unstaged);
+                self.run_git(Op::Stage(paths));
+            }
+            ScmButton::UnstageAll => {
+                let paths = paths(&snapshot.staged);
+                self.run_git(Op::Unstage(paths));
+            }
+            ScmButton::DiscardAll => self.ask_discard(snapshot.unstaged.clone()),
+            ScmButton::Stage(row) | ScmButton::Unstage(row) | ScmButton::Discard(row) => {
+                let Some((change, _)) = self.scm.file_at(row) else {
+                    return;
+                };
+                match button {
+                    ScmButton::Stage(_) => self.run_git(Op::Stage(vec![change.path])),
+                    ScmButton::Unstage(_) => self.run_git(Op::Unstage(vec![change.path])),
+                    _ => self.ask_discard(vec![change]),
+                }
+            }
+        }
+    }
+
+    /// Queues an operation on the repository.
+    pub(super) fn run_git(&mut self, op: Op) {
+        let empty = match &op {
+            Op::Stage(paths) | Op::Unstage(paths) => paths.is_empty(),
+            _ => false,
+        };
+        if empty {
+            self.message = Some("There are no changes there".into());
+        } else if !self.git.run(op) {
+            self.message = Some("The folder currently open doesn't have a git repository".into());
+        }
+    }
+
+    /// An operation finished: its outcome in the status bar, git read
+    /// again. A commit empties the message input.
+    pub(super) fn git_op_done(&mut self, done: OpDone) {
+        match done.result {
+            Ok(message) => {
+                if done.kind == OpKind::Commit {
+                    self.scm.message = Default::default();
+                }
+                self.message = Some(message);
+            }
+            Err(err) => self.message = Some(format!("Git: {err}")),
+        }
+        self.refresh_git();
+    }
+
+    /// The file the palette's Stage, Unstage and Discard act on: the one
+    /// selected in Source Control while it has the focus, else the active
+    /// file, with its changes.
+    fn git_target(&self) -> Option<PathBuf> {
+        if self.focus == Focus::Sidebar && self.sidebar_view == Activity::SourceControl {
+            return self.scm.selected_file().map(|(change, _)| change.path);
+        }
+        self.workspace
+            .active()
+            .and_then(|ed| ed.buffer.path())
+            .map(PathBuf::from)
+    }
+
+    pub(super) fn stage_target(&mut self) {
+        let paths = self.git_target().into_iter().collect();
+        self.run_git(Op::Stage(paths));
+    }
+
+    pub(super) fn unstage_target(&mut self) {
+        let paths = self.git_target().into_iter().collect();
+        self.run_git(Op::Unstage(paths));
+    }
+
+    pub(super) fn discard_target(&mut self) {
+        let Some(path) = self.git_target() else {
+            return;
+        };
+        let changes = self
+            .git
+            .snapshot
+            .unstaged
+            .iter()
+            .filter(|change| change.path == path)
+            .cloned()
+            .collect();
+        self.ask_discard(changes);
+    }
+
+    /// Asks before discarding: tracked files' changes are lost, untracked
+    /// files go to the trash.
+    pub(super) fn ask_discard(&mut self, changes: Vec<Change>) {
+        let title = match changes.as_slice() {
+            [] => {
+                self.message = Some("There are no changes to discard".into());
+                return;
+            }
+            [one] => {
+                let name = one.path.file_name().unwrap_or_default().to_string_lossy();
+                format!("Discard the changes in '{name}'?")
+            }
+            many => format!("Discard the changes in {} files?", many.len()),
+        };
+        let untracked = changes.iter().any(|c| c.kind == ChangeKind::Untracked);
+        let tracked = changes.iter().any(|c| c.kind != ChangeKind::Untracked);
+        let what = match (tracked, untracked) {
+            (true, true) => "Discard Changes (untracked files go to the trash; the rest is lost)",
+            (false, _) => "Discard Changes (to the trash)",
+            (true, false) => "Discard Changes (they are lost)",
+        };
+        self.prompt = Some(Prompt::choice(title, &[what, "Cancel"]));
+        self.prompt_action = PromptAction::Discard(changes);
+    }
+
+    pub(super) fn on_discard_key(&mut self, key: KeyEvent, changes: Vec<Change>) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let discard = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = PromptAction::SaveAs;
+        if discard {
+            let (untracked, tracked): (Vec<_>, Vec<_>) = changes
+                .into_iter()
+                .partition(|change| change.kind == ChangeKind::Untracked);
+            let paths = |changes: Vec<Change>| changes.into_iter().map(|c| c.path).collect();
+            self.run_git(Op::Discard {
+                tracked: paths(tracked),
+                untracked: paths(untracked),
+            });
+        }
+    }
+
+    /// Commits what is staged with the message typed in Source Control.
+    /// Nothing staged: offers to stage everything and commit it, as VS
+    /// Code's smart commit does.
+    pub(super) fn commit(&mut self) {
+        if !self.git.has_repo() {
+            self.message = Some("The folder currently open doesn't have a git repository".into());
+            return;
+        }
+        let message = self.scm.message.text.trim().to_string();
+        if message.is_empty() {
+            self.show_view(Activity::SourceControl);
+            self.scm.in_input = true;
+            self.message = Some("Type a commit message first".into());
+            return;
+        }
+        let snapshot = &self.git.snapshot;
+        if !snapshot.staged.is_empty() {
+            self.run_git(Op::Commit {
+                message,
+                stage_all: false,
+            });
+        } else if snapshot.unstaged.is_empty() {
+            self.message = Some("There are no changes to commit".into());
+        } else {
+            self.prompt = Some(Prompt::choice(
+                "There are no staged changes to commit. Stage all your changes and commit them?",
+                &["Stage All and Commit", "Cancel"],
+            ));
+            self.prompt_action = PromptAction::CommitAll;
+        }
+    }
+
+    pub(super) fn on_commit_all_key(&mut self, key: KeyEvent) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let commit = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = PromptAction::SaveAs;
+        if commit {
+            let message = self.scm.message.text.trim().to_string();
+            self.run_git(Op::Commit {
+                message,
+                stage_all: true,
+            });
+        }
+    }
+
+    /// The active file's changes to stage or revert: `index` (the peek's),
+    /// else those the selection touches.
+    fn hunks_for(&mut self, index: Option<usize>) -> Option<Vec<Hunk>> {
+        let ed = self.workspace.active()?;
+        if ed.git_base().is_none() {
+            self.message = Some(format!(
+                "{} is not tracked by git: stage it whole from Source Control",
+                ed.buffer.name()
+            ));
+            return None;
+        }
+        let hunks = match index {
+            Some(index) => ed.change_hunks().into_iter().skip(index).take(1).collect(),
+            None => ed.selected_hunks(),
+        };
+        if hunks.is_empty() {
+            self.message = Some("There are no changes there".into());
+            return None;
+        }
+        Some(hunks)
+    }
+
+    /// Stages changes of the active file (Stage Selected Ranges, or the
+    /// peek's Stage Change): the index gets them, the rest of the file as
+    /// it was, saved or not.
+    pub(super) fn stage_hunks(&mut self, index: Option<usize>) {
+        let Some(hunks) = self.hunks_for(index) else {
+            return;
+        };
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        let (Some(path), Some(text)) = (ed.buffer.path(), ed.base_with(&hunks)) else {
+            return;
+        };
+        match ed.buffer.encoding().encode(&text) {
+            Ok(content) => {
+                let path = path.to_path_buf();
+                self.run_git(Op::StageContent { path, content });
+            }
+            Err(err) => self.message = Some(format!("Cannot stage: {err}")),
+        }
+    }
+
+    /// Puts the indexed lines back in place of changes of the active file
+    /// (Revert Selected Ranges, or the peek's Revert Change).
+    pub(super) fn revert_hunks(&mut self, index: Option<usize>) {
+        if self.refuse_read_only() {
+            return;
+        }
+        let Some(hunks) = self.hunks_for(index) else {
+            return;
+        };
+        if let Some(ed) = self.workspace.active_mut() {
+            ed.revert_hunks(&hunks);
+        }
+    }
+}

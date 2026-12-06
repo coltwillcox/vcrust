@@ -46,6 +46,9 @@ use crate::{
 
 mod keys;
 mod mouse;
+mod source_control;
+
+pub use source_control::ScmButton;
 
 /// Presses this close together, on the same cell, make a double or triple
 /// click.
@@ -70,6 +73,10 @@ pub struct Peek {
 /// The peek's buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeekButton {
+    /// Stage Change: the change into the index.
+    Stage,
+    /// Revert Change: the indexed lines back in its place.
+    Revert,
     Previous,
     Next,
     Close,
@@ -128,6 +135,8 @@ pub struct View {
     pub explorer_hits: Vec<(Rect, explorer::Action)>,
     /// The Search view's input and toggles.
     pub search_hits: Vec<(Rect, Button)>,
+    /// The Source Control view's input and buttons.
+    pub scm_hits: Vec<(Rect, ScmButton)>,
     /// Each editor group, in order.
     pub groups: Vec<GroupHit>,
     /// The split buttons at the right of each group's tabs.
@@ -257,6 +266,10 @@ enum PromptAction {
     },
     /// The file changed on disk under unsaved changes: reload or keep.
     Conflict(PathBuf),
+    /// Discard these changes, or cancel.
+    Discard(Vec<git::Change>),
+    /// Nothing staged: stage everything and commit it, or cancel.
+    CommitAll,
 }
 
 pub struct App {
@@ -491,6 +504,11 @@ impl App {
                 self.search.start(self.workspace.root(), &self.tx);
                 true
             }
+            AppEvent::Input(Event::Paste(text)) if self.scm_input_focused() => {
+                let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                self.scm.message.insert(&line);
+                true
+            }
             AppEvent::Input(Event::Paste(text)) if let Some(prompt) = &mut self.prompt => {
                 prompt.field.insert(&text);
                 prompt.edited();
@@ -559,6 +577,10 @@ impl App {
                 if !self.panel.visible && self.focus == Focus::Terminal {
                     self.focus = Focus::Editor;
                 }
+                true
+            }
+            AppEvent::GitOp(done) => {
+                self.git_op_done(done);
                 true
             }
             AppEvent::GitStatus(result) => {
@@ -807,6 +829,15 @@ impl App {
             Command::SplitEditorDown => self.split(true),
             Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
             Command::ChangeEncoding => self.click_status_item(StatusItem::Encoding),
+            Command::GitCommit => self.commit(),
+            Command::GitStage => self.stage_target(),
+            Command::GitUnstage => self.unstage_target(),
+            Command::GitDiscard => self.discard_target(),
+            Command::GitStageAll => self.click_scm(ScmButton::StageAll),
+            Command::GitUnstageAll => self.click_scm(ScmButton::UnstageAll),
+            Command::GitDiscardAll => self.click_scm(ScmButton::DiscardAll),
+            Command::GitStageRanges => self.stage_hunks(None),
+            Command::GitRevertRanges => self.revert_hunks(None),
             _ => self.run_edit_command(command),
         }
     }
@@ -1553,6 +1584,14 @@ impl App {
         }
     }
 
+    fn scm_input_focused(&self) -> bool {
+        self.focus == Focus::Sidebar
+            && self.sidebar_view == Activity::SourceControl
+            && self.layout.sidebar_visible
+            && self.scm.in_input
+            && self.prompt.is_none()
+    }
+
     fn search_input_focused(&self) -> bool {
         self.focus == Focus::Sidebar
             && self.sidebar_view == Activity::Search
@@ -2028,8 +2067,18 @@ impl App {
         let plain = !key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
-            KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            // Ctrl+K Ctrl+Alt+S and Ctrl+K Ctrl+R: stage or revert the
+            // changes the selection touches, in the editor.
+            KeyCode::Char('s' | 'S') if ctrl && alt && self.focus == Focus::Editor => {
+                self.stage_hunks(None)
+            }
+            KeyCode::Char('r' | 'R') if ctrl && self.focus == Focus::Editor => {
+                self.revert_hunks(None)
+            }
+            KeyCode::Char('s' | 'S') if ctrl => {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
@@ -2558,6 +2607,8 @@ impl App {
         match self.prompt_action.clone() {
             PromptAction::Conflict(path) => return self.on_conflict_key(key, path),
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
+            PromptAction::Discard(changes) => return self.on_discard_key(key, changes),
+            PromptAction::CommitAll => return self.on_commit_all_key(key),
             PromptAction::EncodingAction | PromptAction::Encoding { .. } => {
                 return self.on_encoding_key(key);
             }
