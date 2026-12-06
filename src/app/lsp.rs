@@ -529,14 +529,9 @@ impl App {
             .map(|(i, g)| (i, *g))?;
         self.workspace
             .with_group(group, |ed| {
-                let line = ed.line_on_row((at.y - hit.text.y) as usize)?;
-                let vcol = ed.scroll_vcol() + (at.x - hit.text.x) as usize;
-                let col = crate::text::col_at_vcol(ed.buffer.line_chars(line), vcol);
                 // Past the end of the line is not on anything.
-                if col >= ed.buffer.line_len(line) {
-                    return None;
-                }
-                Some((ed.buffer.path()?.to_path_buf(), line, col))
+                let p = ed.char_at((at.y - hit.text.y) as usize, (at.x - hit.text.x) as usize)?;
+                Some((ed.buffer.path()?.to_path_buf(), p.line, p.col))
             })
             .flatten()
     }
@@ -585,9 +580,10 @@ impl App {
             return;
         };
         let cursor = ed.cursor();
-        let row = ed.row_of(cursor.line).unwrap_or(0) as u16;
-        let cell = ed.cursor_vcol().saturating_sub(ed.scroll_vcol()) as u16;
-        let at = Position::new(hit.text.x + cell, hit.text.y + row);
+        let (row, cell) = ed
+            .cell_of(cursor.line, ed.cursor_vcol())
+            .unwrap_or_default();
+        let at = Position::new(hit.text.x + cell as u16, hit.text.y + row as u16);
         let lines = self.text_hover_lines(&path, cursor.line, cursor.col);
         self.hover = Some(Hover {
             target: HoverTarget::Text {

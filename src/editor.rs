@@ -67,6 +67,9 @@ const WHEEL_LINES: usize = 3;
 
 mod fold;
 mod tabstops;
+mod wrap;
+
+pub use wrap::Row;
 
 pub struct Editor {
     pub buffer: Buffer,
@@ -77,6 +80,15 @@ pub struct Editor {
     desired_vcol: usize,
     /// First visible line.
     scroll_line: usize,
+    /// Which of its rows is at the top, the line wrapped.
+    scroll_row: usize,
+    /// Word wrap: long lines go on in the rows below.
+    wrap: bool,
+    /// The view's rows, as last laid out.
+    view_rows: Vec<Row>,
+    /// Moving up and down with wrap: the column on screen to keep to, and
+    /// where the cursor was put (another place forgets it).
+    desired_x: Option<(usize, Position)>,
     /// First visible visual column.
     scroll_vcol: usize,
     viewport_width: usize,
@@ -121,6 +133,10 @@ impl Editor {
             anchor: None,
             desired_vcol: 0,
             scroll_line: 0,
+            scroll_row: 0,
+            wrap: false,
+            view_rows: Vec::new(),
+            desired_x: None,
             scroll_vcol: 0,
             viewport_width: 1,
             viewport_height: 1,
@@ -519,6 +535,7 @@ impl Editor {
         self.anchor = state.anchor.map(|a| clamp(a, self));
         self.desired_vcol = self.cursor_vcol();
         self.scroll_line = state.scroll_line.min(self.last_line());
+        self.scroll_row = 0;
         self.scroll_vcol = state.scroll_vcol;
         self.follow_cursor = false;
     }
@@ -1187,6 +1204,9 @@ impl Editor {
 
     fn move_vertical(&mut self, delta: isize) {
         self.sync_folds();
+        if self.wrap {
+            return self.move_rows(delta);
+        }
         self.cursor.line = self.step_shown(self.cursor.line, delta);
         self.cursor.col =
             text::col_at_vcol(self.buffer.line_chars(self.cursor.line), self.desired_vcol);
@@ -1222,6 +1242,12 @@ impl Editor {
             self.anchor = None;
         }
         self.sync_folds();
+        // A row below the text: its last one's.
+        if let Some(r) = self.view_rows.get(row).or(self.view_rows.last()).copied() {
+            self.cursor.line = r.line.min(self.last_line());
+            let col = self.col_on_row(&r, cell);
+            return self.set_col(col.min(self.current_line_len()));
+        }
         self.cursor.line = self.line_at_row(row);
         let col = text::col_at_vcol(
             self.buffer.line_chars(self.cursor.line),
@@ -1920,11 +1946,13 @@ impl Editor {
     /// Scrolls so `line` is at the top, leaving the cursor where it is.
     pub fn scroll_to(&mut self, line: usize) {
         self.scroll_line = self.shown_line(line.min(self.last_line()));
+        self.scroll_row = 0;
     }
 
     pub fn scroll_wheel(&mut self, delta: isize) {
         self.sync_folds();
-        self.scroll_line = self.step_shown(self.scroll_line, delta * WHEEL_LINES as isize);
+        let top = (self.scroll_line, self.scroll_row);
+        (self.scroll_line, self.scroll_row) = self.step_rows(top, delta * WHEEL_LINES as isize);
     }
 
     /// Called by the renderer with the text area size. Scrolls the cursor
@@ -1936,22 +1964,39 @@ impl Editor {
         self.sync_folds();
         self.reveal_line(self.cursor.line);
         self.scroll_line = self.shown_line(self.scroll_line.min(self.last_line()));
+        self.scroll_row = self.scroll_row.min(self.pieces(self.scroll_line).len() - 1);
+        if self.wrap {
+            self.scroll_vcol = 0;
+        }
         let center = std::mem::take(&mut self.center_cursor);
-        if !std::mem::take(&mut self.follow_cursor) {
+        if std::mem::take(&mut self.follow_cursor) {
+            self.follow(center);
+        }
+        self.lay_out();
+    }
+
+    /// Scrolls the cursor's row into view: to the nearest edge, or with
+    /// `center` (a jump) to the middle.
+    fn follow(&mut self, center: bool) {
+        let (w, h) = (self.viewport_width, self.viewport_height);
+        let at = (
+            self.cursor.line,
+            self.piece_of(self.cursor.line, self.cursor.col),
+        );
+        let out_of_view = self.row_in_view(at).is_none();
+        let top = if center && out_of_view {
+            self.step_rows(at, -((h / 2) as isize))
+        } else if at < (self.scroll_line, self.scroll_row) {
+            at
+        } else if out_of_view {
+            self.step_rows(at, 1 - h as isize)
+        } else {
+            (self.scroll_line, self.scroll_row)
+        };
+        (self.scroll_line, self.scroll_row) = top;
+        if self.wrap {
             return;
         }
-
-        let (w, h) = (self.viewport_width, self.viewport_height);
-        let line = self.cursor.line;
-        let out_of_view = self.row_of(line).is_none();
-        if center && out_of_view {
-            self.scroll_line = self.step_shown(line, -((h / 2) as isize));
-        } else if line < self.scroll_line {
-            self.scroll_line = line;
-        } else if out_of_view {
-            self.scroll_line = self.step_shown(line, 1 - h as isize);
-        }
-
         let vcol = self.cursor_vcol();
         if vcol < self.scroll_vcol {
             self.scroll_vcol = vcol;

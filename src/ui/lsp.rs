@@ -39,7 +39,6 @@ pub fn paint_diagnostics(
     area: Rect,
     diagnostics: &[Diagnostic],
 ) {
-    let scroll_vcol = ed.scroll_vcol();
     let mut sorted: Vec<&Diagnostic> = diagnostics.iter().collect();
     // Hints are only dots in VS Code; here they go unmarked.
     sorted.retain(|d| d.severity != Severity::Hint);
@@ -58,12 +57,11 @@ pub fn paint_diagnostics(
             let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
             let (from, to) = (vcol(from), vcol(to));
             let to = to.max(from + 1);
-            let Some(row) = ed.row_of(line) else {
-                continue;
-            };
-            let y = area.y + row as u16;
-            for v in from.max(scroll_vcol)..to.min(scroll_vcol + area.width as usize) {
-                let cell = &mut buf[(area.x + (v - scroll_vcol) as u16, y)];
+            for v in from..to {
+                let Some((row, x)) = ed.cell_of(line, v) else {
+                    continue;
+                };
+                let cell = &mut buf[(area.x + x as u16, area.y + row as u16)];
                 cell.modifier.insert(Modifier::UNDERLINED);
                 cell.underline_color = color;
                 // Where the terminal cannot color underlines, blank cells
@@ -421,9 +419,7 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
 
 /// Where the cursor is drawn: the popups' anchor.
 pub fn cursor_cell(ed: &Editor, text_area: Rect) -> Option<Position> {
-    let cursor = ed.cursor();
-    let row = ed.row_of(cursor.line)?;
-    let cell = ed.cursor_vcol().checked_sub(ed.scroll_vcol())?;
+    let (row, cell) = ed.cell_of(ed.cursor().line, ed.cursor_vcol())?;
     if row >= text_area.height as usize || cell > text_area.width as usize {
         return None;
     }

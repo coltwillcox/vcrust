@@ -94,6 +94,7 @@ pub(super) fn render_diff(
             .collect();
         let columns = Columns::new(frame.buffer_mut(), doc, ed, body, inline);
         let scroll_vcol = if editable {
+            ed.set_wrap(false);
             ed.prepare_view(columns.new_text.width as usize, height);
             ed.scroll_vcol()
         } else {
@@ -522,7 +523,7 @@ pub(super) fn render_peek(
     } else {
         hunk.new.end - 1
     };
-    let Some(last_row) = ed.row_of(last).filter(|_| text.height >= 5) else {
+    let Some(last_row) = ed.last_row_of(last).filter(|_| text.height >= 5) else {
         return Some((Rect::default(), Vec::new()));
     };
 

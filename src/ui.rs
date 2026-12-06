@@ -2184,13 +2184,15 @@ fn render_editor(
     let [gutter, text] =
         Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
 
+    ed.set_wrap(false);
     ed.prepare_view(text.width as usize, text.height as usize);
     let cursor = ed.cursor();
     let scroll_line = ed.scroll_line();
     let scroll_vcol = ed.scroll_vcol();
-    // The lines shown, folds skipped; `visible` spans them.
-    let shown = ed.shown_lines(text.height as usize);
-    let visible = scroll_line..shown.last().map_or(scroll_line, |&last| last + 1);
+    // The rows shown, a piece of a line each, folds skipped; `visible`
+    // spans their lines.
+    let rows = ed.view_rows().to_vec();
+    let visible = scroll_line..rows.last().map_or(scroll_line, |last| last.line + 1);
 
     // The minimap shows up to two lines per row; highlight those too.
     let minimap_end =
@@ -2206,10 +2208,11 @@ fn render_editor(
     // bright).
     // (Brackets are told from strings by the highlighting: after it.)
     let chevrons = !ed.buffer.is_large();
-    let folding: Vec<Option<bool>> = shown
+    let folding: Vec<Option<bool>> = rows
         .iter()
-        .map(|&i| {
-            if !chevrons {
+        .map(|row| {
+            let i = row.line;
+            if !chevrons || row.start > 0 {
                 None
             } else if ed.is_folded(i) {
                 Some(true)
@@ -2219,10 +2222,11 @@ fn render_editor(
         })
         .collect();
     let markers = ed.line_markers();
-    let numbers: Vec<Line> = shown
+    let numbers: Vec<Line> = rows
         .iter()
         .zip(&folding)
-        .map(|(&i, folding)| {
+        .map(|(row, folding)| {
+            let i = row.line;
             let style = if i == cursor.line {
                 Style::new()
                     .fg(theme::palette().emphasis)
@@ -2260,9 +2264,15 @@ fn render_editor(
                 ),
                 None => Span::raw(" "),
             };
+            // A wrapped line is numbered on its first row.
+            let number = if row.start == 0 {
+                (i + 1).to_string()
+            } else {
+                String::new()
+            };
             Line::from(vec![
                 Span::styled(
-                    format!("{:>w$}", i + 1, w = gutter_width as usize - 3),
+                    format!("{number:>w$}", w = gutter_width as usize - 3),
                     style,
                 ),
                 marker,
@@ -2271,22 +2281,25 @@ fn render_editor(
             ])
         })
         .collect();
-    let lines: Vec<Line> = shown
+    let lines: Vec<Line> = rows
         .iter()
-        .map(|&i| {
-            let runs = ed.highlighter().line(i).unwrap_or_default();
+        .map(|row| {
+            let runs = ed.highlighter().line(row.line).unwrap_or_default();
             let styles = runs
                 .iter()
                 .flat_map(|run| std::iter::repeat_n(run.style, run.len))
                 .chain(std::iter::repeat(Style::new()));
-            let spans: Vec<Span> = text::visible_runs(
-                ed.buffer.line_chars(i).zip(styles),
-                scroll_vcol,
-                text.width as usize,
-            )
-            .into_iter()
-            .map(|(content, style)| Span::styled(content, style))
-            .collect();
+            // A wrapped row starts at the line's indentation.
+            let mut spans = vec![Span::raw(" ".repeat(row.x))];
+            spans.extend(
+                text::visible_runs(
+                    ed.buffer.line_chars(row.line).take(row.end).zip(styles),
+                    row.vcol + scroll_vcol,
+                    (text.width as usize).saturating_sub(row.x),
+                )
+                .into_iter()
+                .map(|(content, style)| Span::styled(content, style)),
+            );
             Line::from(spans)
         })
         .collect();
@@ -2294,12 +2307,13 @@ fn render_editor(
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
     // A folded region's first line ends with `⋯`, as VS Code's.
-    for (row, &line) in shown.iter().enumerate() {
+    for row in rows.iter().filter(|row| row.last) {
+        let line = row.line;
         if !ed.is_folded(line) {
             continue;
         }
         let end = text::vcol_of(ed.buffer.line_chars(line), ed.buffer.line_len(line));
-        if let Some(x) = end.checked_sub(scroll_vcol)
+        if let Some((row, x)) = ed.cell_of(line, end)
             && x + 3 <= text.width as usize
         {
             frame.render_widget(
@@ -2360,7 +2374,9 @@ fn render_editor(
     }
     lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
 
-    if let Some(row) = ed.row_of(cursor.line) {
+    let vcol = ed.cursor_vcol();
+    let cursor_cell = ed.cell_of(cursor.line, vcol);
+    if let Some(row) = cursor_cell.map(|(row, _)| row).or(ed.row_of(cursor.line)) {
         let row = text.y + row as u16;
         underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
 
@@ -2370,8 +2386,8 @@ fn render_editor(
                 ed.buffer.line_chars(cursor.line),
                 ed.buffer.line_len(cursor.line),
             );
-            let x = (end + 3).saturating_sub(scroll_vcol);
-            if x < text.width as usize {
+            if let Some((row, x)) = ed.cell_of(cursor.line, end + 3) {
+                let row = text.y + row as u16;
                 let area = Rect::new(text.x + x as u16, row, text.width - x as u16, 1);
                 frame.render_widget(
                     Span::styled(
@@ -2389,10 +2405,8 @@ fn render_editor(
             }
         }
 
-        let vcol = ed.cursor_vcol();
-        let on_screen = (scroll_vcol..scroll_vcol + text.width as usize).contains(&vcol);
-        if focused && on_screen {
-            frame.set_cursor_position((text.x + (vcol - scroll_vcol) as u16, row));
+        if focused && let Some((_, x)) = cursor_cell {
+            frame.set_cursor_position((text.x + x as u16, row));
         }
     }
 
@@ -2438,11 +2452,7 @@ fn tint_range(
     end: crate::editor::Position,
     (color, alpha): (Color, f32),
 ) {
-    let scroll_vcol = ed.scroll_vcol();
     for line in visible.start.max(start.line)..visible.end.min(end.line + 1) {
-        let Some(row) = ed.row_of(line) else {
-            continue;
-        };
         let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
         let from = if line == start.line {
             vcol(start.col)
@@ -2454,9 +2464,11 @@ fn tint_range(
         } else {
             vcol(ed.buffer.line_len(line)) + 1
         };
-        let y = text.y + row as u16;
-        for v in from.max(scroll_vcol)..to.min(scroll_vcol + text.width as usize) {
-            let cell = &mut buf[(text.x + (v - scroll_vcol) as u16, y)];
+        for v in from..to {
+            let Some((row, x)) = ed.cell_of(line, v) else {
+                continue;
+            };
+            let cell = &mut buf[(text.x + x as u16, text.y + row as u16)];
             let background = match cell.bg {
                 Color::Rgb(..) => cell.bg,
                 _ => theme::palette().bg,
@@ -2490,19 +2502,14 @@ fn paint_rulers(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, 
 /// blank cells, through blank lines too; the cursor's block a little
 /// brighter, as VS Code draws them.
 fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
-    let scroll_vcol = ed.scroll_vcol();
     let active = ed.active_guide();
     for line in visible {
-        let Some(row) = ed.row_of(line) else {
-            continue;
-        };
         let indent = ed.guide_indent(line);
-        let y = text.y + row as u16;
         for column in (0..indent).step_by(text::tab_size()) {
-            if column < scroll_vcol || column >= scroll_vcol + text.width as usize {
+            let Some((row, x)) = ed.cell_of(line, column) else {
                 continue;
-            }
-            let cell = &mut buf[(text.x + (column - scroll_vcol) as u16, y)];
+            };
+            let cell = &mut buf[(text.x + x as u16, text.y + row as u16)];
             if cell.symbol() != " " {
                 continue;
             }
@@ -2535,14 +2542,10 @@ fn style_at(ed: &Editor, p: crate::editor::Position) -> Option<Style> {
 /// guide of the pair around the cursor drawn down the blank cells between
 /// them in the pair's color (`editor.guides.bracketPairs: active`).
 fn paint_brackets(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
-    let scroll_vcol = ed.scroll_vcol();
-    let columns = scroll_vcol..scroll_vcol + text.width as usize;
     let vcol = |line: usize, col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
     let cell = |line: usize, vcol: usize| {
-        let row = ed.row_of(line).filter(|_| visible.contains(&line))?;
-        columns
-            .contains(&vcol)
-            .then(|| (text.x + (vcol - scroll_vcol) as u16, text.y + row as u16))
+        let (row, x) = ed.cell_of(line, vcol).filter(|_| visible.contains(&line))?;
+        Some((text.x + x as u16, text.y + row as u16))
     };
 
     if let Some((open, close)) = ed.enclosing_pair()

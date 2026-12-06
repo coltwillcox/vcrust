@@ -107,22 +107,17 @@ impl Editor {
 
     /// The line shown on `row` of the view, if any is.
     pub fn line_on_row(&self, row: usize) -> Option<usize> {
-        self.shown_lines(row + 1).get(row).copied()
+        self.view_rows.get(row).map(|r| r.line)
     }
 
-    /// The row of the view `line` is shown on, if it is.
+    /// The (first) row of the view `line` is shown on, if it is.
     pub fn row_of(&self, line: usize) -> Option<usize> {
-        if line < self.scroll_line || self.is_hidden(line) {
-            return None;
-        }
-        let mut at = self.scroll_line;
-        for row in 0..self.viewport_height {
-            if at == line {
-                return Some(row);
-            }
-            at = self.next_shown(at)?;
-        }
-        None
+        self.view_rows.iter().position(|r| r.line == line)
+    }
+
+    /// The last row of the view `line` is shown on, if it is.
+    pub fn last_row_of(&self, line: usize) -> Option<usize> {
+        self.view_rows.iter().rposition(|r| r.line == line)
     }
 
     /// The lines shown from the top of the view, `rows` of them at most.
