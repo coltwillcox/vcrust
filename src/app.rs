@@ -175,8 +175,10 @@ pub struct View {
 pub enum StatusItem {
     /// The git branch: the branch picker.
     Branch,
-    /// The commits to pull and to push: what they are against.
+    /// The commits to pull and to push: a click syncs.
     Sync,
+    /// A branch with no upstream: a click publishes it.
+    Publish,
     /// The errors and warnings: the Problems view.
     Problems,
     /// `LF` / `CRLF`: converts the document to the other one.
@@ -295,6 +297,8 @@ enum PromptAction {
     Discard(Vec<git::Change>),
     /// Nothing staged: stage everything and commit it, or cancel.
     CommitAll,
+    /// Pull and push, or cancel.
+    ConfirmSync,
     /// The new name of the symbol at `line`, `col` of `path`.
     RenameSymbol {
         path: PathBuf,
@@ -335,6 +339,8 @@ pub struct App {
     pub diff_inline: bool,
     /// The change peeked at, under its gutter marker.
     pub peek: Option<Peek>,
+    /// A push, pull or fetch is running.
+    remote_busy: bool,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
     /// a word, and Ctrl+Alt+F opens replace instead (as on macOS).
     pub ctrl_h_is_backspace: bool,
@@ -434,6 +440,7 @@ impl App {
             diffs: HashMap::new(),
             diff_inline: false,
             peek: None,
+            remote_busy: false,
             workspace,
             explorer,
             git,
@@ -941,6 +948,11 @@ impl App {
             Command::GitCommit => self.commit(),
             Command::GitCheckout => self.pick_branch(false),
             Command::GitCreateBranch => self.pick_branch(true),
+            Command::GitPush => self.run_git(Op::Push),
+            Command::GitPull => self.run_git(Op::Pull),
+            Command::GitFetch => self.run_git(Op::Fetch),
+            Command::GitSync => self.run_git(Op::Sync),
+            Command::GitPublish => self.run_git(Op::Publish),
             Command::GitStage => self.stage_target(),
             Command::GitUnstage => self.unstage_target(),
             Command::GitDiscard => self.discard_target(),
@@ -1556,7 +1568,10 @@ impl App {
             return self.pick_branch(false);
         }
         if item == StatusItem::Sync {
-            return self.describe_sync();
+            return self.confirm_sync();
+        }
+        if item == StatusItem::Publish {
+            return self.run_git(Op::Publish);
         }
         if item == StatusItem::Problems {
             return self.toggle_problems();
@@ -1568,7 +1583,7 @@ impl App {
             return;
         };
         match item {
-            StatusItem::Branch | StatusItem::Sync | StatusItem::Problems => {}
+            StatusItem::Branch | StatusItem::Sync | StatusItem::Publish | StatusItem::Problems => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(
                     "Select Action",
@@ -2875,6 +2890,7 @@ impl App {
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
             PromptAction::Discard(changes) => return self.on_discard_key(key, changes),
             PromptAction::CommitAll => return self.on_commit_all_key(key),
+            PromptAction::ConfirmSync => return self.on_confirm_sync_key(key),
             PromptAction::RenameSymbol { path, line, col } => {
                 if self.on_rename_symbol_key(key, path, line, col) {
                     return;

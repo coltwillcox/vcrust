@@ -32,7 +32,18 @@ The current line ends with its blame, faded: who last changed it, when,
 and the commit's summary.
 The branch in the status bar opens the branch picker: check a branch out,
 or type a new one's name to create it.
-Beside it, the commits to pull from its upstream and to push to it.
+Beside it, the commits to pull from its upstream and to push to it: a
+click syncs, pulling then pushing, and a branch with no upstream shows
+.B Publish
+instead.
+.BR "Git: Push" ,
+.BR "Git: Pull" ,
+.B "Git: Fetch"
+and
+.B "Git: Sync"
+are in the command palette.
+Git never asks for a password or a passphrase: use an SSH agent or a
+credential helper.
 Writing to the repository runs
 .BR git (1),
 as VS Code does.
@@ -369,6 +380,7 @@ The settings, with VS Code's names, as JSON with comments:
 .BR files.insertFinalNewline ,
 .BR files.autoSave ,
 .BR git.blame.editorDecoration.enabled ,
+.BR git.confirmSync ,
 .B editor.formatOnSave
 and
 .BR editor.quickSuggestions .

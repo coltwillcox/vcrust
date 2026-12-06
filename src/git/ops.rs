@@ -41,6 +41,16 @@ pub enum Op {
     Checkout { name: String, remote: bool },
     /// A new branch at `HEAD`, checked out.
     CreateBranch(String),
+    /// The branch's commits pushed to its upstream; without one, published.
+    Push,
+    /// The upstream's commits pulled into the branch.
+    Pull,
+    /// The remotes' commits fetched.
+    Fetch,
+    /// Pull, then push, as VS Code's sync; without an upstream, publish.
+    Sync,
+    /// The branch pushed to the remote and made to track it there.
+    Publish,
 }
 
 /// What an operation was, for the app to follow up on its outcome.
@@ -51,6 +61,8 @@ pub enum OpKind {
     Discard,
     Commit,
     Checkout,
+    /// Talking to a remote: push, pull, fetch.
+    Remote,
 }
 
 impl Op {
@@ -61,7 +73,20 @@ impl Op {
             Self::Discard { .. } => OpKind::Discard,
             Self::Commit { .. } => OpKind::Commit,
             Self::Checkout { .. } | Self::CreateBranch(_) => OpKind::Checkout,
+            Self::Push | Self::Pull | Self::Fetch | Self::Sync | Self::Publish => OpKind::Remote,
         }
+    }
+
+    /// What it is doing, while it does it (a remote is slow).
+    pub fn progress(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Push => "Pushing...",
+            Self::Pull => "Pulling...",
+            Self::Fetch => "Fetching...",
+            Self::Sync => "Syncing...",
+            Self::Publish => "Publishing the branch...",
+            _ => return None,
+        })
     }
 }
 
@@ -182,7 +207,88 @@ pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
             git(repo, &["checkout", "-q", "-b", &name, "--"], &[], None)?;
             Ok(format!("Switched to a new branch '{name}'"))
         }
+        Op::Push => match upstream_of(repo) {
+            Some(upstream) => {
+                remote_git(repo, &["push", "-q"])?;
+                Ok(format!("Pushed to {upstream}"))
+            }
+            None => publish(repo),
+        },
+        Op::Pull => {
+            let upstream = upstream_of(repo).ok_or_else(no_upstream)?;
+            remote_git(repo, &["pull", "-q"])?;
+            Ok(format!("Pulled from {upstream}"))
+        }
+        Op::Fetch => {
+            remote_git(repo, &["fetch", "-q"])?;
+            Ok(match upstream_of(repo) {
+                Some(upstream) => format!("Fetched {upstream}"),
+                None => "Fetched".into(),
+            })
+        }
+        Op::Sync => match upstream_of(repo) {
+            Some(upstream) => {
+                remote_git(repo, &["pull", "-q"])?;
+                remote_git(repo, &["push", "-q"])?;
+                Ok(format!("Synced with {upstream}"))
+            }
+            None => publish(repo),
+        },
+        Op::Publish => publish(repo),
     }
+}
+
+/// The branch's upstream (`origin/main`), if it has one.
+fn upstream_of(repo: &Repo) -> Option<String> {
+    let args = [
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{upstream}",
+    ];
+    let name = git(repo, &args, &[], None).ok()?;
+    Some(name.trim().to_string()).filter(|name| !name.is_empty())
+}
+
+fn no_upstream() -> String {
+    "The branch has no upstream branch: publish it first".into()
+}
+
+/// Pushes the branch to its remote (`origin`, or the only one) and makes it
+/// track the branch there, as VS Code's Publish Branch.
+fn publish(repo: &Repo) -> Result<String, String> {
+    let branch = git(repo, &["symbolic-ref", "-q", "--short", "HEAD"], &[], None)
+        .map_err(|_| "Not on a branch: check one out to publish it".to_string())?;
+    let branch = branch.trim();
+    let remotes = git(repo, &["remote"], &[], None)?;
+    let remotes: Vec<&str> = remotes
+        .lines()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .collect();
+    let remote = match remotes.as_slice() {
+        [] => return Err("The repository has no remote to publish to".into()),
+        [only] => *only,
+        _ if remotes.contains(&"origin") => "origin",
+        _ => return Err("Several remotes and none is 'origin': publish from the terminal".into()),
+    };
+    remote_git(repo, &["push", "-q", "-u", remote, branch])?;
+    Ok(format!("Published '{branch}' to {remote}"))
+}
+
+/// Runs a git command that talks to a remote. ssh is told never to ask
+/// (a passphrase, a host key): it would ask on this very terminal, under
+/// the editor. An agent, a credential helper or a known host is needed.
+fn remote_git(repo: &Repo, args: &[&str]) -> Result<String, String> {
+    let ssh = std::env::var("GIT_SSH_COMMAND")
+        .ok()
+        .or_else(|| {
+            let configured = git(repo, &["config", "--get", "core.sshCommand"], &[], None).ok()?;
+            Some(configured.trim().to_string()).filter(|c| !c.is_empty())
+        })
+        .unwrap_or_else(|| "ssh".into());
+    let ssh = format!("{ssh} -o BatchMode=yes");
+    git_env(repo, args, &[], None, &[("GIT_SSH_COMMAND", &ssh)])
 }
 
 /// Runs `git args... paths...` in the working tree, with `input` on its
@@ -193,7 +299,19 @@ pub(super) fn git(
     paths: &[String],
     input: Option<&[u8]>,
 ) -> Result<String, String> {
+    git_env(repo, args, paths, input, &[])
+}
+
+/// [`git`], with `env` set for it.
+fn git_env(
+    repo: &Repo,
+    args: &[&str],
+    paths: &[String],
+    input: Option<&[u8]>,
+    env: &[(&str, &str)],
+) -> Result<String, String> {
     let mut command = Command::new("git");
+    command.envs(env.iter().copied());
     command
         // Paths are files, never patterns, whatever chars they hold.
         .arg("--literal-pathspecs")
@@ -456,6 +574,87 @@ pub(crate) mod tests {
         assert_eq!(repo.snapshot(&[]).unwrap().upstream, None);
         fs::remove_dir_all(&clone).unwrap();
         fs::remove_dir_all(&origin).unwrap();
+    }
+
+    #[test]
+    fn publish_push_fetch_pull_and_sync() {
+        let Some((repo, work)) = repo("remote-work") else {
+            return;
+        };
+        let git_in = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        let parent = work.parent().unwrap().to_path_buf();
+        let bare = parent.join(format!("{}-bare.git", name(&work)));
+        let other = parent.join(format!("{}-other", name(&work)));
+        let _ = fs::remove_dir_all(&bare);
+        let _ = fs::remove_dir_all(&other);
+        git_in(
+            &parent,
+            &["clone", "-q", "--bare", &name(&work), &name(&bare)],
+        );
+        // Merges on pull, whatever the user's own `pull.rebase` says.
+        git_in(&work, &["config", "pull.rebase", "false"]);
+
+        // No remote: nothing to publish to.
+        assert!(!repo.snapshot(&[]).unwrap().publishable);
+        assert!(run(&repo, Op::Push).unwrap_err().contains("no remote"));
+        git_in(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        assert!(repo.snapshot(&[]).unwrap().publishable);
+        assert!(run(&repo, Op::Pull).unwrap_err().contains("no upstream"));
+        // Push without an upstream publishes.
+        assert_eq!(
+            run(&repo, Op::Push),
+            Ok("Published 'main' to origin".into())
+        );
+        let snapshot = repo.snapshot(&[]).unwrap();
+        assert!(!snapshot.publishable);
+        let upstream = || repo.snapshot(&[]).unwrap().upstream.unwrap();
+        assert_eq!(upstream().name, "origin/main");
+
+        git_in(&work, &["commit", "-q", "--allow-empty", "-m", "Mine"]);
+        assert_eq!(upstream().ahead, 1);
+        assert_eq!(run(&repo, Op::Push), Ok("Pushed to origin/main".into()));
+        assert_eq!((upstream().ahead, upstream().behind), (0, 0));
+
+        // Someone else pushes: fetch sees it, pull takes it.
+        git_in(&parent, &["clone", "-q", &name(&bare), &name(&other)]);
+        for args in [
+            ["config", "user.name", "Other"],
+            ["config", "user.email", "other@example.com"],
+            ["config", "commit.gpgsign", "false"],
+        ] {
+            git_in(&other, &args);
+        }
+        let theirs = |message: &str| {
+            git_in(&other, &["commit", "-q", "--allow-empty", "-m", message]);
+            git_in(&other, &["push", "-q"]);
+        };
+        theirs("Theirs");
+        assert_eq!(run(&repo, Op::Fetch), Ok("Fetched origin/main".into()));
+        assert_eq!(upstream().behind, 1);
+        assert_eq!(run(&repo, Op::Pull), Ok("Pulled from origin/main".into()));
+        assert_eq!((upstream().ahead, upstream().behind), (0, 0));
+
+        // Both sides moved: sync merges theirs and pushes ours.
+        theirs("Theirs again");
+        git_in(
+            &work,
+            &["commit", "-q", "--allow-empty", "-m", "Mine again"],
+        );
+        run(&repo, Op::Fetch).unwrap();
+        assert_eq!((upstream().ahead, upstream().behind), (1, 1));
+        assert_eq!(run(&repo, Op::Sync), Ok("Synced with origin/main".into()));
+        assert_eq!((upstream().ahead, upstream().behind), (0, 0));
+
+        for dir in [&work, &bare, &other] {
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]

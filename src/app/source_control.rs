@@ -138,42 +138,76 @@ impl App {
     }
 
     /// The sync item clicked: the commits it counts, in words.
-    pub(super) fn describe_sync(&mut self) {
+    /// The sync item's click: as VS Code's `git.confirmSync`, what it will
+    /// do is said first (unless the setting is off).
+    pub(super) fn confirm_sync(&mut self) {
         let Some(upstream) = &self.git.snapshot.upstream else {
             return;
         };
+        if !crate::settings::current().confirm_sync {
+            return self.run_git(Op::Sync);
+        }
         let commits = |n: usize| match n {
             1 => "1 commit".to_string(),
             n => format!("{n} commits"),
         };
-        self.message = Some(match (upstream.ahead, upstream.behind) {
-            (0, 0) => format!("Up to date with {}", upstream.name),
-            (ahead, 0) => format!("{} to push to {}", commits(ahead), upstream.name),
-            (0, behind) => format!("{} to pull from {}", commits(behind), upstream.name),
-            (ahead, behind) => format!(
-                "{} to pull from {} and {ahead} to push",
-                commits(behind),
-                upstream.name
-            ),
-        });
+        let what = match (upstream.ahead, upstream.behind) {
+            (0, 0) => "Up to date: check it for new commits".to_string(),
+            (ahead, 0) => format!("Push {}", commits(ahead)),
+            (0, behind) => format!("Pull {}", commits(behind)),
+            (ahead, behind) => format!("Pull {} and push {ahead}", commits(behind)),
+        };
+        self.prompt = Some(Prompt::choice(
+            format!("{what}, from and to '{}'?", upstream.name),
+            &["Sync", "Cancel"],
+        ));
+        self.prompt_action = PromptAction::ConfirmSync;
     }
 
-    /// Queues an operation on the repository.
+    pub(super) fn on_confirm_sync_key(&mut self, key: KeyEvent) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let sync = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = PromptAction::SaveAs;
+        if sync {
+            self.run_git(Op::Sync);
+        }
+    }
+
+    /// Queues an operation on the repository. One talking to a remote
+    /// says so while it runs, and waits for none before it.
     pub(super) fn run_git(&mut self, op: Op) {
         let empty = match &op {
             Op::Stage(paths) | Op::Unstage(paths) => paths.is_empty(),
             _ => false,
         };
-        if empty {
+        let progress = op.progress();
+        if progress.is_some() && self.remote_busy {
+            self.message = Some("Git: wait for the last push, pull or fetch to finish".into());
+        } else if empty {
             self.message = Some("There are no changes there".into());
         } else if !self.git.run(op) {
             self.message = Some("The folder currently open doesn't have a git repository".into());
+        } else if let Some(progress) = progress {
+            self.remote_busy = true;
+            self.message = Some(progress.into());
         }
     }
 
     /// An operation finished: its outcome in the status bar, git read
     /// again. A commit empties the message input.
     pub(super) fn git_op_done(&mut self, done: OpDone) {
+        if done.kind == OpKind::Remote {
+            self.remote_busy = false;
+        }
         match done.result {
             Ok(message) => {
                 if done.kind == OpKind::Commit {

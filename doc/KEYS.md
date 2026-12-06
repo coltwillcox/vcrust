@@ -255,9 +255,13 @@ staged, it offers to stage every change, untracked files too, and commit
 them. The palette has `Git: Commit`, `Git: Stage Changes`, `Git: Unstage
 Changes` and `Git: Discard Changes` (the selected file, or the active
 one), and `Git: Stage All Changes`, `Git: Unstage All Changes` and `Git:
-Discard All Changes`. Git itself does the work, the `git` binary as VS
+Discard All Changes`; `Git: Push`, `Git: Pull`, `Git: Fetch`, `Git: Sync`
+and `Git: Publish Branch` talk to the remote (a push with no upstream
+publishes the branch, to `origin` or the only remote). Git itself does the work, the `git` binary as VS
 Code runs it, so hooks and your config apply; its own words say why when
-it refuses.
+it refuses. It never asks for a password or a passphrase, which it would
+ask under the editor: use an SSH agent or a credential helper, or the
+terminal for the rest.
 
 ### 🔀 Diffs
 
@@ -346,7 +350,8 @@ panel.
 | Quick Open | Click a file to open it, wheel to scroll |
 | Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
-| Status bar sync item | `⟳ 2↓ 1↑` beside the branch: the commits to pull from its upstream and to push; click to have them said in words |
+| Status bar sync item | `⟳ 2↓ 1↑` beside the branch: the commits to pull from its upstream and to push; click to sync (pull, then push), after saying what it will do (`git.confirmSync`) |
+| Status bar `☁ Publish` | A branch with no upstream, in a repository with a remote: click to push it there and track it |
 | Status bar branch | The branch picker: pick a branch to check out (a remote one through a new local branch tracking it), or type a new branch's name and `Enter` to create it there; `Git: Checkout to...` and `Git: Create Branch...` in the palette too |
 | Status bar `LF` / `CRLF` | Convert the file to the other line ending |
 | Status bar encoding | Reopen or save the file in another encoding |

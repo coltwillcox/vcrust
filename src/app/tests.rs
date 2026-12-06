@@ -765,7 +765,7 @@ fn the_current_line_shows_its_blame() {
 }
 
 #[test]
-fn the_sync_item_counts_commits_to_pull_and_push() {
+fn the_sync_item_counts_commits_and_syncs_them() {
     let mut fx = Fixture::new("sync", &[]);
     fx.app.git.snapshot.branch = Some("main".into());
     fx.app.git.snapshot.upstream = Some(git::Upstream {
@@ -776,10 +776,21 @@ fn the_sync_item_counts_commits_to_pull_and_push() {
     let screen = fx.screen();
     let item = find_on(&screen, "⟳ 2↓ 1↑").expect(&screen);
     assert!(screen.contains("⎇ main ⟳ 2↓ 1↑"), "{screen}");
+    // A click says what a sync will do, then does it.
     fx.click(item);
+    let prompt = fx.app.prompt.as_ref().expect("the confirmation");
+    assert_eq!(
+        prompt.title,
+        "Pull 2 commits and push 1, from and to 'origin/main'?"
+    );
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.prompt.is_none());
+    fx.click(item);
+    fx.press(KeyCode::Enter);
+    // (This folder is no repository: the sync has nowhere to run.)
     assert_eq!(
         fx.app.message.as_deref(),
-        Some("2 commits to pull from origin/main and 1 to push")
+        Some("The folder currently open doesn't have a git repository")
     );
 
     // Up to date: the icon alone.
@@ -791,6 +802,12 @@ fn the_sync_item_counts_commits_to_pull_and_push() {
     fx.app.message = None;
     let screen = fx.screen();
     assert!(screen.contains("⎇ main ⟳  Ctrl+S"), "{screen}");
+
+    // No upstream, a remote to publish to: the Publish item.
+    fx.app.git.snapshot.upstream = None;
+    fx.app.git.snapshot.publishable = true;
+    let screen = fx.screen();
+    assert!(screen.contains("⎇ main ☁ Publish"), "{screen}");
 }
 
 // Language servers.

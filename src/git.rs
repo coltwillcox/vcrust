@@ -75,6 +75,9 @@ pub struct Snapshot {
     pub branch: Option<String>,
     /// The branch's upstream, when it has one that was fetched.
     pub upstream: Option<Upstream>,
+    /// On a branch without an upstream, in a repository with a remote: it
+    /// can be published.
+    pub publishable: bool,
     /// Changes between `HEAD` and the index.
     pub staged: Vec<Change>,
     /// Changes between the index and the working tree, untracked files included.
@@ -172,8 +175,18 @@ impl Repo {
             Some(name) => Some(name.shorten().to_string()),
             None => repo.head_id().ok().map(|id| id.shorten_or_id().to_string()),
         };
+        let publishable = match repo.head_name()? {
+            Some(head) => {
+                !repo.remote_names().is_empty()
+                    && repo
+                        .branch_remote_ref_name(head.as_ref(), gix::remote::Direction::Fetch)
+                        .is_none()
+            }
+            None => false,
+        };
         let mut snapshot = Snapshot {
             branch,
+            publishable,
             // A broken upstream (a config typo, a pruned ref) is not worth
             // losing the status over.
             upstream: upstream(&repo).ok().flatten(),

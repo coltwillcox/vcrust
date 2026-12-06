@@ -37,6 +37,8 @@ pub struct Settings {
     pub blame: bool,
     /// `editor.formatOnSave`: the language server formats on Ctrl+S.
     pub format_on_save: bool,
+    /// `git.confirmSync`: the sync item asks before it pulls and pushes.
+    pub confirm_sync: bool,
     /// `editor.quickSuggestions`: suggestions as words are typed (else
     /// only on trigger characters and Ctrl+Space).
     pub quick_suggestions: bool,
@@ -56,6 +58,7 @@ impl Default for Settings {
             auto_save: "off".into(),
             blame: true,
             format_on_save: false,
+            confirm_sync: true,
             quick_suggestions: true,
         }
     }
@@ -74,6 +77,7 @@ pub const TEMPLATE: &str = r#"// VCRust settings, with VS Code's names. Saved, t
     // "files.insertFinalNewline": false,
     // "files.autoSave": "off", // or "onFocusChange", "onWindowChange"
     // "git.blame.editorDecoration.enabled": true,
+    // "git.confirmSync": true,
     // "editor.formatOnSave": false,
     // "editor.quickSuggestions": true,
 }
@@ -140,6 +144,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             "editor.detectIndentation" => settings.detect_indentation = flag()?,
             "editor.minimap.enabled" => settings.minimap = flag()?,
             "git.blame.editorDecoration.enabled" => settings.blame = flag()?,
+            "git.confirmSync" => settings.confirm_sync = flag()?,
             "editor.formatOnSave" => settings.format_on_save = flag()?,
             "editor.quickSuggestions" => settings.quick_suggestions = flag()?,
             "files.trimTrailingWhitespace" => settings.trim_trailing_whitespace = flag()?,

@@ -2450,6 +2450,19 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
                 .push((Rect::new(x, area.y, width, 1), StatusItem::Sync));
             left.push(Span::styled(label, Style::new().fg(theme::CYAN)));
             left.push(Span::raw(" "));
+        } else if app.git.snapshot.publishable {
+            // VS Code's cloud with an arrow: the branch is only here.
+            let label = match app.icons {
+                crate::icons::IconSet::Nerd => "\u{eb40} Publish",
+                crate::icons::IconSet::Plain => "\u{2601} Publish",
+            };
+            let x = area.x + span_width(&left);
+            let width = (label.width() as u16).min(area.right().saturating_sub(x));
+            app.view
+                .status_items
+                .push((Rect::new(x, area.y, width, 1), StatusItem::Publish));
+            left.push(Span::styled(label, Style::new().fg(theme::CYAN)));
+            left.push(Span::raw(" "));
         }
         left.push(Span::raw(" "));
     }

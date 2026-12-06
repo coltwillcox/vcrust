@@ -100,6 +100,11 @@ pub enum Command {
     GitRevertRanges,
     GitCheckout,
     GitCreateBranch,
+    GitPush,
+    GitPull,
+    GitFetch,
+    GitSync,
+    GitPublish,
     GoToDefinition,
     FindReferences,
     RenameSymbol,
@@ -114,7 +119,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 91] = [
+    pub const ALL: [Self; 96] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -138,6 +143,11 @@ impl Command {
         Self::GitRevertRanges,
         Self::GitCheckout,
         Self::GitCreateBranch,
+        Self::GitPush,
+        Self::GitPull,
+        Self::GitFetch,
+        Self::GitSync,
+        Self::GitPublish,
         Self::GoToDefinition,
         Self::FindReferences,
         Self::RenameSymbol,
@@ -291,6 +301,11 @@ impl Command {
             Self::GitRevertRanges => "Git: Revert Selected Ranges",
             Self::GitCheckout => "Git: Checkout to...",
             Self::GitCreateBranch => "Git: Create Branch...",
+            Self::GitPush => "Git: Push",
+            Self::GitPull => "Git: Pull",
+            Self::GitFetch => "Git: Fetch",
+            Self::GitSync => "Git: Sync",
+            Self::GitPublish => "Git: Publish Branch",
             Self::GoToDefinition => "Go to Definition",
             Self::FindReferences => "Go to References",
             Self::RenameSymbol => "Rename Symbol",
@@ -382,7 +397,12 @@ impl Command {
             | Self::GitUnstageAll
             | Self::GitDiscardAll
             | Self::GitCheckout
-            | Self::GitCreateBranch => "",
+            | Self::GitCreateBranch
+            | Self::GitPush
+            | Self::GitPull
+            | Self::GitFetch
+            | Self::GitSync
+            | Self::GitPublish => "",
             Self::GoToDefinition => "F12",
             Self::FindReferences => "Shift+F12",
             Self::RenameSymbol => "F2",
@@ -480,6 +500,11 @@ impl Command {
             Self::GitRevertRanges => "git.revertSelectedRanges",
             Self::GitCheckout => "git.checkout",
             Self::GitCreateBranch => "git.branch",
+            Self::GitPush => "git.push",
+            Self::GitPull => "git.pull",
+            Self::GitFetch => "git.fetch",
+            Self::GitSync => "git.sync",
+            Self::GitPublish => "git.publish",
             Self::GoToDefinition => "editor.action.revealDefinition",
             Self::FindReferences => "editor.action.goToReferences",
             Self::RenameSymbol => "editor.action.rename",
