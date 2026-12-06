@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- 🗃️ **Renaming to another case** - renaming `a.txt` to `A.txt` where another `A.txt` exists (Linux keeps both) says it already exists rather than writing over it; undoing a rename no longer writes over a file that took the old name since
+
 ## [0.9.1] - 2026-12-06
 
 ### 🐛 Fixed

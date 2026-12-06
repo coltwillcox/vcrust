@@ -71,10 +71,7 @@ impl FileOps {
         if to.starts_with(from) && to != from {
             return Err(io::Error::other("cannot move a folder into itself"));
         }
-        let case_only = from.parent() == to.parent()
-            && from.file_name().map(|n| n.to_string_lossy().to_lowercase())
-                == to.file_name().map(|n| n.to_string_lossy().to_lowercase());
-        if to.exists() && !case_only {
+        if to != from && is_taken(to, from) {
             return Err(already_exists(to));
         }
         if let Some(parent) = to.parent() {
@@ -137,7 +134,7 @@ impl FileOps {
                 Done::Removed(path.clone())
             }
             Undo::Rename { from, to } => {
-                if from.exists() && !same_name_ignoring_case(from, to) {
+                if is_taken(from, to) {
                     self.undo.push(undo.clone());
                     return Err(already_exists(from));
                 }
@@ -169,6 +166,26 @@ fn already_exists(path: &Path) -> io::Error {
 
 fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// Whether `path` is a file other than `own`. Only a change of case apart,
+/// they are the same file where names ignore case (Windows, macOS), where
+/// the folder lists `own`'s name only; where names keep case it may list
+/// both, and `path` is another file.
+fn is_taken(path: &Path, own: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    if !same_name_ignoring_case(path, own) {
+        return true;
+    }
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return true;
+    };
+    match fs::read_dir(dir) {
+        Ok(entries) => entries.flatten().any(|entry| entry.file_name() == name),
+        Err(_) => true,
+    }
 }
 
 /// A name in `dir` not taken yet: `name`, then `stem copy.ext`, then
@@ -265,6 +282,44 @@ mod tests {
         ops.undo().unwrap();
         assert!(file.is_file() && !moved.exists(), "renamed back");
         assert!(ops.rename(&dir.join("a"), &dir.join("a/inner")).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_change_of_case_never_renames_over_another_file() {
+        let dir = scratch("case");
+        let mut ops = FileOps::default();
+        let (lower, upper) = (dir.join("a.txt"), dir.join("A.txt"));
+        fs::write(&lower, "lower").unwrap();
+        // A case-sensitive file system (Linux), where both can exist.
+        if fs::write(&upper, "UPPER").is_ok() && fs::read_dir(&dir).unwrap().count() == 2 {
+            assert!(ops.rename(&lower, &upper).is_err());
+            assert_eq!(fs::read_to_string(&upper).unwrap(), "UPPER");
+            fs::remove_file(&upper).unwrap();
+            // Undo does not rename over a file that took the old name.
+            ops.rename(&lower, &upper).unwrap();
+            fs::write(&lower, "new").unwrap();
+            assert!(ops.undo().is_err());
+            assert_eq!(fs::read_to_string(&lower).unwrap(), "new");
+            assert_eq!(fs::read_to_string(&upper).unwrap(), "lower");
+        } else {
+            // One file under either name: a change of case is a rename.
+            fs::write(&lower, "lower").unwrap();
+            ops.rename(&lower, &upper).unwrap();
+            let names: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name())
+                .collect();
+            assert_eq!(names, ["A.txt"]);
+            ops.undo().unwrap();
+            let names: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name())
+                .collect();
+            assert_eq!(names, ["a.txt"]);
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 
