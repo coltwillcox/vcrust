@@ -69,6 +69,9 @@ opens the file.
 | `Ctrl+Shift+K` / `Ctrl+K K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*) |
 | `Ctrl+Enter` / `Ctrl+Shift+Enter` | New line below / above, with the line's indentation (*kitty*) |
 | `Ctrl+Shift+\` / `Ctrl+\` | Go to the bracket matching the one at the cursor, or to the closing one of the pair around it (`Ctrl+Shift+\`: *kitty*; legacy terminals send `Ctrl+\` as `Ctrl+4`) |
+| `Ctrl+Shift+[` / `Ctrl+Shift+]` | Fold the innermost region the cursor is in / unfold the one on its line (*kitty*: legacy terminals send `Ctrl+[` as `Esc`; the palette's `Fold` and `Unfold`, or the chevrons) |
+| `Ctrl+K Ctrl+L` | Toggle the fold at the cursor |
+| `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | Fold every region, nested ones too / unfold all |
 | `Ctrl+/` | Comment out the selected lines, or the cursor's, or uncomment them when all are; the language's own marker (`//`, `#`, `--`, `<!-- -->`...) |
 | `Ctrl+←` / `Ctrl+→` | Start of the word before / end of the word after; across line breaks at a line's edge |
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete to where `Ctrl+←` / `Ctrl+→` go, or the selection. In legacy terminals `Ctrl+Backspace` arrives as `Ctrl+H`, which does the same; `Alt+Backspace` too |
@@ -81,6 +84,14 @@ opens the file.
 | `Ctrl+K Ctrl+Alt+S` | Stage the changes the selection touches, or the one at the cursor: only they go into the index, saved or not |
 | `Ctrl+K Ctrl+R` | Revert the changes the selection touches, or the one at the cursor: the indexed lines back in their place, one step of undo |
 | `PageUp` / `PageDown` | A screen up / down |
+
+A region folds from its first line: the language server's ranges where it
+gives them, otherwise those of the brackets the grammar finds in code (up
+to the line before the closing one), otherwise the indentation's (the
+lines below indented deeper). A chevron beside the line number shows each
+(`▾`), brighter when folded (`▸`), and a folded line ends with `⋯`. Moves
+step over a fold; going into one (a search, a definition) opens it, and so
+does an edit reaching into it. Edits above a fold move it along.
 
 ## 🔍 Find and replace
 
@@ -306,6 +317,7 @@ panel.
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer, a symbol to go to it; rest on a folder or file for its full path |
 | Outline | Click a symbol to go to it |
+| Gutter chevron | Fold or unfold the region starting on that line |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Source Control | The message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs |

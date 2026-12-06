@@ -39,6 +39,11 @@ pub enum Command {
     ShowSourceControl,
     ShowOutline,
     GoToSymbol,
+    Fold,
+    Unfold,
+    ToggleFold,
+    FoldAll,
+    UnfoldAll,
     FindInFiles,
     GoBack,
     GoForward,
@@ -107,7 +112,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 89] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -163,6 +168,11 @@ impl Command {
         Self::ShowSourceControl,
         Self::ShowOutline,
         Self::GoToSymbol,
+        Self::Fold,
+        Self::Unfold,
+        Self::ToggleFold,
+        Self::FoldAll,
+        Self::UnfoldAll,
         Self::FindInFiles,
         Self::FocusEditor,
         Self::FocusSecondGroup,
@@ -216,6 +226,11 @@ impl Command {
             Self::ShowSourceControl => "View: Show Source Control",
             Self::ShowOutline => "View: Show Outline",
             Self::GoToSymbol => "Go to Symbol in Editor...",
+            Self::Fold => "Fold",
+            Self::Unfold => "Unfold",
+            Self::ToggleFold => "Toggle Fold",
+            Self::FoldAll => "Fold All",
+            Self::UnfoldAll => "Unfold All",
             Self::FindInFiles => "Search: Find in Files",
             Self::GoBack => "Go Back",
             Self::GoForward => "Go Forward",
@@ -303,6 +318,11 @@ impl Command {
             Self::ExplorerDelete => "Delete",
             Self::ShowSourceControl => "Ctrl+Shift+G",
             Self::GoToSymbol => "Ctrl+Shift+O",
+            Self::Fold => "Ctrl+Shift+[",
+            Self::Unfold => "Ctrl+Shift+]",
+            Self::ToggleFold => "Ctrl+K Ctrl+L",
+            Self::FoldAll => "Ctrl+K Ctrl+0",
+            Self::UnfoldAll => "Ctrl+K Ctrl+J",
             Self::FindInFiles => "Ctrl+Shift+F",
             Self::GoBack => "Alt+Left",
             Self::GoForward => "Alt+Right",
@@ -391,6 +411,11 @@ impl Command {
             Self::ShowSourceControl => "workbench.view.scm",
             Self::ShowOutline => "outline.focus",
             Self::GoToSymbol => "workbench.action.gotoSymbol",
+            Self::Fold => "editor.fold",
+            Self::Unfold => "editor.unfold",
+            Self::ToggleFold => "editor.toggleFold",
+            Self::FoldAll => "editor.foldAll",
+            Self::UnfoldAll => "editor.unfoldAll",
             Self::FindInFiles => "workbench.action.findInFiles",
             Self::FocusEditor => "workbench.action.focusFirstEditorGroup",
             Self::FocusSecondGroup => "workbench.action.focusSecondEditorGroup",
@@ -493,6 +518,11 @@ impl Command {
                     | Self::ShowHover
                     | Self::NextProblem
                     | Self::PreviousProblem
+                    | Self::Fold
+                    | Self::Unfold
+                    | Self::ToggleFold
+                    | Self::FoldAll
+                    | Self::UnfoldAll
             )
     }
 
@@ -537,6 +567,11 @@ impl Command {
                 | Self::ShowHover
                 | Self::NextProblem
                 | Self::PreviousProblem
+                | Self::Fold
+                | Self::Unfold
+                | Self::ToggleFold
+                | Self::FoldAll
+                | Self::UnfoldAll
         )
     }
 }

@@ -109,7 +109,9 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
     let capacity = area.height as usize * 2;
     let scroll = ed.scroll_line();
     let top = top_line(total, capacity, scroll);
-    let slider = scroll..scroll + ed.viewport_height();
+    // Over the lines the view shows, folded ones too.
+    let shown = ed.shown_lines(ed.viewport_height());
+    let slider = scroll..shown.last().map_or(scroll, |&last| last + 1);
 
     let halves = |line: usize| -> [Half; WIDTH as usize] {
         if line >= total {

@@ -274,6 +274,11 @@ pub enum Request {
         path: PathBuf,
         revision: u64,
     },
+    /// The folding ranges of `path` at `revision`.
+    Folding {
+        path: PathBuf,
+        revision: u64,
+    },
 }
 
 /// What a message changed, for the app.
@@ -864,6 +869,7 @@ fn client_capabilities() -> Value {
             },
             "formatting": {},
             "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
+            "foldingRange": {"lineFoldingOnly": true},
         },
     })
 }
@@ -1053,6 +1059,7 @@ pub mod mock {
                         "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
                         "documentFormattingProvider": true,
                         "documentSymbolProvider": true,
+                        "foldingRangeProvider": true,
                     }})
                 }
                 "textDocument/didOpen" => {
@@ -1123,6 +1130,26 @@ pub mod mock {
                         }
                         _ => Value::Null,
                     }
+                }
+                // Each `fn` to the line before its `}`, and its whole
+                // comment block when it has one above.
+                "textDocument/foldingRange" => {
+                    let text = texts.get(&uri).cloned().unwrap_or_default();
+                    let lines: Vec<&str> = text.lines().collect();
+                    let mut ranges = Vec::new();
+                    for (line, content) in lines.iter().enumerate() {
+                        if content.starts_with("fn ")
+                            && let Some(end) =
+                                (line..lines.len()).find(|&l| lines[l].starts_with('}'))
+                            && end > line + 1
+                        {
+                            ranges.push(json!({"startLine": line, "endLine": end - 1}));
+                        }
+                    }
+                    if lines.len() > 1 && lines[0].starts_with("//") && lines[1].starts_with("//") {
+                        ranges.push(json!({"startLine": 0, "endLine": 1, "kind": "comment"}));
+                    }
+                    Value::Array(ranges)
                 }
                 "textDocument/documentSymbol" => {
                     symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())

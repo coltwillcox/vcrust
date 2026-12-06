@@ -65,6 +65,8 @@ const BRACKET_SCAN_LINES: usize = 5000;
 /// Mouse wheel step, in lines (VS Code's default).
 const WHEEL_LINES: usize = 3;
 
+mod fold;
+
 pub struct Editor {
     pub buffer: Buffer,
     cursor: Position,
@@ -98,6 +100,11 @@ pub struct Editor {
     history: History,
     /// How Ctrl+/ comments out lines in this file's language.
     comment: Option<Comment>,
+    /// Folded regions: each one's first line and its last (hidden) one,
+    /// sorted.
+    folds: Vec<(usize, usize)>,
+    /// The language server's folding ranges, and the revision they are of.
+    fold_ranges: Option<(u64, Vec<(usize, usize)>)>,
 }
 
 impl Editor {
@@ -124,6 +131,8 @@ impl Editor {
             highlighter,
             history: History::default(),
             comment,
+            folds: Vec::new(),
+            fold_ranges: None,
         }
     }
 
@@ -1148,8 +1157,8 @@ impl Editor {
     pub fn move_left(&mut self) {
         if self.cursor.col > 0 {
             self.set_col(self.cursor.col - 1);
-        } else if self.cursor.line > 0 {
-            self.cursor.line -= 1;
+        } else if let Some(line) = self.prev_shown(self.cursor.line) {
+            self.cursor.line = line;
             self.set_col(self.current_line_len());
         }
     }
@@ -1157,8 +1166,8 @@ impl Editor {
     pub fn move_right(&mut self) {
         if self.cursor.col < self.current_line_len() {
             self.set_col(self.cursor.col + 1);
-        } else if self.cursor.line < self.last_line() {
-            self.cursor.line += 1;
+        } else if let Some(line) = self.next_shown(self.cursor.line) {
+            self.cursor.line = line;
             self.set_col(0);
         }
     }
@@ -1180,8 +1189,8 @@ impl Editor {
     }
 
     fn move_vertical(&mut self, delta: isize) {
-        let line = self.cursor.line.saturating_add_signed(delta);
-        self.cursor.line = line.min(self.last_line());
+        self.sync_folds();
+        self.cursor.line = self.step_shown(self.cursor.line, delta);
         self.cursor.col =
             text::col_at_vcol(self.buffer.line_chars(self.cursor.line), self.desired_vcol);
         self.follow_cursor = true;
@@ -1215,7 +1224,8 @@ impl Editor {
         } else {
             self.anchor = None;
         }
-        self.cursor.line = (self.scroll_line + row).min(self.last_line());
+        self.sync_folds();
+        self.cursor.line = self.line_at_row(row);
         let col = text::col_at_vcol(
             self.buffer.line_chars(self.cursor.line),
             self.scroll_vcol + cell,
@@ -1912,14 +1922,12 @@ impl Editor {
 
     /// Scrolls so `line` is at the top, leaving the cursor where it is.
     pub fn scroll_to(&mut self, line: usize) {
-        self.scroll_line = line.min(self.last_line());
+        self.scroll_line = self.shown_line(line.min(self.last_line()));
     }
 
     pub fn scroll_wheel(&mut self, delta: isize) {
-        let line = self
-            .scroll_line
-            .saturating_add_signed(delta * WHEEL_LINES as isize);
-        self.scroll_line = line.min(self.last_line());
+        self.sync_folds();
+        self.scroll_line = self.step_shown(self.scroll_line, delta * WHEEL_LINES as isize);
     }
 
     /// Called by the renderer with the text area size. Scrolls the cursor
@@ -1927,21 +1935,24 @@ impl Editor {
     pub fn prepare_view(&mut self, width: usize, height: usize) {
         self.viewport_width = width.max(1);
         self.viewport_height = height.max(1);
-        self.scroll_line = self.scroll_line.min(self.last_line());
+        // The cursor is never in a fold: one it went into opens.
+        self.sync_folds();
+        self.reveal_line(self.cursor.line);
+        self.scroll_line = self.shown_line(self.scroll_line.min(self.last_line()));
         let center = std::mem::take(&mut self.center_cursor);
         if !std::mem::take(&mut self.follow_cursor) {
             return;
         }
 
         let (w, h) = (self.viewport_width, self.viewport_height);
-        let out_of_view =
-            self.cursor.line < self.scroll_line || self.cursor.line >= self.scroll_line + h;
+        let line = self.cursor.line;
+        let out_of_view = self.row_of(line).is_none();
         if center && out_of_view {
-            self.scroll_line = self.cursor.line.saturating_sub(h / 2);
-        } else if self.cursor.line < self.scroll_line {
-            self.scroll_line = self.cursor.line;
-        } else if self.cursor.line >= self.scroll_line + h {
-            self.scroll_line = self.cursor.line + 1 - h;
+            self.scroll_line = self.step_shown(line, -((h / 2) as isize));
+        } else if line < self.scroll_line {
+            self.scroll_line = line;
+        } else if out_of_view {
+            self.scroll_line = self.step_shown(line, 1 - h as isize);
         }
 
         let vcol = self.cursor_vcol();

@@ -66,6 +66,14 @@ impl App {
             KeyCode::F(12) => self.go_to_definition(),
             KeyCode::F(2) if !shift && !alt && !ctrl => self.rename_symbol(),
             KeyCode::F(8) => self.go_to_problem(!shift),
+            // Ctrl+Shift+[ and Ctrl+Shift+] (kitty: legacy terminals send
+            // Ctrl+[ as Esc).
+            KeyCode::Char('[' | '{') if ctrl && (shift || key.code == KeyCode::Char('{')) => {
+                self.run_command(crate::commands::Command::Fold)
+            }
+            KeyCode::Char(']' | '}') if ctrl && (shift || key.code == KeyCode::Char('}')) => {
+                self.run_command(crate::commands::Command::Unfold)
+            }
             KeyCode::Char('f' | 'F') if shift && alt && !ctrl => {
                 self.format_document(false);
             }

@@ -41,6 +41,9 @@ impl App {
                 .iter()
                 .any(|ed| ed.buffer.path() == Some(path))
         });
+        for (path, revision) in &shown {
+            self.refresh_folding(path, *revision);
+        }
         for (path, revision) in shown {
             if self
                 .symbols
@@ -65,6 +68,49 @@ impl App {
             self.lsp
                 .request(&path, "textDocument/documentSymbol", params, request);
         }
+    }
+
+    /// Asks for the folding ranges of `path` if its editor's are not of
+    /// `revision`.
+    fn refresh_folding(&mut self, path: &Path, revision: u64) {
+        let Some(index) = self.doc_index(path) else {
+            return;
+        };
+        if self.workspace.docs()[index].fold_ranges_revision() == Some(revision)
+            || !self.lsp.has_server(path)
+            || self.lsp.capability(path, "foldingRangeProvider").is_none()
+            || self
+                .lsp
+                .waiting(|r| matches!(r, Request::Folding { path: p, .. } if p == path))
+        {
+            return;
+        }
+        let params = json!({"textDocument": {"uri": lsp::path_to_uri(path)}});
+        let request = Request::Folding {
+            path: path.to_path_buf(),
+            revision,
+        };
+        self.lsp
+            .request(path, "textDocument/foldingRange", params, request);
+    }
+
+    /// The folding ranges came (`None`: not given): the lines each starts
+    /// and ends on, kept by the editor.
+    pub(super) fn folding_came(&mut self, path: &Path, revision: u64, result: Option<&Value>) {
+        let Some(index) = self.doc_index(path) else {
+            return;
+        };
+        let ranges = result
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|range| {
+                let start = range["startLine"].as_u64()? as usize;
+                let end = range["endLine"].as_u64()? as usize;
+                (end > start).then_some((start, end))
+            })
+            .collect();
+        self.workspace.docs_mut()[index].set_fold_ranges(revision, ranges);
     }
 
     /// The symbols came (`None`: the server would not give them, which

@@ -888,6 +888,28 @@ impl App {
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
             Command::ShowOutline => self.show_view(Activity::Outline),
             Command::GoToSymbol => self.go_to_symbol(),
+            Command::Fold | Command::Unfold | Command::ToggleFold => {
+                if let Some(ed) = self.workspace.active_mut() {
+                    let done = match command {
+                        Command::Fold => ed.fold(),
+                        Command::Unfold => ed.unfold(),
+                        _ => ed.toggle_fold(),
+                    };
+                    if !done {
+                        self.message = Some("No region to fold or unfold here".into());
+                    }
+                }
+            }
+            Command::FoldAll => {
+                if let Some(ed) = self.workspace.active_mut() {
+                    ed.fold_all();
+                }
+            }
+            Command::UnfoldAll => {
+                if let Some(ed) = self.workspace.active_mut() {
+                    ed.unfold_all();
+                }
+            }
             Command::ExplorerNewFile => self.explorer_action(explorer::Action::NewFile),
             Command::ExplorerNewFolder => self.explorer_action(explorer::Action::NewFolder),
             Command::ExplorerCollapse => self.explorer_action(explorer::Action::CollapseAll),
@@ -1208,16 +1230,17 @@ impl App {
         {
             return Some(HoverTarget::Text { path, line, col });
         }
-        // The marker column: right of the line numbers.
+        // The marker column: right of the line numbers, left of the
+        // chevrons.
         let (group, hit) = self.view.groups.iter().enumerate().find(|(_, g)| {
             !g.text.is_empty()
-                && at.x + 1 == g.text.x
+                && at.x + 3 == g.text.x
                 && (g.text.y..g.text.bottom()).contains(&at.y)
         })?;
         let row = (at.y - hit.text.y) as usize;
         self.workspace
             .with_group(group, |ed| {
-                let line = ed.scroll_line() + row;
+                let line = ed.line_on_row(row)?;
                 let marker = ed.line_markers().get(line).copied().flatten()?;
                 Some(HoverTarget::Marker {
                     file: ed.buffer.path()?.to_path_buf(),
@@ -2037,18 +2060,40 @@ impl App {
     }
 
     /// A click on a gutter marker peeks at the change (again: closes it).
-    fn press_marker(&mut self, at: Position) -> bool {
+    /// A press on the chevrons' column (or the space after it), right of
+    /// the markers: the region starting on that line folds or unfolds.
+    fn press_chevron(&mut self, at: Position) -> bool {
         let group = self.workspace.focused_group();
         let Some(text) = self.view.groups.get(group).map(|g| g.text) else {
             return false;
         };
-        if text.is_empty() || at.x + 1 != text.x || !(text.y..text.bottom()).contains(&at.y) {
+        let column = at.x + 2 == text.x || at.x + 1 == text.x;
+        if text.is_empty() || !column || !(text.y..text.bottom()).contains(&at.y) {
             return false;
         }
         let Some(ed) = self.workspace.active_mut() else {
             return false;
         };
-        let line = ed.scroll_line() + (at.y - text.y) as usize;
+        match ed.line_on_row((at.y - text.y) as usize) {
+            Some(line) => ed.toggle_fold_at(line),
+            None => false,
+        }
+    }
+
+    fn press_marker(&mut self, at: Position) -> bool {
+        let group = self.workspace.focused_group();
+        let Some(text) = self.view.groups.get(group).map(|g| g.text) else {
+            return false;
+        };
+        if text.is_empty() || at.x + 3 != text.x || !(text.y..text.bottom()).contains(&at.y) {
+            return false;
+        }
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        let Some(line) = ed.line_on_row((at.y - text.y) as usize) else {
+            return false;
+        };
         if ed.line_markers().get(line).copied().flatten().is_none() {
             return false;
         }
@@ -2235,6 +2280,16 @@ impl App {
             }
             KeyCode::Char('r' | 'R') if ctrl && self.focus == Focus::Editor => {
                 self.revert_hunks(None)
+            }
+            // Ctrl+K Ctrl+L, Ctrl+K Ctrl+0, Ctrl+K Ctrl+J: toggle the fold
+            // at the cursor, fold all, unfold all (legacy terminals send
+            // Ctrl+0 as a plain 0).
+            KeyCode::Char('l' | 'L') if ctrl && self.focus == Focus::Editor => {
+                self.run_command(Command::ToggleFold)
+            }
+            KeyCode::Char('0') if self.focus == Focus::Editor => self.run_command(Command::FoldAll),
+            KeyCode::Char('j' | 'J') if ctrl && self.focus == Focus::Editor => {
+                self.run_command(Command::UnfoldAll)
             }
             // Ctrl+K Ctrl+I: the hover at the cursor.
             KeyCode::Char('i' | 'I') if ctrl && self.focus == Focus::Editor => {

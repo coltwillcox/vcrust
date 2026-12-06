@@ -458,7 +458,8 @@ fn the_screen_shows_the_file_its_tab_and_the_status() {
     fx.press(KeyCode::Down);
     let screen = fx.screen();
     assert!(find_on(&screen, "main.rs ×").is_some(), "the tab");
-    assert!(find_on(&screen, "1 fn main() {").is_some(), "numbered text");
+    // The number, then the chevron of the region the line starts.
+    assert!(find_on(&screen, "1 ▾ fn main() {").is_some(), "{screen}");
     let status = screen.lines().last().unwrap();
     assert!(status.contains("Ln 2, Col 1"), "{status}");
     assert!(status.contains("Rust"), "{status}");
@@ -668,7 +669,7 @@ fn changes_stage_and_revert_from_the_gutter() {
 
     // The peek's Revert puts the indexed line back in place of the other.
     let screen = fx.screen();
-    let marker = find_on(&screen, "▎FIVE").expect(&screen);
+    let marker = find_on(&screen, "▎  FIVE").expect(&screen);
     fx.click(marker);
     assert!(fx.app.peek.is_some(), "{screen}");
     fx.draw();
@@ -752,7 +753,7 @@ fn the_current_line_shows_its_blame() {
     fx.wait_until("the commit", |app| app.blame_text().is_some());
     assert_eq!(fx.app.blame_text(), Some("Test, just now • First"));
     let screen = fx.screen();
-    let row = screen.lines().find(|l| l.contains("1 one")).unwrap();
+    let row = screen.lines().find(|l| l.contains("1   one")).unwrap();
     assert!(row.contains("one   Test, just now • First"), "{screen}");
 
     // A changed one is the user's own.
@@ -1047,4 +1048,66 @@ fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
         fx.app.workspace.active().unwrap().cursor(),
         crate::editor::Position { line: 0, col: 7 }
     );
+}
+
+#[test]
+fn folding_by_the_servers_ranges_chevrons_and_keys() {
+    let text = "// one\n// two\nfn main() {\n    a();\n    b();\n}\nfn rest() {\n    c();\n}\n";
+    let mut fx = Fixture::new("lsp-folding", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the folding ranges", |app| {
+        let ed = app.workspace.active().unwrap();
+        ed.fold_ranges_revision() == Some(ed.buffer.revision())
+    });
+    let _ = &path;
+    // The comment folds by the server's range: neither brackets nor
+    // indentation make one of it.
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.fold_range(0), Some(1));
+    assert_eq!(ed.fold_range(2), Some(4));
+
+    // A chevron for each region; a click on one folds it, `⋯` after it.
+    let screen = fx.screen();
+    let row = find_on(&screen, "fn main() {").expect(&screen);
+    let chevron = Position::new(row.x - 2, row.y);
+    assert_eq!(fx.cell_at(chevron).symbol(), "▾", "{screen}");
+    fx.click(chevron);
+    let screen = fx.screen();
+    assert!(screen.contains("fn main() { ⋯ "), "{screen}");
+    assert!(!screen.contains("a();"));
+    assert!(screen.contains("  6 "), "{screen}");
+    assert_eq!(fx.cell_at(chevron).symbol(), "▸");
+    // Down from the folded line skips what it hides.
+    fx.app.workspace.active_mut().unwrap().go_to(2, 0);
+    fx.press(KeyCode::Down);
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 5);
+    fx.click(chevron);
+    assert!(fx.screen().contains("a();"));
+
+    // Ctrl+K Ctrl+0 folds all, Ctrl+K Ctrl+J unfolds all; Ctrl+Shift+[
+    // folds where the cursor is, Ctrl+Shift+] unfolds.
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('0'));
+    let screen = fx.screen();
+    assert!(
+        screen.contains("// one ⋯") && screen.contains("fn rest() { ⋯"),
+        "{screen}"
+    );
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.key(KeyCode::Char('j'), KeyModifiers::CONTROL);
+    assert!(!fx.screen().contains('⋯'));
+    fx.app.workspace.active_mut().unwrap().go_to(7, 2);
+    fx.key(
+        KeyCode::Char('['),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 6);
+    assert!(fx.screen().contains("fn rest() { ⋯"));
+    fx.key(
+        KeyCode::Char(']'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert!(!fx.screen().contains('⋯'));
 }

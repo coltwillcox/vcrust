@@ -261,6 +261,9 @@ pub struct Buffer {
     /// The first line changed since [`Buffer::take_changed_from`] was last
     /// called (syntax highlighting restarts there).
     changed_from: Option<usize>,
+    /// The edits since [`Buffer::take_line_edits`] was last called, by
+    /// line, for what follows lines (folds); `None` when too many to keep.
+    line_edits: Option<Vec<LineEdit>>,
 }
 
 impl Buffer {
@@ -366,6 +369,7 @@ impl Buffer {
             dirty: false,
             revision: next_revision(),
             changed_from: None,
+            line_edits: Some(Vec::new()),
             large: false,
         }
     }
@@ -580,6 +584,22 @@ impl Buffer {
         self.changed_from.take()
     }
 
+    /// The edits since the last call, oldest first; `None` when there were
+    /// too many to keep (whatever follows lines should start over).
+    pub fn take_line_edits(&mut self) -> Option<Vec<LineEdit>> {
+        self.line_edits.replace(Vec::new())
+    }
+
+    fn log_line_edit(&mut self, edit: LineEdit) {
+        if let Some(edits) = &mut self.line_edits {
+            if edits.len() >= MAX_LINE_EDITS {
+                self.line_edits = None;
+            } else if edit.removed != 0 || edit.added != 0 || edits.last() != Some(&edit) {
+                edits.push(edit);
+            }
+        }
+    }
+
     fn mark_changed(&mut self, char_idx: usize) {
         let line = self.text.char_to_line(char_idx);
         self.changed_from = Some(self.changed_from.map_or(line, |l| l.min(line)));
@@ -587,7 +607,15 @@ impl Buffer {
 
     pub fn insert(&mut self, char_idx: usize, text: &str) {
         self.mark_changed(char_idx);
+        let line = self.text.char_to_line(char_idx);
+        let before = self.text.len_lines();
         self.text.insert(char_idx, text);
+        let added = self.text.len_lines() - before;
+        self.log_line_edit(LineEdit {
+            line,
+            removed: 0,
+            added,
+        });
         self.dirty = true;
         self.revision = next_revision();
     }
@@ -597,7 +625,14 @@ impl Buffer {
             return;
         }
         self.mark_changed(range.start);
+        let line = self.text.char_to_line(range.start);
+        let removed = self.text.char_to_line(range.end) - line;
         self.text.remove(range);
+        self.log_line_edit(LineEdit {
+            line,
+            removed,
+            added: 0,
+        });
         self.dirty = true;
         self.revision = next_revision();
     }
@@ -606,6 +641,18 @@ impl Buffer {
     pub fn text(&self) -> String {
         self.text.to_string()
     }
+}
+
+/// The edits kept for [`Buffer::take_line_edits`] at most.
+const MAX_LINE_EDITS: usize = 10_000;
+
+/// An edit, by line: from `line`, `removed` line breaks went and `added`
+/// came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineEdit {
+    pub line: usize,
+    pub removed: usize,
+    pub added: usize,
 }
 
 /// Line breaks recognized by ropey (with its default `unicode_lines` feature).

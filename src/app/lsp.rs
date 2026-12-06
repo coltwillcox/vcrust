@@ -145,6 +145,9 @@ impl App {
                     if let Request::Symbols { path, revision } = &request {
                         self.symbols_came(path.clone(), *revision, None, PosEncoding::default());
                     }
+                    if let Request::Folding { path, revision } = &request {
+                        self.folding_came(path, *revision, None);
+                    }
                     // A format before a save still saves.
                     if let Request::Format {
                         path, save: true, ..
@@ -200,6 +203,9 @@ impl App {
             Request::SignatureHelp { path } => self.signature_came(path, &result, encoding),
             Request::Symbols { path, revision } => {
                 self.symbols_came(path, revision, Some(&result), encoding)
+            }
+            Request::Folding { path, revision } => {
+                self.folding_came(&path, revision, Some(&result))
             }
             Request::Format {
                 path,
@@ -471,10 +477,7 @@ impl App {
             .map(|(i, g)| (i, *g))?;
         self.workspace
             .with_group(group, |ed| {
-                let line = ed.scroll_line() + (at.y - hit.text.y) as usize;
-                if line >= ed.buffer.len_lines() {
-                    return None;
-                }
+                let line = ed.line_on_row((at.y - hit.text.y) as usize)?;
                 let vcol = ed.scroll_vcol() + (at.x - hit.text.x) as usize;
                 let col = crate::text::col_at_vcol(ed.buffer.line_chars(line), vcol);
                 // Past the end of the line is not on anything.
@@ -530,7 +533,7 @@ impl App {
             return;
         };
         let cursor = ed.cursor();
-        let row = cursor.line.saturating_sub(ed.scroll_line()) as u16;
+        let row = ed.row_of(cursor.line).unwrap_or(0) as u16;
         let cell = ed.cursor_vcol().saturating_sub(ed.scroll_vcol()) as u16;
         let at = Position::new(hit.text.x + cell, hit.text.y + row);
         let lines = self.text_hover_lines(&path, cursor.line, cursor.col);

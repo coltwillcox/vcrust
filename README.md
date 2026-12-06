@@ -92,6 +92,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - 🔦 **Word highlight** - the word under the cursor tinted wherever it occurs, and marked in the minimap
 - 📐 **Indent guides** - a faint line at each indentation level, the cursor's block a little brighter
+- 🪗 **Folding** - by the language server's ranges, the brackets or the indentation; chevrons in the gutter, `Ctrl+Shift+[` / `Ctrl+Shift+]`, fold all with `Ctrl+K Ctrl+0`
 - 🧲 **Matching brackets** - the pair at the cursor tinted, the guide of the pair around it drawn, Ctrl+Shift+\ to jump between them
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge

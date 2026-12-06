@@ -507,10 +507,9 @@ pub(super) fn render_peek(
     } else {
         hunk.new.end - 1
     };
-    let scroll = ed.scroll_line();
-    if !(scroll..scroll + text.height as usize).contains(&last) || text.height < 5 {
+    let Some(last_row) = ed.row_of(last).filter(|_| text.height >= 5) else {
         return Some((Rect::default(), Vec::new()));
-    }
+    };
 
     let base = ed.git_base().unwrap_or("");
     let old: Vec<&str> = base.split('\n').collect();
@@ -524,7 +523,7 @@ pub(super) fn render_peek(
         rows.push((format!("+ {content}"), theme::DIFF_INSERTED));
     }
     let height = (rows.len() as u16 + 2).min(text.height / 2).max(3);
-    let below = text.y + (last - scroll) as u16 + 1;
+    let below = text.y + last_row as u16 + 1;
     let y = if below + height <= text.bottom() {
         below
     } else {

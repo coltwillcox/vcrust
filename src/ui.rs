@@ -1080,9 +1080,16 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
 
     if group != app.workspace.focused_group() {
         let lsp = &app.lsp;
+        let icons = app.icons;
         let drawn = app.workspace.with_group(group, |ed| {
             let diagnostics = ed.buffer.path().map_or(&[][..], |p| lsp.diagnostics(p));
-            render_editor(frame, ed, body, false, None, None, diagnostics)
+            let extras = EditorExtras {
+                found: None,
+                blame: None,
+                diagnostics,
+                icons,
+            };
+            render_editor(frame, ed, body, false, extras)
         });
         if let Some(drawn) = drawn {
             app.view.highlight_pending |= drawn.highlight_pending;
@@ -1125,15 +1132,13 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             None
         };
         let diagnostics = ed.buffer.path().map_or(&[][..], |p| app.lsp.diagnostics(p));
-        let drawn = render_editor(
-            frame,
-            ed,
-            body,
-            focused,
+        let extras = EditorExtras {
             found,
-            blame.as_deref(),
+            blame: blame.as_deref(),
             diagnostics,
-        );
+            icons: app.icons,
+        };
+        let drawn = render_editor(frame, ed, body, focused, extras);
         app.view.highlight_pending |= drawn.highlight_pending;
         app.view.cursor_cell = lsp::cursor_cell(ed, drawn.text);
         if let Some(peek) = &app.peek {
@@ -1843,22 +1848,36 @@ struct DrawnEditor {
 /// Find matches to show: their char ranges and which one is current.
 type Found<'a> = Option<(&'a [std::ops::Range<usize>], Option<usize>)>;
 
+/// What an editor shows besides its text: the find widget's matches, the
+/// current line's blame, the diagnostics, and the icons of its chevrons.
+struct EditorExtras<'a> {
+    found: Found<'a>,
+    blame: Option<&'a str>,
+    diagnostics: &'a [crate::lsp::Diagnostic],
+    icons: crate::icons::IconSet,
+}
+
 fn render_editor(
     frame: &mut Frame,
     ed: &mut Editor,
     area: Rect,
     focused: bool,
-    found: Found,
-    blame: Option<&str>,
-    diagnostics: &[crate::lsp::Diagnostic],
+    extras: EditorExtras,
 ) -> DrawnEditor {
+    let EditorExtras {
+        found,
+        blame,
+        diagnostics,
+        icons,
+    } = extras;
     let inner = area;
 
     paint_background_glow(frame.buffer_mut(), inner);
 
     let buffer_lines = ed.buffer.len_lines();
-    // Line numbers plus one space of padding on each side.
-    let gutter_width = buffer_lines.to_string().len() as u16 + 2;
+    // Line numbers plus one space of padding on each side, then the
+    // folding chevrons and a space.
+    let gutter_width = buffer_lines.to_string().len() as u16 + 4;
     let [body, scrollbar] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
     let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
@@ -1878,13 +1897,41 @@ fn render_editor(
     let cursor = ed.cursor();
     let scroll_line = ed.scroll_line();
     let scroll_vcol = ed.scroll_vcol();
-    let visible = scroll_line..buffer_lines.min(scroll_line + text.height as usize);
+    // The lines shown, folds skipped; `visible` spans them.
+    let shown = ed.shown_lines(text.height as usize);
+    let visible = scroll_line..shown.last().map_or(scroll_line, |&last| last + 1);
 
-    // The column right of the numbers carries git's change markers.
+    // The minimap shows up to two lines per row; highlight those too.
+    let minimap_end =
+        minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line)
+            + 2 * minimap_area.height as usize;
+    let highlighted = ed.highlight(
+        visible.end.max(minimap_end),
+        Instant::now() + HIGHLIGHT_BUDGET,
+    );
+
+    // The column right of the numbers carries git's change markers, the
+    // next one the chevrons of the regions that fold (a folded one's
+    // bright).
+    // (Brackets are told from strings by the highlighting: after it.)
+    let chevrons = !ed.buffer.is_large();
+    let folding: Vec<Option<bool>> = shown
+        .iter()
+        .map(|&i| {
+            if !chevrons {
+                None
+            } else if ed.is_folded(i) {
+                Some(true)
+            } else {
+                ed.fold_range(i).map(|_| false)
+            }
+        })
+        .collect();
     let markers = ed.line_markers();
-    let numbers: Vec<Line> = visible
-        .clone()
-        .map(|i| {
+    let numbers: Vec<Line> = shown
+        .iter()
+        .zip(&folding)
+        .map(|(&i, folding)| {
             let style = if i == cursor.line {
                 Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
             } else {
@@ -1903,27 +1950,28 @@ fn render_editor(
                     Span::styled("▁", Style::new().fg(theme::GUTTER_DELETED))
                 }
             };
+            let chevron = match folding {
+                Some(true) => Span::styled(icons.chevron(false), Style::new().fg(theme::YELLOW)),
+                Some(false) => Span::styled(
+                    icons.chevron(true),
+                    Style::new().fg(theme::lerp(theme::BG, theme::PURPLE, 0.7)),
+                ),
+                None => Span::raw(" "),
+            };
             Line::from(vec![
                 Span::styled(
-                    format!("{:>w$}", i + 1, w = gutter_width as usize - 1),
+                    format!("{:>w$}", i + 1, w = gutter_width as usize - 3),
                     style,
                 ),
                 marker,
+                chevron,
+                Span::raw(" "),
             ])
         })
         .collect();
-
-    // The minimap shows up to two lines per row; highlight those too.
-    let minimap_end =
-        minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line)
-            + 2 * minimap_area.height as usize;
-    let highlighted = ed.highlight(
-        visible.end.max(minimap_end),
-        Instant::now() + HIGHLIGHT_BUDGET,
-    );
-    let lines: Vec<Line> = visible
-        .clone()
-        .map(|i| {
+    let lines: Vec<Line> = shown
+        .iter()
+        .map(|&i| {
             let runs = ed.highlighter().line(i).unwrap_or_default();
             let styles = runs
                 .iter()
@@ -1943,6 +1991,26 @@ fn render_editor(
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
+    // A folded region's first line ends with `⋯`, as VS Code's.
+    for (row, &line) in shown.iter().enumerate() {
+        if !ed.is_folded(line) {
+            continue;
+        }
+        let end = text::vcol_of(ed.buffer.line_chars(line), ed.buffer.line_len(line));
+        if let Some(x) = end.checked_sub(scroll_vcol)
+            && x + 3 <= text.width as usize
+        {
+            frame.render_widget(
+                Span::styled(
+                    " ⋯ ",
+                    Style::new()
+                        .fg(theme::FG)
+                        .bg(theme::lerp(theme::BG, theme::PURPLE, 0.35)),
+                ),
+                Rect::new(text.x + x as u16, text.y + row as u16, 3, 1),
+            );
+        }
+    }
     if let Some((start, end)) = ed.selection() {
         let tint = (theme::SELECTION, theme::SELECTION_ALPHA);
         tint_range(
@@ -1988,8 +2056,8 @@ fn render_editor(
     }
     lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
 
-    if visible.contains(&cursor.line) {
-        let row = text.y + (cursor.line - scroll_line) as u16;
+    if let Some(row) = ed.row_of(cursor.line) {
+        let row = text.y + row as u16;
         underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
 
         // The line's blame, faded, three columns after its text.
@@ -2055,9 +2123,11 @@ fn tint_range(
     end: crate::editor::Position,
     (color, alpha): (Color, f32),
 ) {
-    let scroll_line = ed.scroll_line();
     let scroll_vcol = ed.scroll_vcol();
     for line in visible.start.max(start.line)..visible.end.min(end.line + 1) {
+        let Some(row) = ed.row_of(line) else {
+            continue;
+        };
         let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
         let from = if line == start.line {
             vcol(start.col)
@@ -2069,7 +2139,7 @@ fn tint_range(
         } else {
             vcol(ed.buffer.line_len(line)) + 1
         };
-        let y = text.y + (line - scroll_line) as u16;
+        let y = text.y + row as u16;
         for v in from.max(scroll_vcol)..to.min(scroll_vcol + text.width as usize) {
             let cell = &mut buf[(text.x + (v - scroll_vcol) as u16, y)];
             let background = match cell.bg {
@@ -2105,11 +2175,14 @@ fn paint_rulers(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, 
 /// blank cells, through blank lines too; the cursor's block a little
 /// brighter, as VS Code draws them.
 fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
-    let (scroll_line, scroll_vcol) = (ed.scroll_line(), ed.scroll_vcol());
+    let scroll_vcol = ed.scroll_vcol();
     let active = ed.active_guide();
     for line in visible {
+        let Some(row) = ed.row_of(line) else {
+            continue;
+        };
         let indent = ed.guide_indent(line);
-        let y = text.y + (line - scroll_line) as u16;
+        let y = text.y + row as u16;
         for column in (0..indent).step_by(text::tab_size()) {
             if column < scroll_vcol || column >= scroll_vcol + text.width as usize {
                 continue;
@@ -2147,16 +2220,14 @@ fn style_at(ed: &Editor, p: crate::editor::Position) -> Option<Style> {
 /// guide of the pair around the cursor drawn down the blank cells between
 /// them in the pair's color (`editor.guides.bracketPairs: active`).
 fn paint_brackets(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
-    let (scroll_line, scroll_vcol) = (ed.scroll_line(), ed.scroll_vcol());
+    let scroll_vcol = ed.scroll_vcol();
     let columns = scroll_vcol..scroll_vcol + text.width as usize;
     let vcol = |line: usize, col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
     let cell = |line: usize, vcol: usize| {
-        (visible.contains(&line) && columns.contains(&vcol)).then(|| {
-            (
-                text.x + (vcol - scroll_vcol) as u16,
-                text.y + (line - scroll_line) as u16,
-            )
-        })
+        let row = ed.row_of(line).filter(|_| visible.contains(&line))?;
+        columns
+            .contains(&vcol)
+            .then(|| (text.x + (vcol - scroll_vcol) as u16, text.y + row as u16))
     };
 
     if let Some((open, close)) = ed.enclosing_pair()
