@@ -391,6 +391,14 @@ pub(crate) mod tests {
     use super::*;
     use crate::git::Upstream;
 
+    /// `path` as git takes it: without Windows' verbatim prefix
+    /// (`\\?\C:\`), which canonical paths carry and git reads as a host
+    /// name, or cannot make a folder at.
+    pub fn git_path(path: &Path) -> &str {
+        let path = path.to_str().unwrap();
+        path.strip_prefix(r"\\?\").unwrap_or(path)
+    }
+
     /// A repository with one commit of `a.txt` (`a\n`), in a folder of its
     /// own; `None` where git is not installed.
     pub fn repo(name: &str) -> Option<(Repo, PathBuf)> {
@@ -608,11 +616,7 @@ pub(crate) mod tests {
         // No remote: nothing to publish to.
         assert!(!repo.snapshot(&[]).unwrap().publishable);
         assert!(run(&repo, Op::Push).unwrap_err().contains("no remote"));
-        // Without Windows' verbatim prefix (`\\?\C:\`), which git reads as a
-        // host name.
-        let url = bare.to_str().unwrap();
-        let url = url.strip_prefix(r"\\?\").unwrap_or(url);
-        git_in(&work, &["remote", "add", "origin", url]);
+        git_in(&work, &["remote", "add", "origin", git_path(&bare)]);
         assert!(repo.snapshot(&[]).unwrap().publishable);
         assert!(run(&repo, Op::Pull).unwrap_err().contains("no upstream"));
         // Push without an upstream publishes.

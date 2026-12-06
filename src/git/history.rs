@@ -280,7 +280,7 @@ mod tests {
     use std::{fs, process::Command};
 
     use super::*;
-    use crate::git::ops::tests::repo;
+    use crate::git::ops::tests::{git_path, repo};
 
     /// Runs git in `dir`, its commits dated `seconds` after a minute from
     /// now (after the first commit: the order by date is the one meant).
@@ -399,7 +399,7 @@ mod tests {
         // The upstream: a clone a commit ahead, fetched back as `origin`.
         let other = dir.with_extension("upstream");
         let _ = fs::remove_dir_all(&other);
-        git(&dir, 0, &["clone", "-q", ".", other.to_str().unwrap()]);
+        git(&dir, 0, &["clone", "-q", ".", git_path(&other)]);
         for args in [
             ["config", "user.name", "Other"],
             ["config", "user.email", "other@example.com"],
@@ -408,11 +408,7 @@ mod tests {
         }
         fs::write(other.join("a.txt"), "theirs\n").unwrap();
         git(&other, 100, &["commit", "-qam", "Theirs"]);
-        git(
-            &dir,
-            0,
-            &["remote", "add", "origin", other.to_str().unwrap()],
-        );
+        git(&dir, 0, &["remote", "add", "origin", git_path(&other)]);
         git(&dir, 0, &["fetch", "-q", "origin"]);
         git(&dir, 0, &["branch", "-q", "-u", "origin/main"]);
         fs::write(dir.join("a.txt"), "ours\n").unwrap();
