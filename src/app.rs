@@ -935,6 +935,14 @@ impl App {
             Command::FindInFiles => self.open_search(),
             Command::OpenSettings => self.open_settings(),
             Command::OpenKeybindings => self.open_keybindings(),
+            Command::ToggleMinimap => {
+                let on = settings::current().minimap;
+                self.set_setting("editor.minimap.enabled", Some((!on).into()));
+            }
+            Command::ToggleBlame => {
+                let on = settings::current().blame;
+                self.set_setting("git.blame.editorDecoration.enabled", Some((!on).into()));
+            }
             Command::ToggleTerminal => self.toggle_terminal(),
             Command::OpenChanges => self.open_changes(),
             Command::OpenFileOfDiff => self.open_file_of_diff(),
@@ -1210,9 +1218,24 @@ impl App {
     pub fn load_settings(&mut self) {
         self.settings_stamp = stamp_of(settings::path());
         match settings::load() {
-            Ok(loaded) => {
-                self.auto_save = AutoSave::from_settings(&loaded);
-                settings::apply(loaded);
+            Ok(loaded) => self.put_settings_in_force(loaded),
+            Err(err) => self.message = Some(err),
+        }
+    }
+
+    fn put_settings_in_force(&mut self, settings: settings::Settings) {
+        self.auto_save = AutoSave::from_settings(&settings);
+        settings::apply(settings);
+    }
+
+    /// Sets `key` in settings.json, or takes it out with `None`, and puts
+    /// the file's settings in force at once (not read again when its
+    /// change is noticed).
+    pub fn set_setting(&mut self, key: &str, value: Option<serde_json::Value>) {
+        match settings::write(key, value.as_ref()) {
+            Ok(written) => {
+                self.settings_stamp = stamp_of(settings::path());
+                self.put_settings_in_force(written);
             }
             Err(err) => self.message = Some(err),
         }

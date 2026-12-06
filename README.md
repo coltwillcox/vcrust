@@ -95,7 +95,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - ✂️ **Snippets** - VS Code's snippet syntax and files: `Tab` from stop to stop, mirrors, choices, variables; yours come among the suggestions as you type, or from `Snippets: Insert Snippet`
 - 🪗 **Folding** - by the language server's ranges, the brackets or the indentation; chevrons in the gutter, `Ctrl+Shift+[` / `Ctrl+Shift+]`, fold all with `Ctrl+K Ctrl+0`
 - 🧲 **Matching brackets** - the pair at the cursor tinted, the guide of the pair around it drawn, Ctrl+Shift+\ to jump between them
-- 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll
+- 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll; `View: Toggle Minimap` hides it
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
 - 🔤 **Word by word** - Ctrl+Left / Ctrl+Right move, Ctrl+Backspace / Ctrl+Delete delete, Shift selects, stopping where VS Code stops

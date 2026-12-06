@@ -115,15 +115,19 @@ pub enum Command {
     NextProblem,
     PreviousProblem,
     ToggleProblems,
+    ToggleMinimap,
+    ToggleBlame,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 96] = [
+    pub const ALL: [Self; 98] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
         Self::OpenKeybindings,
+        Self::ToggleMinimap,
+        Self::ToggleBlame,
         Self::ToggleTerminal,
         Self::NewTerminal,
         Self::KillTerminal,
@@ -316,6 +320,8 @@ impl Command {
             Self::NextProblem => "Go to Next Problem (Error, Warning, Info)",
             Self::PreviousProblem => "Go to Previous Problem (Error, Warning, Info)",
             Self::ToggleProblems => "View: Toggle Problems",
+            Self::ToggleMinimap => "View: Toggle Minimap",
+            Self::ToggleBlame => "Git: Toggle Blame Editor Decoration",
         }
     }
 
@@ -381,7 +387,10 @@ impl Command {
             Self::ShowAllCommands => "Ctrl+Shift+P",
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
-            Self::OpenKeybindings | Self::KillTerminal => "",
+            Self::OpenKeybindings
+            | Self::KillTerminal
+            | Self::ToggleMinimap
+            | Self::ToggleBlame => "",
             Self::OpenChanges | Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
             Self::NextChange => "Alt+F5",
             Self::PreviousChange => "Shift+Alt+F5",
@@ -515,6 +524,8 @@ impl Command {
             Self::NextProblem => "editor.action.marker.next",
             Self::PreviousProblem => "editor.action.marker.prev",
             Self::ToggleProblems => "workbench.actions.view.problems",
+            Self::ToggleMinimap => "editor.action.toggleMinimap",
+            Self::ToggleBlame => "git.blame.toggleEditorDecoration",
         }
     }
 

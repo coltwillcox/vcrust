@@ -347,7 +347,7 @@ panel.
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs |
 | Problems view | Click a problem to open it |
 | Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |
-| Minimap | Click to jump there, drag the slider to scroll |
+| Minimap | Click to jump there, drag the slider to scroll (`View: Toggle Minimap` in the palette hides or shows it) |
 | Quick Open | Click a file to open it, wheel to scroll |
 | Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |

@@ -12,6 +12,8 @@ use serde_json::Value;
 
 use crate::{paths, text};
 
+mod jsonc;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// `editor.tabSize`: a tab's width, and an indentation level in spaces.
@@ -332,6 +334,52 @@ pub fn load() -> Result<Settings, String> {
     }
 }
 
+/// Sets `key` in settings.json to `value`, or takes it out (back to its
+/// default) with `None`, as VS Code's Settings editor does: the rest of
+/// the file, comments and all, stays as it is; without a file, it is made
+/// from the template. The settings the file now holds.
+pub fn write(key: &str, value: Option<&Value>) -> Result<Settings, String> {
+    let path = path().ok_or("No config directory (HOME is not set)")?;
+    write_to(&path, key, value)
+}
+
+fn write_to(path: &std::path::Path, key: &str, value: Option<&Value>) -> Result<Settings, String> {
+    let spec = spec(key).ok_or_else(|| format!("No setting \"{key}\""))?;
+    let value = value
+        .map(|value| spec.kind.check(value))
+        .transpose()
+        .map_err(|kind| format!("\"{key}\" takes {kind}"))?;
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(format!("Cannot read settings.json: {err}")),
+    };
+    // A file in error is the user's to mend: it is not written over.
+    parse(&text).map_err(|err| format!("{err} (mend it to change settings)"))?;
+    let text = if strip_jsonc(&text).trim().is_empty() {
+        template()
+    } else {
+        text
+    };
+    let edited = jsonc::set_member(&text, key, value.as_ref().map(json_text).as_deref())?;
+    let settings = parse(&edited)?;
+    paths::write_atomically(path, edited.as_bytes())
+        .map_err(|err| format!("Cannot write settings.json: {err}"))?;
+    Ok(settings)
+}
+
+/// A value as settings.json writes it: lists with a space after their
+/// commas, `[80, 100]`.
+fn json_text(value: &Value) -> String {
+    match value {
+        Value::Array(items) => {
+            let items: Vec<String> = items.iter().map(json_text).collect();
+            format!("[{}]", items.join(", "))
+        }
+        value => value.to_string(),
+    }
+}
+
 /// Settings from a `settings.json`; names it does not know are left alone,
 /// a value of the wrong kind is an error.
 pub fn parse(text: &str) -> Result<Settings, String> {
@@ -532,6 +580,60 @@ mod tests {
             template
                 .contains(r#"// "files.autoSave": "off", // or "onFocusChange", "onWindowChange""#)
         );
+    }
+
+    #[test]
+    fn writes_one_setting_and_keeps_the_rest() {
+        let dir = std::env::temp_dir().join(format!("vcrust-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("settings.json");
+
+        // No file: the template, its line for the setting uncommented.
+        let settings = write_to(&path, "editor.tabSize", Some(&Value::from(2))).unwrap();
+        assert_eq!(settings.tab_size, 2);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\n    \"editor.tabSize\": 2,\n"), "{text}");
+        assert!(text.contains("// Tab Size: "), "the description kept");
+        assert_eq!(parse(&text).unwrap(), settings);
+
+        let settings = write_to(
+            &path,
+            "editor.rulers",
+            Some(&serde_json::json!([80, {"column": 100}])),
+        );
+        assert_eq!(settings.unwrap().rulers, [80, 100]);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"editor.rulers\": [80, 100],"), "{text}");
+
+        // Back to the default: the line goes, the rest stays.
+        let settings = write_to(&path, "editor.tabSize", None).unwrap();
+        assert_eq!(settings.tab_size, Settings::default().tab_size);
+        assert_eq!(settings.rulers, [80, 100]);
+        let after = fs::read_to_string(&path).unwrap();
+        assert!(!after.contains("\"editor.tabSize\": 2"), "{after}");
+        assert_eq!(after.lines().count() + 1, text.lines().count());
+
+        // Wrong values, and a file in error, are refused.
+        let err = write_to(&path, "editor.tabSize", Some(&Value::from(0))).unwrap_err();
+        assert!(err.contains("1 to 16"), "{err}");
+        assert!(write_to(&path, "no.such", Some(&Value::from(1))).is_err());
+        fs::write(&path, "{ \"editor.tabSize\": }").unwrap();
+        let err = write_to(&path, "editor.minimap.enabled", Some(&Value::from(false)));
+        assert!(err.unwrap_err().contains("mend it"));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "{ \"editor.tabSize\": }"
+        );
+
+        // A file of comments only is as none.
+        fs::write(&path, "// nothing yet\n").unwrap();
+        write_to(&path, "editor.minimap.enabled", Some(&Value::from(false))).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("\"editor.minimap.enabled\": false,"),
+            "{text}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
