@@ -15,7 +15,7 @@ const fn rgb(hex: u32) -> Color {
 }
 
 /// Every color the UI uses, by its role; one palette a theme. Their
-/// first, Synthwave x Fluoromachine, says where each comes from.
+/// first, Synthwave, says where each comes from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     /// As `workbench.colorTheme` and the theme picker name it.
@@ -129,10 +129,10 @@ impl Palette {
     }
 }
 
-/// Synthwave x Fluoromachine: the VS Code theme's colors, as repainted by
+/// Synthwave: the Synthwave x Fluoromachine VS Code theme's colors, as repainted by
 /// its neon CSS; VS Code's defaults where it sets none.
 pub const SYNTHWAVE: Palette = Palette {
-    name: "Synthwave x Fluoromachine",
+    name: "Synthwave",
     light: false,
     bg: rgb(0x000000),
     // Bottom of the editor's background gradient (`#000000 65%` → `#3d0b43`).

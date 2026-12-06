@@ -432,7 +432,7 @@ fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
     fx.ctrl('k');
     fx.ctrl('t');
     let screen = fx.screen();
-    for name in ["Synthwave x Fluoromachine", "Dracula", "Nord"] {
+    for name in ["Synthwave", "Dracula", "Nord"] {
         assert!(screen.contains(name), "{name} in\n{screen}");
     }
     // Down shows the next theme at once; Esc goes back to the first.
