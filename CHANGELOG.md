@@ -11,6 +11,7 @@ All notable changes to VCRust will be documented in this file.
 ### 🐛 Fixed
 - 🗃️ **Renaming to another case** - renaming `a.txt` to `A.txt` where another `A.txt` exists (Linux keeps both) says it already exists rather than writing over it; undoing a rename no longer writes over a file that took the old name since
 - 🧠 **Edits at one place** - a language server's insertions at the same place (two imports, say) go in in their order rather than reversed, and before a range it replaces there rather than into it
+- 🗑️ **Undoing a delete on Windows** - `Ctrl+Z` in the explorer brings a deleted file back from the Recycle Bin, which keeps its path without the `\\?\` the explorer's paths carry, rather than saying it is no longer there
 
 ## [0.9.1] - 2026-12-06
 

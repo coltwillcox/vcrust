@@ -235,10 +235,37 @@ fn restore(path: &Path) -> io::Result<()> {
     let items = trash::os_limited::list().map_err(io::Error::other)?;
     let item = items
         .into_iter()
-        .filter(|item| item.original_path() == path)
+        // The explorer's paths are canonical, on Windows verbatim
+        // (`\\?\C:\x`); the Recycle Bin keeps them plain (`C:\x`).
+        .filter(|item| without_verbatim(&item.original_path()) == without_verbatim(path))
         .max_by_key(|item| item.time_deleted)
         .ok_or_else(|| io::Error::other("it is no longer in the trash"))?;
     trash::os_limited::restore_all([item]).map_err(io::Error::other)
+}
+
+/// `path` without Windows' verbatim prefix: `\\?\C:\x` as `C:\x`,
+/// `\\?\UNC\server\share` as `\\server\share`.
+#[cfg_attr(
+    not(any(
+        target_os = "windows",
+        all(
+            unix,
+            not(target_os = "macos"),
+            not(target_os = "ios"),
+            not(target_os = "android")
+        )
+    )),
+    allow(dead_code)
+)]
+fn without_verbatim(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(rest),
+        },
+        None => path.to_path_buf(),
+    }
 }
 
 /// The macOS Trash cannot be read back through its API: Finder's Put Back
@@ -321,6 +348,17 @@ mod tests {
             assert_eq!(names, ["a.txt"]);
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn verbatim_paths_match_plain_ones() {
+        let plain = |text: &str| without_verbatim(Path::new(text));
+        assert_eq!(plain(r"\\?\C:\code\a.rs"), plain(r"C:\code\a.rs"));
+        assert_eq!(
+            plain(r"\\?\UNC\server\share\a"),
+            PathBuf::from(r"\\server\share\a")
+        );
+        assert_eq!(plain("/home/me/a.rs"), PathBuf::from("/home/me/a.rs"));
     }
 
     #[test]
