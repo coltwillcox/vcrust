@@ -995,6 +995,26 @@ fn the_sync_item_counts_commits_and_syncs_them() {
         Some("The folder currently open doesn't have a git repository")
     );
 
+    // A click on a choice takes it, as Enter does; one in the prompt
+    // but on no choice leaves it open.
+    fx.app.message = None;
+    fx.click(item);
+    let title = find_on(&fx.screen(), "Pull 2 commits").unwrap();
+    fx.click(Position::new(fx.app.view.prompt.right() - 2, title.y));
+    assert!(fx.app.prompt.is_some(), "the border keeps it open");
+    let cancel = find_on(&fx.screen(), " Cancel").unwrap();
+    fx.click(cancel);
+    assert!(fx.app.prompt.is_none());
+    assert_eq!(fx.app.message, None, "no sync");
+    fx.click(item);
+    let sync = find_on(&fx.screen(), " Sync").unwrap();
+    fx.click(sync);
+    assert!(fx.app.prompt.is_none());
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("The folder currently open doesn't have a git repository")
+    );
+
     // Up to date: the icon alone.
     fx.app.git.snapshot.upstream = Some(git::Upstream {
         name: "origin/main".into(),

@@ -141,6 +141,10 @@ pub struct View {
     pub quick_list: Rect,
     /// The gear's menu, its border included.
     pub menu: Rect,
+    /// The prompt, its border included, and the row of each choice or
+    /// completion shown, by its index.
+    pub prompt: Rect,
+    pub prompt_rows: Vec<(Rect, usize)>,
     /// The Settings editor's parts.
     pub settings: settings_tab::SettingsHits,
     /// The find widget's buttons and inputs.

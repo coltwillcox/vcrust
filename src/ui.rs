@@ -92,8 +92,12 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         lsp::render_signature(frame, app);
         lsp::render_completion(frame, app);
     }
+    app.view.prompt = Rect::default();
+    app.view.prompt_rows.clear();
     if let Some(prompt) = &app.prompt {
-        render_prompt(frame, prompt, areas.editor);
+        let (rect, rows) = render_prompt(frame, prompt, areas.editor);
+        app.view.prompt = rect;
+        app.view.prompt_rows = rows;
     }
     app.view.quick_list = Rect::default();
     if app.quick.is_some() {
@@ -1836,13 +1840,19 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
 
 /// The Save As prompt, as VS Code's quick input: a box at the top of the
 /// editor with the input and, after an ambiguous Tab, what it can complete to.
-fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
+/// The prompt; where it went, and the row of each choice shown.
+fn render_prompt(
+    frame: &mut Frame,
+    prompt: &prompt::Prompt,
+    area: Rect,
+) -> (Rect, Vec<(Rect, usize)>) {
+    let mut rows = Vec::new();
     let shown = prompt.matches.len().min(prompt::SHOWN);
     let input_rows = prompt.input as u16;
     let width = area.width.saturating_sub(4).min(72);
     let height = (2 + input_rows + shown as u16).min(area.height);
     if width < 10 || height < 3 {
-        return;
+        return (Rect::default(), rows);
     }
     let x = area.x + (area.width - width) / 2;
     let rect = Rect::new(x, area.y + 1, width, height);
@@ -1887,7 +1897,9 @@ fn render_prompt(frame: &mut Frame, prompt: &prompt::Prompt, area: Rect) {
             Style::new().fg(theme::PURPLE)
         };
         frame.render_widget(Paragraph::new(format!(" {name}")).style(style), line);
+        rows.push((line, i));
     }
+    (rect, rows)
 }
 
 /// A one-line input, scrolled so the cursor shows; the terminal cursor

@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use ratatui::{
-    crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
     layout::Position,
 };
 
@@ -36,6 +36,10 @@ impl App {
         if self.prompt.is_some() {
             if !matches!(mouse.kind, MouseEventKind::Down(_)) {
                 return false;
+            }
+            if self.view.prompt.contains(at) {
+                self.press_prompt(at);
+                return true;
             }
             self.prompt = None;
         }
@@ -230,6 +234,32 @@ impl App {
 
     /// A press in the editor part: the peek's and a diff's buttons, a
     /// gutter marker, the minimap, or the text. Returns whether to redraw.
+    /// A press in the prompt: a choice clicked is taken, as Enter takes
+    /// it; a completion clicked is put in, as Tab does.
+    fn press_prompt(&mut self, at: Position) {
+        let Some(&(_, index)) = self
+            .view
+            .prompt_rows
+            .iter()
+            .find(|(row, _)| row.contains(at))
+        else {
+            return;
+        };
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let choice = !prompt.input;
+        if choice {
+            prompt.chosen = Some(index);
+            self.on_prompt_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        } else {
+            // Tab puts in the one after the chosen.
+            let len = prompt.matches.len();
+            prompt.chosen = Some((index + len - 1) % len);
+            self.on_prompt_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        }
+    }
+
     fn press_editor_area(&mut self, at: Position, shift: bool) -> bool {
         if self.press_settings(at) {
             return true;
