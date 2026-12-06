@@ -73,6 +73,8 @@ pub struct Change {
 pub struct Snapshot {
     /// The checked-out branch, or the short commit id when detached.
     pub branch: Option<String>,
+    /// The branch's upstream, when it has one that was fetched.
+    pub upstream: Option<Upstream>,
     /// Changes between `HEAD` and the index.
     pub staged: Vec<Change>,
     /// Changes between the index and the working tree, untracked files included.
@@ -85,6 +87,18 @@ pub struct Snapshot {
     /// The content at `HEAD` of each requested file, for staged diffs.
     /// `None` if it is not in `HEAD`.
     pub heads: HashMap<PathBuf, Option<String>>,
+}
+
+/// How the branch stands against its upstream, as VS Code's sync item
+/// shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Upstream {
+    /// `origin/main`.
+    pub name: String,
+    /// Commits to push: on the branch, not on the upstream.
+    pub ahead: usize,
+    /// Commits to pull: on the upstream, not on the branch.
+    pub behind: usize,
 }
 
 impl Snapshot {
@@ -160,6 +174,9 @@ impl Repo {
         };
         let mut snapshot = Snapshot {
             branch,
+            // A broken upstream (a config typo, a pruned ref) is not worth
+            // losing the status over.
+            upstream: upstream(&repo).ok().flatten(),
             ..Snapshot::default()
         };
 
@@ -225,6 +242,42 @@ impl Repo {
         }
         Ok(snapshot)
     }
+}
+
+/// The checked-out branch's upstream and the commits each side has that
+/// the other has not. `None` when detached, or with no upstream fetched.
+fn upstream(repo: &gix::Repository) -> anyhow::Result<Option<Upstream>> {
+    let Some(head) = repo.head_name()? else {
+        return Ok(None);
+    };
+    let Some(tracking) =
+        repo.branch_remote_tracking_ref_name(head.as_ref(), gix::remote::Direction::Fetch)
+    else {
+        return Ok(None);
+    };
+    let tracking = tracking?;
+    let Some(mut reference) = repo.try_find_reference(tracking.as_ref())? else {
+        return Ok(None);
+    };
+    let theirs = reference.peel_to_id()?.detach();
+    let Ok(ours) = repo.head_id() else {
+        return Ok(None);
+    };
+    let ours = ours.detach();
+    let count = |from: gix::ObjectId, hidden: gix::ObjectId| -> anyhow::Result<usize> {
+        let walk = repo.rev_walk([from]).with_hidden([hidden]).all()?;
+        let mut n = 0;
+        for info in walk {
+            info?;
+            n += 1;
+        }
+        Ok(n)
+    };
+    Ok(Some(Upstream {
+        name: tracking.shorten().to_string(),
+        ahead: count(ours, theirs)?,
+        behind: count(theirs, ours)?,
+    }))
 }
 
 /// A branch, for the branch picker.

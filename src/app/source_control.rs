@@ -137,6 +137,27 @@ impl App {
         }
     }
 
+    /// The sync item clicked: the commits it counts, in words.
+    pub(super) fn describe_sync(&mut self) {
+        let Some(upstream) = &self.git.snapshot.upstream else {
+            return;
+        };
+        let commits = |n: usize| match n {
+            1 => "1 commit".to_string(),
+            n => format!("{n} commits"),
+        };
+        self.message = Some(match (upstream.ahead, upstream.behind) {
+            (0, 0) => format!("Up to date with {}", upstream.name),
+            (ahead, 0) => format!("{} to push to {}", commits(ahead), upstream.name),
+            (0, behind) => format!("{} to pull from {}", commits(behind), upstream.name),
+            (ahead, behind) => format!(
+                "{} to pull from {} and {ahead} to push",
+                commits(behind),
+                upstream.name
+            ),
+        });
+    }
+
     /// Queues an operation on the repository.
     pub(super) fn run_git(&mut self, op: Op) {
         let empty = match &op {

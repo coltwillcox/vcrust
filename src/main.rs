@@ -81,11 +81,16 @@ fn main() -> anyhow::Result<()> {
         events::file_watcher(tx.clone()),
     );
     // A second watcher on the `.git` folder: commits, checkouts and staging
-    // from other tools change the index and HEAD there.
+    // from other tools change the index and HEAD there, and pushes and
+    // fetches the refs under it.
     let repo = Repo::discover(workspace.root());
     let mut git_watcher = repo.as_ref().and_then(|_| events::file_watcher(tx.clone()));
     if let (Some(repo), Some(watcher)) = (&repo, &mut git_watcher) {
         let _ = watcher.watch(repo.git_dir(), notify::RecursiveMode::NonRecursive);
+        let _ = watcher.watch(
+            &repo.git_dir().join("refs"),
+            notify::RecursiveMode::Recursive,
+        );
     }
     // A third watcher on the open files' folders, wherever they are.
     let doc_watcher = events::file_watcher(tx.clone());

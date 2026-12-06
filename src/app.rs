@@ -159,8 +159,10 @@ pub struct View {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusItem {
-    /// The git branch: shows the Source Control view.
+    /// The git branch: the branch picker.
     Branch,
+    /// The commits to pull and to push: what they are against.
+    Sync,
     /// `LF` / `CRLF`: converts the document to the other one.
     LineEnding,
     /// `UTF-8`: reopen or save in another encoding.
@@ -1415,6 +1417,9 @@ impl App {
         if item == StatusItem::Branch {
             return self.pick_branch(false);
         }
+        if item == StatusItem::Sync {
+            return self.describe_sync();
+        }
         if item == StatusItem::LineEnding && self.refuse_read_only() {
             return;
         }
@@ -1422,7 +1427,7 @@ impl App {
             return;
         };
         match item {
-            StatusItem::Branch => {}
+            StatusItem::Branch | StatusItem::Sync => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(
                     "Select Action",

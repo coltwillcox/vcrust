@@ -151,6 +151,14 @@ impl IconSet {
     }
 
     /// The split button at the right of the tabs.
+    /// The sync item, beside the branch.
+    pub fn sync(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{ea77}",  // cod-sync
+            Self::Plain => "\u{27f3}", // clockwise gapped circle arrow
+        }
+    }
+
     /// Source Control's actions, as VS Code's codicons draw them.
     pub fn git(self, action: GitAction) -> &'static str {
         match (self, action) {

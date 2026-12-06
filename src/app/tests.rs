@@ -760,3 +760,32 @@ fn the_current_line_shows_its_blame() {
     fx.app.look_up_blame();
     assert_eq!(fx.app.blame_text(), Some("You, Uncommitted changes"));
 }
+
+#[test]
+fn the_sync_item_counts_commits_to_pull_and_push() {
+    let mut fx = Fixture::new("sync", &[]);
+    fx.app.git.snapshot.branch = Some("main".into());
+    fx.app.git.snapshot.upstream = Some(git::Upstream {
+        name: "origin/main".into(),
+        ahead: 1,
+        behind: 2,
+    });
+    let screen = fx.screen();
+    let item = find_on(&screen, "⟳ 2↓ 1↑").expect(&screen);
+    assert!(screen.contains("⎇ main ⟳ 2↓ 1↑"), "{screen}");
+    fx.click(item);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("2 commits to pull from origin/main and 1 to push")
+    );
+
+    // Up to date: the icon alone.
+    fx.app.git.snapshot.upstream = Some(git::Upstream {
+        name: "origin/main".into(),
+        ahead: 0,
+        behind: 0,
+    });
+    fx.app.message = None;
+    let screen = fx.screen();
+    assert!(screen.contains("⎇ main ⟳  Ctrl+S"), "{screen}");
+}

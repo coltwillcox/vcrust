@@ -2266,8 +2266,8 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     let mut left = gradient_spans(badge, theme::BADGE_GRADIENT, true);
     left.push(Span::raw(" "));
-    // The branch, clickable like VS Code's (which opens a branch picker;
-    // here it shows the Source Control view).
+    // The branch, which opens the branch picker as VS Code's does, and
+    // its sync item: the commits to pull and to push, as `2↓ 1↑`.
     if let Some(branch) = &app.git.snapshot.branch {
         let x = area.x + span_width(&left);
         let label = format!("{} {branch}", app.icons.branch());
@@ -2276,7 +2276,21 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             .status_items
             .push((Rect::new(x, area.y, width, 1), StatusItem::Branch));
         left.push(Span::styled(label, Style::new().fg(theme::MAGENTA)));
-        left.push(Span::raw("  "));
+        left.push(Span::raw(" "));
+        if let Some(upstream) = &app.git.snapshot.upstream {
+            let mut label = app.icons.sync().to_string();
+            if upstream.ahead + upstream.behind > 0 {
+                label.push_str(&format!(" {}↓ {}↑", upstream.behind, upstream.ahead));
+            }
+            let x = area.x + span_width(&left);
+            let width = (label.width() as u16).min(area.right().saturating_sub(x));
+            app.view
+                .status_items
+                .push((Rect::new(x, area.y, width, 1), StatusItem::Sync));
+            left.push(Span::styled(label, Style::new().fg(theme::CYAN)));
+            left.push(Span::raw(" "));
+        }
+        left.push(Span::raw(" "));
     }
     left.push(match &app.message {
         Some(msg) => Span::styled(msg.clone(), Style::new().fg(theme::YELLOW)),

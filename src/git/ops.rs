@@ -271,6 +271,7 @@ pub(crate) mod tests {
     use std::fs;
 
     use super::*;
+    use crate::git::Upstream;
 
     /// A repository with one commit of `a.txt` (`a\n`), in a folder of its
     /// own; `None` where git is not installed.
@@ -402,6 +403,59 @@ pub(crate) mod tests {
         let taken = run(&repo, Op::CreateBranch("feature".into()));
         assert!(taken.unwrap_err().contains("already exists"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn commits_ahead_and_behind_the_upstream_are_counted() {
+        let Some((_, origin)) = repo("origin") else {
+            return;
+        };
+        let clone = origin.with_file_name(format!("{}-clone", name(&origin)));
+        let _ = fs::remove_dir_all(&clone);
+        let git_in = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        git_in(
+            origin.parent().unwrap(),
+            &["clone", "-q", name(&origin).as_str(), name(&clone).as_str()],
+        );
+        for args in [
+            ["config", "user.name", "Test"],
+            ["config", "user.email", "test@example.com"],
+            ["config", "commit.gpgsign", "false"],
+        ] {
+            git_in(&clone, &args);
+        }
+        let repo = Repo::discover(&clone).unwrap();
+        let upstream = || repo.snapshot(&[]).unwrap().upstream.unwrap();
+        assert_eq!(
+            upstream(),
+            Upstream {
+                name: "origin/main".into(),
+                ahead: 0,
+                behind: 0
+            }
+        );
+
+        git_in(&clone, &["commit", "-q", "--allow-empty", "-m", "Mine"]);
+        git_in(&origin, &["commit", "-q", "--allow-empty", "-m", "Theirs"]);
+        git_in(
+            &origin,
+            &["commit", "-q", "--allow-empty", "-m", "Theirs again"],
+        );
+        git_in(&clone, &["fetch", "-q"]);
+        assert_eq!((upstream().ahead, upstream().behind), (1, 2));
+
+        // A branch without one has no sync item.
+        git_in(&clone, &["checkout", "-q", "-b", "local"]);
+        assert_eq!(repo.snapshot(&[]).unwrap().upstream, None);
+        fs::remove_dir_all(&clone).unwrap();
+        fs::remove_dir_all(&origin).unwrap();
     }
 
     #[test]

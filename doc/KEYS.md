@@ -274,6 +274,7 @@ panel.
 | Quick Open | Click a file to open it, wheel to scroll |
 | Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
+| Status bar sync item | `⟳ 2↓ 1↑` beside the branch: the commits to pull from its upstream and to push; click to have them said in words |
 | Status bar branch | The branch picker: pick a branch to check out (a remote one through a new local branch tracking it), or type a new branch's name and `Enter` to create it there; `Git: Checkout to...` and `Git: Create Branch...` in the palette too |
 | Status bar `LF` / `CRLF` | Convert the file to the other line ending |
 | Status bar encoding | Reopen or save the file in another encoding |
