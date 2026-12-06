@@ -28,6 +28,7 @@ mod scm;
 mod search;
 mod session;
 mod settings;
+mod settings_editor;
 mod shell;
 mod snippet;
 mod symbols;

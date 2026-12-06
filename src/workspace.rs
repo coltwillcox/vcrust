@@ -18,18 +18,55 @@ pub type GroupLayout = (Vec<(PathBuf, ViewState)>, Option<usize>);
 /// The most editor groups side by side (or stacked).
 pub const MAX_GROUPS: usize = 4;
 
-/// A tab: a document shown in a group, with the group's own view of it
-/// (kept while another tab or group has the focus).
+/// What a tab shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Content {
+    /// A document, or with `diff` the document compared with git.
+    Doc { doc: usize, diff: Option<DiffKind> },
+    /// The Settings editor: one in the workspace.
+    Settings,
+}
+
+/// A tab: what it shows in a group, with the group's own view of a
+/// document (kept while another tab or group has the focus).
 #[derive(Clone, Debug)]
 struct Tab {
-    doc: usize,
+    content: Content,
     view: Option<ViewState>,
     /// When it was last activated, by the workspace's clock: closing the
     /// active tab activates the most recently used one (VS Code's
     /// `workbench.editor.focusRecentEditorAfterClose`).
     activated: u64,
-    /// A diff tab: the document compared with git.
-    diff: Option<DiffKind>,
+}
+
+impl Tab {
+    fn new(content: Content) -> Self {
+        Self {
+            content,
+            view: None,
+            activated: 0,
+        }
+    }
+
+    /// Its document, as a document or a diff.
+    fn doc(&self) -> Option<usize> {
+        match self.content {
+            Content::Doc { doc, .. } => Some(doc),
+            Content::Settings => None,
+        }
+    }
+
+    fn diff(&self) -> Option<DiffKind> {
+        match self.content {
+            Content::Doc { diff, .. } => diff,
+            Content::Settings => None,
+        }
+    }
+
+    /// Whether it shows `doc` as a document, not a diff.
+    fn is_doc(&self, doc: usize) -> bool {
+        self.content == Content::Doc { doc, diff: None }
+    }
 }
 
 /// An editor group: its tabs and the active one, as VS Code's.
@@ -105,11 +142,12 @@ impl Workspace {
         self.stacked
     }
 
-    /// The documents of a group's tabs, in tab order.
-    pub fn group_tabs(&self, group: usize) -> Vec<usize> {
+    /// The documents of a group's tabs, in tab order; `None` for the
+    /// Settings editor's.
+    pub fn group_tabs(&self, group: usize) -> Vec<Option<usize>> {
         self.groups
             .get(group)
-            .map_or_else(Vec::new, |g| g.tabs.iter().map(|tab| tab.doc).collect())
+            .map_or_else(Vec::new, |g| g.tabs.iter().map(Tab::doc).collect())
     }
 
     /// The active tab of a group.
@@ -119,7 +157,36 @@ impl Workspace {
 
     pub fn group_editor(&self, group: usize) -> Option<&Editor> {
         let g = self.groups.get(group)?;
-        Some(&self.docs[g.tabs[g.active?].doc])
+        Some(&self.docs[g.tabs[g.active?].doc()?])
+    }
+
+    /// Whether a group's active tab is the Settings editor.
+    pub fn group_shows_settings(&self, group: usize) -> bool {
+        self.groups
+            .get(group)
+            .and_then(|g| g.tabs.get(g.active?))
+            .is_some_and(|tab| tab.content == Content::Settings)
+    }
+
+    /// Whether the focused group's active tab is the Settings editor.
+    pub fn settings_active(&self) -> bool {
+        self.group_shows_settings(self.focused)
+    }
+
+    /// Shows the Settings editor: its tab wherever it is (focusing its
+    /// group), or a new one in the focused group.
+    pub fn open_settings(&mut self) {
+        for group in 0..self.groups.len() {
+            let found = self.groups[group]
+                .tabs
+                .iter()
+                .position(|t| t.content == Content::Settings);
+            if let Some(tab) = found {
+                self.focus_group(group);
+                return self.activate(tab);
+            }
+        }
+        self.add_tab(Content::Settings);
     }
 
     /// The focused group's active tab keeps its view in its document; the
@@ -128,7 +195,9 @@ impl Workspace {
         let g = &mut self.groups[self.focused];
         if let Some(active) = g.active {
             let tab = &mut g.tabs[active];
-            tab.view = Some(self.docs[tab.doc].view_state());
+            if let Some(doc) = tab.doc() {
+                tab.view = Some(self.docs[doc].view_state());
+            }
         }
     }
 
@@ -138,8 +207,8 @@ impl Workspace {
             self.clock += 1;
             let tab = &mut g.tabs[active];
             tab.activated = self.clock;
-            if let Some(view) = tab.view {
-                self.docs[tab.doc].restore_view(view);
+            if let (Some(view), Some(doc)) = (tab.view, tab.doc()) {
+                self.docs[doc].restore_view(view);
             }
         }
     }
@@ -154,7 +223,8 @@ impl Workspace {
 
     /// Ctrl+\ (`stacked`: Ctrl+K Ctrl+\): a new group after the focused
     /// one, showing its file as it is, and the focus there. Every group
-    /// then lies the way of the last split.
+    /// then lies the way of the last split. The Settings editor, one in
+    /// the workspace, is not split.
     pub fn split(&mut self, stacked: bool) -> bool {
         if self.groups.len() >= MAX_GROUPS {
             return false;
@@ -162,6 +232,9 @@ impl Workspace {
         let Some(active) = self.groups[self.focused].active else {
             return false;
         };
+        if self.settings_active() {
+            return false;
+        }
         self.leave();
         let tab = self.groups[self.focused].tabs[active].clone();
         let group = Group {
@@ -184,7 +257,7 @@ impl Workspace {
         }
         let g = self.groups.get_mut(group)?;
         let tab = &mut g.tabs[g.active?];
-        let ed = &mut self.docs[tab.doc];
+        let ed = &mut self.docs[tab.doc()?];
         let (live, flags) = (ed.view_state(), ed.follow_flags());
         if let Some(view) = tab.view {
             ed.restore_view(view);
@@ -206,9 +279,12 @@ impl Workspace {
             .map(|g| {
                 let mut active = None;
                 let mut tabs = Vec::new();
-                // Diff tabs are not kept.
-                for (i, tab) in g.tabs.iter().enumerate().filter(|(_, t)| t.diff.is_none()) {
-                    let ed = &self.docs[tab.doc];
+                // Diff tabs and the Settings editor are not kept.
+                for (i, tab) in g.tabs.iter().enumerate() {
+                    let Content::Doc { doc, diff: None } = tab.content else {
+                        continue;
+                    };
+                    let ed = &self.docs[doc];
                     let Some(path) = ed.buffer.path() else {
                         continue;
                     };
@@ -254,10 +330,8 @@ impl Workspace {
                     group.active = Some(group.tabs.len());
                 }
                 group.tabs.push(Tab {
-                    doc,
                     view: Some(view),
-                    activated: 0,
-                    diff: None,
+                    ..Tab::new(Content::Doc { doc, diff: None })
                 });
             }
             if !group.tabs.is_empty() {
@@ -290,19 +364,19 @@ impl Workspace {
     /// The document of a tab of the focused group.
     pub fn tab_doc(&self, tab: usize) -> Option<&Editor> {
         let tab = self.groups[self.focused].tabs.get(tab)?;
-        Some(&self.docs[tab.doc])
+        Some(&self.docs[tab.doc()?])
     }
 
     /// Whether the document of a tab of the focused group has another tab,
     /// here or in another group: closing this one keeps it open.
     pub fn tab_shared(&self, tab: usize) -> bool {
-        let Some(doc) = self.groups[self.focused].tabs.get(tab).map(|t| t.doc) else {
+        let Some(doc) = self.groups[self.focused].tabs.get(tab).and_then(Tab::doc) else {
             return false;
         };
         self.groups
             .iter()
             .flat_map(|g| &g.tabs)
-            .filter(|t| t.doc == doc)
+            .filter(|t| t.doc() == Some(doc))
             .count()
             > 1
     }
@@ -318,7 +392,7 @@ impl Workspace {
     /// Shows a document: its tab in the focused group, or else in another
     /// group (focusing it), or else a new tab in the focused group.
     pub fn activate_doc(&mut self, doc: usize) {
-        let is_doc = |t: &Tab| t.doc == doc && t.diff.is_none();
+        let is_doc = |t: &Tab| t.is_doc(doc);
         if let Some(tab) = self.groups[self.focused].tabs.iter().position(is_doc) {
             return self.activate(tab);
         }
@@ -328,12 +402,12 @@ impl Workspace {
                 return self.activate(tab);
             }
         }
-        self.add_tab(doc, None);
+        self.add_tab(Content::Doc { doc, diff: None });
     }
 
     /// The diff a tab of `group` shows, if it is a diff tab.
     pub fn tab_diff(&self, group: usize, tab: usize) -> Option<DiffKind> {
-        self.groups.get(group)?.tabs.get(tab)?.diff
+        self.groups.get(group)?.tabs.get(tab)?.diff()
     }
 
     /// The diff the active tab of `group` shows.
@@ -349,13 +423,17 @@ impl Workspace {
     /// Opens a diff of `path` in the focused group, or switches to it.
     pub fn open_diff(&mut self, path: &Path, kind: DiffKind) -> io::Result<()> {
         let doc = self.doc_for(path)?;
+        let content = Content::Doc {
+            doc,
+            diff: Some(kind),
+        };
         match self.groups[self.focused]
             .tabs
             .iter()
-            .position(|t| t.doc == doc && t.diff == Some(kind))
+            .position(|t| t.content == content)
         {
             Some(tab) => self.activate(tab),
-            None => self.add_tab(doc, Some(kind)),
+            None => self.add_tab(content),
         }
         Ok(())
     }
@@ -374,17 +452,12 @@ impl Workspace {
         Ok(self.docs.len() - 1)
     }
 
-    /// A new tab for `doc` in the focused group, at the end (VS Code's
+    /// A new tab in the focused group, at the end (VS Code's
     /// `openPositioning: last`), activated.
-    fn add_tab(&mut self, doc: usize, diff: Option<DiffKind>) {
+    fn add_tab(&mut self, content: Content) {
         self.leave();
         let g = &mut self.groups[self.focused];
-        g.tabs.push(Tab {
-            doc,
-            view: None,
-            activated: 0,
-            diff,
-        });
+        g.tabs.push(Tab::new(content));
         g.active = Some(g.tabs.len() - 1);
         self.enter();
     }
@@ -398,10 +471,10 @@ impl Workspace {
         match self.groups[self.focused]
             .tabs
             .iter()
-            .position(|t| t.doc == doc && t.diff.is_none())
+            .position(|t| t.is_doc(doc))
         {
             Some(tab) => self.activate(tab),
-            None => self.add_tab(doc, None),
+            None => self.add_tab(Content::Doc { doc, diff: None }),
         }
         Ok(())
     }
@@ -418,7 +491,10 @@ impl Workspace {
             })
             .unwrap_or(1);
         self.docs.push(Editor::new(Buffer::untitled(number)));
-        self.add_tab(self.docs.len() - 1, None);
+        self.add_tab(Content::Doc {
+            doc: self.docs.len() - 1,
+            diff: None,
+        });
     }
 
     /// Where `typed` points: relative paths are in the root.
@@ -455,7 +531,7 @@ impl Workspace {
         }
         self.leave();
         let g = &mut self.groups[focused];
-        let doc = g.tabs.remove(tab).doc;
+        let closed = g.tabs.remove(tab).doc();
         g.active = match g.active {
             Some(active) if active == tab => (0..g.tabs.len()).max_by_key(|&i| g.tabs[i].activated),
             Some(active) if active > tab => Some(active - 1),
@@ -465,16 +541,21 @@ impl Workspace {
             self.groups.remove(focused);
             self.focused = focused.saturating_sub(1).min(self.groups.len() - 1);
         }
-        let still_shown = self
-            .groups
-            .iter()
-            .flat_map(|g| &g.tabs)
-            .any(|t| t.doc == doc);
-        if !still_shown {
+        let still_shown = |doc| {
+            self.groups
+                .iter()
+                .flat_map(|g| &g.tabs)
+                .any(|t| t.doc() == Some(doc))
+        };
+        if let Some(doc) = closed
+            && !still_shown(doc)
+        {
             self.docs.remove(doc);
             for t in self.groups.iter_mut().flat_map(|g| &mut g.tabs) {
-                if t.doc > doc {
-                    t.doc -= 1;
+                if let Content::Doc { doc: other, .. } = &mut t.content
+                    && *other > doc
+                {
+                    *other -= 1;
                 }
             }
         }
@@ -483,7 +564,7 @@ impl Workspace {
 
     fn active_doc(&self) -> Option<usize> {
         let g = &self.groups[self.focused];
-        Some(g.tabs[g.active?].doc)
+        g.tabs[g.active?].doc()
     }
 
     pub fn active(&self) -> Option<&Editor> {
@@ -653,6 +734,45 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_editor_is_one_tab_of_its_own() {
+        let dir = temp_dir("settings-tab");
+        fs::write(dir.join("a"), "a").unwrap();
+        fs::write(dir.join("b"), "b").unwrap();
+        let mut ws = Workspace::new(dir.clone());
+        ws.open(&dir.join("a")).unwrap();
+        ws.open_settings();
+        assert!(ws.settings_active());
+        assert!(ws.active().is_none(), "no document to edit");
+        assert_eq!(ws.group_tabs(0), [Some(0), None]);
+        assert!(!ws.split(false), "not split");
+        assert!(ws.tab_doc(1).is_none() && !ws.tab_shared(1));
+
+        // Opened again from another group: the one tab, focused.
+        ws.activate(0);
+        assert!(ws.split(false));
+        ws.open(&dir.join("b")).unwrap();
+        ws.open_settings();
+        assert_eq!((ws.focused_group(), ws.active_index()), (0, Some(1)));
+        assert!(ws.group_shows_settings(0) && !ws.group_shows_settings(1));
+
+        // Documents and their views go on around it.
+        ws.activate(0);
+        ws.active_mut().unwrap().go_to(0, 1);
+        ws.activate(1);
+        ws.activate(0);
+        assert_eq!(ws.active().unwrap().cursor().col, 1);
+
+        // Not kept in the session; closing it closes no document.
+        let layout = ws.layout();
+        assert_eq!(layout[0].0.len(), 1, "a only");
+        ws.close(1);
+        assert!(!ws.settings_active());
+        assert_eq!(ws.docs().len(), 2);
+        assert_eq!(ws.group_tabs(0), [Some(0)]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn split_groups_share_the_document_and_keep_their_views() {
         let dir = temp_dir("split");
         fs::write(dir.join("a"), "1\n2\n3\n4\n").unwrap();
@@ -678,7 +798,7 @@ mod tests {
 
         ws.open(&dir.join("b")).unwrap();
         assert_eq!(ws.group_tabs(0).len(), 2);
-        assert_eq!(ws.group_tabs(1), vec![0]);
+        assert_eq!(ws.group_tabs(1), vec![Some(0)]);
         ws.focus_group(1);
         assert!(ws.tab_shared(0));
         ws.close(0);

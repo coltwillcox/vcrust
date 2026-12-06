@@ -231,6 +231,9 @@ impl App {
     /// A press in the editor part: the peek's and a diff's buttons, a
     /// gutter marker, the minimap, or the text. Returns whether to redraw.
     fn press_editor_area(&mut self, at: Position, shift: bool) -> bool {
+        if self.press_settings(at) {
+            return true;
+        }
         if let Some(&(_, button)) = self.view.peek_buttons.iter().find(|(r, _)| r.contains(at)) {
             let hunk = self.peek.as_ref().map(|peek| peek.hunk);
             match button {
@@ -345,6 +348,9 @@ impl App {
         }
         if !areas.editor.contains(at) {
             return false;
+        }
+        if self.scroll_settings(at, delta) {
+            return true;
         }
         let group = self.view.groups.iter().position(|g| g.area.contains(at));
         let group = group.unwrap_or(self.workspace.focused_group());

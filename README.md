@@ -114,7 +114,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
-- ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame, format on save, suggestions as you type; applied when saved
+- ⚙️ **Settings** - the Settings editor (`Ctrl+,`, or the gear): every setting by group, searchable, changed with a key or a click and written to `settings.json` at once, your comments kept. Or `settings.json` itself, with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame, format on save, suggestions as you type; applied when saved
 - 📜 **Line endings and encodings kept** - LF or CRLF; UTF-8 (with or without a byte order mark), UTF-16, ISO 8859-1 or Windows 1252, saved as they were read
 - 🔤 **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - 🐘 **Large files** - over 5 MB they open fast and read-only, without highlighting or minimap
@@ -142,7 +142,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+P` | Quick Open: go to a file (`name:42` for a line) |
 | `Ctrl+Shift+P` / `F1` | Command palette |
 | `Ctrl+K Ctrl+S` | Every key, searchable |
-| `Ctrl+,` | Settings (settings.json) |
+| `Ctrl+,` | Settings editor |
 | `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
 | `Alt+F5` / `Shift+Alt+F5` | Next / previous change against git |

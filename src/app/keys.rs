@@ -35,6 +35,9 @@ impl App {
         if self.on_workbench_key(key, quit_armed, close_armed) {
             return;
         }
+        if self.focus == Focus::Editor && self.workspace.settings_active() {
+            return self.on_settings_key(key);
+        }
         if self.focus == Focus::Editor && self.on_find_key(key) {
             return;
         }
@@ -141,8 +144,8 @@ impl App {
             // Ctrl+P, where `>` typed in Quick Open (or F1) gets there.
             KeyCode::Char('p' | 'P') if ctrl && shift => self.open_quick(">"),
             KeyCode::F(1) => self.open_quick(">"),
-            // VS Code's Ctrl+, (kitty): the settings file.
-            KeyCode::Char(',') if ctrl => self.open_settings(),
+            // VS Code's Ctrl+, (kitty): the Settings editor.
+            KeyCode::Char(',') if ctrl => self.open_settings_editor(),
             KeyCode::Char('f' | 'F') if ctrl && shift => self.open_search(),
             KeyCode::Char('p') if ctrl && !alt => self.open_quick(""),
             KeyCode::Char('g') if ctrl && !alt && !shift => self.open_quick(":"),

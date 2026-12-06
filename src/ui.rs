@@ -18,6 +18,7 @@ use unicode_width::UnicodeWidthStr;
 
 mod diff;
 mod lsp;
+mod settings_view;
 
 use diff::{render_diff, render_peek};
 
@@ -51,6 +52,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.diff_hits.clear();
     app.view.diff_buttons.clear();
     app.view.peek_buttons.clear();
+    app.view.settings = Default::default();
     app.view.peek = Rect::default();
     app.view.cursor_cell = None;
     if areas.sidebar.is_none() && app.focus == Focus::Sidebar {
@@ -1103,7 +1105,8 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.highlight_pending = false;
     app.view.minimap = Rect::default();
     app.view.find_hits.clear();
-    if app.workspace.active().is_none() {
+    // No tab open (the Settings editor is one, without a document).
+    if app.workspace.active_index().is_none() {
         return render_welcome(frame, area);
     }
 
@@ -1153,6 +1156,16 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     ])
     .areas(area);
     render_tabs(frame, app, tabs, group);
+    // The Settings editor: no breadcrumbs, its rows too.
+    if app.workspace.group_shows_settings(group) {
+        let focused = group == app.workspace.focused_group() && app.focus == Focus::Editor;
+        settings_view::render_settings(frame, app, breadcrumbs.union(body), focused);
+        app.view.groups.push(GroupHit {
+            area,
+            ..GroupHit::default()
+        });
+        return;
+    }
     render_breadcrumbs(frame, app, breadcrumbs, group);
 
     if let Some(kind) = app.workspace.group_diff(group) {
@@ -1410,17 +1423,23 @@ fn span_width(spans: &[Span]) -> u16 {
 /// open files share a name, as VS Code does.
 fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
     let all = app.workspace.docs();
-    let docs: Vec<&crate::editor::Editor> = app
+    let docs: Vec<Option<&crate::editor::Editor>> = app
         .workspace
         .group_tabs(group)
         .into_iter()
-        .map(|doc| &all[doc])
+        .map(|doc| doc.map(|doc| &all[doc]))
         .collect();
-    let names: Vec<String> = docs.iter().map(|doc| doc.buffer.name()).collect();
+    let names: Vec<String> = docs
+        .iter()
+        .map(|doc| doc.map_or_else(|| "Settings".into(), |doc| doc.buffer.name()))
+        .collect();
     docs.iter()
         .zip(&names)
         .enumerate()
         .map(|(tab, (doc, name))| {
+            let Some(doc) = doc else {
+                return (name.clone(), None);
+            };
             let shared = names.iter().filter(|n| *n == name).count() > 1;
             let folder = doc.buffer.path().and_then(Path::parent).filter(|_| shared);
             let description = folder.map(|folder| {
@@ -1479,10 +1498,17 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
     let tab_docs = app.workspace.group_tabs(group);
     let mut tabs: Vec<(Vec<Span>, u16)> = Vec::new();
     for (i, (name, description)) in tab_labels(app, group).into_iter().enumerate() {
-        let doc = &app.workspace.docs()[tab_docs[i]];
+        let doc = tab_docs[i].map(|doc| &app.workspace.docs()[doc]);
         let is_active = active == Some(i);
         let mut spans = vec![Span::raw(" ")];
-        if let Some(icon) = app.icons.file(&name) {
+        if doc.is_none() {
+            if let Some(gear) = app.icons.settings_tab() {
+                spans.push(Span::styled(
+                    format!("{gear} "),
+                    Style::new().fg(theme::MAGENTA),
+                ));
+            }
+        } else if let Some(icon) = app.icons.file(&name) {
             spans.push(Span::styled(
                 format!("{} ", icon.glyph),
                 Style::new().fg(icon.color),
@@ -1494,7 +1520,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             Style::new().fg(theme::FG)
         };
         // Deleted from disk: struck through, as VS Code shows it.
-        if doc.buffer.is_deleted() {
+        if doc.is_some_and(|doc| doc.buffer.is_deleted()) {
             name_style = name_style.add_modifier(Modifier::CROSSED_OUT);
         }
         spans.push(Span::styled(name, name_style));
@@ -1506,7 +1532,8 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         }
         spans.push(Span::raw(" "));
         let close_offset = span_width(&spans);
-        spans.push(match (doc.buffer.is_dirty(), is_active) {
+        let dirty = doc.is_some_and(|doc| doc.buffer.is_dirty());
+        spans.push(match (dirty, is_active) {
             (true, _) => Span::styled("●", Style::new().fg(theme::MAGENTA)),
             (false, true) => Span::styled("×", Style::new().fg(theme::FG)),
             (false, false) => Span::raw(" "),

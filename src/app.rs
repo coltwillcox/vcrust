@@ -50,6 +50,7 @@ mod lsp;
 mod mouse;
 mod outline;
 mod problems;
+pub mod settings_tab;
 mod snippets;
 mod source_control;
 
@@ -140,6 +141,8 @@ pub struct View {
     pub quick_list: Rect,
     /// The gear's menu, its border included.
     pub menu: Rect,
+    /// The Settings editor's parts.
+    pub settings: settings_tab::SettingsHits,
     /// The find widget's buttons and inputs.
     pub find_hits: Vec<(Rect, Button)>,
     /// The explorer header's buttons.
@@ -361,6 +364,9 @@ pub struct App {
     pub quick: Option<QuickOpen>,
     /// The gear's menu, while it is open; it takes every key.
     pub menu: Option<crate::menu::Menu>,
+    /// The Settings editor's search, selection and input (its tab is the
+    /// workspace's).
+    pub settings_editor: crate::settings_editor::SettingsEditor,
     /// Files opened, the most recent first, for Quick Open.
     recent: Vec<PathBuf>,
     /// Commands run from the palette, the most recent first.
@@ -380,6 +386,8 @@ pub struct App {
     /// When the settings and keybindings files were last read, to read
     /// them again when saved.
     settings_stamp: Option<std::time::SystemTime>,
+    /// settings.json: the config directory's (the tests' own).
+    pub settings_path: Option<PathBuf>,
     keybindings_stamp: Option<std::time::SystemTime>,
     /// The hover under the mouse: waiting, or shown.
     pub hover: Option<Hover>,
@@ -470,6 +478,7 @@ impl App {
             prompt: None,
             quick: None,
             menu: None,
+            settings_editor: Default::default(),
             recent: Vec::new(),
             recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
@@ -481,6 +490,7 @@ impl App {
             window_focused: true,
             chord: false,
             settings_stamp: None,
+            settings_path: settings::path(),
             keybindings_stamp: None,
             keybindings: Keybindings::default(),
             hover: None,
@@ -933,7 +943,8 @@ impl App {
             Command::ExplorerRename => self.open_rename(),
             Command::ExplorerDelete => self.ask_delete(),
             Command::FindInFiles => self.open_search(),
-            Command::OpenSettings => self.open_settings(),
+            Command::OpenSettings => self.open_settings_editor(),
+            Command::OpenSettingsJson => self.open_settings_json(),
             Command::OpenKeybindings => self.open_keybindings(),
             Command::ToggleMinimap => {
                 let on = settings::current().minimap;
@@ -1216,8 +1227,8 @@ impl App {
     /// Reads the settings file and puts it in force; an error leaves the
     /// settings as they were and says what is wrong.
     pub fn load_settings(&mut self) {
-        self.settings_stamp = stamp_of(settings::path());
-        match settings::load() {
+        self.settings_stamp = stamp_of(self.settings_path.clone());
+        match settings::load(self.settings_path.as_deref()) {
             Ok(loaded) => self.put_settings_in_force(loaded),
             Err(err) => self.message = Some(err),
         }
@@ -1232,9 +1243,13 @@ impl App {
     /// the file's settings in force at once (not read again when its
     /// change is noticed).
     pub fn set_setting(&mut self, key: &str, value: Option<serde_json::Value>) {
-        match settings::write(key, value.as_ref()) {
+        let Some(path) = self.settings_path.clone() else {
+            self.message = Some("No config directory (HOME is not set)".into());
+            return;
+        };
+        match settings::write(&path, key, value.as_ref()) {
             Ok(written) => {
-                self.settings_stamp = stamp_of(settings::path());
+                self.settings_stamp = stamp_of(Some(path));
                 self.put_settings_in_force(written);
             }
             Err(err) => self.message = Some(err),
@@ -1329,12 +1344,19 @@ impl App {
         hover.lines = match &hover.target {
             HoverTarget::Text { .. } => Vec::new(),
             HoverTarget::Tab { group, index } => {
-                let doc = self.workspace.group_tabs(*group).get(*index).copied();
-                let ed = doc.and_then(|doc| self.workspace.docs().get(doc));
-                match ed {
-                    Some(ed) => match ed.buffer.path() {
+                let tab = self.workspace.group_tabs(*group).get(*index).copied();
+                match tab {
+                    Some(Some(doc)) => match self.workspace.docs()[doc].buffer.path() {
                         Some(path) => vec![path.display().to_string()],
-                        None => vec![format!("{} (not saved yet)", ed.buffer.name())],
+                        None => {
+                            let name = self.workspace.docs()[doc].buffer.name();
+                            vec![format!("{name} (not saved yet)")]
+                        }
+                    },
+                    // The Settings editor: the file it writes.
+                    Some(None) => match &self.settings_path {
+                        Some(path) => vec!["Settings".into(), path.display().to_string()],
+                        None => vec!["Settings".into()],
                     },
                     None => Vec::new(),
                 }
@@ -1423,7 +1445,7 @@ impl App {
     /// The settings or keybindings file saved (here or by another
     /// program): read again.
     fn check_settings(&mut self) {
-        if stamp_of(settings::path()) != self.settings_stamp {
+        if stamp_of(self.settings_path.clone()) != self.settings_stamp {
             self.load_settings();
             if self.message.is_none() {
                 self.message = Some("Settings applied".into());
@@ -1447,6 +1469,8 @@ impl App {
             return false;
         };
         let context = match self.focus {
+            // The Settings editor is no text: the editor's keys stay out.
+            Focus::Editor if self.workspace.settings_active() => Context::Anywhere,
             Focus::Editor => Context::Editor,
             Focus::Sidebar if self.sidebar_view == Activity::Explorer => Context::Explorer,
             Focus::Sidebar | Focus::Terminal => Context::Anywhere,
@@ -1480,8 +1504,8 @@ impl App {
 
     /// `Preferences: Open User Settings (JSON)`: the settings file, made
     /// from the template the first time.
-    fn open_settings(&mut self) {
-        let Some(path) = settings::path() else {
+    fn open_settings_json(&mut self) {
+        let Some(path) = self.settings_path.clone() else {
             self.message = Some("No config directory (HOME is not set)".into());
             return;
         };
@@ -2274,8 +2298,13 @@ impl App {
     }
 
     fn close_tab(&mut self, index: usize, armed: Option<usize>) {
-        let Some(doc) = self.workspace.tab_doc(index) else {
+        if index >= self.workspace.tab_count() {
             return;
+        }
+        // The Settings editor has nothing unsaved.
+        let Some(doc) = self.workspace.tab_doc(index) else {
+            self.workspace.close(index);
+            return self.reveal_active();
         };
         // Another tab of the same file keeps the changes open.
         if doc.buffer.is_dirty() && !self.workspace.tab_shared(index) && armed != Some(index) {

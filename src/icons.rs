@@ -206,6 +206,11 @@ impl IconSet {
         }
     }
 
+    /// The Settings editor's tab: the gear, with Nerd Font icons.
+    pub fn settings_tab(self) -> Option<&'static str> {
+        (self == Self::Nerd).then(|| self.manage())
+    }
+
     /// The gear at the bottom of the activity bar.
     pub fn manage(self) -> &'static str {
         match self {

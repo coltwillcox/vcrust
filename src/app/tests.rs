@@ -93,7 +93,9 @@ impl Fixture {
         app.lsp = crate::lsp::Lsp::new(root.clone(), app.tx.clone(), Vec::new());
         // As if the settings and keybindings were just read: they are not
         // read again.
-        app.settings_stamp = stamp_of(settings::path());
+        // Settings of its own, written in its folder.
+        app.settings_path = Some(root.join(".settings.json"));
+        app.settings_stamp = stamp_of(app.settings_path.clone());
         app.keybindings_stamp = stamp_of(keybindings::path());
         Some(Self {
             app,
@@ -423,6 +425,116 @@ fn the_gear_leaves_a_terminal_too_short_for_it() {
     fx.app.menu = Some(crate::menu::Menu::manage());
     fx.screen();
     assert!(fx.app.menu.is_none(), "its menu goes with it");
+}
+
+#[test]
+fn the_settings_editor_changes_settings_json() {
+    let mut fx = Fixture::new("settings-editor", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    let file = fx.app.settings_path.clone().unwrap();
+    let written = || fs::read_to_string(&file).unwrap_or_default();
+
+    // Ctrl+, opens it in a tab of its own, typing in its search box.
+    fx.ctrl(',');
+    let screen = fx.screen();
+    assert!(screen.contains("Settings ×"), "{screen}");
+    assert!(screen.contains("Search settings") && screen.contains("12 Settings Found"));
+    assert!(screen.contains("Tab Size  editor.tabSize"));
+    fx.type_text("minimap");
+    assert!(fx.screen().contains("1 Setting Found"));
+    let a = &fx.app.workspace.docs()[0];
+    assert_eq!(a.buffer.contents(), "a\n", "no file was typed into");
+
+    // A flag: Space turns it over, at once in force and in the file.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Char(' '));
+    assert!(!settings::current().minimap);
+    assert!(
+        written().contains("\"editor.minimap.enabled\": false,"),
+        "{}",
+        written()
+    );
+    assert!(fx.screen().contains("• Modified"));
+    // Delete takes it back to its default, out of the file.
+    fx.press(KeyCode::Delete);
+    assert!(settings::current().minimap);
+    assert!(!written().contains("\"editor.minimap.enabled\": "));
+
+    // A number: Enter, the value, Enter. One out of range is refused.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("tab size");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    fx.type_text("0");
+    fx.press(KeyCode::Enter);
+    assert!(fx.screen().contains("It takes a number from 1 to 16"));
+    assert_eq!(settings::current().tab_size, 4);
+    fx.press(KeyCode::Backspace);
+    fx.type_text("2");
+    fx.press(KeyCode::Enter);
+    assert_eq!(settings::current().tab_size, 2);
+    assert!(written().contains("\"editor.tabSize\": 2,"));
+
+    // A choice: the arrows go through them.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("auto save");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Right);
+    assert_eq!(settings::current().auto_save, "onFocusChange");
+    fx.press(KeyCode::Left);
+    fx.press(KeyCode::Left);
+    assert_eq!(settings::current().auto_save, "onWindowChange");
+
+    // The mouse: a click on a flag's control, on the search box.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("insert spaces");
+    // Its control is two lines under its title.
+    let title = find_on(&fx.screen(), "Insert Spaces").unwrap();
+    fx.click(Position::new(title.x, title.y + 2));
+    assert!(settings::current().insert_spaces);
+    assert!(!fx.app.settings_editor.in_search);
+    fx.screen();
+    fx.click(fx.app.view.settings.search.as_position());
+    assert!(fx.app.settings_editor.in_search);
+
+    // The link opens the file; Ctrl+, comes back to the one tab.
+    let link = find_on(&fx.screen(), "Edit in settings.json").unwrap();
+    fx.click(link);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().buffer.path(),
+        Some(file.as_path())
+    );
+    fx.ctrl(',');
+    assert!(fx.app.workspace.settings_active());
+    assert_eq!(
+        fx.app.workspace.tab_count(),
+        3,
+        "a.txt, Settings, .settings.json"
+    );
+    // And it closes as any tab.
+    fx.ctrl('w');
+    assert!(!fx.app.workspace.settings_active());
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+}
+
+#[test]
+fn a_settings_file_in_error_is_not_written_over() {
+    let mut fx = Fixture::new("settings-broken", &[]);
+    let file = fx.app.settings_path.clone().unwrap();
+    fs::write(&file, "{ \"editor.tabSize\": }").unwrap();
+    fx.ctrl(',');
+    fx.type_text("minimap");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Char(' '));
+    assert!(fx.app.message.as_deref().unwrap().contains("mend it"));
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "{ \"editor.tabSize\": }"
+    );
+    assert!(settings::current().minimap);
 }
 
 #[test]

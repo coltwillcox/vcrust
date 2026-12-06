@@ -24,7 +24,7 @@ opens the file.
 | `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
 | `Ctrl+Shift+P` / `F1` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*; or `>` in Quick Open) |
 | `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
-| `Ctrl+,` | Open settings.json, made the first time with every setting commented out (*kitty*; or `Preferences: Open User Settings (JSON)` in the palette) |
+| `Ctrl+,` | The Settings editor (*kitty*; or the gear's `Settings`, or `Preferences: Open Settings`); `Preferences: Open User Settings (JSON)` opens settings.json, made the first time with every setting commented out |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
@@ -194,6 +194,26 @@ which to keep (an unchanged file just reloads).
 | `↑` `↓` | Choose |
 | `Enter` | Take the choice: reload the file (`Ctrl+Z` brings your changes back), or keep yours |
 | `Esc` | Keep yours; `Ctrl+S` then writes them over the file |
+
+## ⚙️ Settings editor
+
+Every setting by group, each with its name in settings.json, what it does
+and its value. A change is written to settings.json at once, the rest of
+the file (your comments too) left as it was; one changed from its default
+is marked `• Modified`. A settings.json in error is not written over.
+
+| Key | Action |
+|-----|--------|
+| Typing | Search, by words of the title, the name or the description; `@modified` for the changed ones |
+| `↓` / `Enter` | From the search box to the settings |
+| `↑` / `↓`, `PgUp` / `PgDn`, `Home` / `End` | Go through the settings (up from the first: the search box) |
+| `Space` / `Enter` | Turn a setting on or off; type a number or columns (`80, 100`), `Enter` to set it, `Esc` to leave it |
+| `←` / `→` | The choice before or after (`files.autoSave`) |
+| `Delete` | Back to the default: out of settings.json |
+| `Esc` | Back to the search box; there, empty it |
+| `Ctrl+F` | The search box |
+
+Click a control to change it, `Edit in settings.json` to open the file.
 
 ## 📁 Explorer
 

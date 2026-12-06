@@ -1,0 +1,313 @@
+//! The Settings editor, drawn in its group as VS Code's: a search box and
+//! the link to settings.json over the settings by group, each with its
+//! title and name, what it does, and its control.
+
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::Block,
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::render_field;
+use crate::{
+    app::{App, settings_tab::SettingsHits},
+    settings::{self, Kind, SPECS},
+    settings_editor::{Row, input_text, modified},
+    theme,
+};
+
+/// A line of the list.
+#[derive(Clone, Copy)]
+enum Item {
+    Heading(settings::Group),
+    Title(usize),
+    Description(usize),
+    Control(usize),
+    Gap,
+}
+
+/// The editor in `area`; `focused` while it takes the keys.
+pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
+    let current = settings::current();
+    let editor = &mut app.settings_editor;
+    let mut hits = SettingsHits {
+        area,
+        ..SettingsHits::default()
+    };
+    if area.height < 5 || area.width < 24 {
+        app.view.settings = hits;
+        return;
+    }
+    editor.selected_spec(&current);
+    let x = area.x + 1;
+    let width = area.width - 2;
+    let list_focused = focused && !editor.in_search;
+
+    // The search box, and how many it finds.
+    let found = editor.shown(&current).len();
+    let count = match found {
+        0 => "No Settings Found".to_string(),
+        1 => "1 Setting Found".to_string(),
+        n => format!("{n} Settings Found"),
+    };
+    let count_width = count.width() as u16 + 2;
+    let search = Rect::new(x, area.y, width.saturating_sub(count_width), 1);
+    hits.search = search;
+    frame.render_widget(Block::new().style(Style::new().bg(theme::BG_GLOW)), search);
+    let input = Rect::new(search.x + 1, search.y, search.width.saturating_sub(2), 1);
+    let typing = focused && editor.in_search && editor.editing.is_none();
+    if editor.search.text.is_empty() {
+        frame.render_widget(
+            Span::styled("Search settings", Style::new().fg(theme::PURPLE)),
+            input,
+        );
+        if typing {
+            frame.set_cursor_position((input.x, input.y));
+        }
+    } else {
+        render_field(frame, &editor.search, input, typing);
+    }
+    frame.render_widget(
+        Line::styled(count, Style::new().fg(theme::PURPLE)).right_aligned(),
+        Rect::new(search.right(), area.y, width - search.width, 1),
+    );
+
+    // The file, a click away.
+    let link_text = "Edit in settings.json";
+    let link = Rect::new(x, area.y + 1, (link_text.width() as u16).min(width), 1);
+    hits.link = link;
+    frame.render_widget(
+        Span::styled(
+            link_text,
+            Style::new()
+                .fg(theme::CYAN)
+                .add_modifier(Modifier::UNDERLINED),
+        ),
+        link,
+    );
+    let rule = "─".repeat(area.width as usize);
+    frame.render_widget(
+        Span::styled(rule, Style::new().fg(theme::PURPLE)),
+        Rect::new(area.x, area.y + 2, area.width, 1),
+    );
+
+    // The list.
+    let list = Rect::new(area.x, area.y + 3, area.width, area.height - 3);
+    let mut items = Vec::new();
+    for row in editor.rows(&current) {
+        match row {
+            Row::Group(group) => items.extend([Item::Heading(group), Item::Gap]),
+            Row::Setting(i) => items.extend([
+                Item::Title(i),
+                Item::Description(i),
+                Item::Control(i),
+                Item::Gap,
+            ]),
+        }
+    }
+    if items.is_empty() {
+        frame.render_widget(
+            Span::styled(
+                " No settings match the search",
+                Style::new().fg(theme::PURPLE),
+            ),
+            list,
+        );
+        app.view.settings = hits;
+        return;
+    }
+    let height = list.height as usize;
+    if editor.follow
+        && let Some(first) = items
+            .iter()
+            .position(|item| matches!(item, Item::Title(i) if *i == editor.selected))
+    {
+        // The group's heading too, for the first of a group.
+        let top = match first.checked_sub(2).map(|i| items[i]) {
+            Some(Item::Heading(_)) => first - 2,
+            _ => first,
+        };
+        if top < editor.scroll {
+            editor.scroll = top;
+        } else if first + 3 > editor.scroll + height {
+            editor.scroll = first + 3 - height.min(first + 3);
+        }
+    }
+    editor.scroll = editor.scroll.min(items.len().saturating_sub(height));
+
+    let content = x + 2;
+    let content_width = width.saturating_sub(2);
+    for (y, item) in (list.y..list.bottom()).zip(items.iter().skip(editor.scroll)) {
+        let line = Rect::new(content, y, content_width, 1);
+        let index = match *item {
+            Item::Heading(group) => {
+                frame.render_widget(
+                    Span::styled(
+                        group.title(),
+                        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
+                    ),
+                    Rect::new(x, y, width, 1),
+                );
+                continue;
+            }
+            Item::Gap => continue,
+            Item::Title(i) | Item::Description(i) | Item::Control(i) => i,
+        };
+        let spec = &SPECS[index];
+        let selected = index == editor.selected && !editor.in_search;
+        if selected {
+            frame.render_widget(
+                Block::new().style(Style::new().bg(theme::BG_GLOW)),
+                Rect::new(area.x, y, area.width, 1),
+            );
+            frame.render_widget(
+                Span::styled("▎", Style::new().fg(theme::MAGENTA)),
+                Rect::new(area.x, y, 1, 1),
+            );
+        }
+        let mut control = Rect::default();
+        match *item {
+            Item::Title(_) => {
+                let mut spans = vec![
+                    Span::styled(
+                        spec.title,
+                        Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(format!("  {}", spec.key), Style::new().fg(theme::PURPLE)),
+                ];
+                if modified(spec, &current) {
+                    spans.push(Span::styled("  • Modified", Style::new().fg(theme::CYAN)));
+                }
+                frame.render_widget(Line::from(spans), line);
+            }
+            Item::Description(_) => {
+                frame.render_widget(
+                    Span::styled(
+                        fit(spec.description, content_width as usize),
+                        Style::new().fg(theme::IGNORED),
+                    ),
+                    line,
+                );
+            }
+            Item::Control(_) => {
+                let value = (spec.get)(&current);
+                let editing = editor.editing.as_ref().filter(|_| index == editor.selected);
+                control = match (spec.kind, editing) {
+                    (Kind::Flag, _) => {
+                        let on = value.as_bool().unwrap_or_default();
+                        let (mark, label, color) = if on {
+                            ("[x]", " On", theme::CYAN)
+                        } else {
+                            ("[ ]", " Off", theme::PURPLE)
+                        };
+                        let spans = vec![
+                            Span::styled(mark, Style::new().fg(color).add_modifier(Modifier::BOLD)),
+                            Span::styled(label, Style::new().fg(theme::FG)),
+                        ];
+                        draw(frame, spans, line)
+                    }
+                    (Kind::Choice(_), _) => {
+                        let arrow = Style::new().fg(theme::MAGENTA);
+                        let spans = vec![
+                            Span::styled("‹ ", arrow),
+                            Span::styled(input_text(&value), Style::new().fg(theme::YELLOW)),
+                            Span::styled(" ›", arrow),
+                        ];
+                        draw(frame, spans, line)
+                    }
+                    (_, Some(field)) => {
+                        let box_width = (field.text.width() as u16 + 3).max(12).min(content_width);
+                        let input = Rect::new(content, y, box_width, 1);
+                        frame.render_widget(
+                            Block::new().style(Style::new().bg(theme::BG_GLOW).fg(theme::FG)),
+                            input,
+                        );
+                        let inner = Rect::new(content + 1, y, box_width.saturating_sub(2), 1);
+                        render_field(frame, field, inner, focused);
+                        if let Some(why) = &editor.invalid {
+                            frame.render_widget(
+                                Span::styled(format!(" {why}"), Style::new().fg(theme::ERROR)),
+                                Rect::new(
+                                    input.right(),
+                                    y,
+                                    line.right().saturating_sub(input.right()),
+                                    1,
+                                ),
+                            );
+                        }
+                        input
+                    }
+                    (_, None) => {
+                        let text = input_text(&value);
+                        let (text, color) = if text.is_empty() {
+                            ("none".to_string(), theme::PURPLE)
+                        } else {
+                            (text, theme::FG)
+                        };
+                        let padded = format!(" {text:<8} ");
+                        let spans = vec![Span::styled(
+                            padded,
+                            Style::new().fg(color).bg(theme::BG_GLOW),
+                        )];
+                        draw(frame, spans, line)
+                    }
+                };
+                // What the keys do, at the right of the selected one.
+                if selected && list_focused && editor.invalid.is_none() {
+                    let mut hint = match (spec.kind, editor.editing.is_some()) {
+                        (Kind::Flag, _) => "Space: turn on or off",
+                        (Kind::Choice(_), _) => "← →: choose",
+                        (_, true) => "Enter: set · Esc: cancel",
+                        (_, false) => "Enter: type a value",
+                    }
+                    .to_string();
+                    if modified(spec, &current) && editor.editing.is_none() {
+                        hint.push_str(" · Del: reset");
+                    }
+                    let hint_width = hint.width() as u16;
+                    if control.right() + 2 + hint_width <= line.right() {
+                        frame.render_widget(
+                            Span::styled(hint, Style::new().fg(theme::PURPLE)),
+                            Rect::new(line.right() - hint_width, y, hint_width, 1),
+                        );
+                    }
+                }
+            }
+            Item::Heading(_) | Item::Gap => {}
+        }
+        hits.settings
+            .push((Rect::new(area.x, y, area.width, 1), index, control));
+    }
+    app.view.settings = hits;
+}
+
+/// `spans` at the start of `line`; where they went.
+fn draw(frame: &mut Frame, spans: Vec<Span>, line: Rect) -> Rect {
+    let width = spans
+        .iter()
+        .map(|s| s.width() as u16)
+        .sum::<u16>()
+        .min(line.width);
+    let at = Rect::new(line.x, line.y, width, 1);
+    frame.render_widget(Line::from(spans), at);
+    at
+}
+
+/// `text` cut to `width` columns, with `…` where it was cut.
+fn fit(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if out.width() + c.to_string().width() + 1 > width {
+            break;
+        }
+        out.push(c);
+    }
+    out.push('…');
+    out
+}

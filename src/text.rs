@@ -15,6 +15,8 @@ pub fn tab_size() -> usize {
     TAB_SIZE.load(Ordering::Relaxed)
 }
 
+// Settings put in force by the tests leave it alone.
+#[cfg_attr(test, allow(dead_code))]
 pub fn set_tab_size(size: usize) {
     TAB_SIZE.store(size.clamp(1, 16), Ordering::Relaxed);
 }

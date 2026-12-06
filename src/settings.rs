@@ -2,15 +2,19 @@
 //! with VS Code's names where they apply. JSON with comments and trailing
 //! commas, as VS Code reads it. Saved, it applies at once.
 
+#[cfg(not(test))]
+use std::sync::{LazyLock, RwLock};
 use std::{
     fs,
-    path::PathBuf,
-    sync::{Arc, LazyLock, RwLock},
+    path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use serde_json::Value;
 
-use crate::{paths, text};
+use crate::paths;
+#[cfg(not(test))]
+use crate::text;
 
 mod jsonc;
 
@@ -301,20 +305,40 @@ pub fn template() -> String {
     text
 }
 
+#[cfg(not(test))]
 static CURRENT: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::default())));
 
 /// The settings in force.
+#[cfg(not(test))]
 pub fn current() -> Arc<Settings> {
     CURRENT.read().map(|s| Arc::clone(&s)).unwrap_or_default()
 }
 
 /// Puts settings in force.
+#[cfg(not(test))]
 pub fn apply(settings: Settings) {
     text::set_tab_size(settings.tab_size);
     if let Ok(mut current) = CURRENT.write() {
         *current = Arc::new(settings);
     }
+}
+
+// Tests run side by side, each on a thread of its own: settings one puts
+// in force are its own (the tab size stays everyone's: left alone).
+#[cfg(test)]
+thread_local! {
+    static CURRENT: std::cell::RefCell<Arc<Settings>> = Default::default();
+}
+
+#[cfg(test)]
+pub fn current() -> Arc<Settings> {
+    CURRENT.with(|current| Arc::clone(&current.borrow()))
+}
+
+#[cfg(test)]
+pub fn apply(settings: Settings) {
+    CURRENT.with(|current| *current.borrow_mut() = Arc::new(settings));
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -323,11 +347,11 @@ pub fn path() -> Option<PathBuf> {
 
 /// Reads the settings file: the defaults without one; an error names the
 /// line the JSON breaks on.
-pub fn load() -> Result<Settings, String> {
-    let Some(path) = path() else {
+pub fn load(path: Option<&Path>) -> Result<Settings, String> {
+    let Some(path) = path else {
         return Ok(Settings::default());
     };
-    match fs::read_to_string(&path) {
+    match fs::read_to_string(path) {
         Ok(text) => parse(&text),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(err) => Err(format!("Cannot read settings.json: {err}")),
@@ -338,12 +362,7 @@ pub fn load() -> Result<Settings, String> {
 /// default) with `None`, as VS Code's Settings editor does: the rest of
 /// the file, comments and all, stays as it is; without a file, it is made
 /// from the template. The settings the file now holds.
-pub fn write(key: &str, value: Option<&Value>) -> Result<Settings, String> {
-    let path = path().ok_or("No config directory (HOME is not set)")?;
-    write_to(&path, key, value)
-}
-
-fn write_to(path: &std::path::Path, key: &str, value: Option<&Value>) -> Result<Settings, String> {
+pub fn write(path: &Path, key: &str, value: Option<&Value>) -> Result<Settings, String> {
     let spec = spec(key).ok_or_else(|| format!("No setting \"{key}\""))?;
     let value = value
         .map(|value| spec.kind.check(value))
@@ -589,14 +608,14 @@ mod tests {
         let path = dir.join("settings.json");
 
         // No file: the template, its line for the setting uncommented.
-        let settings = write_to(&path, "editor.tabSize", Some(&Value::from(2))).unwrap();
+        let settings = write(&path, "editor.tabSize", Some(&Value::from(2))).unwrap();
         assert_eq!(settings.tab_size, 2);
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("\n    \"editor.tabSize\": 2,\n"), "{text}");
         assert!(text.contains("// Tab Size: "), "the description kept");
         assert_eq!(parse(&text).unwrap(), settings);
 
-        let settings = write_to(
+        let settings = write(
             &path,
             "editor.rulers",
             Some(&serde_json::json!([80, {"column": 100}])),
@@ -606,7 +625,7 @@ mod tests {
         assert!(text.contains("\"editor.rulers\": [80, 100],"), "{text}");
 
         // Back to the default: the line goes, the rest stays.
-        let settings = write_to(&path, "editor.tabSize", None).unwrap();
+        let settings = write(&path, "editor.tabSize", None).unwrap();
         assert_eq!(settings.tab_size, Settings::default().tab_size);
         assert_eq!(settings.rulers, [80, 100]);
         let after = fs::read_to_string(&path).unwrap();
@@ -614,11 +633,11 @@ mod tests {
         assert_eq!(after.lines().count() + 1, text.lines().count());
 
         // Wrong values, and a file in error, are refused.
-        let err = write_to(&path, "editor.tabSize", Some(&Value::from(0))).unwrap_err();
+        let err = write(&path, "editor.tabSize", Some(&Value::from(0))).unwrap_err();
         assert!(err.contains("1 to 16"), "{err}");
-        assert!(write_to(&path, "no.such", Some(&Value::from(1))).is_err());
+        assert!(write(&path, "no.such", Some(&Value::from(1))).is_err());
         fs::write(&path, "{ \"editor.tabSize\": }").unwrap();
-        let err = write_to(&path, "editor.minimap.enabled", Some(&Value::from(false)));
+        let err = write(&path, "editor.minimap.enabled", Some(&Value::from(false)));
         assert!(err.unwrap_err().contains("mend it"));
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
@@ -627,7 +646,7 @@ mod tests {
 
         // A file of comments only is as none.
         fs::write(&path, "// nothing yet\n").unwrap();
-        write_to(&path, "editor.minimap.enabled", Some(&Value::from(false))).unwrap();
+        write(&path, "editor.minimap.enabled", Some(&Value::from(false))).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(
             text.contains("\"editor.minimap.enabled\": false,"),
