@@ -458,7 +458,8 @@ fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     match app.sidebar_view {
         Activity::SourceControl => render_source_control(frame, app, inner),
         Activity::Search => render_search(frame, app, inner),
-        _ => render_explorer(frame, app, inner),
+        Activity::Outline => lsp::render_outline(frame, app, inner),
+        Activity::Explorer => render_explorer(frame, app, inner),
     }
 }
 
@@ -999,6 +1000,7 @@ fn render_row_buttons(
 fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.tabs.clear();
     app.view.breadcrumbs.clear();
+    app.view.symbol_crumbs.clear();
     app.view.groups.clear();
     app.view.split_buttons.clear();
     app.view.editor_body = Rect::default();
@@ -1517,6 +1519,35 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize
             x += separator.width;
         }
     }
+
+    // Then the symbols the cursor is in, as VS Code's go on.
+    let Some(ed) = app.workspace.group_editor(group) else {
+        return;
+    };
+    let cursor = ed.cursor();
+    let Some(symbols) = app.doc_symbols(path) else {
+        return;
+    };
+    let mut crumbs = Vec::new();
+    for symbol in crate::symbols::path_at(symbols, (cursor.line, cursor.col)) {
+        let (glyph, color) = lsp::symbol_icon(app.icons, symbol.kind);
+        let spans = vec![
+            Span::styled(" › ", Style::new().fg(theme::PURPLE)),
+            Span::styled(format!("{glyph} "), Style::new().fg(color)),
+            Span::styled(symbol.name.clone(), Style::new().fg(theme::FG)),
+        ];
+        crumbs.push((spans, symbol.at));
+    }
+    for (spans, at) in crumbs {
+        if x >= area.right() {
+            break;
+        }
+        let width = span_width(&spans).min(area.right() - x);
+        let crumb = Rect::new(x, area.y, width, 1);
+        frame.render_widget(Line::from(spans), crumb);
+        app.view.symbol_crumbs.push((crumb, group, at));
+        x += width;
+    }
 }
 
 /// `text` as spans, the chars at `hits` (indexes) in `hit` style.
@@ -1570,11 +1601,12 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         let placeholder = match quick.mode() {
             quick::Mode::List => quick.list_title().unwrap_or_default(),
             quick::Mode::Keys => "Type to search in keybindings",
+            quick::Mode::Symbols => "Go to symbol in the editor",
             quick::Mode::Branches if quick.create_only() => {
                 "Please provide a new branch name (Enter to confirm, Esc to cancel)"
             }
             quick::Mode::Branches => "Select a branch to checkout, or type a new branch's name",
-            _ => "Search files by name (append : to go to line, > for commands)",
+            _ => "Search files by name (append : to go to line, @ for symbols, > for commands)",
         };
         frame.render_widget(
             Span::styled(placeholder, Style::new().fg(theme::PURPLE)),
@@ -1614,6 +1646,8 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     if quick.items.is_empty() {
         let empty = match quick.mode() {
             quick::Mode::Commands => " No matching commands",
+            quick::Mode::Symbols if !quick.has_symbols() => " Loading symbols...",
+            quick::Mode::Symbols if quick.field.text == "@" => " No editor symbols",
             quick::Mode::Branches => " Type the new branch's name",
             _ if quick.field.text.is_empty() => " No recently opened files",
             _ => " No matching results",

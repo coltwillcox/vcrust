@@ -35,6 +35,7 @@ opens the file.
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
 | `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the activity bar's icon) |
 | `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
+| `Ctrl+Shift+O` | Go to a symbol of the file: Quick Open with `@`, its functions, types, fields... filtered by what is typed (*kitty*; or type `@` in `Ctrl+P`) |
 | `Ctrl+Shift+M` | Show the Problems view in the panel and move there; again, hide it (*kitty*; or click the problem counts in the status bar) |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
 | `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
@@ -112,6 +113,7 @@ first.
 | Key | Action |
 |-----|--------|
 | *typing* | Match the letters in order anywhere in the path, the file name first; `name:42` or `name:42:7` goes to that line and column |
+| `@` *name* | A symbol of the active file, from its language server |
 | `↑` `↓` / `Ctrl+P` | Choose (`Ctrl+P` goes down) |
 | `PageUp` / `PageDown` | A page up / down |
 | `Enter` | Open the file |
@@ -265,6 +267,12 @@ bar, and listed in the Problems view: `↑` `↓` choose, `Enter` opens one
 `editor.formatOnSave` (off) formats on `Ctrl+S`, `editor.quickSuggestions`
 (on) suggests as you type.
 
+The server's symbols carry the breadcrumbs on past the file, into the
+symbols the cursor is in; a click on one goes there. The Outline view (its
+icon in the activity bar, or `View: Show Outline`) lists them as a tree,
+the one the cursor is in selected: `↑` `↓` choose, `Enter` goes to one
+(`Space`: and stays), `Esc` goes back to the editor.
+
 ## 🖥️ Terminal
 
 The panel below the editors runs your shell (`$SHELL`, or `%COMSPEC%` on
@@ -296,7 +304,8 @@ panel.
 | Tab | Click to switch, `×` or middle-click to close; rest on it for its full path |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
-| Breadcrumb | Click to find that folder or file in the explorer; rest on it for its full path |
+| Breadcrumb | Click to find that folder or file in the explorer, a symbol to go to it; rest on a folder or file for its full path |
+| Outline | Click a symbol to go to it |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Source Control | The message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs |

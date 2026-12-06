@@ -269,6 +269,11 @@ pub enum Request {
         revision: u64,
         save: bool,
     },
+    /// The symbols of `path` at `revision`.
+    Symbols {
+        path: PathBuf,
+        revision: u64,
+    },
 }
 
 /// What a message changed, for the app.
@@ -574,6 +579,13 @@ impl Lsp {
         }
     }
 
+    /// Whether a request `like` this one waits for its answer.
+    pub fn waiting(&self, like: impl Fn(&Request) -> bool) -> bool {
+        self.servers
+            .iter()
+            .any(|server| server.pending.values().any(&like))
+    }
+
     /// Whether a server runs (or starts), or diagnostics are kept.
     pub fn active(&self) -> bool {
         !self.diagnostics.is_empty()
@@ -851,6 +863,7 @@ fn client_capabilities() -> Value {
                 "contextSupport": true,
             },
             "formatting": {},
+            "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
         },
     })
 }
@@ -965,6 +978,51 @@ pub mod mock {
         }));
     }
 
+    /// Each top-level `fn` and `struct` (to the next `}` at the line's
+    /// start), a struct's `name:` lines its fields.
+    fn symbols(text: &str) -> Value {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut list = Vec::new();
+        for (line, content) in lines.iter().enumerate() {
+            let (kind, rest) = if let Some(rest) = content.strip_prefix("fn ") {
+                (12, rest)
+            } else if let Some(rest) = content.strip_prefix("struct ") {
+                (23, rest)
+            } else {
+                continue;
+            };
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let end = (line..lines.len())
+                .find(|&l| lines[l].starts_with('}'))
+                .unwrap_or(line);
+            let at = content.len() - rest.len();
+            let mut children = Vec::new();
+            for (l, field) in lines.iter().enumerate().take(end).skip(line + 1) {
+                if kind == 23
+                    && let Some((field_name, _)) = field.trim().split_once(':')
+                {
+                    let col = field.len() - field.trim_start().len();
+                    children.push(json!({
+                        "name": field_name, "kind": 8, "detail": "i32",
+                        "range": range(l, col, l, field.trim_end().len()),
+                        "selectionRange": range(l, col, l, col + field_name.len()),
+                    }));
+                }
+            }
+            list.push(json!({
+                "name": name, "kind": kind,
+                "detail": if kind == 12 { format!("fn {name}()") } else { String::new() },
+                "range": range(line, 0, end, 1),
+                "selectionRange": range(line, at, line, at + name.len()),
+                "children": children,
+            }));
+        }
+        Value::Array(list)
+    }
+
     #[test]
     fn mock_language_server() {
         if std::env::var_os("VCRUST_MOCK_LSP").is_none() {
@@ -994,6 +1052,7 @@ pub mod mock {
                         "completionProvider": {"triggerCharacters": ["."]},
                         "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
                         "documentFormattingProvider": true,
+                        "documentSymbolProvider": true,
                     }})
                 }
                 "textDocument/didOpen" => {
@@ -1064,6 +1123,9 @@ pub mod mock {
                         }
                         _ => Value::Null,
                     }
+                }
+                "textDocument/documentSymbol" => {
+                    symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())
                 }
                 "textDocument/formatting" => {
                     let text = texts.get(&uri).cloned().unwrap_or_default();

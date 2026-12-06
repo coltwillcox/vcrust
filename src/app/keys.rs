@@ -42,6 +42,7 @@ impl App {
                 Activity::Search => self.on_search_key(key),
                 Activity::SourceControl => self.on_scm_key(key),
                 Activity::Explorer => self.on_explorer_key(key),
+                Activity::Outline => self.on_outline_key(key),
             },
             Focus::Editor => {
                 if self.on_popup_key(key) || self.on_language_key(key) {
@@ -125,6 +126,7 @@ impl App {
             KeyCode::Char('e' | 'E') if ctrl && shift => self.show_explorer(),
             // VS Code's "show source control" (needs the kitty protocol).
             KeyCode::Char('g' | 'G') if ctrl && shift => self.show_view(Activity::SourceControl),
+            KeyCode::Char('o' | 'O') if ctrl && shift => self.go_to_symbol(),
             // VS Code's Problems (needs the kitty protocol, or the palette).
             KeyCode::Char('m' | 'M') if ctrl && shift => self.toggle_problems(),
             // Ctrl+1..3 focus that group (Ctrl+2 and Ctrl+3: kitty, as legacy

@@ -29,6 +29,7 @@ mod session;
 mod settings;
 mod shell;
 mod snippet;
+mod symbols;
 mod syntax;
 mod terminal;
 mod text;

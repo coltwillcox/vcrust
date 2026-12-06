@@ -125,6 +125,7 @@ impl App {
     /// before each request, so they answer about the text as it is.
     pub(super) fn sync_lsp(&mut self) {
         self.lsp.sync(self.workspace.docs());
+        self.refresh_symbols();
     }
 
     /// A message from server `server`. Whether to draw again.
@@ -141,6 +142,9 @@ impl App {
                     result: Err(err),
                     ..
                 } => {
+                    if let Request::Symbols { path, revision } = &request {
+                        self.symbols_came(path.clone(), *revision, None, PosEncoding::default());
+                    }
                     // A format before a save still saves.
                     if let Request::Format {
                         path, save: true, ..
@@ -194,6 +198,9 @@ impl App {
                 self.completed(path, line, col, &result, encoding)
             }
             Request::SignatureHelp { path } => self.signature_came(path, &result, encoding),
+            Request::Symbols { path, revision } => {
+                self.symbols_came(path, revision, Some(&result), encoding)
+            }
             Request::Format {
                 path,
                 revision,

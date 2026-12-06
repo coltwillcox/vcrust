@@ -39,6 +39,8 @@ pub enum Mode {
     /// A list given whole (references, definitions), filtered by what is
     /// typed.
     List,
+    /// `@` - a symbol of the active file.
+    Symbols,
 }
 
 /// What a row stands for.
@@ -104,6 +106,8 @@ pub struct QuickOpen {
     create_only: bool,
     /// A list given whole, and what it is (the placeholder).
     list: Option<(String, Vec<Item>)>,
+    /// The active file's symbols, for `@` (`None`: still to come).
+    symbols: Option<Vec<Item>>,
     /// While going to a line: the active editor's view before, which Esc
     /// brings back.
     pub preview: Option<ViewState>,
@@ -132,6 +136,7 @@ impl QuickOpen {
             branches: None,
             create_only: false,
             list: None,
+            symbols: None,
             preview: None,
         };
         quick.update();
@@ -164,6 +169,22 @@ impl QuickOpen {
         quick.list = Some((title.to_string(), items));
         quick.update();
         quick
+    }
+
+    /// The active file's symbols, for `@`: what is typed after it is
+    /// filtered again.
+    pub fn set_symbols(&mut self, items: Vec<Item>) {
+        self.symbols = Some(items);
+        if self.mode() == Mode::Symbols {
+            let selected = self.selected;
+            self.update();
+            self.selected = selected.min(self.items.len().saturating_sub(1));
+        }
+    }
+
+    /// Whether the symbols have come.
+    pub fn has_symbols(&self) -> bool {
+        self.symbols.is_some()
     }
 
     /// A list's title.
@@ -217,6 +238,7 @@ impl QuickOpen {
             Mode::Keys => self.update_keys(),
             Mode::Branches => self.update_branches(),
             Mode::List => self.update_list(),
+            Mode::Symbols => self.update_symbols(),
             Mode::Files => self.update_files(),
         }
     }
@@ -377,6 +399,22 @@ impl QuickOpen {
             .collect();
     }
 
+    /// The symbols the words typed after `@` match, in the file's order.
+    fn update_symbols(&mut self) {
+        let query = self.field.text.strip_prefix('@').unwrap_or_default();
+        self.items = self
+            .symbols
+            .iter()
+            .flatten()
+            .filter_map(|item| {
+                let hits = commands::match_words(query, &item.label)?;
+                let mut item = item.clone();
+                item.label_hits = hits;
+                Some(item)
+            })
+            .collect();
+    }
+
     pub fn mode(&self) -> Mode {
         if self.keys {
             return Mode::Keys;
@@ -390,6 +428,7 @@ impl QuickOpen {
         match self.field.text.chars().next() {
             Some(':') => Mode::Line,
             Some('>') => Mode::Commands,
+            Some('@') => Mode::Symbols,
             _ => Mode::Files,
         }
     }

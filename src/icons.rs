@@ -198,9 +198,11 @@ impl IconSet {
             (Self::Nerd, Activity::Explorer) => "\u{eaf0}", // cod-files
             (Self::Nerd, Activity::Search) => "\u{ea6d}",   // cod-search
             (Self::Nerd, Activity::SourceControl) => "\u{ea68}", // cod-source_control
+            (Self::Nerd, Activity::Outline) => "\u{eb86}",  // cod-list-tree
             (Self::Plain, Activity::Explorer) => "E",
             (Self::Plain, Activity::Search) => "S",
             (Self::Plain, Activity::SourceControl) => "G",
+            (Self::Plain, Activity::Outline) => "O",
         }
     }
 }
@@ -220,16 +222,24 @@ pub enum Activity {
     Explorer,
     Search,
     SourceControl,
+    /// The active file's symbols (VS Code keeps it under the explorer).
+    Outline,
 }
 
 impl Activity {
-    pub const ALL: [Self; 3] = [Self::Explorer, Self::Search, Self::SourceControl];
+    pub const ALL: [Self; 4] = [
+        Self::Explorer,
+        Self::Search,
+        Self::SourceControl,
+        Self::Outline,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::Explorer => "Explorer",
             Self::Search => "Search",
             Self::SourceControl => "Source Control",
+            Self::Outline => "Outline",
         }
     }
 }

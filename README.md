@@ -84,6 +84,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 〰️ **Diagnostics** - squiggles in each severity's color, marks in the minimap and the scrollbar, counts in the status bar, and the Problems view (`Ctrl+Shift+M`); `F8` goes from one to the next
 - 💡 **Completion** - suggestions as you type, filtered as you go; `Enter` takes one, its placeholders selected; the call's signature over it, its parameter underlined
 - 🧭 **Navigation** - hover for the type and docs, `F12` (or `Ctrl`+click) to the definition, `Shift+F12` for every reference
+- 🧬 **Symbols** - the breadcrumbs go on into the symbol at the cursor, the Outline view in the sidebar shows the file's tree, `Ctrl+Shift+O` (or `@` in `Ctrl+P`) goes to one
 - ✏️ **Refactoring** - `F2` renames across files, `Shift+Alt+F` formats (on save too, with `editor.formatOnSave`)
 
 ### ✍️ Editor
@@ -146,6 +147,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `F12` / `Shift+F12` | Go to definition / references (language server) |
 | `F2` / `Shift+Alt+F` | Rename symbol / format document |
 | `F8` / `Ctrl+Shift+M` | Next problem / the Problems view |
+| `Ctrl+Shift+O` | Go to a symbol in the file |
 | `Ctrl+K Ctrl+Alt+S` / `Ctrl+K Ctrl+R` | Stage / revert the changes the selection touches |
 | `Ctrl+Shift+F` | Search in files |
 | `Ctrl+F` / `Ctrl+H` | Find / replace (`Enter`: next, `Esc`: close) |

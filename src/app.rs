@@ -48,6 +48,7 @@ mod blame;
 mod keys;
 mod lsp;
 mod mouse;
+mod outline;
 mod problems;
 mod source_control;
 
@@ -126,6 +127,8 @@ pub struct View {
     pub tabs: Vec<TabHit>,
     /// Each breadcrumb and the file or folder it stands for.
     pub breadcrumbs: Vec<(Rect, PathBuf)>,
+    /// The breadcrumbs' symbols: the group, and where the symbol's name is.
+    pub symbol_crumbs: Vec<(Rect, usize, (usize, usize))>,
     /// The status bar items that react to clicks.
     pub status_items: Vec<(Rect, StatusItem)>,
     /// Set when the visible lines are not all highlighted yet: the loop
@@ -373,6 +376,9 @@ pub struct App {
     pub lsp: crate::lsp::Lsp,
     /// The completion popup, while it shows.
     pub completion: Option<lsp::Completion>,
+    /// Each open file's symbols, from its language server.
+    pub symbols: HashMap<PathBuf, outline::DocSymbols>,
+    pub outline: outline::Outline,
     /// The signature popup, while it shows.
     pub signature: Option<lsp::SignatureHelp>,
     /// A save waiting for the server's formatting.
@@ -466,6 +472,8 @@ impl App {
             blame: Default::default(),
             lsp,
             completion: None,
+            symbols: HashMap::new(),
+            outline: outline::Outline::default(),
             signature: None,
             pending_save: None,
             keyboard_enhanced: false,
@@ -878,6 +886,8 @@ impl App {
             Command::ToggleSidebar => self.toggle_sidebar(),
             Command::ShowExplorer => self.show_explorer(),
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
+            Command::ShowOutline => self.show_view(Activity::Outline),
+            Command::GoToSymbol => self.go_to_symbol(),
             Command::ExplorerNewFile => self.explorer_action(explorer::Action::NewFile),
             Command::ExplorerNewFolder => self.explorer_action(explorer::Action::NewFolder),
             Command::ExplorerCollapse => self.explorer_action(explorer::Action::CollapseAll),
@@ -977,12 +987,16 @@ impl App {
     /// `:`, to go to a line.
     fn open_quick(&mut self, text: &str) {
         self.prompt = None;
-        self.quick = Some(QuickOpen::new(
+        let mut quick = QuickOpen::new(
             self.workspace.root(),
             text,
             self.recent.clone(),
             self.recent_commands.clone(),
-        ));
+        );
+        if let Some(items) = self.symbol_items() {
+            quick.set_symbols(items);
+        }
+        self.quick = Some(quick);
     }
 
     /// Closes Quick Open; a line it was showing gives way to the view
@@ -1436,6 +1450,7 @@ impl App {
             Activity::Explorer => "explorer",
             Activity::Search => "search",
             Activity::SourceControl => "scm",
+            Activity::Outline => "outline",
         };
         Session {
             root: self.workspace.root().to_path_buf(),
@@ -1484,6 +1499,7 @@ impl App {
         self.sidebar_view = match session.sidebar_view.as_str() {
             "search" => Activity::Search,
             "scm" => Activity::SourceControl,
+            "outline" => Activity::Outline,
             _ => Activity::Explorer,
         };
         self.explorer.restore_expanded(session.expanded);
@@ -1702,6 +1718,12 @@ impl App {
     }
 
     fn show_view(&mut self, view: Activity) {
+        // The Outline opens on the symbol the cursor is in.
+        if view == Activity::Outline
+            && let Some(row) = self.outline_cursor_row()
+        {
+            self.outline.selected = row;
+        }
         self.sidebar_view = view;
         self.layout.sidebar_visible = true;
         self.focus = Focus::Sidebar;

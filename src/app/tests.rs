@@ -976,3 +976,75 @@ fn completion_signature_help_rename_and_format() {
     assert_eq!(fx.line(0), "fn start() {");
     assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "start\n");
 }
+
+#[test]
+fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
+    let text = "struct Point {\n    x: i32,\n    y: i32,\n}\n\nfn main() {\n    let p = 1;\n}\n";
+    let mut fx = Fixture::new("lsp-symbols", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the symbols", |app| app.doc_symbols(&path).is_some());
+
+    // The breadcrumbs go on into the symbols the cursor is in.
+    fx.app.workspace.active_mut().unwrap().go_to(2, 6);
+    let screen = fx.screen();
+    assert!(screen.contains("a.rs › S Point › · y"), "{screen}");
+
+    // The Outline: the tree, the cursor's symbol selected; Enter goes.
+    fx.app.run_command(Command::ShowOutline);
+    let screen = fx.screen();
+    assert!(screen.contains(" OUTLINE"), "{screen}");
+    assert!(screen.contains("S Point"));
+    assert!(screen.contains("  · x i32"));
+    assert!(screen.contains("f main fn main()"));
+    assert_eq!(fx.app.outline.selected, 2);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 5, col: 3 }
+    );
+
+    // Ctrl+Shift+O: the symbols in Quick Open, filtered by what is typed.
+    fx.key(
+        KeyCode::Char('O'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let labels = |fx: &Fixture| -> Vec<String> {
+        fx.app
+            .quick
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .map(|i| i.label.clone())
+            .collect()
+    };
+    assert_eq!(labels(&fx), ["Point", "x", "y", "main"]);
+    fx.type_text("y");
+    assert_eq!(labels(&fx), ["y"]);
+    assert!(fx.screen().contains("field  i32"));
+    fx.press(KeyCode::Enter);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 2, col: 4 }
+    );
+
+    // An edit asks again; a click on a symbol's crumb goes to it.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.type_text("w");
+    fx.app.sync_lsp();
+    fx.wait_until("the new symbols", |app| {
+        let list = app.doc_symbols(&path).unwrap();
+        list[0].children[0].name == "wx"
+    });
+    let screen = fx.screen();
+    let crumb = find_on(&screen, "S Point").expect(&screen);
+    fx.click(crumb);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 0, col: 7 }
+    );
+}

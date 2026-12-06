@@ -48,6 +48,8 @@ starts it: its diagnostics are underlined, marked in the minimap and the
 scrollbar and listed in the Problems view; resting the mouse on text shows
 its hover; suggestions come as a word is typed, and a call's signature
 over it.
+The breadcrumbs go on into the symbols the cursor is in, and the Outline
+view lists the file's symbols.
 .PP
 Files are read as UTF\-8 (with or without a byte order mark), UTF\-16 LE or BE,
 ISO 8859\-1 or Windows 1252, told from a byte order mark or the bytes; each is
@@ -293,6 +295,11 @@ closes them.
 .TP
 .B Ctrl+Shift+M
 Show or hide the Problems view.
+.TP
+.B Ctrl+Shift+O
+Go to a symbol of the file (or type
+.B @
+in Quick Open).
 .TP
 .B Ctrl+Shift+G
 Show Source Control and move there.

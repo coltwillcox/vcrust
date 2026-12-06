@@ -130,6 +130,8 @@ impl App {
             self.click_find(button);
         } else if let Some(&(_, item)) = view.status_items.iter().find(|(r, _)| on(r)) {
             self.click_status_item(item);
+        } else if let Some(&(_, group, symbol)) = view.symbol_crumbs.iter().find(|(r, ..)| on(r)) {
+            self.click_symbol_crumb(group, symbol);
         } else if let Some((_, path)) = view.breadcrumbs.iter().find(|(r, _)| on(r)) {
             // VS Code opens a picker; showing the place in the explorer
             // serves the same purpose here.
@@ -174,6 +176,7 @@ impl App {
                     self.open_selected_change(false);
                 }
             }
+            Activity::Outline => self.click_outline(row),
             Activity::Explorer => {
                 let opened = self.explorer.click(row);
                 self.explorer_drag = self
@@ -294,6 +297,11 @@ impl App {
                 Activity::SourceControl => self.scm.scroll_wheel(delta),
                 Activity::Search => self.search.scroll_wheel(delta),
                 Activity::Explorer => self.explorer.scroll_wheel(delta),
+                Activity::Outline => {
+                    let last = self.outline_rows().len().saturating_sub(1);
+                    self.outline.scroll =
+                        self.outline.scroll.saturating_add_signed(delta).min(last);
+                }
             }
             return true;
         }

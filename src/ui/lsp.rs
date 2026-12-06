@@ -5,7 +5,7 @@
 use ratatui::{
     Frame,
     buffer::Buffer,
-    layout::{Position, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Borders, Clear, Paragraph},
@@ -14,7 +14,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{hit_spans, purple_border};
 use crate::{
-    app::{App, COMPLETION_ROWS, ProblemRow},
+    app::{App, COMPLETION_ROWS, Focus, ProblemRow},
     editor::Editor,
     lsp::{Diagnostic, Severity},
     minimap, text, theme,
@@ -420,4 +420,117 @@ pub fn cursor_cell(ed: &Editor, text_area: Rect) -> Option<Position> {
         text_area.x + cell as u16,
         text_area.y + row as u16,
     ))
+}
+
+/// A `SymbolKind`'s icon and color, as VS Code's symbol icons.
+pub fn symbol_icon(icons: crate::icons::IconSet, kind: u64) -> (&'static str, Color) {
+    let purple = Color::Rgb(0xb1, 0x80, 0xd7);
+    let blue = Color::Rgb(0x75, 0xbe, 0xff);
+    let orange = Color::Rgb(0xee, 0x9d, 0x28);
+    let (glyph, plain, color) = match kind {
+        2..=4 => ("\u{ea8b}", "M", theme::FG), // module, namespace, package
+        5 => ("\u{eb5b}", "C", orange),        // class
+        6 | 9 | 12 => ("\u{ea8c}", "f", purple), // method, constructor, function
+        7 => ("\u{eb65}", "p", theme::FG),     // property
+        8 => ("\u{eb5f}", "·", blue),          // field
+        10 => ("\u{ea95}", "E", orange),       // enum
+        11 => ("\u{eb61}", "I", blue),         // interface
+        14 => ("\u{eb5d}", "c", blue),         // constant
+        22 => ("\u{eb5e}", "e", blue),         // enum member
+        23 => ("\u{ea91}", "S", orange),       // struct
+        26 => ("\u{ea92}", "T", theme::FG),    // type parameter
+        _ => ("\u{ea88}", "v", blue),          // variable and the rest
+    };
+    if icons == crate::icons::IconSet::Nerd {
+        (glyph, color)
+    } else {
+        (plain, color)
+    }
+}
+
+/// The Outline view: the active file's symbols as a tree, the one the
+/// cursor is in selected while the editor has the focus.
+pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
+    let [title, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+    let focused = app.focus == Focus::Sidebar;
+    let title_style = if focused {
+        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+    } else {
+        Style::new().fg(theme::MAGENTA)
+    };
+    frame.render_widget(Line::styled(" OUTLINE", title_style), title);
+    app.view.sidebar_list = list;
+
+    let empty = match app.workspace.active() {
+        None => Some("The active editor cannot provide outline information.".to_string()),
+        Some(ed) => match ed.buffer.path() {
+            None => Some("Save the file to see its outline.".to_string()),
+            Some(path) if app.doc_symbols(path).is_none() && !app.lsp.has_server(path) => {
+                let language = crate::language::language_name(path);
+                Some(format!(
+                    "No language server for {language} gives an outline."
+                ))
+            }
+            Some(path) => match app.doc_symbols(path) {
+                None => Some("Loading document symbols...".to_string()),
+                Some([]) => Some("No symbols found in document.".to_string()),
+                Some(_) => None,
+            },
+        },
+    };
+    if let Some(empty) = empty {
+        frame.render_widget(
+            Paragraph::new(format!(" {empty}"))
+                .style(Style::new().fg(theme::PURPLE))
+                .wrap(ratatui::widgets::Wrap { trim: false }),
+            list,
+        );
+        return;
+    }
+
+    let total = app.outline_rows().len();
+    if !focused && let Some(row) = app.outline_cursor_row() {
+        app.outline.selected = row;
+    }
+    let outline = &mut app.outline;
+    outline.selected = outline.selected.min(total.saturating_sub(1));
+    let height = list.height as usize;
+    if outline.selected < outline.scroll {
+        outline.scroll = outline.selected;
+    } else if height > 0 && outline.selected >= outline.scroll + height {
+        outline.scroll = outline.selected + 1 - height;
+    }
+    outline.scroll = outline.scroll.min(total.saturating_sub(height));
+    let (selected, scroll) = (outline.selected, outline.scroll);
+
+    let rows = app.outline_rows();
+    for (i, (depth, symbol)) in rows.iter().enumerate().skip(scroll).take(height) {
+        let y = list.y + (i - scroll) as u16;
+        let (glyph, color) = symbol_icon(app.icons, symbol.kind);
+        let is_selected = i == selected;
+        let name_style = match (is_selected, focused) {
+            (true, true) => Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
+            (true, false) => Style::new().fg(theme::YELLOW),
+            (false, _) => Style::new().fg(theme::FG),
+        };
+        let mut spans = vec![
+            Span::raw(" ".repeat(1 + depth * 2)),
+            Span::styled(format!("{glyph} "), Style::new().fg(color)),
+            Span::styled(symbol.name.clone(), name_style),
+        ];
+        if let Some(detail) = symbol.detail.lines().next().filter(|d| !d.is_empty()) {
+            spans.push(Span::styled(
+                format!(" {detail}"),
+                Style::new().fg(theme::PURPLE),
+            ));
+        }
+        let row = Rect::new(list.x, y, list.width, 1);
+        if is_selected && focused {
+            frame.buffer_mut().set_style(
+                row,
+                Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.25)),
+            );
+        }
+        frame.render_widget(Line::from(spans), row);
+    }
 }

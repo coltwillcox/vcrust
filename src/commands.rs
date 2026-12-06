@@ -37,6 +37,8 @@ pub enum Command {
     ExplorerDelete,
     ExplorerCollapse,
     ShowSourceControl,
+    ShowOutline,
+    GoToSymbol,
     FindInFiles,
     GoBack,
     GoForward,
@@ -105,7 +107,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 82] = [
+    pub const ALL: [Self; 84] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -159,6 +161,8 @@ impl Command {
         Self::ExplorerDelete,
         Self::ExplorerCollapse,
         Self::ShowSourceControl,
+        Self::ShowOutline,
+        Self::GoToSymbol,
         Self::FindInFiles,
         Self::FocusEditor,
         Self::FocusSecondGroup,
@@ -210,6 +214,8 @@ impl Command {
             Self::ExplorerDelete => "Explorer: Delete",
             Self::ExplorerCollapse => "Explorer: Collapse Folders in Explorer",
             Self::ShowSourceControl => "View: Show Source Control",
+            Self::ShowOutline => "View: Show Outline",
+            Self::GoToSymbol => "Go to Symbol in Editor...",
             Self::FindInFiles => "Search: Find in Files",
             Self::GoBack => "Go Back",
             Self::GoForward => "Go Forward",
@@ -296,6 +302,7 @@ impl Command {
             Self::ExplorerRename => "F2",
             Self::ExplorerDelete => "Delete",
             Self::ShowSourceControl => "Ctrl+Shift+G",
+            Self::GoToSymbol => "Ctrl+Shift+O",
             Self::FindInFiles => "Ctrl+Shift+F",
             Self::GoBack => "Alt+Left",
             Self::GoForward => "Alt+Right",
@@ -325,7 +332,7 @@ impl Command {
             Self::InsertLineAbove => "Ctrl+Shift+Enter",
             Self::IndentLine => "Tab",
             Self::OutdentLine => "Shift+Tab",
-            Self::ChangeLineEnding | Self::ChangeEncoding => "",
+            Self::ChangeLineEnding | Self::ChangeEncoding | Self::ShowOutline => "",
             Self::ShowAllCommands => "Ctrl+Shift+P",
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
@@ -382,6 +389,8 @@ impl Command {
             Self::ExplorerDelete => "deleteFile",
             Self::ExplorerCollapse => "workbench.files.action.collapseExplorerFolders",
             Self::ShowSourceControl => "workbench.view.scm",
+            Self::ShowOutline => "outline.focus",
+            Self::GoToSymbol => "workbench.action.gotoSymbol",
             Self::FindInFiles => "workbench.action.findInFiles",
             Self::FocusEditor => "workbench.action.focusFirstEditorGroup",
             Self::FocusSecondGroup => "workbench.action.focusSecondEditorGroup",
