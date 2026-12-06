@@ -132,9 +132,9 @@ pub fn paint_scrollbar_marks(
 /// A completion kind's icon and color, as VS Code's suggest widget shows
 /// them (LSP's `CompletionItemKind`).
 fn kind_icon(app: &App, kind: u64) -> (&'static str, Color) {
-    let purple = Color::Rgb(0xb1, 0x80, 0xd7);
-    let blue = Color::Rgb(0x75, 0xbe, 0xff);
-    let orange = Color::Rgb(0xee, 0x9d, 0x28);
+    let purple = theme::readable(Color::Rgb(0xb1, 0x80, 0xd7));
+    let blue = theme::readable(Color::Rgb(0x75, 0xbe, 0xff));
+    let orange = theme::readable(Color::Rgb(0xee, 0x9d, 0x28));
     let nerd = app.icons == crate::icons::IconSet::Nerd;
     let (glyph, plain, color) = match kind {
         2..=4 => ("\u{ea8c}", "f", purple), // method, function, constructor
@@ -435,9 +435,9 @@ pub fn cursor_cell(ed: &Editor, text_area: Rect) -> Option<Position> {
 
 /// A `SymbolKind`'s icon and color, as VS Code's symbol icons.
 pub fn symbol_icon(icons: crate::icons::IconSet, kind: u64) -> (&'static str, Color) {
-    let purple = Color::Rgb(0xb1, 0x80, 0xd7);
-    let blue = Color::Rgb(0x75, 0xbe, 0xff);
-    let orange = Color::Rgb(0xee, 0x9d, 0x28);
+    let purple = theme::readable(Color::Rgb(0xb1, 0x80, 0xd7));
+    let blue = theme::readable(Color::Rgb(0x75, 0xbe, 0xff));
+    let orange = theme::readable(Color::Rgb(0xee, 0x9d, 0x28));
     let (glyph, plain, color) = match kind {
         2..=4 => ("\u{ea8b}", "M", theme::palette().fg), // module, namespace, package
         5 => ("\u{eb5b}", "C", orange),                  // class

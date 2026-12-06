@@ -27,8 +27,9 @@ const fn icon(glyph: &'static str, color: Color) -> Icon {
     Icon { glyph, color }
 }
 
-const fn rgb(hex: u32) -> Color {
-    Color::Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+/// A file type's own color, darkened on a light theme.
+fn rgb(hex: u32) -> Color {
+    theme::readable(Color::Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }
 
 impl IconSet {
