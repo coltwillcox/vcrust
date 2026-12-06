@@ -8,9 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-06
+
 ### ✨ Added
 - 📼 **About** - `Help: About` (VS Code's `workbench.action.showAboutDialog`), or `About` at the end of the gear's menu, shows VS Code's About dialog: the version, the commit and the Rust VCRust was built from, the OS, the terminal (its name, true color or 256 colors, the kitty keyboard protocol), the theme and the config folder, the license and the repository. `Copy` puts it on the clipboard, a `Label: value` line each, for a bug report; it and `OK` close it, as do `Esc` and a click outside. `←` `→` and `Tab` go between the buttons
-- 🏷️ **The commit in `--version`** - `vcrust --version` says the commit it was built from and its date, as rustc does: `vcrust 0.10.0 (a6881e7 2026-12-06)`; built from a package without git, the version alone
+- 🏷️ **The commit in `--version`** - `vcrust --version` says the commit it was built from and its date, as rustc does: `vcrust 0.11.0 (a6881e7 2026-12-06)`; built from a package without git, the version alone
 
 ## [0.10.0] - 2026-12-06
 
