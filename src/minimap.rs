@@ -70,7 +70,7 @@ fn line_halves(
     for (c, style) in chars.zip(styles) {
         let width = text::char_width(c, vcol);
         if !c.is_whitespace() {
-            let color = style.fg.unwrap_or(theme::FG);
+            let color = style.fg.unwrap_or(theme::palette().fg);
             for col in vcol..vcol + width {
                 let Some((filled, colors)) = cells.get_mut(col / COLS_PER_CELL) else {
                     break;
@@ -144,7 +144,7 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
             let cell = &mut buf[(area.x + dx as u16, area.y + row)];
             let background = match cell.bg {
                 Color::Rgb(..) => cell.bg,
-                _ => theme::BG,
+                _ => theme::palette().bg,
             };
             // The slider tints the lines in view
             // (`.minimap-slider { background: #8400de33 }`).
@@ -152,7 +152,7 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
                 if slider.contains(&line) {
                     theme::lerp(
                         background,
-                        theme::MINIMAP_SLIDER,
+                        theme::palette().minimap_slider,
                         theme::MINIMAP_SLIDER_ALPHA,
                     )
                 } else {

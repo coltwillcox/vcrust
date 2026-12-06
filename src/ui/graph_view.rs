@@ -19,14 +19,17 @@ use crate::{
 };
 
 /// The lanes' colors, in turn.
-const LANES: [Color; 6] = [
-    theme::MAGENTA,
-    theme::CYAN,
-    theme::YELLOW,
-    theme::GIT_ADDED,
-    theme::TOKEN_ORANGE,
-    theme::DIAGNOSTIC_INFO,
-];
+fn lanes() -> [Color; 6] {
+    let p = theme::palette();
+    [
+        p.accent,
+        p.info,
+        p.emphasis,
+        p.git_added,
+        p.comment,
+        p.diagnostic_info,
+    ]
+}
 
 /// The rows the changes above leave the graph: with commits to show, at
 /// least half of `height`, or all the changes do not take; folded, its
@@ -64,11 +67,13 @@ pub(super) fn render_graph(
             Span::raw(" "),
             Span::styled(
                 format!("{} ", icons.chevron(open)),
-                Style::new().fg(theme::FG),
+                Style::new().fg(theme::palette().fg),
             ),
             Span::styled(
                 "Graph",
-                Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+                Style::new()
+                    .fg(theme::palette().fg)
+                    .add_modifier(Modifier::BOLD),
             ),
         ]),
         heading,
@@ -77,7 +82,10 @@ pub(super) fn render_graph(
     if heading.width > 12 {
         let refresh = Rect::new(heading.right() - 3, heading.y, 3, 1);
         frame.render_widget(
-            Span::styled(format!(" {} ", icons.refresh()), Style::new().fg(theme::FG)),
+            Span::styled(
+                format!(" {} ", icons.refresh()),
+                Style::new().fg(theme::palette().fg),
+            ),
             refresh,
         );
         // Ahead of the heading: found first.
@@ -97,7 +105,10 @@ pub(super) fn render_graph(
         } else {
             " No commits yet"
         };
-        frame.render_widget(Span::styled(text, Style::new().fg(theme::PURPLE)), area);
+        frame.render_widget(
+            Span::styled(text, Style::new().fg(theme::palette().border)),
+            area,
+        );
         return;
     }
     if graph.prepare_view(area.height as usize) {
@@ -111,6 +122,7 @@ pub(super) fn render_graph(
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     let workdir = app.git.workdir().map(std::path::Path::to_path_buf);
+    let lanes = lanes();
     let items = graph.items();
     for (y, &item) in (area.y..area.bottom()).zip(items.iter().skip(graph.scroll())) {
         let line = Rect::new(area.x, y, area.width, 1);
@@ -135,7 +147,7 @@ pub(super) fn render_graph(
             }
             spans.push(Span::styled(
                 ch,
-                Style::new().fg(LANES[cell.color % LANES.len()]),
+                Style::new().fg(lanes[cell.color % lanes.len()]),
             ));
         }
         spans.push(Span::raw(" "));
@@ -170,7 +182,7 @@ pub(super) fn render_graph(
             if !folder.is_empty() {
                 spans.push(Span::styled(
                     format!(" {folder}"),
-                    Style::new().fg(theme::PURPLE),
+                    Style::new().fg(theme::palette().border),
                 ));
             }
             let letter = Span::styled(file.kind.letter(), Style::new().fg(file.kind.color()));
@@ -182,10 +194,10 @@ pub(super) fn render_graph(
         }
         for label in &commit.refs {
             let color = match label.kind {
-                RefKind::Head => theme::MAGENTA,
-                RefKind::Branch => theme::PINK,
-                RefKind::Remote => theme::CYAN,
-                RefKind::Tag => theme::YELLOW,
+                RefKind::Head => theme::palette().accent,
+                RefKind::Branch => theme::palette().highlight,
+                RefKind::Remote => theme::palette().info,
+                RefKind::Tag => theme::palette().emphasis,
             };
             let mut style = Style::new().fg(color);
             if label.kind == RefKind::Head {
@@ -197,9 +209,9 @@ pub(super) fn render_graph(
             ));
         }
         let color = if commit.incoming {
-            theme::IGNORED
+            theme::palette().muted
         } else {
-            theme::FG
+            theme::palette().fg
         };
         spans.push(Span::styled(
             commit.summary.clone(),
@@ -212,7 +224,10 @@ pub(super) fn render_graph(
             crate::git::ago(commit.seconds, now)
         );
         if used + author.width() <= area.width as usize {
-            spans.push(Span::styled(author, Style::new().fg(theme::PURPLE)));
+            spans.push(Span::styled(
+                author,
+                Style::new().fg(theme::palette().border),
+            ));
         }
         frame.render_widget(Line::from(spans), line);
         if selected && active {
@@ -222,7 +237,7 @@ pub(super) fn render_graph(
     let end = (area.y as usize + items.len() - graph.scroll()) as u16;
     if graph.loading && end < area.bottom() {
         frame.render_widget(
-            Span::styled(" Loading...", Style::new().fg(theme::PURPLE)),
+            Span::styled(" Loading...", Style::new().fg(theme::palette().border)),
             Rect::new(area.x, end, area.width, 1),
         );
     }

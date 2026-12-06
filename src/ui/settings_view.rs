@@ -56,12 +56,15 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
     let count_width = count.width() as u16 + 2;
     let search = Rect::new(x, area.y, width.saturating_sub(count_width), 1);
     hits.search = search;
-    frame.render_widget(Block::new().style(Style::new().bg(theme::BG_GLOW)), search);
+    frame.render_widget(
+        Block::new().style(Style::new().bg(theme::palette().surface)),
+        search,
+    );
     let input = Rect::new(search.x + 1, search.y, search.width.saturating_sub(2), 1);
     let typing = focused && editor.in_search && editor.editing.is_none();
     if editor.search.text.is_empty() {
         frame.render_widget(
-            Span::styled("Search settings", Style::new().fg(theme::PURPLE)),
+            Span::styled("Search settings", Style::new().fg(theme::palette().border)),
             input,
         );
         if typing {
@@ -71,7 +74,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         render_field(frame, &editor.search, input, typing);
     }
     frame.render_widget(
-        Line::styled(count, Style::new().fg(theme::PURPLE)).right_aligned(),
+        Line::styled(count, Style::new().fg(theme::palette().border)).right_aligned(),
         Rect::new(search.right(), area.y, width - search.width, 1),
     );
 
@@ -83,14 +86,14 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         Span::styled(
             link_text,
             Style::new()
-                .fg(theme::CYAN)
+                .fg(theme::palette().info)
                 .add_modifier(Modifier::UNDERLINED),
         ),
         link,
     );
     let rule = "─".repeat(area.width as usize);
     frame.render_widget(
-        Span::styled(rule, Style::new().fg(theme::PURPLE)),
+        Span::styled(rule, Style::new().fg(theme::palette().border)),
         Rect::new(area.x, area.y + 2, area.width, 1),
     );
 
@@ -112,7 +115,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         frame.render_widget(
             Span::styled(
                 " No settings match the search",
-                Style::new().fg(theme::PURPLE),
+                Style::new().fg(theme::palette().border),
             ),
             list,
         );
@@ -147,7 +150,9 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 frame.render_widget(
                     Span::styled(
                         group.title(),
-                        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
+                        Style::new()
+                            .fg(theme::palette().emphasis)
+                            .add_modifier(Modifier::BOLD),
                     ),
                     Rect::new(x, y, width, 1),
                 );
@@ -160,11 +165,11 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         let selected = index == editor.selected && !editor.in_search;
         if selected {
             frame.render_widget(
-                Block::new().style(Style::new().bg(theme::BG_GLOW)),
+                Block::new().style(Style::new().bg(theme::palette().surface)),
                 Rect::new(area.x, y, area.width, 1),
             );
             frame.render_widget(
-                Span::styled("▎", Style::new().fg(theme::MAGENTA)),
+                Span::styled("▎", Style::new().fg(theme::palette().accent)),
                 Rect::new(area.x, y, 1, 1),
             );
         }
@@ -174,12 +179,20 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 let mut spans = vec![
                     Span::styled(
                         spec.title,
-                        Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+                        Style::new()
+                            .fg(theme::palette().fg)
+                            .add_modifier(Modifier::BOLD),
                     ),
-                    Span::styled(format!("  {}", spec.key), Style::new().fg(theme::PURPLE)),
+                    Span::styled(
+                        format!("  {}", spec.key),
+                        Style::new().fg(theme::palette().border),
+                    ),
                 ];
                 if modified(spec, &current) {
-                    spans.push(Span::styled("  • Modified", Style::new().fg(theme::CYAN)));
+                    spans.push(Span::styled(
+                        "  • Modified",
+                        Style::new().fg(theme::palette().info),
+                    ));
                 }
                 frame.render_widget(Line::from(spans), line);
             }
@@ -187,7 +200,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 frame.render_widget(
                     Span::styled(
                         fit(spec.description, content_width as usize),
-                        Style::new().fg(theme::IGNORED),
+                        Style::new().fg(theme::palette().muted),
                     ),
                     line,
                 );
@@ -199,21 +212,24 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                     (Kind::Flag, _) => {
                         let on = value.as_bool().unwrap_or_default();
                         let (mark, label, color) = if on {
-                            ("[x]", " On", theme::CYAN)
+                            ("[x]", " On", theme::palette().info)
                         } else {
-                            ("[ ]", " Off", theme::PURPLE)
+                            ("[ ]", " Off", theme::palette().border)
                         };
                         let spans = vec![
                             Span::styled(mark, Style::new().fg(color).add_modifier(Modifier::BOLD)),
-                            Span::styled(label, Style::new().fg(theme::FG)),
+                            Span::styled(label, Style::new().fg(theme::palette().fg)),
                         ];
                         draw(frame, spans, line)
                     }
                     (Kind::Choice(_), _) => {
-                        let arrow = Style::new().fg(theme::MAGENTA);
+                        let arrow = Style::new().fg(theme::palette().accent);
                         let spans = vec![
                             Span::styled("‹ ", arrow),
-                            Span::styled(input_text(&value), Style::new().fg(theme::YELLOW)),
+                            Span::styled(
+                                input_text(&value),
+                                Style::new().fg(theme::palette().emphasis),
+                            ),
                             Span::styled(" ›", arrow),
                         ];
                         draw(frame, spans, line)
@@ -222,14 +238,21 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                         let box_width = (field.text.width() as u16 + 3).max(12).min(content_width);
                         let input = Rect::new(content, y, box_width, 1);
                         frame.render_widget(
-                            Block::new().style(Style::new().bg(theme::BG_GLOW).fg(theme::FG)),
+                            Block::new().style(
+                                Style::new()
+                                    .bg(theme::palette().surface)
+                                    .fg(theme::palette().fg),
+                            ),
                             input,
                         );
                         let inner = Rect::new(content + 1, y, box_width.saturating_sub(2), 1);
                         render_field(frame, field, inner, focused);
                         if let Some(why) = &editor.invalid {
                             frame.render_widget(
-                                Span::styled(format!(" {why}"), Style::new().fg(theme::ERROR)),
+                                Span::styled(
+                                    format!(" {why}"),
+                                    Style::new().fg(theme::palette().error),
+                                ),
                                 Rect::new(
                                     input.right(),
                                     y,
@@ -243,14 +266,14 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                     (_, None) => {
                         let text = input_text(&value);
                         let (text, color) = if text.is_empty() {
-                            ("none".to_string(), theme::PURPLE)
+                            ("none".to_string(), theme::palette().border)
                         } else {
-                            (text, theme::FG)
+                            (text, theme::palette().fg)
                         };
                         let padded = format!(" {text:<8} ");
                         let spans = vec![Span::styled(
                             padded,
-                            Style::new().fg(color).bg(theme::BG_GLOW),
+                            Style::new().fg(color).bg(theme::palette().surface),
                         )];
                         draw(frame, spans, line)
                     }
@@ -270,7 +293,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                     let hint_width = hint.width() as u16;
                     if control.right() + 2 + hint_width <= line.right() {
                         frame.render_widget(
-                            Span::styled(hint, Style::new().fg(theme::PURPLE)),
+                            Span::styled(hint, Style::new().fg(theme::palette().border)),
                             Rect::new(line.right() - hint_width, y, hint_width, 1),
                         );
                     }

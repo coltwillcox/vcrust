@@ -54,11 +54,11 @@ impl ChangeKind {
 
     pub fn color(self) -> Color {
         match self {
-            Self::Modified => theme::GIT_MODIFIED,
-            Self::Added => theme::GIT_ADDED,
-            Self::Deleted => theme::GIT_DELETED,
-            Self::Untracked | Self::Renamed => theme::GIT_UNTRACKED,
-            Self::Conflict => theme::GIT_CONFLICT,
+            Self::Modified => theme::palette().git_modified,
+            Self::Added => theme::palette().git_added,
+            Self::Deleted => theme::palette().git_deleted,
+            Self::Untracked | Self::Renamed => theme::palette().git_untracked,
+            Self::Conflict => theme::palette().git_conflict,
         }
     }
 }

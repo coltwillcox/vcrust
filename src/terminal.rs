@@ -96,7 +96,8 @@ impl TerminalSession {
         // Pastes arrive whole, not as typed keys (unsupported on Windows,
         // where the error is ignored).
         let _ = execute!(out, EnableBracketedPaste);
-        let _ = write!(out, "\x1b]12;{}\x07", theme::CURSOR_HEX).and_then(|()| out.flush());
+        let _ =
+            write!(out, "\x1b]12;{}\x07", theme::palette().cursor_hex()).and_then(|()| out.flush());
         Ok((terminal, Self { keyboard_enhanced }))
     }
 }

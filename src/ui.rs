@@ -41,7 +41,7 @@ use crate::{
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     frame.render_widget(
-        Block::new().style(Style::new().bg(theme::BG).fg(theme::FG)),
+        Block::new().style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg)),
         frame.area(),
     );
 
@@ -136,10 +136,12 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_widget(purple_border(Borders::TOP), header);
     let title_style = if focused {
         Style::new()
-            .fg(theme::FG)
+            .fg(theme::palette().fg)
             .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
     } else {
-        Style::new().fg(theme::FG).add_modifier(Modifier::BOLD)
+        Style::new()
+            .fg(theme::palette().fg)
+            .add_modifier(Modifier::BOLD)
     };
     let mut x = header.x + 1;
     let mut put = |frame: &mut Frame, text: &str, style: Style| {
@@ -156,7 +158,9 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         " PROBLEMS ".to_string()
     };
-    let unselected = Style::new().fg(theme::PURPLE).add_modifier(Modifier::BOLD);
+    let unselected = Style::new()
+        .fg(theme::palette().border)
+        .add_modifier(Modifier::BOLD);
     let (problems_style, terminal_style) = if app.panel.problems {
         (title_style, unselected)
     } else {
@@ -172,7 +176,7 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
         let width = icon.width() as u16 + 2;
         let rect = Rect::new(right.saturating_sub(width), header.y, width, 1);
         frame.render_widget(
-            Span::styled(format!(" {icon} "), Style::new().fg(theme::CYAN)),
+            Span::styled(format!(" {icon} "), Style::new().fg(theme::palette().info)),
             rect,
         );
         app.view.panel_buttons.push((rect, PanelButton::Close));
@@ -183,11 +187,11 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     for (i, label) in app.panel.labels().iter().enumerate() {
         let style = if i == app.panel.active {
             Style::new()
-                .fg(theme::YELLOW)
-                .bg(theme::BG_GLOW)
+                .fg(theme::palette().emphasis)
+                .bg(theme::palette().surface)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(theme::PURPLE)
+            Style::new().fg(theme::palette().border)
         };
         put(frame, " ", Style::new());
         let rect = put(frame, &format!(" {label} "), style);
@@ -203,7 +207,7 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
         right -= width;
         let rect = Rect::new(right, header.y, width, 1);
         frame.render_widget(
-            Span::styled(format!(" {icon} "), Style::new().fg(theme::CYAN)),
+            Span::styled(format!(" {icon} "), Style::new().fg(theme::palette().info)),
             rect,
         );
         app.view.panel_buttons.push((rect, button));
@@ -224,8 +228,8 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
                 if cell.is_wide_continuation() {
                     continue;
                 }
-                let mut fg = terminal_color(cell.fgcolor(), theme::FG);
-                let mut bg = terminal_color(cell.bgcolor(), theme::BG);
+                let mut fg = terminal_color(cell.fgcolor(), theme::palette().fg);
+                let mut bg = terminal_color(cell.bgcolor(), theme::palette().bg);
                 if cell.inverse() {
                     std::mem::swap(&mut fg, &mut bg);
                 }
@@ -293,7 +297,8 @@ fn render_hover(frame: &mut Frame, app: &App) {
     };
     let rect = Rect::new(x, y, width, height);
     frame.render_widget(Clear, rect);
-    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let block = purple_border(Borders::ALL)
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let lines: Vec<Line> = hover
@@ -303,9 +308,11 @@ fn render_hover(frame: &mut Frame, app: &App) {
         .map(|(i, text)| {
             // The first line says what it is; the rest are details.
             let style = if i == 0 {
-                Style::new().fg(theme::FG).add_modifier(Modifier::BOLD)
+                Style::new()
+                    .fg(theme::palette().fg)
+                    .add_modifier(Modifier::BOLD)
             } else {
-                Style::new().fg(theme::FG)
+                Style::new().fg(theme::palette().fg)
             };
             Line::styled(format!(" {text}"), style)
         })
@@ -341,7 +348,8 @@ fn render_menu(frame: &mut Frame, app: &mut App, bar: Rect, row: u16) {
     let rect = Rect::new(bar.right(), row + 1 - height, width, height);
     app.view.menu = rect;
     frame.render_widget(Clear, rect);
-    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let block = purple_border(Borders::ALL)
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     for (i, (y, (label, key))) in (inner.y..inner.bottom()).zip(&rows).enumerate() {
@@ -350,19 +358,30 @@ fn render_menu(frame: &mut Frame, app: &mut App, bar: Rect, row: u16) {
             // Across the box, joining its sides.
             let rule = format!("├{}┤", "─".repeat(inner.width as usize));
             let across = Rect::new(rect.x, y, rect.width, 1);
-            frame.render_widget(Span::styled(rule, Style::new().fg(theme::PURPLE)), across);
+            frame.render_widget(
+                Span::styled(rule, Style::new().fg(theme::palette().border)),
+                across,
+            );
             continue;
         }
         let selected = menu.selected == Some(i);
         let mut text = Line::from(format!(" {label}"));
         if selected {
-            text = text.style(Style::new().bg(theme::PURPLE).fg(theme::FG));
+            text = text.style(
+                Style::new()
+                    .bg(theme::palette().border)
+                    .fg(theme::palette().fg),
+            );
         }
         frame.render_widget(text, line);
         if !key.is_empty() {
             let width = key.width() as u16 + 1;
             let at = Rect::new(line.right().saturating_sub(width), y, width, 1);
-            let color = if selected { theme::FG } else { theme::MAGENTA };
+            let color = if selected {
+                theme::palette().fg
+            } else {
+                theme::palette().accent
+            };
             frame.render_widget(
                 Span::styled(format!("{key} "), Style::new().fg(color)),
                 at.intersection(line),
@@ -389,7 +408,10 @@ fn logo_spans(text: &str) -> Vec<Span<'static>> {
         .enumerate()
         .map(|(i, c)| {
             let step = (i + 1).saturating_sub(solid).min(steps);
-            let color = theme::gradient(theme::LOGO_GRADIENT, step as f32 / steps as f32);
+            let color = theme::gradient(
+                &theme::palette().logo_gradient(),
+                step as f32 / steps as f32,
+            );
             Span::styled(
                 c.to_string(),
                 Style::new().fg(color).add_modifier(Modifier::BOLD),
@@ -405,7 +427,7 @@ fn gradient_spans(text: &str, stops: &[Color], as_bg: bool) -> Vec<Span<'static>
         .map(|(i, c)| {
             let color = theme::gradient(stops, i as f32 / n as f32);
             let style = if as_bg {
-                Style::new().fg(theme::BG).bg(color)
+                Style::new().fg(theme::palette().bg).bg(color)
             } else {
                 Style::new().fg(color)
             };
@@ -417,7 +439,7 @@ fn gradient_spans(text: &str, stops: &[Color], as_bg: bool) -> Vec<Span<'static>
 fn purple_border(borders: Borders) -> Block<'static> {
     Block::new()
         .borders(borders)
-        .border_style(Style::new().fg(theme::PURPLE))
+        .border_style(Style::new().fg(theme::palette().border))
 }
 
 /// VS Code's default window title: `file - folder - app`.
@@ -433,7 +455,8 @@ fn render_title(frame: &mut Frame, app: &App, area: Rect) {
     parts.push(app.workspace.root_name());
     parts.push("VCRust".into());
 
-    let caption = Line::styled(parts.join(" - "), Style::new().fg(theme::PURPLE)).centered();
+    let caption =
+        Line::styled(parts.join(" - "), Style::new().fg(theme::palette().border)).centered();
     let logo = Line::from(logo_spans(" ▶ VCRUST "));
     frame.render_widget(caption, area);
     frame.render_widget(logo, area);
@@ -477,9 +500,9 @@ fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     // The gear: yellow while its menu is open.
     if let Some(y) = manage_row(area) {
         let color = if app.menu.is_some() {
-            theme::YELLOW
+            theme::palette().emphasis
         } else {
-            theme::MAGENTA
+            theme::palette().accent
         };
         let icon = Span::styled(app.icons.manage(), Style::new().fg(color));
         let line = Line::from(vec![Span::raw(" "), icon]);
@@ -495,13 +518,15 @@ fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
         let (marker, style) = if active {
             (
                 "▎",
-                Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
+                Style::new()
+                    .fg(theme::palette().emphasis)
+                    .add_modifier(Modifier::BOLD),
             )
         } else {
-            (" ", Style::new().fg(theme::MAGENTA))
+            (" ", Style::new().fg(theme::palette().accent))
         };
         let line = Line::from(vec![
-            Span::styled(marker, Style::new().fg(theme::MAGENTA)),
+            Span::styled(marker, Style::new().fg(theme::palette().accent)),
             Span::styled(app.icons.activity(activity), style),
         ]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
@@ -516,7 +541,11 @@ fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             let inner = area.width.saturating_sub(1);
             let width = (badge.len() as u16).min(inner);
             frame.render_widget(
-                Line::from(gradient_spans(&badge, theme::BADGE_GRADIENT, true)),
+                Line::from(gradient_spans(
+                    &badge,
+                    &theme::palette().badge_gradient(),
+                    true,
+                )),
                 Rect::new(area.x + inner - width, y + 1, width, 1),
             );
         }
@@ -525,17 +554,21 @@ fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
 
 fn sidebar_title_style(focused: bool) -> Style {
     if focused {
-        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+        Style::new()
+            .fg(theme::palette().emphasis)
+            .add_modifier(Modifier::BOLD)
     } else {
-        Style::new().fg(theme::MAGENTA)
+        Style::new().fg(theme::palette().accent)
     }
 }
 
 /// A list row's label: yellow when selected, otherwise `color`.
 fn label_style(selected: bool, focused: bool, color: Color) -> Style {
     match (selected, focused) {
-        (true, true) => Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
-        (true, false) => Style::new().fg(theme::YELLOW),
+        (true, true) => Style::new()
+            .fg(theme::palette().emphasis)
+            .add_modifier(Modifier::BOLD),
+        (true, false) => Style::new().fg(theme::palette().emphasis),
         (false, _) => Style::new().fg(color),
     }
 }
@@ -591,7 +624,7 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         }
         let area = Rect::new(x, title.y, width, 1);
         frame.render_widget(
-            Span::styled(format!(" {label}"), Style::new().fg(theme::FG)),
+            Span::styled(format!(" {label}"), Style::new().fg(theme::palette().fg)),
             area,
         );
         app.view.explorer_hits.push((area, action));
@@ -603,7 +636,9 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
                 icons.chevron(true),
                 app.workspace.root_name().to_uppercase()
             ),
-            Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+            Style::new()
+                .fg(theme::palette().fg)
+                .add_modifier(Modifier::BOLD),
         ),
         header,
     );
@@ -619,12 +654,15 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         // Indent guides are always shown (`workbench.tree.renderIndentGuides`).
         let mut spans = vec![
             Span::raw(" "),
-            Span::styled("│ ".repeat(row.depth), Style::new().fg(theme::INDENT_GUIDE)),
+            Span::styled(
+                "│ ".repeat(row.depth),
+                Style::new().fg(theme::palette().indent_guide),
+            ),
         ];
         let icon = if entry.is_dir {
             spans.push(Span::styled(
                 format!("{} ", icons.chevron(row.expanded)),
-                Style::new().fg(theme::FG),
+                Style::new().fg(theme::palette().fg),
             ));
             icons.folder(row.expanded)
         } else {
@@ -643,8 +681,8 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         let change = decorations.get(&entry.path).copied();
         let color = match change {
             Some(kind) => kind.color(),
-            None if entry.ignored => theme::IGNORED,
-            None => theme::FG,
+            None if entry.ignored => theme::palette().muted,
+            None => theme::palette().fg,
         };
         let is_selected = selected == Some(i);
         let mut name_style = label_style(is_selected, focused, color);
@@ -662,7 +700,11 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         if app.drop_target.as_ref() == Some(&entry.path) {
             frame.buffer_mut().set_style(
                 line_area,
-                Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.45)),
+                Style::new().bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.45,
+                )),
             );
         }
         render_list_row(frame, line_area, spans, decoration);
@@ -712,7 +754,11 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         input.width.saturating_sub(2 + toggles_width),
         1,
     );
-    let input_style = Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.15));
+    let input_style = Style::new().bg(theme::lerp(
+        theme::palette().bg,
+        theme::palette().border,
+        0.15,
+    ));
     frame.buffer_mut().set_style(
         Rect::new(input.x + 1, input.y, input.width.saturating_sub(1), 1),
         input_style,
@@ -720,7 +766,7 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
     let in_input = focused && search.in_input;
     if search.query.text.is_empty() {
         frame.render_widget(
-            Span::styled("Search", Style::new().fg(theme::PURPLE)),
+            Span::styled("Search", Style::new().fg(theme::palette().border)),
             field,
         );
         if in_input {
@@ -736,11 +782,15 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         let area = Rect::new(x, input.y, label.width() as u16 + 1, 1).intersection(input);
         let style = if on {
             Style::new()
-                .fg(theme::YELLOW)
-                .bg(theme::lerp(theme::BG, theme::PURPLE, 0.45))
+                .fg(theme::palette().emphasis)
+                .bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.45,
+                ))
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(theme::FG)
+            Style::new().fg(theme::palette().fg)
         };
         frame.render_widget(Span::styled(format!(" {label}"), style), area);
         app.view.search_hits.push((area, b));
@@ -751,21 +801,24 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
     let message = if let Some(error) = &search.error {
         Span::styled(
             format!(" {}", error.lines().last().unwrap_or("Invalid regex")),
-            Style::new().fg(theme::ERROR),
+            Style::new().fg(theme::palette().error),
         )
     } else if search.query.text.is_empty() {
         Span::raw("")
     } else if matches == 0 && search.running {
-        Span::styled(" Searching...", Style::new().fg(theme::PURPLE))
+        Span::styled(" Searching...", Style::new().fg(theme::palette().border))
     } else if matches == 0 {
-        Span::styled(" No results found.", Style::new().fg(theme::PURPLE))
+        Span::styled(
+            " No results found.",
+            Style::new().fg(theme::palette().border),
+        )
     } else {
         let results = if matches == 1 { "result" } else { "results" };
         let in_files = if files == 1 { "file" } else { "files" };
         let more = if search.limited { "+" } else { "" };
         Span::styled(
             format!(" {matches}{more} {results} in {files} {in_files}"),
-            Style::new().fg(theme::PURPLE),
+            Style::new().fg(theme::palette().border),
         )
     };
     frame.render_widget(message, info);
@@ -789,7 +842,7 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
                     Span::raw(" "),
                     Span::styled(
                         format!("{} ", icons.chevron(!search.is_collapsed(f))),
-                        Style::new().fg(theme::FG),
+                        Style::new().fg(theme::palette().fg),
                     ),
                 ];
                 if let Some(icon) = icons.file(&name) {
@@ -800,12 +853,12 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
                 }
                 spans.push(Span::styled(
                     name,
-                    label_style(is_selected, focused, theme::FG),
+                    label_style(is_selected, focused, theme::palette().fg),
                 ));
                 if !folder.is_empty() {
                     spans.push(Span::styled(
                         format!(" {folder}"),
-                        Style::new().fg(theme::PURPLE),
+                        Style::new().fg(theme::palette().border),
                     ));
                 }
                 let count = format!(" {} ", file.matches.len());
@@ -817,7 +870,11 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
                 .areas(line_area);
                 frame.render_widget(Line::from(spans), label);
                 frame.render_widget(
-                    Line::from(gradient_spans(&count, theme::BADGE_GRADIENT, true)),
+                    Line::from(gradient_spans(
+                        &count,
+                        &theme::palette().badge_gradient(),
+                        true,
+                    )),
                     badge,
                 );
             }
@@ -864,20 +921,24 @@ fn match_spans(
         } else {
             (lead, false)
         };
-    let fg = if selected { theme::YELLOW } else { theme::FG };
+    let fg = if selected {
+        theme::palette().emphasis
+    } else {
+        theme::palette().fg
+    };
     let base = Style::new().fg(fg);
     let hit = Style::new()
-        .fg(theme::FG)
+        .fg(theme::palette().fg)
         .bg(theme::lerp(
-            theme::BG,
-            theme::FIND_HIGHLIGHT,
+            theme::palette().bg,
+            theme::palette().find_highlight,
             theme::FIND_HIGHLIGHT_ALPHA,
         ))
         .add_modifier(Modifier::BOLD);
     let mut spans = Vec::new();
     let mut used = 0;
     if ellipsis {
-        spans.push(Span::styled("…", Style::new().fg(theme::PURPLE)));
+        spans.push(Span::styled("…", Style::new().fg(theme::palette().border)));
         used += 1;
     }
     let mut take = |from: usize, to: usize, style: Style, spans: &mut Vec<Span<'static>>| {
@@ -923,7 +984,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
         app.view.sidebar_list = rest;
         frame.render_widget(
             Paragraph::new(" The folder currently open doesn't have a git repository.")
-                .style(Style::new().fg(theme::PURPLE))
+                .style(Style::new().fg(theme::palette().border))
                 .wrap(ratatui::widgets::Wrap { trim: false }),
             rest,
         );
@@ -946,7 +1007,11 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
     let field = Rect::new(input.x + 1, input.y, input.width.saturating_sub(2), 1);
     frame.buffer_mut().set_style(
         field,
-        Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.15)),
+        Style::new().bg(theme::lerp(
+            theme::palette().bg,
+            theme::palette().border,
+            0.15,
+        )),
     );
     let in_input = focused && app.scm.in_input;
     if app.scm.message.text.is_empty() {
@@ -954,7 +1019,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
         frame.render_widget(
             Span::styled(
                 format!("Message (Enter to commit on '{branch}')"),
-                Style::new().fg(theme::PURPLE),
+                Style::new().fg(theme::palette().border),
             ),
             field,
         );
@@ -972,12 +1037,20 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
         Line::styled(
             commit,
             Style::new()
-                .fg(theme::FG)
-                .bg(theme::lerp(theme::BG, theme::PINK, 0.45))
+                .fg(theme::palette().fg)
+                .bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().highlight,
+                    0.45,
+                ))
                 .add_modifier(Modifier::BOLD),
         )
         .centered()
-        .style(Style::new().bg(theme::lerp(theme::BG, theme::PINK, 0.45))),
+        .style(Style::new().bg(theme::lerp(
+            theme::palette().bg,
+            theme::palette().highlight,
+            0.45,
+        ))),
         button,
     );
     app.view.scm_hits.push((button, ScmButton::Commit));
@@ -995,11 +1068,13 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                     Span::raw(" "),
                     Span::styled(
                         format!("{} ", icons.chevron(true)),
-                        Style::new().fg(theme::FG),
+                        Style::new().fg(theme::palette().fg),
                     ),
                     Span::styled(
                         *title,
-                        Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+                        Style::new()
+                            .fg(theme::palette().fg)
+                            .add_modifier(Modifier::BOLD),
                     ),
                 ];
                 // Count badges wear the neon CSS's sunset gradient.
@@ -1012,7 +1087,11 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                 .areas(line_area);
                 frame.render_widget(Line::from(spans), label);
                 frame.render_widget(
-                    Line::from(gradient_spans(&count, theme::BADGE_GRADIENT, true)),
+                    Line::from(gradient_spans(
+                        &count,
+                        &theme::palette().badge_gradient(),
+                        true,
+                    )),
                     badge,
                 );
                 let buttons: &[(GitAction, ScmButton)] = if *title == "Staged Changes" {
@@ -1053,7 +1132,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                 if !folder.is_empty() {
                     spans.push(Span::styled(
                         format!(" {folder}"),
-                        Style::new().fg(theme::PURPLE),
+                        Style::new().fg(theme::palette().border),
                     ));
                 }
                 let letter =
@@ -1102,9 +1181,11 @@ fn render_row_buttons(
         frame.render_widget(
             Span::styled(
                 format!(" {icon} "),
-                Style::new()
-                    .fg(theme::CYAN)
-                    .bg(theme::lerp(theme::BG, theme::PURPLE, 0.25)),
+                Style::new().fg(theme::palette().info).bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.25,
+                )),
             ),
             area,
         );
@@ -1149,7 +1230,9 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
             let buf = frame.buffer_mut();
             for y in line.top()..line.bottom() {
                 for x in line.left()..line.right() {
-                    buf[(x, y)].set_symbol(symbol).set_fg(theme::PURPLE);
+                    buf[(x, y)]
+                        .set_symbol(symbol)
+                        .set_fg(theme::palette().border);
                 }
             }
         }
@@ -1329,7 +1412,8 @@ fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
         return;
     }
     frame.render_widget(Clear, rect);
-    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let block = purple_border(Borders::ALL)
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -1351,19 +1435,26 @@ fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
 
     let chevron = Rect::new(inner.x, inner.y, 2, inner.height);
     frame.render_widget(
-        Span::styled(icons.chevron(find.replacing), Style::new().fg(theme::FG)),
+        Span::styled(
+            icons.chevron(find.replacing),
+            Style::new().fg(theme::palette().fg),
+        ),
         Rect::new(inner.x, inner.y, 1, 1),
     );
     hits.push((chevron, Button::ToggleReplace));
 
-    let input_style = Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.15));
+    let input_style = Style::new().bg(theme::lerp(
+        theme::palette().bg,
+        theme::palette().border,
+        0.15,
+    ));
     let mut draw_input = |frame: &mut Frame, y: u16, field: &Field, which: Input, placeholder| {
         let area = Rect::new(inner.x + 2, y, field_width, 1).intersection(inner);
         frame.buffer_mut().set_style(area, input_style);
         let focused = find.focused && find.input == Some(which);
         if field.text.is_empty() {
             frame.render_widget(
-                Span::styled(placeholder, Style::new().fg(theme::PURPLE)),
+                Span::styled(placeholder, Style::new().fg(theme::palette().border)),
                 area,
             );
             if focused {
@@ -1394,30 +1485,34 @@ fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
     for (b, on) in toggles {
         let style = if on {
             Style::new()
-                .fg(theme::YELLOW)
-                .bg(theme::lerp(theme::BG, theme::PURPLE, 0.45))
+                .fg(theme::palette().emphasis)
+                .bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.45,
+                ))
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(theme::FG)
+            Style::new().fg(theme::palette().fg)
         };
         row_hits.push(button(frame, &mut x, inner.y, b, style));
     }
     let count_style = if !has_matches && !find.query.text.is_empty() {
-        Style::new().fg(theme::ERROR)
+        Style::new().fg(theme::palette().error)
     } else {
-        Style::new().fg(theme::FG)
+        Style::new().fg(theme::palette().fg)
     };
     let count_area = Rect::new(x, inner.y, COUNT_WIDTH, 1).intersection(inner);
     frame.render_widget(Span::styled(format!("  {count}"), count_style), count_area);
     x = count_area.right();
     let arrow_style = Style::new().fg(if has_matches {
-        theme::FG
+        theme::palette().fg
     } else {
-        theme::PURPLE
+        theme::palette().border
     });
     for b in arrows {
         let style = if b == Button::Close {
-            Style::new().fg(theme::FG)
+            Style::new().fg(theme::palette().fg)
         } else {
             arrow_style
         };
@@ -1505,7 +1600,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         let width = label.width() as u16 + 2;
         let button = Rect::new(area.right() - width, area.y, width, 1);
         frame.render_widget(
-            Span::styled(format!(" {label} "), Style::new().fg(theme::FG)),
+            Span::styled(format!(" {label} "), Style::new().fg(theme::palette().fg)),
             button,
         );
         app.view.split_buttons.push((button, group));
@@ -1518,7 +1613,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
                 right = right.saturating_sub(width);
                 let rect = Rect::new(right, area.y, width, 1);
                 frame.render_widget(
-                    Span::styled(format!(" {label} "), Style::new().fg(theme::FG)),
+                    Span::styled(format!(" {label} "), Style::new().fg(theme::palette().fg)),
                     rect,
                 );
                 app.view.diff_buttons.push((rect, group, kind));
@@ -1541,7 +1636,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             if let Some(gear) = app.icons.settings_tab() {
                 spans.push(Span::styled(
                     format!("{gear} "),
-                    Style::new().fg(theme::MAGENTA),
+                    Style::new().fg(theme::palette().accent),
                 ));
             }
         } else if let Some(icon) = app.icons.file(&name) {
@@ -1551,9 +1646,11 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             ));
         }
         let mut name_style = if is_active {
-            Style::new().fg(theme::FG).add_modifier(Modifier::BOLD)
+            Style::new()
+                .fg(theme::palette().fg)
+                .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(theme::FG)
+            Style::new().fg(theme::palette().fg)
         };
         // Deleted from disk: struck through, as VS Code shows it.
         if doc.is_some_and(|doc| doc.buffer.is_deleted()) {
@@ -1563,15 +1660,15 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         if let Some(description) = description {
             spans.push(Span::styled(
                 format!(" {description}"),
-                Style::new().fg(theme::PURPLE),
+                Style::new().fg(theme::palette().border),
             ));
         }
         spans.push(Span::raw(" "));
         let close_offset = span_width(&spans);
         let dirty = doc.is_some_and(|doc| doc.buffer.is_dirty());
         spans.push(match (dirty, is_active) {
-            (true, _) => Span::styled("●", Style::new().fg(theme::MAGENTA)),
-            (false, true) => Span::styled("×", Style::new().fg(theme::FG)),
+            (true, _) => Span::styled("●", Style::new().fg(theme::palette().accent)),
+            (false, true) => Span::styled("×", Style::new().fg(theme::palette().fg)),
             (false, false) => Span::raw(" "),
         });
         spans.push(Span::raw(" "));
@@ -1605,7 +1702,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
                 tab_area,
                 Style::new()
                     .add_modifier(Modifier::UNDERLINED)
-                    .underline_color(theme::FG),
+                    .underline_color(theme::palette().fg),
             );
         }
         app.view.tabs.push(TabHit {
@@ -1617,7 +1714,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         x += width;
         if x < area.right() {
             frame.render_widget(
-                Span::styled("│", Style::new().fg(theme::PURPLE)),
+                Span::styled("│", Style::new().fg(theme::palette().border)),
                 Rect::new(x, area.y, 1, 1),
             );
             x += 1;
@@ -1659,9 +1756,9 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize
                     Style::new().fg(icon.color),
                 ));
             }
-            spans.push(Span::styled(text, Style::new().fg(theme::FG)));
+            spans.push(Span::styled(text, Style::new().fg(theme::palette().fg)));
         } else {
-            spans.push(Span::styled(text, Style::new().fg(theme::PURPLE)));
+            spans.push(Span::styled(text, Style::new().fg(theme::palette().border)));
         }
 
         if x >= area.right() {
@@ -1676,7 +1773,7 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize
         if !last && x < area.right() {
             let separator = Rect::new(x, area.y, 3.min(area.right() - x), 1);
             frame.render_widget(
-                Span::styled(" › ", Style::new().fg(theme::PURPLE)),
+                Span::styled(" › ", Style::new().fg(theme::palette().border)),
                 separator,
             );
             x += separator.width;
@@ -1695,9 +1792,9 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize
     for symbol in crate::symbols::path_at(symbols, (cursor.line, cursor.col)) {
         let (glyph, color) = lsp::symbol_icon(app.icons, symbol.kind);
         let spans = vec![
-            Span::styled(" › ", Style::new().fg(theme::PURPLE)),
+            Span::styled(" › ", Style::new().fg(theme::palette().border)),
             Span::styled(format!("{glyph} "), Style::new().fg(color)),
-            Span::styled(symbol.name.clone(), Style::new().fg(theme::FG)),
+            Span::styled(symbol.name.clone(), Style::new().fg(theme::palette().fg)),
         ];
         crumbs.push((spans, symbol.at));
     }
@@ -1755,7 +1852,8 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     let rect = Rect::new(area.x + (area.width - width) / 2, area.y + 1, width, height);
     frame.render_widget(Clear, rect);
-    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let block = purple_border(Borders::ALL)
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -1772,7 +1870,7 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
             _ => "Search files by name (append : to go to line, @ for symbols, > for commands)",
         };
         frame.render_widget(
-            Span::styled(placeholder, Style::new().fg(theme::PURPLE)),
+            Span::styled(placeholder, Style::new().fg(theme::palette().border)),
             input,
         );
         frame.set_cursor_position((input.x, input.y));
@@ -1799,7 +1897,7 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         frame.render_widget(
             Paragraph::new(message)
-                .style(Style::new().fg(theme::FG))
+                .style(Style::new().fg(theme::palette().fg))
                 .wrap(ratatui::widgets::Wrap { trim: true })
                 .block(Block::new().padding(ratatui::widgets::Padding::horizontal(1))),
             list,
@@ -1815,10 +1913,15 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
             _ if quick.field.text.is_empty() => " No recently opened files",
             _ => " No matching results",
         };
-        frame.render_widget(Span::styled(empty, Style::new().fg(theme::PURPLE)), list);
+        frame.render_widget(
+            Span::styled(empty, Style::new().fg(theme::palette().border)),
+            list,
+        );
         return;
     }
-    let hit = Style::new().fg(theme::CYAN).add_modifier(Modifier::BOLD);
+    let hit = Style::new()
+        .fg(theme::palette().info)
+        .add_modifier(Modifier::BOLD);
     let rows = quick.items.iter().enumerate().skip(quick.scroll);
     for (y, (i, item)) in (list.y..list.bottom()).zip(rows) {
         let selected = i == quick.selected;
@@ -1833,16 +1936,16 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         spans.extend(hit_spans(
             &item.label,
             &item.label_hits,
-            Style::new().fg(theme::FG),
+            Style::new().fg(theme::palette().fg),
             hit,
         ));
         if !item.description.is_empty() {
             spans.push(Span::raw(" "));
             // On the purple selection, the folder shows in white.
             let folder = if i == quick.selected {
-                theme::FG
+                theme::palette().fg
             } else {
-                theme::PURPLE
+                theme::palette().border
             };
             spans.extend(hit_spans(
                 &item.description,
@@ -1854,14 +1957,18 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         let row = Rect::new(list.x, y, list.width, 1);
         let mut line = Line::from(spans);
         if selected {
-            line = line.style(Style::new().bg(theme::PURPLE));
+            line = line.style(Style::new().bg(theme::palette().border));
         }
         frame.render_widget(line, row);
         // A command's key, at the right.
         if !item.key.is_empty() {
             let width = item.key.width() as u16 + 1;
             let key_area = Rect::new(row.right().saturating_sub(width), y, width, 1);
-            let color = if selected { theme::FG } else { theme::MAGENTA };
+            let color = if selected {
+                theme::palette().fg
+            } else {
+                theme::palette().accent
+            };
             frame.render_widget(
                 Span::styled(format!("{} ", item.key), Style::new().fg(color)),
                 key_area.intersection(row),
@@ -1890,10 +1997,12 @@ fn render_prompt(
     let rect = Rect::new(x, area.y + 1, width, height);
     frame.render_widget(Clear, rect);
     let block = purple_border(Borders::ALL)
-        .style(Style::new().bg(theme::BG).fg(theme::FG))
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg))
         .title(Span::styled(
             format!(" {} ", prompt.title),
-            Style::new().fg(theme::CYAN).add_modifier(Modifier::BOLD),
+            Style::new()
+                .fg(theme::palette().info)
+                .add_modifier(Modifier::BOLD),
         ));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
@@ -1920,13 +2029,13 @@ fn render_prompt(
             break;
         }
         let style = if prompt.chosen == Some(i) {
-            Style::new().fg(theme::FG).bg(theme::lerp(
-                theme::BG,
-                theme::SELECTION,
+            Style::new().fg(theme::palette().fg).bg(theme::lerp(
+                theme::palette().bg,
+                theme::palette().selection,
                 theme::SELECTION_ALPHA,
             ))
         } else {
-            Style::new().fg(theme::PURPLE)
+            Style::new().fg(theme::palette().border)
         };
         frame.render_widget(Paragraph::new(format!(" {name}")).style(style), line);
         rows.push((line, i));
@@ -1953,11 +2062,11 @@ fn render_field(frame: &mut Frame, field: &Field, area: Rect, focused: bool) {
             skip_it
         })
         .collect();
-    let mut style = Style::new().fg(theme::FG);
+    let mut style = Style::new().fg(theme::palette().fg);
     if field.all_selected {
         style = style.bg(theme::lerp(
-            theme::BG,
-            theme::SELECTION,
+            theme::palette().bg,
+            theme::palette().selection,
             theme::SELECTION_ALPHA,
         ));
     }
@@ -1971,8 +2080,14 @@ fn render_field(frame: &mut Frame, field: &Field, area: Rect, focused: bool) {
 fn render_welcome(frame: &mut Frame, area: Rect) {
     let key = |k: &'static str, what: &'static str| {
         Line::from(vec![
-            Span::styled(format!("{k:>12}  "), Style::new().fg(theme::YELLOW)),
-            Span::styled(format!("{what:<16}"), Style::new().fg(theme::PURPLE)),
+            Span::styled(
+                format!("{k:>12}  "),
+                Style::new().fg(theme::palette().emphasis),
+            ),
+            Span::styled(
+                format!("{what:<16}"),
+                Style::new().fg(theme::palette().border),
+            ),
         ])
     };
     let lines = vec![
@@ -2099,28 +2214,39 @@ fn render_editor(
         .zip(&folding)
         .map(|(&i, folding)| {
             let style = if i == cursor.line {
-                Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+                Style::new()
+                    .fg(theme::palette().emphasis)
+                    .add_modifier(Modifier::BOLD)
             } else {
-                Style::new().fg(theme::PURPLE)
+                Style::new().fg(theme::palette().border)
             };
             let marker = match markers.get(i).copied().flatten() {
                 None => Span::raw(" "),
-                Some(LineMarker::Added) => Span::styled("▎", Style::new().fg(theme::GUTTER_ADDED)),
+                Some(LineMarker::Added) => {
+                    Span::styled("▎", Style::new().fg(theme::palette().gutter_added))
+                }
                 Some(LineMarker::Modified) => {
-                    Span::styled("▎", Style::new().fg(theme::GUTTER_MODIFIED))
+                    Span::styled("▎", Style::new().fg(theme::palette().gutter_modified))
                 }
                 Some(LineMarker::DeletedAbove) => {
-                    Span::styled("▔", Style::new().fg(theme::GUTTER_DELETED))
+                    Span::styled("▔", Style::new().fg(theme::palette().gutter_deleted))
                 }
                 Some(LineMarker::DeletedBelow) => {
-                    Span::styled("▁", Style::new().fg(theme::GUTTER_DELETED))
+                    Span::styled("▁", Style::new().fg(theme::palette().gutter_deleted))
                 }
             };
             let chevron = match folding {
-                Some(true) => Span::styled(icons.chevron(false), Style::new().fg(theme::YELLOW)),
+                Some(true) => Span::styled(
+                    icons.chevron(false),
+                    Style::new().fg(theme::palette().emphasis),
+                ),
                 Some(false) => Span::styled(
                     icons.chevron(true),
-                    Style::new().fg(theme::lerp(theme::BG, theme::PURPLE, 0.7)),
+                    Style::new().fg(theme::lerp(
+                        theme::palette().bg,
+                        theme::palette().border,
+                        0.7,
+                    )),
                 ),
                 None => Span::raw(" "),
             };
@@ -2169,16 +2295,18 @@ fn render_editor(
             frame.render_widget(
                 Span::styled(
                     " ⋯ ",
-                    Style::new()
-                        .fg(theme::FG)
-                        .bg(theme::lerp(theme::BG, theme::PURPLE, 0.35)),
+                    Style::new().fg(theme::palette().fg).bg(theme::lerp(
+                        theme::palette().bg,
+                        theme::palette().border,
+                        0.35,
+                    )),
                 ),
                 Rect::new(text.x + x as u16, text.y + row as u16, 3, 1),
             );
         }
     }
     if let Some((start, end)) = ed.selection() {
-        let tint = (theme::SELECTION, theme::SELECTION_ALPHA);
+        let tint = (theme::palette().selection, theme::SELECTION_ALPHA);
         tint_range(
             frame.buffer_mut(),
             ed,
@@ -2217,7 +2345,7 @@ fn render_editor(
             .end_symbol(None)
             .track_symbol(None)
             .thumb_symbol("▐")
-            .thumb_style(Style::new().fg(theme::SCROLL_THUMB));
+            .thumb_style(Style::new().fg(theme::palette().scroll_thumb));
         frame.render_stateful_widget(bar, scrollbar, &mut state);
     }
     lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
@@ -2239,7 +2367,11 @@ fn render_editor(
                     Span::styled(
                         blame,
                         Style::new()
-                            .fg(theme::lerp(theme::BG, theme::PURPLE, 0.8))
+                            .fg(theme::lerp(
+                                theme::palette().bg,
+                                theme::palette().border,
+                                0.8,
+                            ))
                             .add_modifier(Modifier::ITALIC),
                     ),
                     area,
@@ -2260,8 +2392,15 @@ fn render_editor(
         let top = minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line);
         let lines = top..top + 2 * minimap_area.height as usize;
         let mut marks = match found {
-            Some((matches, _)) => minimap_marks(ed, matches, lines.clone(), theme::MINIMAP_FIND),
-            None => minimap_marks(ed, &occurrences, lines.clone(), theme::MINIMAP_OCCURRENCE),
+            Some((matches, _)) => {
+                minimap_marks(ed, matches, lines.clone(), theme::palette().minimap_find)
+            }
+            None => minimap_marks(
+                ed,
+                &occurrences,
+                lines.clone(),
+                theme::palette().minimap_occurrence,
+            ),
         };
         marks.extend(lsp::minimap_marks(ed, diagnostics, lines));
         marks.sort_by_key(|mark| mark.line);
@@ -2310,7 +2449,7 @@ fn tint_range(
             let cell = &mut buf[(text.x + (v - scroll_vcol) as u16, y)];
             let background = match cell.bg {
                 Color::Rgb(..) => cell.bg,
-                _ => theme::BG,
+                _ => theme::palette().bg,
             };
             cell.set_bg(theme::lerp(background, color, alpha));
         }
@@ -2331,7 +2470,7 @@ fn paint_rulers(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, 
         for y in text.y..text.y + text.height.max(rows) {
             let cell = &mut buf[(x, y)];
             if cell.symbol() == " " {
-                cell.set_symbol("│").set_fg(theme::RULER);
+                cell.set_symbol("│").set_fg(theme::palette().ruler);
             }
         }
     }
@@ -2361,9 +2500,9 @@ fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<u
                 .as_ref()
                 .is_some_and(|(at, lines)| *at == column && lines.contains(&line));
             let color = if is_active {
-                theme::INDENT_GUIDE_ACTIVE
+                theme::palette().indent_guide_active
             } else {
-                theme::INDENT_GUIDE_TEXT
+                theme::palette().indent_guide_text
             };
             cell.set_symbol("│").set_fg(color);
         }
@@ -2401,7 +2540,7 @@ fn paint_brackets(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>
     {
         let color = style_at(ed, open)
             .and_then(|style| style.fg)
-            .unwrap_or(theme::BRACKETS[0]);
+            .unwrap_or(theme::palette().brackets[0]);
         let indent = ed
             .buffer
             .line_chars(open.line)
@@ -2422,11 +2561,11 @@ fn paint_brackets(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>
             if let Some(at) = cell(p.line, vcol(p.line, p.col)) {
                 let background = match buf[at].bg {
                     Color::Rgb(..) => buf[at].bg,
-                    _ => theme::BG,
+                    _ => theme::palette().bg,
                 };
                 buf[at].set_bg(theme::lerp(
                     background,
-                    theme::BRACKET_MATCH,
+                    theme::palette().bracket_match,
                     theme::BRACKET_MATCH_ALPHA,
                 ));
             }
@@ -2460,9 +2599,9 @@ fn paint_matches(
             break;
         }
         let tint = if current == Some(i) {
-            (theme::FIND_MATCH, 1.0)
+            (theme::palette().find_match, 1.0)
         } else {
-            (theme::FIND_HIGHLIGHT, theme::FIND_HIGHLIGHT_ALPHA)
+            (theme::palette().find_highlight, theme::FIND_HIGHLIGHT_ALPHA)
         };
         let (start, end) = (position(ed, m.start), position(ed, m.end));
         tint_range(buf, ed, visible.clone(), text, start, end, tint);
@@ -2482,7 +2621,7 @@ fn paint_occurrences(
     }
     let first = ed.buffer.char_idx(visible.start, 0);
     let from = occurrences.partition_point(|m| m.end <= first);
-    let tint = (theme::WORD_HIGHLIGHT, theme::WORD_HIGHLIGHT_ALPHA);
+    let tint = (theme::palette().word_highlight, theme::WORD_HIGHLIGHT_ALPHA);
     for m in &occurrences[from..] {
         let (start, end) = (position(ed, m.start), position(ed, m.end));
         if start.line >= visible.end {
@@ -2532,6 +2671,10 @@ fn minimap_marks(
 /// The theme fades the editor background from black to plum over its
 /// bottom third.
 fn paint_background_glow(buf: &mut Buffer, area: Rect) {
+    // A flat theme: the background as it is.
+    if !theme::palette().glow {
+        return;
+    }
     let height = area.height.max(1) as f32;
     for dy in 0..area.height {
         let pos = (dy as f32 + 0.5) / height;
@@ -2539,7 +2682,7 @@ fn paint_background_glow(buf: &mut Buffer, area: Rect) {
             continue;
         }
         let t = (pos - theme::GLOW_START) / (1.0 - theme::GLOW_START);
-        let color = theme::gradient(&[theme::BG, theme::BG_GLOW], t);
+        let color = theme::gradient(&[theme::palette().bg, theme::palette().surface], t);
         buf.set_style(
             Rect::new(area.x, area.y + dy, area.width, 1),
             Style::new().bg(color),
@@ -2553,7 +2696,7 @@ fn paint_background_glow(buf: &mut Buffer, area: Rect) {
 fn underline_row(buf: &mut Buffer, row: Rect) {
     let n = row.width.max(2) - 1;
     for dx in 0..row.width {
-        let color = theme::gradient(theme::BORDER_GRADIENT, dx as f32 / n as f32);
+        let color = theme::gradient(&theme::palette().border_gradient(), dx as f32 / n as f32);
         buf[(row.x + dx, row.y)].set_style(
             Style::new()
                 .add_modifier(Modifier::UNDERLINED)
@@ -2566,7 +2709,7 @@ fn underline_row(buf: &mut Buffer, row: Rect) {
 /// of the activity bar and sidebar.
 fn render_status_border(frame: &mut Frame, areas: &Areas) {
     let row = areas.status_border;
-    let style = Style::new().fg(theme::PURPLE);
+    let style = Style::new().fg(theme::palette().border);
     frame.render_widget(Line::styled("─".repeat(row.width as usize), style), row);
     let joints = [Some(areas.activity_bar), areas.sidebar]
         .into_iter()
@@ -2591,7 +2734,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         " ▶ PLAY "
     };
-    let mut left = gradient_spans(badge, theme::BADGE_GRADIENT, true);
+    let mut left = gradient_spans(badge, &theme::palette().badge_gradient(), true);
     left.push(Span::raw(" "));
     // The branch, which opens the branch picker as VS Code's does, and
     // its sync item: the commits to pull and to push, as `2↓ 1↑`.
@@ -2602,7 +2745,10 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         app.view
             .status_items
             .push((Rect::new(x, area.y, width, 1), StatusItem::Branch));
-        left.push(Span::styled(label, Style::new().fg(theme::MAGENTA)));
+        left.push(Span::styled(
+            label,
+            Style::new().fg(theme::palette().accent),
+        ));
         left.push(Span::raw(" "));
         if let Some(upstream) = &app.git.snapshot.upstream {
             let mut label = app.icons.sync().to_string();
@@ -2614,7 +2760,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             app.view
                 .status_items
                 .push((Rect::new(x, area.y, width, 1), StatusItem::Sync));
-            left.push(Span::styled(label, Style::new().fg(theme::CYAN)));
+            left.push(Span::styled(label, Style::new().fg(theme::palette().info)));
             left.push(Span::raw(" "));
         } else if app.git.snapshot.publishable {
             // VS Code's cloud with an arrow: the branch is only here.
@@ -2627,7 +2773,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             app.view
                 .status_items
                 .push((Rect::new(x, area.y, width, 1), StatusItem::Publish));
-            left.push(Span::styled(label, Style::new().fg(theme::CYAN)));
+            left.push(Span::styled(label, Style::new().fg(theme::palette().info)));
             left.push(Span::raw(" "));
         }
         left.push(Span::raw(" "));
@@ -2643,12 +2789,12 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         let spans = [
             Span::styled(
                 format!("{error} {errors}"),
-                Style::new().fg(theme::DIAGNOSTIC_ERROR),
+                Style::new().fg(theme::palette().diagnostic_error),
             ),
             Span::raw(" "),
             Span::styled(
                 format!("{warning} {warnings}"),
-                Style::new().fg(theme::DIAGNOSTIC_WARNING),
+                Style::new().fg(theme::palette().diagnostic_warning),
             ),
         ];
         let width = span_width(&spans).min(area.right().saturating_sub(x));
@@ -2659,10 +2805,10 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         left.push(Span::raw("  "));
     }
     left.push(match &app.message {
-        Some(msg) => Span::styled(msg.clone(), Style::new().fg(theme::YELLOW)),
+        Some(msg) => Span::styled(msg.clone(), Style::new().fg(theme::palette().emphasis)),
         None => Span::styled(
             "Ctrl+S save · Ctrl+B sidebar · Ctrl+Q quit",
-            Style::new().fg(theme::PURPLE),
+            Style::new().fg(theme::palette().border),
         ),
     });
 
@@ -2719,7 +2865,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             app.view.status_items.push((item_area, item));
         }
         frame.render_widget(
-            Span::styled(text, Style::new().fg(theme::MAGENTA)),
+            Span::styled(text, Style::new().fg(theme::palette().accent)),
             item_area,
         );
         x = item_area.right() + 2;
@@ -2737,18 +2883,24 @@ mod tests {
             .map(|span| span.style.fg.unwrap())
             .collect();
         assert!(
-            colors[..5].iter().all(|&c| c == theme::CYAN),
+            colors[..5].iter().all(|&c| c == theme::palette().info),
             "▶, space, V, C, R"
         );
         // Even steps from cyan: U a third of the way, S two thirds, T pink.
-        assert_eq!(colors[5], theme::gradient(theme::LOGO_GRADIENT, 1.0 / 3.0));
-        assert_eq!(colors[6], theme::gradient(theme::LOGO_GRADIENT, 2.0 / 3.0));
-        assert_eq!(colors[7], theme::PINK);
+        assert_eq!(
+            colors[5],
+            theme::gradient(&theme::palette().logo_gradient(), 1.0 / 3.0)
+        );
+        assert_eq!(
+            colors[6],
+            theme::gradient(&theme::palette().logo_gradient(), 2.0 / 3.0)
+        );
+        assert_eq!(colors[7], theme::palette().highlight);
         // A trailing space does not stretch the gradient.
         let padded: Vec<Color> = logo_spans(" ▶ VCRUST ")
             .iter()
             .map(|span| span.style.fg.unwrap())
             .collect();
-        assert_eq!(padded[8], theme::PINK, "T");
+        assert_eq!(padded[8], theme::palette().highlight, "T");
     }
 }

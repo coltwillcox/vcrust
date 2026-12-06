@@ -215,7 +215,9 @@ impl Columns {
         ])
         .areas(body);
         for y in separator.y..separator.bottom() {
-            buf[(separator.x, y)].set_symbol("│").set_fg(theme::PURPLE);
+            buf[(separator.x, y)]
+                .set_symbol("│")
+                .set_fg(theme::palette().border);
         }
         let [old_gutter, old_text] =
             Layout::horizontal([Constraint::Length(old_digits + 2), Constraint::Fill(1)])
@@ -268,9 +270,11 @@ impl RowPainter<'_> {
     /// The cursor's line number stands out on the new side.
     fn number_style(&self, line: usize, new: bool) -> Style {
         if new && self.cursor_line == Some(line) {
-            Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+            Style::new()
+                .fg(theme::palette().emphasis)
+                .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(theme::PURPLE)
+            Style::new().fg(theme::palette().border)
         }
     }
 
@@ -300,8 +304,8 @@ impl RowPainter<'_> {
             ..
         } = self.columns;
         let (new, line, bg, sign) = match (row.old, row.new) {
-            (Some(old), None) => (false, old, Some(theme::DIFF_REMOVED), "-"),
-            (_, Some(new)) if row.changed => (true, new, Some(theme::DIFF_INSERTED), "+"),
+            (Some(old), None) => (false, old, Some(theme::palette().diff_removed), "-"),
+            (_, Some(new)) if row.changed => (true, new, Some(theme::palette().diff_inserted), "+"),
             (_, Some(new)) => (true, new, None, " "),
             (None, None) => return,
         };
@@ -339,7 +343,7 @@ impl RowPainter<'_> {
                     whole.x,
                     y,
                     "╱".repeat(whole.width as usize),
-                    Style::new().fg(theme::DIFF_FILLER),
+                    Style::new().fg(theme::palette().diff_filler),
                 );
                 continue;
             };
@@ -352,9 +356,9 @@ impl RowPainter<'_> {
             self.draw_line(buf, new, line, Rect::new(text.x, y, text.width, 1));
             if row.changed {
                 let bg = if new {
-                    theme::DIFF_INSERTED
+                    theme::palette().diff_inserted
                 } else {
-                    theme::DIFF_REMOVED
+                    theme::palette().diff_removed
                 };
                 tint_row(buf, whole, bg);
             }
@@ -386,11 +390,11 @@ impl RowPainter<'_> {
             let cell = &mut buf[(new_text.x + (v - scroll_vcol) as u16, y)];
             let background = match cell.bg {
                 Color::Rgb(..) => cell.bg,
-                _ => theme::BG,
+                _ => theme::palette().bg,
             };
             cell.set_bg(theme::lerp(
                 background,
-                theme::SELECTION,
+                theme::palette().selection,
                 theme::SELECTION_ALPHA,
             ));
         }
@@ -410,7 +414,7 @@ fn render_scrollbar(frame: &mut Frame, doc: &DiffDoc, area: Rect, height: usize)
         .end_symbol(None)
         .track_symbol(None)
         .thumb_symbol("▐")
-        .thumb_style(Style::new().fg(theme::SCROLL_THUMB));
+        .thumb_style(Style::new().fg(theme::palette().scroll_thumb));
     frame.render_stateful_widget(bar, area, &mut state);
 }
 
@@ -527,11 +531,11 @@ pub(super) fn render_peek(
     let mut rows: Vec<(String, Color)> = Vec::new();
     for line in hunk.old.clone() {
         let content = old.get(line).copied().unwrap_or("");
-        rows.push((format!("- {content}"), theme::DIFF_REMOVED));
+        rows.push((format!("- {content}"), theme::palette().diff_removed));
     }
     for line in hunk.new.clone() {
         let content: String = ed.buffer.line_chars(line).collect();
-        rows.push((format!("+ {content}"), theme::DIFF_INSERTED));
+        rows.push((format!("+ {content}"), theme::palette().diff_inserted));
     }
     let height = (rows.len() as u16 + 2).min(text.height / 2).max(3);
     let below = text.y + last_row as u16 + 1;
@@ -553,9 +557,11 @@ pub(super) fn render_peek(
     let block = purple_border(Borders::TOP | Borders::BOTTOM)
         .title(Span::styled(
             title,
-            Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+            Style::new()
+                .fg(theme::palette().fg)
+                .add_modifier(Modifier::BOLD),
         ))
-        .style(Style::new().bg(theme::BG));
+        .style(Style::new().bg(theme::palette().bg));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let buf = frame.buffer_mut();
@@ -566,7 +572,7 @@ pub(super) fn render_peek(
                 .into_iter()
                 .map(|(part, ())| part)
                 .collect();
-        buf.set_string(inner.x, y, shown, Style::new().fg(theme::FG));
+        buf.set_string(inner.x, y, shown, Style::new().fg(theme::palette().fg));
         tint_row(buf, Rect::new(inner.x, y, inner.width, 1), *bg);
     }
 
@@ -583,7 +589,7 @@ pub(super) fn render_peek(
         right = right.saturating_sub(width);
         let rect = Rect::new(right, area.y, width, 1);
         frame.render_widget(
-            Span::styled(format!(" {icon} "), Style::new().fg(theme::CYAN)),
+            Span::styled(format!(" {icon} "), Style::new().fg(theme::palette().info)),
             rect,
         );
         buttons.push((rect, button));

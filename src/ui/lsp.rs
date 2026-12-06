@@ -23,10 +23,10 @@ use crate::{
 /// VS Code's `editorError.foreground` and its kin.
 pub fn severity_color(severity: Severity) -> Color {
     match severity {
-        Severity::Error => theme::DIAGNOSTIC_ERROR,
-        Severity::Warning => theme::DIAGNOSTIC_WARNING,
-        Severity::Information => theme::DIAGNOSTIC_INFO,
-        Severity::Hint => theme::DIAGNOSTIC_HINT,
+        Severity::Error => theme::palette().diagnostic_error,
+        Severity::Warning => theme::palette().diagnostic_warning,
+        Severity::Information => theme::palette().diagnostic_info,
+        Severity::Hint => theme::palette().diagnostic_hint,
     }
 }
 
@@ -142,16 +142,16 @@ fn kind_icon(app: &App, kind: u64) -> (&'static str, Color) {
         6 => ("\u{ea88}", "v", blue),       // variable
         7 => ("\u{eb5b}", "C", orange),     // class
         8 => ("\u{eb61}", "I", blue),       // interface
-        9 => ("\u{ea8b}", "M", theme::FG),  // module
-        10 => ("\u{eb65}", "·", theme::FG), // property
+        9 => ("\u{ea8b}", "M", theme::palette().fg), // module
+        10 => ("\u{eb65}", "·", theme::palette().fg), // property
         13 => ("\u{ea95}", "E", orange),    // enum
-        14 => ("\u{eb62}", "k", theme::FG), // keyword
-        15 => ("\u{eb66}", "s", theme::FG), // snippet
+        14 => ("\u{eb62}", "k", theme::palette().fg), // keyword
+        15 => ("\u{eb66}", "s", theme::palette().fg), // snippet
         20 => ("\u{eb5e}", "e", blue),      // enum member
         21 => ("\u{eb5d}", "c", blue),      // constant
         22 => ("\u{ea91}", "S", orange),    // struct
-        25 => ("\u{ea92}", "T", theme::FG), // type parameter
-        _ => ("\u{ea93}", "a", theme::FG),  // text and the rest
+        25 => ("\u{ea92}", "T", theme::palette().fg), // type parameter
+        _ => ("\u{ea93}", "a", theme::palette().fg), // text and the rest
     };
     (if nerd { glyph } else { plain }, color)
 }
@@ -187,7 +187,8 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
     };
     let rect = Rect::new(x, y, width, height);
     frame.render_widget(Clear, rect);
-    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let block = purple_border(Borders::ALL)
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let typed: String = app
@@ -202,7 +203,9 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
                 .collect()
         })
         .unwrap_or_default();
-    let hit = Style::new().fg(theme::CYAN).add_modifier(Modifier::BOLD);
+    let hit = Style::new()
+        .fg(theme::palette().info)
+        .add_modifier(Modifier::BOLD);
     for (row, i) in (completion.scroll..completion.shown.len())
         .take(COMPLETION_ROWS)
         .enumerate()
@@ -215,16 +218,16 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
         let selected = i == completion.selected;
         let base = if selected {
             Style::new()
-                .fg(theme::YELLOW)
-                .bg(theme::BG_GLOW)
+                .fg(theme::palette().emphasis)
+                .bg(theme::palette().surface)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(theme::FG)
+            Style::new().fg(theme::palette().fg)
         };
         if selected {
             frame
                 .buffer_mut()
-                .set_style(line, Style::new().bg(theme::BG_GLOW));
+                .set_style(line, Style::new().bg(theme::palette().surface));
         }
         let (icon, color) = kind_icon(app, item.kind);
         let hits = crate::quick::score_path(&typed, &item.label)
@@ -235,7 +238,7 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
             &item.label,
             &hits,
             base,
-            hit.bg(base.bg.unwrap_or(theme::BG)),
+            hit.bg(base.bg.unwrap_or(theme::palette().bg)),
         ));
         frame.render_widget(Line::from(spans), line);
         if !item.detail.is_empty() {
@@ -244,7 +247,10 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
             let used = item.label.width() as u16 + 5;
             if used + w <= inner.width {
                 let at = Rect::new(inner.right() - w, y, w, 1);
-                frame.render_widget(Span::styled(detail, Style::new().fg(theme::PURPLE)), at);
+                frame.render_widget(
+                    Span::styled(detail, Style::new().fg(theme::palette().border)),
+                    at,
+                );
             }
         }
     }
@@ -272,7 +278,8 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     };
     let rect = Rect::new(x, y, width, height);
     frame.render_widget(Clear, rect);
-    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let block = purple_border(Borders::ALL)
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let label: Vec<char> = signature.label.chars().collect();
@@ -286,7 +293,7 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     first.push(Span::styled(
         part(active.clone()),
         Style::new()
-            .fg(theme::YELLOW)
+            .fg(theme::palette().emphasis)
             .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
     ));
     first.push(Span::raw(part(active.end..label.len())));
@@ -294,7 +301,7 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     text.extend(
         lines[1..]
             .iter()
-            .map(|l| Line::styled(format!(" {l}"), Style::new().fg(theme::PURPLE))),
+            .map(|l| Line::styled(format!(" {l}"), Style::new().fg(theme::palette().border))),
     );
     frame.render_widget(Paragraph::new(text), inner);
 }
@@ -308,7 +315,7 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(
             Span::styled(
                 " No problems have been detected in the workspace.",
-                Style::new().fg(theme::PURPLE),
+                Style::new().fg(theme::palette().border),
             ),
             area,
         );
@@ -351,15 +358,17 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
                 }
                 spans.push(Span::styled(
                     name,
-                    Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+                    Style::new()
+                        .fg(theme::palette().fg)
+                        .add_modifier(Modifier::BOLD),
                 ));
                 spans.push(Span::styled(
                     format!(" {folder} "),
-                    Style::new().fg(theme::PURPLE),
+                    Style::new().fg(theme::palette().border),
                 ));
                 spans.extend(super::gradient_spans(
                     &format!(" {count} "),
-                    theme::BADGE_GRADIENT,
+                    &theme::palette().badge_gradient(),
                     true,
                 ));
                 frame.render_widget(Line::from(spans), line);
@@ -377,9 +386,9 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
                 };
                 let message = diagnostic.message.lines().next().unwrap_or_default();
                 let label = if is_selected {
-                    Style::new().fg(theme::YELLOW)
+                    Style::new().fg(theme::palette().emphasis)
                 } else {
-                    Style::new().fg(theme::FG)
+                    Style::new().fg(theme::palette().fg)
                 };
                 let mut source = diagnostic.source.clone();
                 if !diagnostic.code.is_empty() {
@@ -395,7 +404,7 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
                             diagnostic.start.0 + 1,
                             diagnostic.start.1 + 1
                         ),
-                        Style::new().fg(theme::PURPLE),
+                        Style::new().fg(theme::palette().border),
                     ),
                 ];
                 frame.render_widget(Line::from(spans), line);
@@ -430,18 +439,18 @@ pub fn symbol_icon(icons: crate::icons::IconSet, kind: u64) -> (&'static str, Co
     let blue = Color::Rgb(0x75, 0xbe, 0xff);
     let orange = Color::Rgb(0xee, 0x9d, 0x28);
     let (glyph, plain, color) = match kind {
-        2..=4 => ("\u{ea8b}", "M", theme::FG), // module, namespace, package
-        5 => ("\u{eb5b}", "C", orange),        // class
-        6 | 9 | 12 => ("\u{ea8c}", "f", purple), // method, constructor, function
-        7 => ("\u{eb65}", "p", theme::FG),     // property
-        8 => ("\u{eb5f}", "·", blue),          // field
-        10 => ("\u{ea95}", "E", orange),       // enum
-        11 => ("\u{eb61}", "I", blue),         // interface
-        14 => ("\u{eb5d}", "c", blue),         // constant
-        22 => ("\u{eb5e}", "e", blue),         // enum member
-        23 => ("\u{ea91}", "S", orange),       // struct
-        26 => ("\u{ea92}", "T", theme::FG),    // type parameter
-        _ => ("\u{ea88}", "v", blue),          // variable and the rest
+        2..=4 => ("\u{ea8b}", "M", theme::palette().fg), // module, namespace, package
+        5 => ("\u{eb5b}", "C", orange),                  // class
+        6 | 9 | 12 => ("\u{ea8c}", "f", purple),         // method, constructor, function
+        7 => ("\u{eb65}", "p", theme::palette().fg),     // property
+        8 => ("\u{eb5f}", "·", blue),                    // field
+        10 => ("\u{ea95}", "E", orange),                 // enum
+        11 => ("\u{eb61}", "I", blue),                   // interface
+        14 => ("\u{eb5d}", "c", blue),                   // constant
+        22 => ("\u{eb5e}", "e", blue),                   // enum member
+        23 => ("\u{ea91}", "S", orange),                 // struct
+        26 => ("\u{ea92}", "T", theme::palette().fg),    // type parameter
+        _ => ("\u{ea88}", "v", blue),                    // variable and the rest
     };
     if icons == crate::icons::IconSet::Nerd {
         (glyph, color)
@@ -456,9 +465,11 @@ pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
     let [title, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
     let focused = app.focus == Focus::Sidebar;
     let title_style = if focused {
-        Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+        Style::new()
+            .fg(theme::palette().emphasis)
+            .add_modifier(Modifier::BOLD)
     } else {
-        Style::new().fg(theme::MAGENTA)
+        Style::new().fg(theme::palette().accent)
     };
     frame.render_widget(Line::styled(" OUTLINE", title_style), title);
     app.view.sidebar_list = list;
@@ -483,7 +494,7 @@ pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
     if let Some(empty) = empty {
         frame.render_widget(
             Paragraph::new(format!(" {empty}"))
-                .style(Style::new().fg(theme::PURPLE))
+                .style(Style::new().fg(theme::palette().border))
                 .wrap(ratatui::widgets::Wrap { trim: false }),
             list,
         );
@@ -511,9 +522,11 @@ pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
         let (glyph, color) = symbol_icon(app.icons, symbol.kind);
         let is_selected = i == selected;
         let name_style = match (is_selected, focused) {
-            (true, true) => Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD),
-            (true, false) => Style::new().fg(theme::YELLOW),
-            (false, _) => Style::new().fg(theme::FG),
+            (true, true) => Style::new()
+                .fg(theme::palette().emphasis)
+                .add_modifier(Modifier::BOLD),
+            (true, false) => Style::new().fg(theme::palette().emphasis),
+            (false, _) => Style::new().fg(theme::palette().fg),
         };
         let mut spans = vec![
             Span::raw(" ".repeat(1 + depth * 2)),
@@ -523,14 +536,18 @@ pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
         if let Some(detail) = symbol.detail.lines().next().filter(|d| !d.is_empty()) {
             spans.push(Span::styled(
                 format!(" {detail}"),
-                Style::new().fg(theme::PURPLE),
+                Style::new().fg(theme::palette().border),
             ));
         }
         let row = Rect::new(list.x, y, list.width, 1);
         if is_selected && focused {
             frame.buffer_mut().set_style(
                 row,
-                Style::new().bg(theme::lerp(theme::BG, theme::PURPLE, 0.25)),
+                Style::new().bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.25,
+                )),
             );
         }
         frame.render_widget(Line::from(spans), row);

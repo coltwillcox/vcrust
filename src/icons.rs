@@ -55,7 +55,7 @@ impl IconSet {
             (Self::Nerd, true) => "\u{f07c}",  // fa-folder_open
             (Self::Nerd, false) => "\u{f07b}", // fa-folder
         };
-        Some(icon(glyph, theme::PINK))
+        Some(icon(glyph, theme::palette().highlight))
     }
 
     pub fn file(self, name: &str) -> Option<Icon> {
@@ -66,7 +66,9 @@ impl IconSet {
         let extension = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
         Some(match (lower.as_str(), extension) {
             (".gitignore" | ".gitattributes" | ".gitmodules", _) => icon("\u{e702}", rgb(0xf14e32)), // dev-git
-            ("license" | "license.md" | "license.txt", _) => icon("\u{f0a3}", theme::YELLOW), // fa-certificate
+            ("license" | "license.md" | "license.txt", _) => {
+                icon("\u{f0a3}", theme::palette().emphasis)
+            } // fa-certificate
             ("dockerfile", _) => icon("\u{e7b0}", rgb(0x2496ed)), // dev-docker
             (_, "rs") => icon("\u{e7a8}", rgb(0xdea584)),         // dev-rust
             (_, "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf") => {
@@ -87,9 +89,9 @@ impl IconSet {
             (_, "zip" | "tar" | "gz" | "xz" | "7z") => icon("\u{f1c6}", rgb(0xeca517)), // fa-file_archive_o
             (_, "pdf") => icon("\u{f1c1}", rgb(0xf40f02)), // fa-file_pdf_o
             (_, "c" | "h" | "cpp" | "hpp" | "ts" | "tsx" | "java" | "kt") => {
-                icon("\u{f121}", theme::CYAN) // fa-code
+                icon("\u{f121}", theme::palette().info) // fa-code
             }
-            _ => icon("\u{f15b}", theme::FG), // fa-file
+            _ => icon("\u{f15b}", theme::palette().fg), // fa-file
         })
     }
 

@@ -1265,11 +1265,14 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
     let bad = find_on(&screen, "bad();").expect(&screen);
     let cell = fx.cell_at(bad);
     assert!(cell.modifier.contains(ratatui::style::Modifier::UNDERLINED));
-    assert_eq!(cell.underline_color, crate::theme::DIAGNOSTIC_ERROR);
+    assert_eq!(
+        cell.underline_color,
+        crate::theme::palette().diagnostic_error
+    );
     let meh = find_on(&screen, "meh(").unwrap();
     assert_eq!(
         fx.cell_at(meh).underline_color,
-        crate::theme::DIAGNOSTIC_WARNING
+        crate::theme::palette().diagnostic_warning
     );
     assert!(screen.contains("⊗ 1 ⚠ 1"), "{screen}");
 

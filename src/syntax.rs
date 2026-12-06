@@ -48,10 +48,7 @@ type Rule = (
 /// The theme's `tokenColors` with the colors and italics of
 /// `synthwave-lowspec.css`, which restyles them by color class.
 fn token_theme() -> Theme {
-    use theme::{
-        FG, PURPLE, TOKEN_CYAN as CYAN, TOKEN_GREY as GREY, TOKEN_INVALID_BG as INVALID_BG,
-        TOKEN_ORANGE as ORANGE, TOKEN_PINK as PINK, TOKEN_YELLOW as YELLOW,
-    };
+    let p = theme::palette();
     const NONE: Option<FontStyle> = None;
     const PLAIN: Option<FontStyle> = Some(FontStyle::empty());
     const BOLD: Option<FontStyle> = Some(FontStyle::BOLD);
@@ -60,73 +57,98 @@ fn token_theme() -> Theme {
     let underline_italic = Some(FontStyle::UNDERLINE | FontStyle::ITALIC);
 
     let rules: [Rule; 34] = [
-        ("comment", Some(ORANGE), None, NONE),
-        ("string", Some(PURPLE), None, NONE),
-        ("constant.numeric", Some(PINK), None, NONE),
-        ("constant.language", Some(PINK), None, NONE),
-        ("constant.character, constant.other", Some(PINK), None, NONE),
-        ("variable", None, None, PLAIN),
-        ("keyword", Some(CYAN), None, BOLD),
-        ("storage", Some(CYAN), None, BOLD),
-        ("storage.type", Some(PINK), None, ITALIC),
-        ("entity.name.class", Some(YELLOW), None, underline_italic),
+        ("comment", Some(p.comment), None, NONE),
+        ("string", Some(p.string), None, NONE),
+        ("constant.numeric", Some(p.constant), None, NONE),
+        ("constant.language", Some(p.constant), None, NONE),
         (
-            "entity.other.inherited-class",
-            Some(YELLOW),
+            "constant.character, constant.other",
+            Some(p.constant),
+            None,
+            NONE,
+        ),
+        ("variable", None, None, PLAIN),
+        ("keyword", Some(p.keyword), None, BOLD),
+        ("storage", Some(p.keyword), None, BOLD),
+        ("storage.type", Some(p.constant), None, ITALIC),
+        (
+            "entity.name.class",
+            Some(p.function),
             None,
             underline_italic,
         ),
-        ("entity.name.function", Some(YELLOW), None, ITALIC),
-        ("variable.parameter", Some(FG), None, ITALIC),
-        ("entity.name.tag", Some(CYAN), None, BOLD),
-        ("entity.other.attribute-name", Some(YELLOW), None, ITALIC),
-        ("support.function", Some(PINK), None, PLAIN),
-        ("support.constant", Some(PINK), None, PLAIN),
-        ("support.type, support.class", Some(PINK), None, ITALIC),
-        ("support.other.variable", None, None, PLAIN),
-        ("invalid", Some(YELLOW), Some(INVALID_BG), bold_italic),
-        ("invalid.deprecated", Some(YELLOW), Some(PURPLE), ITALIC),
         (
-            "meta.structure.dictionary.json, string.quoted.double.json",
-            Some(PINK),
+            "entity.other.inherited-class",
+            Some(p.function),
+            None,
+            underline_italic,
+        ),
+        ("entity.name.function", Some(p.function), None, ITALIC),
+        ("variable.parameter", Some(p.fg), None, ITALIC),
+        ("entity.name.tag", Some(p.keyword), None, BOLD),
+        (
+            "entity.other.attribute-name",
+            Some(p.function),
             None,
             ITALIC,
         ),
-        ("meta.diff, meta.diff.header", Some(PURPLE), None, NONE),
-        ("markup.deleted", Some(CYAN), Some(INVALID_BG), NONE),
-        ("markup.inserted", Some(YELLOW), None, ITALIC),
-        ("markup.changed", Some(PURPLE), None, NONE),
-        ("variable.language", Some(YELLOW), None, ITALIC),
-        ("heading.1.markdown", Some(YELLOW), None, bold_italic),
+        ("support.function", Some(p.constant), None, PLAIN),
+        ("support.constant", Some(p.constant), None, PLAIN),
+        (
+            "support.type, support.class",
+            Some(p.constant),
+            None,
+            ITALIC,
+        ),
+        ("support.other.variable", None, None, PLAIN),
+        ("invalid", Some(p.function), Some(p.invalid_bg), bold_italic),
+        (
+            "invalid.deprecated",
+            Some(p.function),
+            Some(p.string),
+            ITALIC,
+        ),
+        (
+            "meta.structure.dictionary.json, string.quoted.double.json",
+            Some(p.constant),
+            None,
+            ITALIC,
+        ),
+        ("meta.diff, meta.diff.header", Some(p.string), None, NONE),
+        ("markup.deleted", Some(p.keyword), Some(p.invalid_bg), NONE),
+        ("markup.inserted", Some(p.function), None, ITALIC),
+        ("markup.changed", Some(p.string), None, NONE),
+        ("variable.language", Some(p.function), None, ITALIC),
+        ("heading.1.markdown", Some(p.function), None, bold_italic),
         (
             "punctuation.definition.heading.markdown, entity.name.section.markdown",
-            Some(YELLOW),
+            Some(p.function),
             None,
             ITALIC,
         ),
         (
             "punctuation.definition.list.begin.markdown, markup.inline.raw.string.markdown, markup.raw.inline.markdown",
-            Some(PINK),
+            Some(p.constant),
             None,
             NONE,
         ),
-        ("meta.image.inline.markdown", Some(PURPLE), None, NONE),
-        ("markup.bold.markdown", Some(FG), None, BOLD),
-        ("markup.italic.markdown", Some(FG), None, ITALIC),
-        ("meta.separator.markdown", Some(GREY), None, NONE),
+        ("meta.image.inline.markdown", Some(p.string), None, NONE),
+        ("markup.bold.markdown", Some(p.fg), None, BOLD),
+        ("markup.italic.markdown", Some(p.fg), None, ITALIC),
+        ("meta.separator.markdown", Some(p.quiet), None, NONE),
     ];
     // Sublime's Rust grammar files `fn`, `let`, `struct` and `impl` (and
     // primitive types, which share the scope) under `storage.type`; VS Code's
     // grammar calls them keywords.
-    let rust_keywords = ("source.rust storage.type", Some(CYAN), None, BOLD);
+    let rust_keywords = ("source.rust storage.type", Some(p.keyword), None, BOLD);
     let extra = [
         (
             "punctuation.definition.template-expression.begin, punctuation.definition.template-expression.end",
-            Some(PINK),
+            Some(p.constant),
         ),
         (
             "variable.other.object, punctuation.accessor, meta.brace.round, variable.other.readwrite, punctuation.separator.comma",
-            Some(FG),
+            Some(p.fg),
         ),
     ];
 
@@ -375,16 +397,16 @@ fn highlight_line(
 fn bracket_style(c: char, depth: &mut usize, style: Style) -> Style {
     match c {
         '(' | '[' | '{' => {
-            let color = theme::BRACKETS[*depth % theme::BRACKETS.len()];
+            let color = theme::palette().brackets[*depth % theme::palette().brackets.len()];
             *depth += 1;
             style.fg(color)
         }
         ')' | ']' | '}' => match depth.checked_sub(1) {
             Some(d) => {
                 *depth = d;
-                style.fg(theme::BRACKETS[d % theme::BRACKETS.len()])
+                style.fg(theme::palette().brackets[d % theme::palette().brackets.len()])
             }
-            None => style.fg(theme::BRACKET_UNEXPECTED),
+            None => style.fg(theme::palette().bracket_unexpected),
         },
         _ => style,
     }
@@ -435,27 +457,34 @@ mod tests {
         let (hl, buffer) = highlight("a.rs", "// hi\nfn main() { let s = \"x\"; }\n");
         let comment = styles(&hl, 0);
         assert_eq!(comment.len(), buffer.line_len(0));
-        assert!(comment.iter().all(|s| s.fg == Some(theme::TOKEN_ORANGE)));
+        assert!(
+            comment
+                .iter()
+                .all(|s| s.fg == Some(theme::palette().comment))
+        );
 
         let code = styles(&hl, 1);
         assert_eq!(code.len(), buffer.line_len(1), "runs cover the line");
-        assert_eq!(code[0].fg, Some(theme::TOKEN_CYAN), "fn");
-        assert_eq!(code[3].fg, Some(theme::TOKEN_YELLOW), "main");
+        assert_eq!(code[0].fg, Some(theme::palette().keyword), "fn");
+        assert_eq!(code[3].fg, Some(theme::palette().function), "main");
         assert!(code[3].add_modifier.contains(Modifier::ITALIC));
         let quote = "fn main() { let s = ".len();
-        assert_eq!(code[quote].fg, Some(theme::PURPLE), "string");
+        assert_eq!(code[quote].fg, Some(theme::palette().border), "string");
     }
 
     #[test]
     fn brackets_colored_by_depth_outside_strings() {
         let (hl, _) = highlight("a.rs", "f(a[0], \"(\");\n}\n");
         let s = styles(&hl, 0);
-        assert_eq!(s[1].fg, Some(theme::BRACKETS[0]), "(");
-        assert_eq!(s[3].fg, Some(theme::BRACKETS[1]), "[");
-        assert_eq!(s[5].fg, Some(theme::BRACKETS[1]), "]");
-        assert_eq!(s[9].fg, Some(theme::PURPLE), "( inside a string");
-        assert_eq!(s[11].fg, Some(theme::BRACKETS[0]), ")");
-        assert_eq!(styles(&hl, 1)[0].fg, Some(theme::BRACKET_UNEXPECTED));
+        assert_eq!(s[1].fg, Some(theme::palette().brackets[0]), "(");
+        assert_eq!(s[3].fg, Some(theme::palette().brackets[1]), "[");
+        assert_eq!(s[5].fg, Some(theme::palette().brackets[1]), "]");
+        assert_eq!(s[9].fg, Some(theme::palette().border), "( inside a string");
+        assert_eq!(s[11].fg, Some(theme::palette().brackets[0]), ")");
+        assert_eq!(
+            styles(&hl, 1)[0].fg,
+            Some(theme::palette().bracket_unexpected)
+        );
     }
 
     #[test]
@@ -470,7 +499,7 @@ mod tests {
         assert!(
             styles(&hl, 1)
                 .iter()
-                .all(|s| s.fg == Some(theme::TOKEN_ORANGE)),
+                .all(|s| s.fg == Some(theme::palette().comment)),
             "the opened block comment runs on"
         );
     }
@@ -490,12 +519,12 @@ mod tests {
         assert!(
             styles(&hl, 19)
                 .iter()
-                .any(|s| s.fg == Some(theme::TOKEN_CYAN))
+                .any(|s| s.fg == Some(theme::palette().keyword))
         );
         assert!(
             styles(&hl, 21)
                 .iter()
-                .all(|s| s.fg == Some(theme::TOKEN_ORANGE))
+                .all(|s| s.fg == Some(theme::palette().comment))
         );
     }
 }
