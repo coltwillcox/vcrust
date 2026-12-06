@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-06
+
+### 🐛 Fixed
+- 🧪 **Tests on Windows** - the Source Control Graph's test of commits to pull gives git its folders without Windows' verbatim prefix (`\\?\C:\...`), at which git could not make the clone; the push test shares the same helper
+
 ## [0.11.0] - 2026-12-06
 
 ### ✨ Added
