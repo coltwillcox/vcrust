@@ -114,6 +114,16 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     render_hover(frame, app);
 
+    // `vcrust.terminalBackground`: the terminal's own background (a
+    // picture, a tint, transparency) wherever the theme's would be.
+    if crate::settings::current().terminal_background {
+        let bg = theme::palette().bg;
+        for cell in &mut frame.buffer_mut().content {
+            if cell.bg == bg {
+                cell.bg = Color::Reset;
+            }
+        }
+    }
     if !theme::truecolor_supported() {
         for cell in &mut frame.buffer_mut().content {
             cell.fg = theme::to_ansi256(cell.fg);
@@ -2671,8 +2681,8 @@ fn minimap_marks(
 /// The theme fades the editor background from black to plum over its
 /// bottom third.
 fn paint_background_glow(buf: &mut Buffer, area: Rect) {
-    // A flat theme: the background as it is.
-    if !theme::palette().glow {
+    // A flat theme, or the terminal's background: the background as it is.
+    if !theme::palette().glow || crate::settings::current().terminal_background {
         return;
     }
     let height = area.height.max(1) as f32;

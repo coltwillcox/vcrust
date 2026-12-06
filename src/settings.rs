@@ -54,6 +54,9 @@ pub struct Settings {
     /// `workbench.colorTheme`: a theme's name (one not known means the
     /// first).
     pub color_theme: String,
+    /// `vcrust.terminalBackground`: the terminal's own background shows
+    /// where the theme's would (VCRust's own setting).
+    pub terminal_background: bool,
 }
 
 impl Default for Settings {
@@ -74,6 +77,7 @@ impl Default for Settings {
             quick_suggestions: true,
             show_history_graph: true,
             color_theme: theme::NAMES[0].into(),
+            terminal_background: false,
         }
     }
 }
@@ -243,6 +247,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&theme::NAMES),
         get: |s| Value::from(s.color_theme.clone()),
         set: |s, v| s.color_theme = v.as_str().unwrap_or(theme::NAMES[0]).to_string(),
+    },
+    Spec {
+        key: "vcrust.terminalBackground",
+        group: Group::Workbench,
+        title: "Terminal Background",
+        description: "The terminal's own background (a picture, a tint, transparency) shows where the theme's would.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.terminal_background),
+        set: |s, v| s.terminal_background = v.as_bool().unwrap_or_default(),
     },
     Spec {
         key: "files.autoSave",
@@ -597,6 +610,7 @@ mod tests {
             quick_suggestions,
             show_history_graph,
             color_theme,
+            terminal_background,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -612,6 +626,7 @@ mod tests {
         assert_ne!(*quick_suggestions, defaults.quick_suggestions);
         assert_ne!(*show_history_graph, defaults.show_history_graph);
         assert_ne!(*color_theme, defaults.color_theme);
+        assert_ne!(*terminal_background, defaults.terminal_background);
         // And settings.json fills them as the table does.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()

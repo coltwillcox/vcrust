@@ -475,6 +475,36 @@ fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
 }
 
 #[test]
+fn the_terminal_background_shows_through() {
+    use crate::theme;
+    use ratatui::style::Color;
+    let mut fx = Fixture::new("terminal-bg", &[("a.txt", "a\nb\n")]);
+    fx.open("a.txt");
+    let cell = |fx: &mut Fixture, dy: u16| {
+        fx.draw();
+        let area = fx.app.view.areas.editor;
+        let at = (area.x + 20, area.y + dy);
+        fx.terminal.backend().buffer()[at].bg
+    };
+    fx.draw();
+    let bottom = fx.app.view.areas.editor.height - 1;
+    assert_eq!(cell(&mut fx, 1), theme::palette().bg);
+    assert_ne!(cell(&mut fx, bottom), theme::palette().bg, "the glow");
+
+    fx.app
+        .set_setting("vcrust.terminalBackground", Some(true.into()));
+    assert_eq!(cell(&mut fx, 1), Color::Reset);
+    assert_eq!(cell(&mut fx, bottom), Color::Reset, "no glow over it");
+    // What has a color of its own keeps it: the selection.
+    fx.ctrl('a');
+    fx.draw();
+    let p = theme::palette();
+    let selected = theme::lerp(p.bg, p.selection, theme::SELECTION_ALPHA);
+    let buffer = fx.terminal.backend().buffer();
+    assert!(buffer.content.iter().any(|cell| cell.bg == selected));
+}
+
+#[test]
 fn the_gear_leaves_a_terminal_too_short_for_it() {
     let mut fx = Fixture::new("gear-short", &[]);
     fx.resize(100, 10);
@@ -497,7 +527,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("14 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("15 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
