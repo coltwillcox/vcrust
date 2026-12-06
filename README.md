@@ -108,6 +108,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🚀 **Quick Open** - Ctrl+P: every file of the workspace, fuzzy matched, recent ones first, `file.rs:42` to land on a line
 - ⏪ **Back and forward** - Alt+← / Alt+→ through where the cursor has been, across tabs
 - 🎯 **Go to line** - Ctrl+G, `line` or `line:column`, shown as you type, Esc to come back
+- 📼 **About** - `Help: About` in the palette, or the gear's `About`: the version, the commit and the Rust it was built from, the OS, the terminal (its colors, the kitty keyboard protocol), the theme and the config folder; `Copy` puts it all on the clipboard for a bug report
 - 🎛️ **Command palette** - Ctrl+Shift+P or F1: every action with its key, narrowed by words, the last used first; Ctrl+K Ctrl+S lists the keys
 - 🔎 **Search in files** - the Search view, Ctrl+Shift+F: ripgrep's engine over the workspace, results grouped by file, a click away from the line
 - 🔍 **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step
@@ -211,7 +212,7 @@ vcrust ~/code/project      # that folder, as you left it
 vcrust src/main.rs a.toml  # the current directory, with two files open
 vcrust ~/code/p ~/code/p/README.md   # a folder and a file in it
 vcrust --help              # usage
-vcrust --version           # vcrust 0.10.0
+vcrust --version           # vcrust 0.10.0 (a6881e7 2026-12-06), its commit when built from git
 ```
 
 📖 `man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`.

@@ -197,6 +197,18 @@ which to keep (an unchanged file just reloads).
 | `Enter` | Take the choice: reload the file (`Ctrl+Z` brings your changes back), or keep yours |
 | `Esc` | Keep yours; `Ctrl+S` then writes them over the file |
 
+## 📼 About
+
+`Help: About` in the palette, or the gear's `About`: the version, the
+commit it was built from, the Rust, the OS, the terminal, the theme and the
+config folder.
+
+| Key | Action |
+|-----|--------|
+| `←` / `→`, `Tab` | Choose `Copy` or `OK` |
+| `Enter` / `Space` | Press it: `Copy` puts what it says on the clipboard; either closes it |
+| `Esc` | Close it (so does a click outside) |
+
 ## ⚙️ Settings editor
 
 Every setting by group (Text Editor, Workbench, Files, Source Control,
@@ -372,7 +384,7 @@ panel.
 | Where | Action |
 |-------|--------|
 | Activity bar | Show that view; click the shown one to hide the sidebar; rest on an icon for its name |
-| Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON); `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
+| Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
 | Explorer | Drag an entry onto a folder to move it there; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it |

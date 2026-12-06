@@ -63,7 +63,7 @@ Usage: vcrust [FOLDER] [FILE...]
   FOLDER          workspace shown in the explorer (default: current directory)
   FILE            files to open in tabs
   -h, --help      print this help
-  -V, --version   print the version
+  -V, --version   print the version (and the commit built from)
   --              treat every later argument as a path
 
 Environment:
