@@ -28,7 +28,7 @@ use crate::{
     field::Field,
     fileops::{Done, FileOps},
     find::{Button, Find, Input},
-    git::{self, ChangeKind, Git, LineCommit, LineMarker},
+    git::{self, ChangeKind, Git, LineCommit, LineMarker, Op},
     icons::{Activity, IconSet},
     keybindings::{self, Context, Keybindings, Lookup, Stroke},
     layout::{Areas, LayoutState},
@@ -830,6 +830,8 @@ impl App {
             Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
             Command::ChangeEncoding => self.click_status_item(StatusItem::Encoding),
             Command::GitCommit => self.commit(),
+            Command::GitCheckout => self.pick_branch(false),
+            Command::GitCreateBranch => self.pick_branch(true),
             Command::GitStage => self.stage_target(),
             Command::GitUnstage => self.unstage_target(),
             Command::GitDiscard => self.discard_target(),
@@ -973,6 +975,10 @@ impl App {
             return;
         }
         let Some(item) = quick.selected_item() else {
+            // The new branch's name is still to type: the picker stays.
+            if quick.mode() == Mode::Branches {
+                self.quick = Some(quick);
+            }
             return;
         };
         let path = match &item.target {
@@ -982,6 +988,19 @@ impl App {
                 self.recent_commands.insert(0, command);
                 self.recent_commands.truncate(20);
                 return self.run_command(command);
+            }
+            Target::Branch { name, remote } => {
+                let (name, remote) = (name.clone(), *remote);
+                return self.run_git(Op::Checkout { name, remote });
+            }
+            Target::NewBranch(name) if name.is_empty() => {
+                // Nothing typed yet: the picker asks for the name.
+                let create = QuickOpen::branches(self.workspace.root(), Vec::new(), true);
+                self.quick = Some(create);
+                return;
+            }
+            Target::NewBranch(name) => {
+                return self.run_git(Op::CreateBranch(name.clone()));
             }
             Target::File(path) => path.clone(),
         };
@@ -1377,7 +1396,7 @@ impl App {
 
     fn click_status_item(&mut self, item: StatusItem) {
         if item == StatusItem::Branch {
-            return self.show_view(Activity::SourceControl);
+            return self.pick_branch(false);
         }
         if item == StatusItem::LineEnding && self.refuse_read_only() {
             return;

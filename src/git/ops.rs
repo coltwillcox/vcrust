@@ -36,6 +36,11 @@ pub enum Op {
     /// A commit of the staged changes; with `stage_all`, every change is
     /// staged first.
     Commit { message: String, stage_all: bool },
+    /// The branch `name` checked out; a remote one (`origin/main`) through
+    /// a new local branch that tracks it.
+    Checkout { name: String, remote: bool },
+    /// A new branch at `HEAD`, checked out.
+    CreateBranch(String),
 }
 
 /// What an operation was, for the app to follow up on its outcome.
@@ -45,6 +50,7 @@ pub enum OpKind {
     Unstage,
     Discard,
     Commit,
+    Checkout,
 }
 
 impl Op {
@@ -54,6 +60,7 @@ impl Op {
             Self::Unstage(_) => OpKind::Unstage,
             Self::Discard { .. } => OpKind::Discard,
             Self::Commit { .. } => OpKind::Commit,
+            Self::Checkout { .. } | Self::CreateBranch(_) => OpKind::Checkout,
         }
     }
 }
@@ -158,6 +165,22 @@ pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
             let id = git(repo, &["rev-parse", "--short", "HEAD"], &[], None)?;
             let summary = message.lines().next().unwrap_or_default();
             Ok(format!("Committed {} {summary}", id.trim()))
+        }
+        Op::Checkout {
+            name,
+            remote: false,
+        } => {
+            git(repo, &["checkout", "-q", &name, "--"], &[], None)?;
+            Ok(format!("Switched to branch '{name}'"))
+        }
+        Op::Checkout { name, remote: true } => {
+            git(repo, &["checkout", "-q", "--track", &name, "--"], &[], None)?;
+            let local = name.split_once('/').map_or(name.as_str(), |(_, rest)| rest);
+            Ok(format!("Switched to branch '{local}', tracking '{name}'"))
+        }
+        Op::CreateBranch(name) => {
+            git(repo, &["checkout", "-q", "-b", &name, "--"], &[], None)?;
+            Ok(format!("Switched to a new branch '{name}'"))
         }
     }
 }
@@ -344,6 +367,40 @@ pub(crate) mod tests {
             },
         );
         assert!(failed.is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn branches_are_listed_created_and_checked_out() {
+        let Some((repo, dir)) = repo("branches") else {
+            return;
+        };
+        let names = |repo: &Repo| -> Vec<(String, bool)> {
+            let branches = repo.branches().unwrap();
+            branches.into_iter().map(|b| (b.name, b.current)).collect()
+        };
+        assert_eq!(names(&repo), [("main".into(), true)]);
+        assert_eq!(
+            run(&repo, Op::CreateBranch("feature".into())),
+            Ok("Switched to a new branch 'feature'".into())
+        );
+        assert_eq!(
+            names(&repo),
+            [("feature".into(), true), ("main".into(), false)]
+        );
+        let main = &repo.branches().unwrap()[1];
+        assert_eq!(main.summary, "First");
+        run(
+            &repo,
+            Op::Checkout {
+                name: "main".into(),
+                remote: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(repo.snapshot(&[]).unwrap().branch.as_deref(), Some("main"));
+        let taken = run(&repo, Op::CreateBranch("feature".into()));
+        assert!(taken.unwrap_err().contains("already exists"));
         fs::remove_dir_all(&dir).unwrap();
     }
 

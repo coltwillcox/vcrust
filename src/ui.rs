@@ -1518,6 +1518,10 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     if quick.field.text.is_empty() {
         let placeholder = match quick.mode() {
             quick::Mode::Keys => "Type to search in keybindings",
+            quick::Mode::Branches if quick.create_only() => {
+                "Please provide a new branch name (Enter to confirm, Esc to cancel)"
+            }
+            quick::Mode::Branches => "Select a branch to checkout, or type a new branch's name",
             _ => "Search files by name (append : to go to line, > for commands)",
         };
         frame.render_widget(
@@ -1558,6 +1562,7 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     if quick.items.is_empty() {
         let empty = match quick.mode() {
             quick::Mode::Commands => " No matching commands",
+            quick::Mode::Branches => " Type the new branch's name",
             _ if quick.field.text.is_empty() => " No recently opened files",
             _ => " No matching results",
         };

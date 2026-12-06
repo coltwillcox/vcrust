@@ -65,7 +65,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
 - 💬 **Hovers** - full paths over tabs and breadcrumbs; the commit and author over a gutter marker
 - 🖥️ **Integrated terminal** - Ctrl+\` opens your shell in a panel below the editors; several, each in a tab
-- 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch, Ln/Col, Tab Size, encoding, line endings (click to convert) and language
+- 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch (click to switch or create one), Ln/Col, Tab Size, encoding, line endings (click to convert) and language
 - 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll, middle-click a tab to close it
 
 ### 🌿 Git
@@ -73,6 +73,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
 - ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines and stage or revert that change alone
 - 🔀 **Diff editor** - changed files open from Source Control against the index (or staged ones against HEAD), side by side or inline; Alt+F5 / Shift+Alt+F5 jump between changes
+- ⎇ **Branches** - click the branch in the status bar to pick one to check out (a remote one gets a local branch tracking it) or type a new one's name; `Git: Checkout to...` and `Git: Create Branch...` in the palette
 - 🔄 **Always current** - refreshed on save, on file changes, on focus, and when another tool commits or stages
 - 🧰 **The git you know** - staging and commits run the `git` binary, as VS Code does: hooks, signing and your config apply as on the command line
 

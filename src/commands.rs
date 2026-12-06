@@ -89,11 +89,13 @@ pub enum Command {
     GitDiscardAll,
     GitStageRanges,
     GitRevertRanges,
+    GitCheckout,
+    GitCreateBranch,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 72] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -115,6 +117,8 @@ impl Command {
         Self::GitDiscardAll,
         Self::GitStageRanges,
         Self::GitRevertRanges,
+        Self::GitCheckout,
+        Self::GitCreateBranch,
         Self::QuickOpen,
         Self::GoToLine,
         Self::GoBack,
@@ -238,6 +242,8 @@ impl Command {
             Self::GitDiscardAll => "Git: Discard All Changes",
             Self::GitStageRanges => "Git: Stage Selected Ranges",
             Self::GitRevertRanges => "Git: Revert Selected Ranges",
+            Self::GitCheckout => "Git: Checkout to...",
+            Self::GitCreateBranch => "Git: Create Branch...",
         }
     }
 
@@ -307,7 +313,9 @@ impl Command {
             | Self::GitDiscard
             | Self::GitStageAll
             | Self::GitUnstageAll
-            | Self::GitDiscardAll => "",
+            | Self::GitDiscardAll
+            | Self::GitCheckout
+            | Self::GitCreateBranch => "",
         }
     }
 
@@ -384,6 +392,8 @@ impl Command {
             Self::GitDiscardAll => "git.cleanAll",
             Self::GitStageRanges => "git.stageSelectedRanges",
             Self::GitRevertRanges => "git.revertSelectedRanges",
+            Self::GitCheckout => "git.checkout",
+            Self::GitCreateBranch => "git.branch",
         }
     }
 

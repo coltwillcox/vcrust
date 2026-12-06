@@ -33,7 +33,7 @@ opens the file.
 | ``Ctrl+` `` | Show the terminal panel and move there (with a shell, the first time); there, hide it. Legacy terminals send it as `Ctrl+Space`, which works too |
 | ``Ctrl+Shift+` `` | A new terminal, in a tab of its own (*kitty*; or the `+` in the panel's header) |
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
-| `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the branch) |
+| `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the activity bar's icon) |
 | `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
 | `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
@@ -274,6 +274,6 @@ panel.
 | Quick Open | Click a file to open it, wheel to scroll |
 | Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
-| Status bar branch | Show Source Control |
+| Status bar branch | The branch picker: pick a branch to check out (a remote one through a new local branch tracking it), or type a new branch's name and `Enter` to create it there; `Git: Checkout to...` and `Git: Create Branch...` in the palette too |
 | Status bar `LF` / `CRLF` | Convert the file to the other line ending |
 | Status bar encoding | Reopen or save the file in another encoding |

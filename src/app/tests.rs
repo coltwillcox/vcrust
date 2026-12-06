@@ -681,3 +681,53 @@ fn changes_stage_and_revert_from_the_gutter() {
     fx.click(revert.as_position());
     assert_eq!(fx.text(), "ONE\ntwo\nthree\nfour\nfive\n");
 }
+
+#[test]
+fn the_branch_picker_creates_and_switches_branches() {
+    let Some(mut fx) = Fixture::with_git("branches", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fx.app.refresh_git();
+    fx.wait_until("the branch", |app| app.git.snapshot.branch.is_some());
+
+    // A click on the branch lists the branches; a name typed creates one.
+    let screen = fx.screen();
+    let branch = find_on(&screen, "⎇ main").expect(&screen);
+    fx.click(branch);
+    let screen = fx.screen();
+    assert!(screen.contains("+ Create new branch..."), "{screen}");
+    assert!(screen.contains("main"));
+    fx.type_text("feature");
+    assert!(fx.screen().contains("+ Create new branch 'feature'"));
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the new branch", |app| {
+        app.git.snapshot.branch.as_deref() == Some("feature")
+    });
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Switched to a new branch 'feature'")
+    );
+
+    // Picking one checks it out.
+    fx.app.run_command(Command::GitCheckout);
+    fx.type_text("main");
+    let quick = fx.app.quick.as_ref().unwrap();
+    assert_eq!(
+        quick.items[0].label, "main",
+        "an existing name offers no new branch"
+    );
+    fx.press(KeyCode::Enter);
+    fx.wait_until("main again", |app| {
+        app.git.snapshot.branch.as_deref() == Some("main")
+    });
+
+    // Create Branch asks only for the name, and stays until one is typed.
+    fx.app.run_command(Command::GitCreateBranch);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.quick.is_some());
+    fx.type_text("fix");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the fix branch", |app| {
+        app.git.snapshot.branch.as_deref() == Some("fix")
+    });
+}

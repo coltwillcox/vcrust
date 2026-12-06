@@ -227,6 +227,65 @@ impl Repo {
     }
 }
 
+/// A branch, for the branch picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch {
+    /// `main`, or a remote one's `origin/main`.
+    pub name: String,
+    pub remote: bool,
+    /// The one checked out.
+    pub current: bool,
+    /// Its commit, abbreviated, and the commit's summary.
+    pub id: String,
+    pub summary: String,
+}
+
+impl Repo {
+    /// The local branches, then the remote ones, each by name; remotes'
+    /// `HEAD` left out.
+    pub fn branches(&self) -> anyhow::Result<Vec<Branch>> {
+        let repo = gix::open(&self.git_dir)?;
+        let current = repo.head_name()?.map(|name| name.as_bstr().to_owned());
+        let platform = repo.references()?;
+        let mut branches = Vec::new();
+        for (refs, remote) in [
+            (platform.local_branches()?, false),
+            (platform.remote_branches()?, true),
+        ] {
+            let mut found = Vec::new();
+            for reference in refs.flatten() {
+                let name = reference.name().shorten().to_string();
+                if remote && name.ends_with("/HEAD") {
+                    continue;
+                }
+                let is_current = current.as_ref() == Some(&reference.name().as_bstr().to_owned());
+                let mut reference = reference;
+                let (id, summary) = match reference.peel_to_id() {
+                    Ok(id) => {
+                        let summary = repo
+                            .find_commit(id)
+                            .ok()
+                            .and_then(|c| c.message().ok().map(|m| m.summary().to_string()))
+                            .unwrap_or_default();
+                        (id.shorten_or_id().to_string(), summary)
+                    }
+                    Err(_) => (String::new(), String::new()),
+                };
+                found.push(Branch {
+                    name,
+                    remote,
+                    current: is_current,
+                    id,
+                    summary,
+                });
+            }
+            found.sort_by(|a, b| a.name.cmp(&b.name));
+            branches.extend(found);
+        }
+        Ok(branches)
+    }
+}
+
 /// The commit that last changed a line, for the gutter marker's hover.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineCommit {
@@ -338,6 +397,14 @@ impl Git {
     /// Whether the workspace is in a repository.
     pub fn has_repo(&self) -> bool {
         self.repo.is_some()
+    }
+
+    /// The repository's branches, read now (a quick read of the refs).
+    pub fn branches(&self) -> Result<Vec<Branch>, String> {
+        match &self.repo {
+            Some(repo) => repo.branches().map_err(|err| err.to_string()),
+            None => Err("The folder currently open doesn't have a git repository".into()),
+        }
     }
 
     /// Queues an operation on the repository; its outcome comes back as

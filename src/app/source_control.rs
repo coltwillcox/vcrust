@@ -13,6 +13,7 @@ use crate::{
     git::{Change, ChangeKind, Op, OpDone, OpKind},
     icons::Activity,
     prompt::Prompt,
+    quick::QuickOpen,
 };
 
 /// The Source Control view's buttons, and its message input.
@@ -120,6 +121,19 @@ impl App {
                     _ => self.ask_discard(vec![change]),
                 }
             }
+        }
+    }
+
+    /// The branch picker (the status bar's branch, `Git: Checkout to...`),
+    /// or with `create_only` just the new branch's name (`Git: Create
+    /// Branch...`).
+    pub(super) fn pick_branch(&mut self, create_only: bool) {
+        match self.git.branches() {
+            Ok(branches) => {
+                let root = self.workspace.root();
+                self.quick = Some(QuickOpen::branches(root, branches, create_only));
+            }
+            Err(err) => self.message = Some(err),
         }
     }
 

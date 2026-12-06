@@ -14,6 +14,7 @@ use crate::{
     editor::ViewState,
     explorer::EXCLUDED,
     field::Field,
+    git::Branch,
 };
 
 /// Rows of results shown at most.
@@ -33,6 +34,8 @@ pub enum Mode {
     Commands,
     /// The keyboard shortcuts list: every command with a key.
     Keys,
+    /// The branch picker: branches to check out, or a new one to create.
+    Branches,
 }
 
 /// What a row stands for.
@@ -40,6 +43,13 @@ pub enum Mode {
 pub enum Target {
     File(PathBuf),
     Command(Command),
+    /// A branch to check out.
+    Branch {
+        name: String,
+        remote: bool,
+    },
+    /// A new branch to create (empty: none typed yet).
+    NewBranch(String),
 }
 
 /// One row of results.
@@ -79,6 +89,10 @@ pub struct QuickOpen {
     recent_commands: Vec<Command>,
     /// The keyboard shortcuts list, rather than what the text asks for.
     keys: bool,
+    /// The branch picker's branches, rather than what the text asks for.
+    branches: Option<Vec<Branch>>,
+    /// The branch picker only names a new branch.
+    create_only: bool,
     /// While going to a line: the active editor's view before, which Esc
     /// brings back.
     pub preview: Option<ViewState>,
@@ -104,6 +118,8 @@ impl QuickOpen {
             recent,
             recent_commands,
             keys: false,
+            branches: None,
+            create_only: false,
             preview: None,
         };
         quick.update();
@@ -117,6 +133,22 @@ impl QuickOpen {
         quick.keys = true;
         quick.update();
         quick
+    }
+
+    /// The branch picker, as VS Code's `Git: Checkout to...`: create a new
+    /// branch, then the local branches and the remote ones. With
+    /// `create_only` (`Git: Create Branch...`), only the name to type.
+    pub fn branches(root: &Path, branches: Vec<Branch>, create_only: bool) -> Self {
+        let mut quick = Self::new(root, "", Vec::new(), Vec::new());
+        quick.branches = Some(branches);
+        quick.create_only = create_only;
+        quick.update();
+        quick
+    }
+
+    /// Whether the picker only names a new branch.
+    pub fn create_only(&self) -> bool {
+        self.create_only
     }
 
     /// Lists the workspace's files, as VS Code's search does: `.gitignore`
@@ -158,8 +190,71 @@ impl QuickOpen {
             Mode::Line => self.items.clear(),
             Mode::Commands => self.update_commands(),
             Mode::Keys => self.update_keys(),
+            Mode::Branches => self.update_branches(),
             Mode::Files => self.update_files(),
         }
+    }
+
+    /// The name typed: a new branch first, unless one has that name; then
+    /// the branches it matches, best first (in order when nothing is typed).
+    fn update_branches(&mut self) {
+        let query = self.field.text.trim().to_string();
+        let branches = self.branches.as_deref().unwrap_or_default();
+        let mut items = Vec::new();
+        let exists = branches.iter().any(|b| !b.remote && b.name == query);
+        if !exists && (!query.is_empty() || !self.create_only) {
+            let label = match query.as_str() {
+                "" => "+ Create new branch...".to_string(),
+                name => format!("+ Create new branch '{name}'"),
+            };
+            items.push(Item {
+                label,
+                label_hits: Vec::new(),
+                description: String::new(),
+                description_hits: Vec::new(),
+                key: String::new(),
+                target: Target::NewBranch(query.clone()),
+            });
+        }
+        if self.create_only {
+            self.items = items;
+            return;
+        }
+        let query: String = query.chars().filter(|c| !c.is_whitespace()).collect();
+        let mut scored: Vec<(i64, usize, Vec<usize>)> = branches
+            .iter()
+            .enumerate()
+            .filter_map(|(i, branch)| {
+                if query.is_empty() {
+                    return Some((0, i, Vec::new()));
+                }
+                let (score, hits) = score_path(&query, &branch.name)?;
+                Some((score, i, hits))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        items.extend(scored.into_iter().take(KEPT).map(|(_, i, hits)| {
+            let branch = &branches[i];
+            let key = match (branch.current, branch.remote) {
+                (true, _) => "current",
+                (false, true) => "remote",
+                (false, false) => "",
+            };
+            Item {
+                label: branch.name.clone(),
+                label_hits: hits,
+                description: format!("{} {}", branch.id, branch.summary)
+                    .trim()
+                    .to_string(),
+                description_hits: Vec::new(),
+                key: key.into(),
+                target: Target::Branch {
+                    name: branch.name.clone(),
+                    remote: branch.remote,
+                },
+            }
+        }));
+        self.items = items;
     }
 
     fn update_files(&mut self) {
@@ -239,6 +334,9 @@ impl QuickOpen {
     pub fn mode(&self) -> Mode {
         if self.keys {
             return Mode::Keys;
+        }
+        if self.branches.is_some() {
+            return Mode::Branches;
         }
         match self.field.text.chars().next() {
             Some(':') => Mode::Line,
