@@ -1,0 +1,383 @@
+//! The mouse: presses on buttons and tabs, in the sidebar and the editor;
+//! drags that select text, move the minimap's slider, resize the sidebar
+//! or move an entry in the explorer; the wheel.
+
+use std::time::Instant;
+
+use ratatui::{
+    crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    layout::Position,
+};
+
+use super::{App, DOUBLE_CLICK, DiffButton, Focus, PeekButton, TabHit};
+use crate::{icons::Activity, minimap, search::Row, ui};
+
+impl App {
+    /// Returns whether the screen needs a redraw.
+    pub(super) fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
+        let at = Position::new(mouse.column, mouse.row);
+        if mouse.kind == MouseEventKind::Moved {
+            return self.hover_at(at);
+        }
+        // Anything else the mouse does closes a hover.
+        self.hover = None;
+        if self.quick.is_some() {
+            return self.on_quick_mouse(mouse, at);
+        }
+        // As VS Code's quick input, the prompt closes on a click elsewhere.
+        if self.prompt.is_some() {
+            if !matches!(mouse.kind, MouseEventKind::Down(_)) {
+                return false;
+            }
+            self.prompt = None;
+        }
+        if let Some(redraw) = self.on_panel_mouse(mouse, at) {
+            return redraw;
+        }
+        match mouse.kind {
+            MouseEventKind::Down(button) => {
+                let close_armed = self.close_armed.take();
+                match button {
+                    MouseButton::Left => self.press(at, mouse.modifiers, close_armed),
+                    MouseButton::Middle => self.middle_press(at, close_armed),
+                    MouseButton::Right => false,
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
+            MouseEventKind::Up(MouseButton::Left) => self.release(),
+            MouseEventKind::ScrollUp => self.scroll_wheel(at, -1),
+            MouseEventKind::ScrollDown => self.scroll_wheel(at, 1),
+            // Plain mouse moves arrive constantly: never redraw for them.
+            _ => false,
+        }
+    }
+
+    fn tab_at(&self, at: Position) -> Option<TabHit> {
+        self.view
+            .tabs
+            .iter()
+            .find(|tab| tab.area.contains(at))
+            .copied()
+    }
+
+    /// A left press. Returns whether to redraw.
+    fn press(&mut self, at: Position, modifiers: KeyModifiers, close_armed: Option<usize>) -> bool {
+        if self.press_button(at, close_armed) {
+            return true;
+        }
+        let areas = self.view.areas;
+        if areas.sidebar_border().is_some_and(|r| r.contains(at)) {
+            self.resizing_sidebar = true;
+            false
+        } else if areas.activity_bar.contains(at) {
+            match ui::activity_at(areas.activity_bar, at) {
+                Some(activity) => {
+                    self.click_activity(activity);
+                    true
+                }
+                None => false,
+            }
+        } else if areas.sidebar.is_some_and(|r| r.contains(at)) {
+            self.press_sidebar(at);
+            true
+        } else if areas.editor.contains(at) {
+            self.press_editor_area(at, modifiers.contains(KeyModifiers::SHIFT))
+        } else {
+            false
+        }
+    }
+
+    /// A left press on a split button, a tab, a button of the Search view,
+    /// the explorer or the find widget, a status bar item or a breadcrumb.
+    /// Returns whether it was on one.
+    fn press_button(&mut self, at: Position, close_armed: Option<usize>) -> bool {
+        let view = &self.view;
+        let on = |rect: &ratatui::layout::Rect| rect.contains(at);
+        if let Some(&(_, group)) = view.split_buttons.iter().find(|(r, _)| on(r)) {
+            self.focus_group(group);
+            self.split(false);
+        } else if let Some(tab) = self.tab_at(at) {
+            if tab.group != self.workspace.focused_group() {
+                self.focus_group(tab.group);
+            }
+            if tab.close.contains(at) {
+                self.close_tab(tab.index, close_armed);
+            } else {
+                self.workspace.activate(tab.index);
+                self.focus = Focus::Editor;
+                self.reveal_active();
+            }
+        } else if let Some(&(_, button)) = view.search_hits.iter().find(|(r, _)| on(r)) {
+            self.click_search(button);
+        } else if let Some(&(_, action)) = view.explorer_hits.iter().find(|(r, _)| on(r)) {
+            self.focus = Focus::Sidebar;
+            self.explorer_action(action);
+        } else if let Some(&(_, button)) = view.find_hits.iter().find(|(r, _)| on(r)) {
+            self.click_find(button);
+        } else if let Some(&(_, item)) = view.status_items.iter().find(|(r, _)| on(r)) {
+            self.click_status_item(item);
+        } else if let Some((_, path)) = view.breadcrumbs.iter().find(|(r, _)| on(r)) {
+            // VS Code opens a picker; showing the place in the explorer
+            // serves the same purpose here.
+            let path = path.clone();
+            self.explorer.reveal(&path);
+            self.show_explorer();
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// A middle press closes the tab under it.
+    fn middle_press(&mut self, at: Position, close_armed: Option<usize>) -> bool {
+        let Some(tab) = self.tab_at(at) else {
+            return false;
+        };
+        if tab.group != self.workspace.focused_group() {
+            self.focus_group(tab.group);
+        }
+        self.close_tab(tab.index, close_armed);
+        true
+    }
+
+    /// A press in the sidebar focuses it; on a row of its list, a single
+    /// click opens it, as in VS Code, and keeps the focus in the sidebar.
+    fn press_sidebar(&mut self, at: Position) {
+        self.focus = Focus::Sidebar;
+        let list = self.view.sidebar_list;
+        if !list.contains(at) {
+            return;
+        }
+        let row = (at.y - list.y) as usize;
+        match self.sidebar_view {
+            Activity::Search => match self.search.click(row) {
+                Some(Row::File(file)) => self.search.toggle(file),
+                Some(row) => self.open_search_row(row, false),
+                None => {}
+            },
+            Activity::SourceControl => {
+                if self.scm.click(row).is_some() {
+                    self.open_selected_change(false);
+                }
+            }
+            Activity::Explorer => {
+                let opened = self.explorer.click(row);
+                self.explorer_drag = self
+                    .explorer
+                    .selected_entry()
+                    .map(|entry| entry.path.clone());
+                if let Some(path) = opened {
+                    self.open_file(path, false);
+                }
+            }
+        }
+    }
+
+    /// A press in the editor part: the peek's and a diff's buttons, a
+    /// gutter marker, the minimap, or the text. Returns whether to redraw.
+    fn press_editor_area(&mut self, at: Position, shift: bool) -> bool {
+        if let Some(&(_, button)) = self.view.peek_buttons.iter().find(|(r, _)| r.contains(at)) {
+            match button {
+                PeekButton::Close => self.peek = None,
+                PeekButton::Previous => self.go_to_change(false),
+                PeekButton::Next => self.go_to_change(true),
+            }
+            return true;
+        }
+        if self.view.peek.contains(at) {
+            return false;
+        }
+        if let Some(&(_, group, button)) =
+            self.view.diff_buttons.iter().find(|(r, ..)| r.contains(at))
+        {
+            self.focus_group(group);
+            match button {
+                DiffButton::OpenFile => self.open_file_of_diff(),
+                DiffButton::ToggleInline => self.diff_inline = !self.diff_inline,
+            }
+            return true;
+        }
+        self.focus_group_at(at);
+        self.focus = Focus::Editor;
+        if self.press_marker(at) {
+            return true;
+        }
+        if self.view.minimap.contains(at) {
+            self.press_minimap(at);
+            return true;
+        }
+        self.press_editor(at, shift);
+        true
+    }
+
+    /// A left drag: of the minimap's slider, the sidebar's edge, a
+    /// selection, or an explorer entry. Returns whether to redraw.
+    fn drag(&mut self, at: Position) -> bool {
+        if let Some(grab) = self.minimap_grab {
+            self.drag_minimap(at, grab);
+            true
+        } else if self.resizing_sidebar {
+            if let Some(sidebar) = self.view.areas.sidebar {
+                let width = at.x.saturating_sub(sidebar.x) + 1;
+                self.layout.set_sidebar_width(width);
+            }
+            true
+        } else if self.selecting_text {
+            self.click_editor(at, true);
+            true
+        } else {
+            self.drag_entry(at)
+        }
+    }
+
+    /// An explorer entry dragged: the folder it would go into, never its
+    /// own or one inside it, is highlighted. Returns whether that changed.
+    fn drag_entry(&mut self, at: Position) -> bool {
+        let Some(source) = &self.explorer_drag else {
+            return false;
+        };
+        let list = self.view.sidebar_list;
+        let target = list
+            .contains(at)
+            .then(|| self.explorer.row_at((at.y - list.y) as usize))
+            .flatten()
+            .map(|row| match row.entry.is_dir {
+                true => row.entry.path.clone(),
+                false => row.entry.path.parent().unwrap_or(&row.entry.path).into(),
+            })
+            .filter(|dir| !dir.starts_with(source) && source.parent() != Some(dir.as_path()));
+        let changed = target != self.drop_target;
+        self.drop_target = target;
+        changed
+    }
+
+    /// The left button released: a dragged entry drops into its folder,
+    /// and every drag ends. Returns whether to redraw.
+    fn release(&mut self) -> bool {
+        let dropped = match (self.explorer_drag.take(), self.drop_target.take()) {
+            (Some(source), Some(dir)) => {
+                let result = self.file_ops.move_into(&source, &dir);
+                self.apply_file_op(result, "move");
+                true
+            }
+            _ => false,
+        };
+        self.resizing_sidebar = false;
+        self.minimap_grab = None;
+        self.selecting_text = false;
+        dropped
+    }
+
+    /// The wheel over the sidebar's list or an editor group. Returns
+    /// whether to redraw.
+    fn scroll_wheel(&mut self, at: Position, delta: isize) -> bool {
+        let areas = self.view.areas;
+        if areas.sidebar.is_some_and(|r| r.contains(at)) {
+            match self.sidebar_view {
+                Activity::SourceControl => self.scm.scroll_wheel(delta),
+                Activity::Search => self.search.scroll_wheel(delta),
+                Activity::Explorer => self.explorer.scroll_wheel(delta),
+            }
+            return true;
+        }
+        if !areas.editor.contains(at) {
+            return false;
+        }
+        let group = self.view.groups.iter().position(|g| g.area.contains(at));
+        let group = group.unwrap_or(self.workspace.focused_group());
+        if let Some(key) = self.diff_key(group) {
+            if let Some(doc) = self.diffs.get_mut(&key) {
+                doc.scroll_by(delta * 3);
+            }
+            return true;
+        }
+        self.workspace
+            .with_group(group, |ed| ed.scroll_wheel(delta))
+            .is_some()
+    }
+
+    /// A press on the slider grabs it; elsewhere the slider jumps to center
+    /// on the press, and stays grabbed there, as in VS Code.
+    fn press_minimap(&mut self, at: Position) {
+        let top = self.view.minimap_top as isize;
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        let line = 2 * (at.y - self.view.minimap.y) as isize;
+        let slider_top = ed.scroll_line() as isize - top;
+        let height = ed.viewport_height() as isize;
+        let grab = if (slider_top..slider_top + height).contains(&line) {
+            line - slider_top
+        } else {
+            height / 2
+        };
+        self.minimap_grab = Some(grab);
+        self.drag_minimap(at, grab);
+    }
+
+    fn drag_minimap(&mut self, at: Position, grab: isize) {
+        let area = self.view.minimap;
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        let line = 2 * (at.y as isize - area.y as isize);
+        let capacity = area.height as usize * 2;
+        let total = ed.buffer.len_lines();
+        ed.scroll_to(minimap::scroll_for_slider(line - grab, total, capacity));
+    }
+
+    /// Clicks left of the text (on line numbers) go to the first visible column.
+    /// A press in the text: one click places the cursor (Shift: extends the
+    /// selection), a second selects the word, a third the line.
+    fn press_editor(&mut self, at: Position, shift: bool) {
+        if !self.view.editor_body.contains(at) {
+            return;
+        }
+        let now = Instant::now();
+        let count = match self.last_click {
+            Some((time, place, count)) if place == at && now - time < DOUBLE_CLICK => count % 3 + 1,
+            _ => 1,
+        };
+        self.last_click = Some((now, at, count));
+        self.selecting_text = true;
+        self.find.focused = false;
+        self.click_editor(at, shift && count == 1);
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        match count {
+            2 => ed.select_word(),
+            3 => ed.select_line(),
+            _ => {}
+        }
+    }
+
+    /// Places the cursor at a cell of the text (left of the text: its first
+    /// column). Outside the text, as while dragging past its edges, the
+    /// nearest cell.
+    fn click_editor(&mut self, at: Position, extend: bool) {
+        let group = self.workspace.focused_group();
+        if let Some(hit) = self.view.diff_hits.iter().find(|h| h.group == group) {
+            let text = hit.text;
+            if text.is_empty() || !hit.area.contains(at) && !extend {
+                return;
+            }
+            let row = (at.y.clamp(text.y, text.bottom() - 1) - text.y) as usize;
+            let cell = at.x.saturating_sub(text.x).min(text.width - 1) as usize;
+            let line = hit.lines.get(row).copied().flatten();
+            if let (Some(line), Some(ed)) = (line, self.workspace.active_mut()) {
+                ed.click_line(line, cell, extend);
+            }
+            return;
+        }
+        let text = self.view.editor_text;
+        if text.is_empty() {
+            return;
+        }
+        let row = at.y.clamp(text.y, text.bottom() - 1) - text.y;
+        let cell = at.x.saturating_sub(text.x).min(text.width - 1);
+        if let Some(ed) = self.workspace.active_mut() {
+            ed.click(row as usize, cell as usize, extend);
+        }
+    }
+}

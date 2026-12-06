@@ -1,0 +1,578 @@
+//! The diff editor and the peek at a change.
+
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+use ratatui::{
+    Frame,
+    buffer::Buffer,
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Borders, Clear, Scrollbar, ScrollbarOrientation, ScrollbarState},
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::{HIGHLIGHT_BUDGET, paint_background_glow, purple_border, underline_row};
+use crate::{
+    app::{App, DiffHit, PeekButton},
+    diff::{DiffDoc, DiffKind, Row as DiffRow},
+    editor::{Editor, Position},
+    find::Button,
+    text, theme,
+};
+
+/// A diff tab: the old text left and the new right, a changed line facing
+/// what it became and filler where one side has no line; or inline, the
+/// removed lines over the added ones. The working tree's side is the
+/// editor's own, cursor and selection included.
+pub(super) fn render_diff(
+    frame: &mut Frame,
+    app: &mut App,
+    group: usize,
+    area: Rect,
+    focused: bool,
+) {
+    paint_background_glow(frame.buffer_mut(), area);
+    let Some(kind) = app.workspace.group_diff(group) else {
+        return;
+    };
+    let Some(path) = app
+        .workspace
+        .group_editor(group)
+        .and_then(|ed| ed.buffer.path())
+        .map(Path::to_path_buf)
+    else {
+        return;
+    };
+    // VS Code's `diffEditor.useInlineViewWhenSpaceIsLimited`.
+    let inline = app.diff_inline || area.width < 70;
+    let snapshot = &app.git.snapshot;
+    let (head, index) = (
+        text_in(&snapshot.heads, &path),
+        text_in(&snapshot.bases, &path),
+    );
+    let doc = app.diffs.entry((path.clone(), kind)).or_default();
+    let mut hit = DiffHit {
+        group,
+        area,
+        ..DiffHit::default()
+    };
+    let mut pending = false;
+    app.workspace.with_group(group, |ed| {
+        match kind {
+            DiffKind::WorkingTree => {
+                let ed = &*ed;
+                doc.update(ed.git_base().unwrap_or(""), None, ed, &path, inline);
+            }
+            DiffKind::Staged => doc.update(head, Some(index), ed, &path, inline),
+        }
+        let [body, scrollbar] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+        let height = body.height as usize;
+        doc.height = height;
+
+        // Only the working tree's side is the editor's, cursor and all.
+        let editable = kind == DiffKind::WorkingTree;
+        let cursor = ed.cursor();
+        if editable {
+            follow_cursor(doc, cursor, height);
+        }
+        let shown: Vec<DiffRow> = doc
+            .rows
+            .iter()
+            .skip(doc.scroll)
+            .take(height)
+            .copied()
+            .collect();
+        let columns = Columns::new(frame.buffer_mut(), doc, ed, body, inline);
+        let scroll_vcol = if editable {
+            ed.prepare_view(columns.new_text.width as usize, height);
+            ed.scroll_vcol()
+        } else {
+            doc.scroll_vcol
+        };
+        pending = !highlight_rows(doc, ed, &shown);
+
+        let painter = RowPainter {
+            doc,
+            ed,
+            columns,
+            scroll_vcol,
+            cursor_line: editable.then_some(cursor.line),
+            selection: ed.selection().filter(|_| editable),
+        };
+        let buf = frame.buffer_mut();
+        for (i, row) in shown.iter().enumerate() {
+            let y = body.y + i as u16;
+            if inline {
+                painter.inline_row(buf, y, row);
+                if row.new.is_some() {
+                    hit_line(&mut hit, i, row.new);
+                }
+            } else {
+                painter.side_by_side_row(buf, y, row);
+                hit_line(&mut hit, i, row.new);
+            }
+            painter.selection_row(buf, y, row);
+        }
+
+        render_scrollbar(frame, doc, scrollbar, height);
+
+        // The cursor, on its row of the new side.
+        let new_text = columns.new_text;
+        if editable && let Some(i) = shown.iter().position(|r| r.new == Some(cursor.line)) {
+            let y = body.y + i as u16;
+            underline_row(
+                frame.buffer_mut(),
+                Rect::new(new_text.x, y, new_text.width, 1),
+            );
+            let vcol = ed.cursor_vcol();
+            if focused && (scroll_vcol..scroll_vcol + new_text.width as usize).contains(&vcol) {
+                frame.set_cursor_position((new_text.x + (vcol - scroll_vcol) as u16, y));
+            }
+        }
+        hit.text = new_text;
+    });
+    app.view.highlight_pending |= pending;
+    app.view.diff_hits.push(hit);
+}
+
+/// The view follows the editor's cursor when it moves: a step off an edge
+/// scrolls a row; a jump (a change, a search) puts the row a third of the
+/// way down.
+fn follow_cursor(doc: &mut DiffDoc, cursor: Position, height: usize) {
+    if doc.last_cursor == Some((cursor.line, cursor.col)) {
+        return;
+    }
+    doc.last_cursor = Some((cursor.line, cursor.col));
+    let Some(row) = doc.row_of(cursor.line) else {
+        return;
+    };
+    let bottom = doc.scroll + height;
+    if row + 1 == doc.scroll {
+        doc.scroll = row;
+    } else if row == bottom {
+        doc.scroll += 1;
+    } else if row < doc.scroll || row > bottom {
+        doc.scroll = row.saturating_sub(height / 3);
+    }
+}
+
+/// Where each side's line numbers and text go. Inline, both sides share
+/// one gutter (the old number, then the new) and one text column.
+#[derive(Clone, Copy)]
+struct Columns {
+    old_gutter: Rect,
+    old_text: Rect,
+    new_gutter: Rect,
+    new_text: Rect,
+    old_digits: u16,
+    new_digits: u16,
+}
+
+impl Columns {
+    /// Side by side, also draws the line between the sides.
+    fn new(buf: &mut Buffer, doc: &DiffDoc, ed: &Editor, body: Rect, inline: bool) -> Self {
+        let old_lines = doc.old.as_ref().map_or(1, |s| s.buffer.len_lines());
+        let new_lines = match &doc.new {
+            Some(side) => side.buffer.len_lines(),
+            None => ed.buffer.len_lines(),
+        };
+        let digits = |n: usize| n.to_string().len() as u16;
+        let (old_digits, new_digits) = (digits(old_lines), digits(new_lines));
+        if inline {
+            let gutter = old_digits + new_digits + 4;
+            let [gutter, text] =
+                Layout::horizontal([Constraint::Length(gutter), Constraint::Fill(1)]).areas(body);
+            return Self {
+                old_gutter: gutter,
+                old_text: text,
+                new_gutter: gutter,
+                new_text: text,
+                old_digits,
+                new_digits,
+            };
+        }
+        let [left, separator, right] = Layout::horizontal([
+            Constraint::Fill(1),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ])
+        .areas(body);
+        for y in separator.y..separator.bottom() {
+            buf[(separator.x, y)].set_symbol("│").set_fg(theme::PURPLE);
+        }
+        let [old_gutter, old_text] =
+            Layout::horizontal([Constraint::Length(old_digits + 2), Constraint::Fill(1)])
+                .areas(left);
+        let [new_gutter, new_text] =
+            Layout::horizontal([Constraint::Length(new_digits + 2), Constraint::Fill(1)])
+                .areas(right);
+        Self {
+            old_gutter,
+            old_text,
+            new_gutter,
+            new_text,
+            old_digits,
+            new_digits,
+        }
+    }
+}
+
+/// Highlights both sides as far as the rows shown, for a few milliseconds.
+/// Returns whether it got there.
+fn highlight_rows(doc: &mut DiffDoc, ed: &mut Editor, shown: &[DiffRow]) -> bool {
+    let deadline = Instant::now() + HIGHLIGHT_BUDGET;
+    let end = |line: fn(&DiffRow) -> Option<usize>| {
+        shown.iter().filter_map(line).max().map_or(0, |l| l + 1)
+    };
+    let (old_end, new_end) = (end(|r| r.old), end(|r| r.new));
+    let mut done = true;
+    if let Some(side) = &mut doc.old {
+        done &= side.highlight(old_end, deadline);
+    }
+    done &= match &mut doc.new {
+        Some(side) => side.highlight(new_end, deadline),
+        None => ed.highlight(new_end, deadline),
+    };
+    done
+}
+
+/// Draws a diff's rows, once the sides are highlighted.
+struct RowPainter<'a> {
+    doc: &'a DiffDoc,
+    ed: &'a Editor,
+    columns: Columns,
+    scroll_vcol: usize,
+    /// The cursor's line, in a diff whose new side is the editor's.
+    cursor_line: Option<usize>,
+    selection: Option<(Position, Position)>,
+}
+
+impl RowPainter<'_> {
+    /// The cursor's line number stands out on the new side.
+    fn number_style(&self, line: usize, new: bool) -> Style {
+        if new && self.cursor_line == Some(line) {
+            Style::new().fg(theme::YELLOW).add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::PURPLE)
+        }
+    }
+
+    /// `line` of the new side (`new`) or the old one into `rect`.
+    fn draw_line(&self, buf: &mut Buffer, new: bool, line: usize, rect: Rect) {
+        if new {
+            draw_diff_line(
+                buf,
+                self.ed,
+                self.doc.new.as_ref(),
+                line,
+                rect,
+                self.scroll_vcol,
+            );
+        } else if let Some(side) = &self.doc.old {
+            draw_side_line(buf, side, line, rect, self.scroll_vcol);
+        }
+    }
+
+    /// Inline: both numbers, then `-` or `+`, then the line.
+    fn inline_row(&self, buf: &mut Buffer, y: u16, row: &DiffRow) {
+        let Columns {
+            old_gutter,
+            old_text,
+            old_digits,
+            new_digits,
+            ..
+        } = self.columns;
+        let (new, line, bg, sign) = match (row.old, row.new) {
+            (Some(old), None) => (false, old, Some(theme::DIFF_REMOVED), "-"),
+            (_, Some(new)) if row.changed => (true, new, Some(theme::DIFF_INSERTED), "+"),
+            (_, Some(new)) => (true, new, None, " "),
+            (None, None) => return,
+        };
+        let old_number = row.old.map(|l| (l + 1).to_string()).unwrap_or_default();
+        let new_number = row.new.map(|l| (l + 1).to_string()).unwrap_or_default();
+        buf.set_string(
+            old_gutter.x,
+            y,
+            format!(
+                "{old_number:>o$} {new_number:>n$} {sign} ",
+                o = old_digits as usize,
+                n = new_digits as usize
+            ),
+            self.number_style(line, new),
+        );
+        let rect = Rect::new(old_text.x, y, old_text.width, 1);
+        self.draw_line(buf, new, line, rect);
+        if let Some(bg) = bg {
+            let whole = Rect::new(old_gutter.x, y, old_gutter.width + rect.width, 1);
+            tint_row(buf, whole, bg);
+        }
+    }
+
+    /// Side by side: each side's number and line, or filler, hatched as VS
+    /// Code's diagonal fill, where it has none.
+    fn side_by_side_row(&self, buf: &mut Buffer, y: u16, row: &DiffRow) {
+        let c = self.columns;
+        for (new, gutter, text, line) in [
+            (false, c.old_gutter, c.old_text, row.old),
+            (true, c.new_gutter, c.new_text, row.new),
+        ] {
+            let whole = Rect::new(gutter.x, y, gutter.width + text.width, 1);
+            let Some(line) = line else {
+                buf.set_string(
+                    whole.x,
+                    y,
+                    "╱".repeat(whole.width as usize),
+                    Style::new().fg(theme::DIFF_FILLER),
+                );
+                continue;
+            };
+            buf.set_string(
+                gutter.x,
+                y,
+                format!("{:>w$} ", line + 1, w = gutter.width as usize - 1),
+                self.number_style(line, new),
+            );
+            self.draw_line(buf, new, line, Rect::new(text.x, y, text.width, 1));
+            if row.changed {
+                let bg = if new {
+                    theme::DIFF_INSERTED
+                } else {
+                    theme::DIFF_REMOVED
+                };
+                tint_row(buf, whole, bg);
+            }
+        }
+    }
+
+    /// The selection, on the working tree's lines.
+    fn selection_row(&self, buf: &mut Buffer, y: u16, row: &DiffRow) {
+        let (Some((start, end)), Some(line)) = (self.selection, row.new) else {
+            return;
+        };
+        if !(start.line..=end.line).contains(&line) {
+            return;
+        }
+        let ed = self.ed;
+        let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
+        let from = if line == start.line {
+            vcol(start.col)
+        } else {
+            0
+        };
+        let to = if line == end.line {
+            vcol(end.col)
+        } else {
+            vcol(ed.buffer.line_len(line)) + 1
+        };
+        let (scroll_vcol, new_text) = (self.scroll_vcol, self.columns.new_text);
+        for v in from.max(scroll_vcol)..to.min(scroll_vcol + new_text.width as usize) {
+            let cell = &mut buf[(new_text.x + (v - scroll_vcol) as u16, y)];
+            let background = match cell.bg {
+                Color::Rgb(..) => cell.bg,
+                _ => theme::BG,
+            };
+            cell.set_bg(theme::lerp(
+                background,
+                theme::SELECTION,
+                theme::SELECTION_ALPHA,
+            ));
+        }
+    }
+}
+
+/// The scrollbar, when the rows do not all fit.
+fn render_scrollbar(frame: &mut Frame, doc: &DiffDoc, area: Rect, height: usize) {
+    if doc.rows.len() <= height {
+        return;
+    }
+    let mut state = ScrollbarState::new(doc.rows.len().saturating_sub(height))
+        .position(doc.scroll)
+        .viewport_content_length(height);
+    let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .track_symbol(None)
+        .thumb_symbol("▐")
+        .thumb_style(Style::new().fg(theme::SCROLL_THUMB));
+    frame.render_stateful_widget(bar, area, &mut state);
+}
+
+/// A file's text in a snapshot's texts; empty when it has none.
+fn text_in<'a>(
+    texts: &'a std::collections::HashMap<PathBuf, Option<String>>,
+    path: &Path,
+) -> &'a str {
+    texts.get(path).and_then(|t| t.as_deref()).unwrap_or("")
+}
+
+/// Notes the new line a diff row shows, for clicks.
+fn hit_line(hit: &mut DiffHit, row: usize, line: Option<usize>) {
+    if hit.lines.len() <= row {
+        hit.lines.resize(row + 1, None);
+    }
+    hit.lines[row] = line;
+}
+
+/// A line of a diff's new side: the editor's, or the index's for a staged
+/// diff.
+fn draw_diff_line(
+    buf: &mut Buffer,
+    ed: &Editor,
+    index: Option<&crate::diff::Side>,
+    line: usize,
+    rect: Rect,
+    scroll_vcol: usize,
+) {
+    match index {
+        Some(side) => draw_side_line(buf, side, line, rect, scroll_vcol),
+        None => draw_code(
+            buf,
+            &ed.buffer,
+            ed.highlighter().line(line).unwrap_or_default(),
+            line,
+            rect,
+            scroll_vcol,
+        ),
+    }
+}
+
+fn draw_side_line(
+    buf: &mut Buffer,
+    side: &crate::diff::Side,
+    line: usize,
+    rect: Rect,
+    scroll_vcol: usize,
+) {
+    let runs = side.highlighter.line(line).unwrap_or_default();
+    draw_code(buf, &side.buffer, runs, line, rect, scroll_vcol);
+}
+
+/// A highlighted line of code into a one-row `rect`.
+fn draw_code(
+    buf: &mut Buffer,
+    buffer: &crate::buffer::Buffer,
+    runs: &[crate::syntax::Run],
+    line: usize,
+    rect: Rect,
+    scroll_vcol: usize,
+) {
+    let styles = runs
+        .iter()
+        .flat_map(|run| std::iter::repeat_n(run.style, run.len))
+        .chain(std::iter::repeat(Style::new()));
+    let spans: Vec<Span> = text::visible_runs(
+        buffer.line_chars(line).zip(styles),
+        scroll_vcol,
+        rect.width as usize,
+    )
+    .into_iter()
+    .map(|(content, style)| Span::styled(content, style))
+    .collect();
+    buf.set_line(rect.x, rect.y, &Line::from(spans), rect.width);
+}
+
+fn tint_row(buf: &mut Buffer, row: Rect, bg: Color) {
+    for x in row.x..row.right() {
+        buf[(x, row.y)].set_bg(bg);
+    }
+}
+
+/// The peek at a change (a gutter marker clicked), as VS Code's: a box
+/// under the change with its removed lines and the ones added, the change's
+/// number, and buttons to the previous and next one. `None` when the
+/// change is gone; nothing is drawn when its line is out of view.
+pub(super) fn render_peek(
+    frame: &mut Frame,
+    icons: crate::icons::IconSet,
+    peek: &crate::app::Peek,
+    ed: &Editor,
+    body: Rect,
+    text: Rect,
+) -> Option<(Rect, Vec<(Rect, PeekButton)>)> {
+    if ed.buffer.path() != Some(peek.path.as_path()) {
+        return None;
+    }
+    let hunks = ed.change_hunks();
+    let hunk = hunks.get(peek.hunk)?;
+    let lines = ed.buffer.len_lines();
+    let last = if hunk.new.is_empty() {
+        hunk.new.start.min(lines - 1)
+    } else {
+        hunk.new.end - 1
+    };
+    let scroll = ed.scroll_line();
+    if !(scroll..scroll + text.height as usize).contains(&last) || text.height < 5 {
+        return Some((Rect::default(), Vec::new()));
+    }
+
+    let base = ed.git_base().unwrap_or("");
+    let old: Vec<&str> = base.split('\n').collect();
+    let mut rows: Vec<(String, Color)> = Vec::new();
+    for line in hunk.old.clone() {
+        let content = old.get(line).copied().unwrap_or("");
+        rows.push((format!("- {content}"), theme::DIFF_REMOVED));
+    }
+    for line in hunk.new.clone() {
+        let content: String = ed.buffer.line_chars(line).collect();
+        rows.push((format!("+ {content}"), theme::DIFF_INSERTED));
+    }
+    let height = (rows.len() as u16 + 2).min(text.height / 2).max(3);
+    let below = text.y + (last - scroll) as u16 + 1;
+    let y = if below + height <= text.bottom() {
+        below
+    } else {
+        // No room under the change: over it.
+        (below - 1).saturating_sub(height).max(text.y)
+    };
+    // Over the line numbers too, as VS Code's peek.
+    let area = Rect::new(body.x, y, body.width, height);
+    frame.render_widget(Clear, area);
+    let title = format!(
+        " {}: {} of {} changes ",
+        ed.buffer.name(),
+        peek.hunk + 1,
+        hunks.len()
+    );
+    let block = purple_border(Borders::TOP | Borders::BOTTOM)
+        .title(Span::styled(
+            title,
+            Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+        ))
+        .style(Style::new().bg(theme::BG));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let buf = frame.buffer_mut();
+    for (i, (content, bg)) in rows.iter().take(inner.height as usize).enumerate() {
+        let y = inner.y + i as u16;
+        let shown: String =
+            text::visible_runs(content.chars().map(|c| (c, ())), 0, inner.width as usize)
+                .into_iter()
+                .map(|(part, ())| part)
+                .collect();
+        buf.set_string(inner.x, y, shown, Style::new().fg(theme::FG));
+        tint_row(buf, Rect::new(inner.x, y, inner.width, 1), *bg);
+    }
+
+    let mut buttons = Vec::new();
+    let mut right = area.right().saturating_sub(1);
+    for (button, icon) in [
+        (PeekButton::Close, icons.find_button(Button::Close)),
+        (PeekButton::Next, icons.find_button(Button::Next)),
+        (PeekButton::Previous, icons.find_button(Button::Previous)),
+    ] {
+        let width = icon.width() as u16 + 2;
+        right = right.saturating_sub(width);
+        let rect = Rect::new(right, area.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {icon} "), Style::new().fg(theme::CYAN)),
+            rect,
+        );
+        buttons.push((rect, button));
+    }
+    Some((area, buttons))
+}
