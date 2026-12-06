@@ -205,7 +205,11 @@ impl App {
         let graph = self.view.graph_list;
         if self.sidebar_view == Activity::SourceControl && graph.contains(at) {
             self.scm.in_input = false;
-            self.graph.click((at.y - graph.y) as usize);
+            // A single click opens, as in the changes: a commit's files,
+            // a file's diff (the focus stays here).
+            if let Some(item) = self.graph.click((at.y - graph.y) as usize) {
+                self.open_graph_item(item, false);
+            }
             return;
         }
         let list = self.view.sidebar_list;

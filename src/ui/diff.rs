@@ -40,12 +40,7 @@ pub(super) fn render_diff(
     let Some(kind) = app.workspace.group_diff(group) else {
         return;
     };
-    let Some(path) = app
-        .workspace
-        .group_editor(group)
-        .and_then(|ed| ed.buffer.path())
-        .map(Path::to_path_buf)
-    else {
+    let Some(path) = app.workspace.group_diff_path(group) else {
         return;
     };
     // VS Code's `diffEditor.useInlineViewWhenSpaceIsLimited`.
@@ -55,6 +50,11 @@ pub(super) fn render_diff(
         text_in(&snapshot.heads, &path),
         text_in(&snapshot.bases, &path),
     );
+    // A commit's sides, read when it was opened.
+    let commit = match kind {
+        DiffKind::Commit(id) => app.commit_texts.get(&(path.clone(), id)),
+        _ => None,
+    };
     let doc = app.diffs.entry((path.clone(), kind)).or_default();
     let mut hit = DiffHit {
         group,
@@ -62,13 +62,17 @@ pub(super) fn render_diff(
         ..DiffHit::default()
     };
     let mut pending = false;
-    app.workspace.with_group(group, |ed| {
+    let mut draw = |ed: &mut Editor| {
         match kind {
             DiffKind::WorkingTree => {
                 let ed = &*ed;
                 doc.update(ed.git_base().unwrap_or(""), None, ed, &path, inline);
             }
             DiffKind::Staged => doc.update(head, Some(index), ed, &path, inline),
+            DiffKind::Commit(_) => {
+                let (old, new) = commit.map_or(("", ""), |(old, new)| (old, new));
+                doc.update(old, Some(new), ed, &path, inline);
+            }
         }
         let [body, scrollbar] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
@@ -136,7 +140,14 @@ pub(super) fn render_diff(
             }
         }
         hit.text = new_text;
-    });
+    };
+    // A commit's file need not be open: both its sides are the diff's,
+    // and an empty editor stands in for the file's.
+    if matches!(kind, DiffKind::Commit(_)) {
+        draw(&mut Editor::new(crate::buffer::Buffer::from_str("")));
+    } else {
+        app.workspace.with_group(group, draw);
+    }
     app.view.highlight_pending |= pending;
     app.view.diff_hits.push(hit);
 }

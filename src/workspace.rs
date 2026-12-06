@@ -25,6 +25,15 @@ enum Content {
     Doc { doc: usize, diff: Option<DiffKind> },
     /// The Settings editor: one in the workspace.
     Settings,
+    /// A file as a commit changed it, by its index in the commit diffs.
+    Commit(usize),
+}
+
+/// A commit diff tab's file and commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitTab {
+    pub path: PathBuf,
+    pub commit: gix::ObjectId,
 }
 
 /// A tab: what it shows in a group, with the group's own view of a
@@ -52,14 +61,15 @@ impl Tab {
     fn doc(&self) -> Option<usize> {
         match self.content {
             Content::Doc { doc, .. } => Some(doc),
-            Content::Settings => None,
+            Content::Settings | Content::Commit(_) => None,
         }
     }
 
     fn diff(&self) -> Option<DiffKind> {
         match self.content {
             Content::Doc { diff, .. } => diff,
-            Content::Settings => None,
+            // A commit's: [`Workspace::tab_diff`].
+            Content::Settings | Content::Commit(_) => None,
         }
     }
 
@@ -86,6 +96,8 @@ pub struct Workspace {
     /// Groups stacked top to bottom rather than side by side.
     stacked: bool,
     clock: u64,
+    /// The commit diff tabs' files and commits, each once.
+    commit_tabs: Vec<CommitTab>,
 }
 
 impl Workspace {
@@ -97,6 +109,7 @@ impl Workspace {
             focused: 0,
             stacked: false,
             clock: 0,
+            commit_tabs: Vec::new(),
         }
     }
 
@@ -407,7 +420,60 @@ impl Workspace {
 
     /// The diff a tab of `group` shows, if it is a diff tab.
     pub fn tab_diff(&self, group: usize, tab: usize) -> Option<DiffKind> {
-        self.groups.get(group)?.tabs.get(tab)?.diff()
+        let tab = self.groups.get(group)?.tabs.get(tab)?;
+        match tab.content {
+            Content::Commit(i) => Some(DiffKind::Commit(self.commit_tabs[i].commit)),
+            _ => tab.diff(),
+        }
+    }
+
+    /// The file and commit of a commit diff tab.
+    pub fn tab_commit(&self, group: usize, tab: usize) -> Option<&CommitTab> {
+        match self.groups.get(group)?.tabs.get(tab)?.content {
+            Content::Commit(i) => self.commit_tabs.get(i),
+            _ => None,
+        }
+    }
+
+    /// The file a diff tab active in `group` compares.
+    pub fn group_diff_path(&self, group: usize) -> Option<PathBuf> {
+        let g = self.groups.get(group)?;
+        let active = g.active?;
+        if let Some(tab) = self.tab_commit(group, active) {
+            return Some(tab.path.clone());
+        }
+        g.tabs[active].diff()?;
+        Some(
+            self.docs[g.tabs[active].doc()?]
+                .buffer
+                .path()?
+                .to_path_buf(),
+        )
+    }
+
+    /// Shows what `commit` changed in `path`: its tab in the focused group,
+    /// or a new one.
+    pub fn open_commit_diff(&mut self, path: &Path, commit: gix::ObjectId) {
+        let tab = CommitTab {
+            path: path.to_path_buf(),
+            commit,
+        };
+        let index = match self.commit_tabs.iter().position(|t| *t == tab) {
+            Some(i) => i,
+            None => {
+                self.commit_tabs.push(tab);
+                self.commit_tabs.len() - 1
+            }
+        };
+        let content = Content::Commit(index);
+        match self.groups[self.focused]
+            .tabs
+            .iter()
+            .position(|t| t.content == content)
+        {
+            Some(tab) => self.activate(tab),
+            None => self.add_tab(content),
+        }
     }
 
     /// The diff the active tab of `group` shows.

@@ -16,7 +16,7 @@ use ratatui::{
 };
 
 use super::*;
-use crate::git::Repo;
+use crate::{git::Repo, scm_graph::Item};
 
 /// An app on a folder of its own, with nothing from the user's settings,
 /// keybindings or clipboard.
@@ -929,6 +929,73 @@ fn the_graph_lists_the_commits_under_the_changes() {
     fx.click(folded);
     let screen = fx.screen();
     assert!(screen.contains("Third"), "{screen}");
+}
+
+#[test]
+fn a_commits_files_open_in_read_only_diffs() {
+    let Some(mut fx) = Fixture::with_git("graph-files", &[("a.txt", "one\ntwo\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    fs::write(fx.path("a.txt"), "one\nTWO\n").unwrap();
+    assert!(Fixture::git(&root, &["commit", "-qam", "Change two"]));
+    assert!(Fixture::git(&root, &["rm", "-q", "a.txt"]));
+    assert!(Fixture::git(&root, &["commit", "-qm", "Remove a"]));
+    fx.app.refresh_git();
+    fx.wait_until("the history", |app| {
+        app.graph.commits.len() == 3 && app.git.snapshot.unstaged.is_empty()
+    });
+    fx.key(
+        KeyCode::Char('g'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+
+    // Enter lists a commit's files under it; Left folds them.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    assert_eq!(fx.app.graph.selected(), Some(Item::Commit(1)));
+    fx.press(KeyCode::Enter);
+    let screen = fx.screen();
+    let commit = find_on(&screen, "Change two").expect(&screen);
+    let file = find_on(&screen, "a.txt").expect(&screen);
+    assert_eq!(file.y, commit.y + 1, "{screen}");
+    fx.press(KeyCode::Left);
+    assert!(!fx.app.graph.is_expanded(1));
+    fx.press(KeyCode::Right);
+    fx.press(KeyCode::Down);
+    assert_eq!(fx.app.graph.selected(), Some(Item::File(1, 0)));
+
+    // Enter on the file: what the commit changed, a.txt being gone.
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    let id = fx.app.graph.commits[1].id.to_hex_with_len(7).to_string();
+    let screen = fx.screen();
+    assert!(screen.contains(&format!("a.txt ({id})")), "{screen}");
+    assert!(screen.contains("TWO"), "{screen}");
+    assert!(fx.app.workspace.docs().is_empty(), "the file is not opened");
+    // Read-only: typing changes nothing.
+    fx.type_text("x");
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("This diff is read-only: open the file to edit it")
+    );
+
+    // The deleted file's commit: all of it gone.
+    fx.app.focus = Focus::Sidebar;
+    let screen = fx.screen();
+    let removed = find_on(&screen, "Remove a").expect(&screen);
+    fx.click(removed);
+    assert!(fx.app.graph.is_expanded(0), "a click lists them too");
+    fx.screen();
+    let gone = Position::new(removed.x + 2, removed.y + 1);
+    fx.click(gone);
+    assert_eq!(fx.app.focus, Focus::Sidebar, "a click keeps the focus");
+    let screen = fx.screen();
+    assert_eq!(fx.app.workspace.tab_count(), 2, "{screen}");
+    // Closes as any tab.
+    fx.app.focus = Focus::Editor;
+    fx.ctrl('w');
+    assert_eq!(fx.app.workspace.tab_count(), 1);
 }
 
 #[test]

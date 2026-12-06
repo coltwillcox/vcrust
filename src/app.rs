@@ -412,6 +412,9 @@ pub struct App {
     pub quick: Option<QuickOpen>,
     /// The Source Control Graph's commits.
     pub graph: crate::scm_graph::GraphList,
+    /// The old and new texts of the files opened from the graph, by file
+    /// and commit.
+    pub commit_texts: HashMap<(PathBuf, gix::ObjectId), (String, String)>,
     /// The gear's menu, while it is open; it takes every key.
     pub menu: Option<crate::menu::Menu>,
     /// The Settings editor's search, selection and input (its tab is the
@@ -529,6 +532,7 @@ impl App {
             quick: None,
             menu: None,
             graph: Default::default(),
+            commit_texts: HashMap::new(),
             settings_editor: Default::default(),
             recent: Vec::new(),
             recent_commands: Vec::new(),
@@ -1348,7 +1352,8 @@ impl App {
         let graph = self.view.graph_list;
         if self.sidebar_view == Activity::SourceControl
             && graph.contains(at)
-            && let Some(i) = self.graph.commit_at((at.y - graph.y) as usize)
+            && let Some(crate::scm_graph::Item::Commit(i)) =
+                self.graph.item_at((at.y - graph.y) as usize)
         {
             return Some(HoverTarget::Commit(self.graph.commits[i].id));
         }
@@ -1419,6 +1424,20 @@ impl App {
                             vec![format!("{name} (not saved yet)")]
                         }
                     },
+                    // A commit's file: where, and which commit.
+                    Some(None) if let Some(tab) = self.workspace.tab_commit(*group, *index) => {
+                        let summary = self
+                            .graph
+                            .commits
+                            .iter()
+                            .find(|c| c.id == tab.commit)
+                            .map(|c| c.summary.clone())
+                            .unwrap_or_default();
+                        vec![
+                            format!("{} ({})", tab.path.display(), tab.commit.to_hex_with_len(7)),
+                            summary,
+                        ]
+                    }
                     // The Settings editor: the file it writes.
                     Some(None) => match &self.settings_path {
                         Some(path) => vec!["Settings".into(), path.display().to_string()],
@@ -2154,8 +2173,7 @@ impl App {
     /// The file and what it compares, of the diff tab active in `group`.
     fn diff_key(&self, group: usize) -> Option<(PathBuf, DiffKind)> {
         let kind = self.workspace.group_diff(group)?;
-        let path = self.workspace.group_editor(group)?.buffer.path()?;
-        Some((path.to_path_buf(), kind))
+        Some((self.workspace.group_diff_path(group)?, kind))
     }
 
     /// Git: Open Changes: the active file against the index.
@@ -2181,7 +2199,7 @@ impl App {
         };
         let line = match key.1 {
             DiffKind::WorkingTree => self.workspace.active().map(|ed| ed.cursor().line),
-            DiffKind::Staged => self.diffs.get(&key).and_then(|doc| {
+            DiffKind::Staged | DiffKind::Commit(_) => self.diffs.get(&key).and_then(|doc| {
                 let row = doc.current.unwrap_or(doc.scroll);
                 doc.rows[row.min(doc.rows.len().saturating_sub(1))..]
                     .iter()
@@ -2198,7 +2216,11 @@ impl App {
     /// following it while open.
     fn go_to_change(&mut self, forward: bool) {
         let group = self.workspace.focused_group();
-        if self.workspace.active_diff() == Some(DiffKind::Staged) {
+        if self
+            .workspace
+            .active_diff()
+            .is_some_and(DiffKind::read_only)
+        {
             let Some(doc) = self
                 .diff_key(group)
                 .and_then(|key| self.diffs.get_mut(&key))
@@ -2308,7 +2330,7 @@ impl App {
             KeyCode::Right => doc.scroll_vcol += 4,
             KeyCode::Home => doc.scroll_vcol = 0,
             _ if key_changes_text(key) => {
-                self.message = Some(STAGED_READ_ONLY.into());
+                self.message = Some(DIFF_READ_ONLY.into());
             }
             _ => {}
         }
@@ -2802,8 +2824,12 @@ impl App {
     /// A large file is opened read-only: says so instead of changing it.
     /// Returns whether the change was refused.
     fn refuse_read_only(&mut self) -> bool {
-        if self.workspace.active_diff() == Some(DiffKind::Staged) {
-            self.message = Some(STAGED_READ_ONLY.into());
+        if self
+            .workspace
+            .active_diff()
+            .is_some_and(DiffKind::read_only)
+        {
+            self.message = Some(DIFF_READ_ONLY.into());
             return true;
         }
         match self.workspace.active() {
@@ -3152,7 +3178,7 @@ fn describe(done: &Done, root: &std::path::Path) -> String {
     }
 }
 
-const STAGED_READ_ONLY: &str = "Staged changes are read-only here: open the file to edit it";
+const DIFF_READ_ONLY: &str = "This diff is read-only: open the file to edit it";
 
 fn read_only_message(ed: &Editor) -> String {
     format!(

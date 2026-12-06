@@ -14,6 +14,7 @@ use crate::{
     icons::Activity,
     prompt::Prompt,
     quick::QuickOpen,
+    scm_graph::Item,
 };
 
 /// The Source Control view's buttons, and its message input.
@@ -133,6 +134,24 @@ impl App {
                 graph.move_selection(isize::MAX);
             }
             KeyCode::Tab | KeyCode::BackTab => self.leave_graph(),
+            // A commit: its files listed or folded; a file: its diff.
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if let Some(item) = graph.selected() {
+                    self.open_graph_item(item, key.code == KeyCode::Enter);
+                }
+            }
+            KeyCode::Right => {
+                if let Some(Item::Commit(c)) = graph.selected()
+                    && !graph.is_expanded(c)
+                {
+                    self.toggle_commit(c);
+                }
+            }
+            KeyCode::Left => match graph.selected() {
+                Some(Item::Commit(c)) if graph.is_expanded(c) => graph.collapse(c),
+                Some(Item::File(c, _)) => graph.collapse(c),
+                _ => {}
+            },
             KeyCode::Char(c) if !ctrl && !alt => {
                 graph.active = false;
                 let scm = &mut self.scm;
@@ -141,6 +160,67 @@ impl App {
                 scm.message.insert(c.encode_utf8(&mut [0; 4]));
             }
             _ => {}
+        }
+    }
+
+    /// A commit's files listed or folded, or a file's diff opened (the
+    /// editor focused with `focus_editor`).
+    pub(super) fn open_graph_item(&mut self, item: Item, focus_editor: bool) {
+        match item {
+            Item::Commit(c) => self.toggle_commit(c),
+            Item::File(c, f) => self.open_commit_file(c, f, focus_editor),
+        }
+    }
+
+    /// Lists the files a commit changed under it, or folds them away.
+    fn toggle_commit(&mut self, commit: usize) {
+        if self.graph.is_expanded(commit) {
+            return self.graph.collapse(commit);
+        }
+        let Some(id) = self.graph.commits.get(commit).map(|c| c.id) else {
+            return;
+        };
+        match self.git.commit_files(id) {
+            Ok(files) if files.is_empty() => {
+                self.message = Some("The commit changed no files".into());
+            }
+            Ok(files) => self.graph.expand(commit, files),
+            Err(err) => self.message = Some(format!("Cannot read the commit: {err}")),
+        }
+    }
+
+    /// What a commit changed in one of its files, in a read-only diff
+    /// tab: `main.rs (2776ab5)`.
+    fn open_commit_file(&mut self, commit: usize, file: usize, focus_editor: bool) {
+        let (Some(id), Some(file)) = (
+            self.graph.commits.get(commit).map(|c| c.id),
+            self.graph.file(commit, file).cloned(),
+        ) else {
+            return;
+        };
+        let text = |blob: Option<gix::ObjectId>| match blob {
+            Some(blob) => self.git.blob_text(blob),
+            None => Ok(Some(String::new())),
+        };
+        let name = file
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match (text(file.old), text(file.new)) {
+            (Ok(Some(old)), Ok(Some(new))) => {
+                self.commit_texts
+                    .insert((file.path.clone(), id), (old, new));
+                self.workspace.open_commit_diff(&file.path, id);
+                self.peek = None;
+                if focus_editor {
+                    self.focus = Focus::Editor;
+                }
+            }
+            (Err(err), _) | (_, Err(err)) => {
+                self.message = Some(format!("Cannot read {name}: {err}"));
+            }
+            _ => self.message = Some(format!("{name} is not text: no diff to show")),
         }
     }
 

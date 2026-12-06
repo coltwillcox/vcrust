@@ -10,10 +10,11 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{label_style, underline_row};
+use super::{label_style, render_list_row, underline_row};
 use crate::{
     app::{App, ScmButton},
     git::RefKind,
+    scm_graph::Item,
     theme,
 };
 
@@ -105,20 +106,27 @@ pub(super) fn render_graph(
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    let shown = graph
-        .commits
-        .iter()
-        .zip(&graph.rows)
-        .enumerate()
-        .skip(graph.scroll());
-    for (y, (i, (commit, row))) in (area.y..area.bottom()).zip(shown) {
+    let workdir = app.git.workdir().map(std::path::Path::to_path_buf);
+    let items = graph.items();
+    for (y, &item) in (area.y..area.bottom()).zip(items.iter().skip(graph.scroll())) {
         let line = Rect::new(area.x, y, area.width, 1);
-        let selected = graph.selected() == Some(i);
+        let selected = graph.selected() == Some(item);
+        let commit = &graph.commits[item.commit()];
+        let row = &graph.rows[item.commit()];
+        // Under an expanded commit, its lanes go on down by its files.
+        let below;
+        let cells = match item {
+            Item::Commit(_) => &row.cells,
+            Item::File(..) => {
+                below = row.below();
+                &below
+            }
+        };
         let mut spans = vec![Span::raw(" ")];
-        let mut cells = row.cells.iter().take(lanes_room).peekable();
-        while let Some(cell) = cells.next() {
+        let mut shown = cells.iter().take(lanes_room).peekable();
+        while let Some(cell) = shown.next() {
             let mut ch = cell.ch.to_string();
-            if cells.peek().is_none() && row.cells.len() > lanes_room {
+            if shown.peek().is_none() && cells.len() > lanes_room {
                 ch = "…".into();
             }
             spans.push(Span::styled(
@@ -127,6 +135,47 @@ pub(super) fn render_graph(
             ));
         }
         spans.push(Span::raw(" "));
+        if let Item::File(c, f) = item {
+            let Some(file) = graph.file(c, f) else {
+                continue;
+            };
+            spans.push(Span::raw("  "));
+            let name = file
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if let Some(icon) = icons.file(&name) {
+                spans.push(Span::styled(
+                    format!("{} ", icon.glyph),
+                    Style::new().fg(icon.color),
+                ));
+            }
+            let mut style = label_style(selected, active, file.kind.color());
+            if file.kind == crate::git::ChangeKind::Deleted {
+                style = style.add_modifier(Modifier::CROSSED_OUT);
+            }
+            spans.push(Span::styled(name, style));
+            let folder = file
+                .path
+                .parent()
+                .zip(workdir.as_deref())
+                .and_then(|(parent, root)| parent.strip_prefix(root).ok())
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            if !folder.is_empty() {
+                spans.push(Span::styled(
+                    format!(" {folder}"),
+                    Style::new().fg(theme::PURPLE),
+                ));
+            }
+            let letter = Span::styled(file.kind.letter(), Style::new().fg(file.kind.color()));
+            render_list_row(frame, line, spans, Some(letter));
+            if selected && active {
+                underline_row(frame.buffer_mut(), line);
+            }
+            continue;
+        }
         for label in &commit.refs {
             let color = match label.kind {
                 RefKind::Head => theme::MAGENTA,
@@ -166,7 +215,7 @@ pub(super) fn render_graph(
             underline_row(frame.buffer_mut(), line);
         }
     }
-    let end = (area.y as usize + graph.commits.len() - graph.scroll()) as u16;
+    let end = (area.y as usize + items.len() - graph.scroll()) as u16;
     if graph.loading && end < area.bottom() {
         frame.render_widget(
             Span::styled(" Loading...", Style::new().fg(theme::PURPLE)),

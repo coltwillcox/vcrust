@@ -26,7 +26,6 @@ use diff::{render_diff, render_peek};
 use crate::{
     app::GroupHit,
     app::{App, DiffButton, Focus, PanelButton, ScmButton, StatusItem, TabHit},
-    diff::DiffKind,
     editor::Editor,
     field::Field,
     find::{Button, Input},
@@ -1193,9 +1192,10 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         // Presses in a working tree diff place the editor's cursor (by the
         // diff's own rows); a staged diff shows no cursor. No text area:
         // a diff has no gutter markers to hover or click.
-        let body = match kind {
-            DiffKind::WorkingTree => body,
-            DiffKind::Staged => Rect::default(),
+        let body = if kind.read_only() {
+            Rect::default()
+        } else {
+            body
         };
         app.view.groups.push(GroupHit {
             area,
@@ -1448,16 +1448,32 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
         .into_iter()
         .map(|doc| doc.map(|doc| &all[doc]))
         .collect();
+    // Without a document: a commit's file, or the Settings editor.
     let names: Vec<String> = docs
         .iter()
-        .map(|doc| doc.map_or_else(|| "Settings".into(), |doc| doc.buffer.name()))
+        .enumerate()
+        .map(
+            |(tab, doc)| match (doc, app.workspace.tab_commit(group, tab)) {
+                (Some(doc), _) => doc.buffer.name(),
+                (None, Some(commit)) => commit
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                (None, None) => "Settings".into(),
+            },
+        )
         .collect();
     docs.iter()
         .zip(&names)
         .enumerate()
         .map(|(tab, (doc, name))| {
             let Some(doc) = doc else {
-                return (name.clone(), None);
+                let name = match app.workspace.tab_diff(group, tab) {
+                    Some(kind) => format!("{name} ({})", kind.label()),
+                    None => name.clone(),
+                };
+                return (name, None);
             };
             let shared = names.iter().filter(|n| *n == name).count() > 1;
             let folder = doc.buffer.path().and_then(Path::parent).filter(|_| shared);
@@ -1520,7 +1536,8 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         let doc = tab_docs[i].map(|doc| &app.workspace.docs()[doc]);
         let is_active = active == Some(i);
         let mut spans = vec![Span::raw(" ")];
-        if doc.is_none() {
+        let commit = app.workspace.tab_commit(group, i).is_some();
+        if doc.is_none() && !commit {
             if let Some(gear) = app.icons.settings_tab() {
                 spans.push(Span::styled(
                     format!("{gear} "),

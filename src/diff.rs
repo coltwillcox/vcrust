@@ -16,15 +16,25 @@ pub enum DiffKind {
     WorkingTree,
     /// `HEAD` against the index: both sides read-only.
     Staged,
+    /// What a commit changed in a file, against its first parent:
+    /// read-only, the file need not be open (nor still be there).
+    Commit(gix::ObjectId),
 }
 
 impl DiffKind {
-    /// As VS Code's tab says it: `main.rs (Working Tree)`.
-    pub fn label(self) -> &'static str {
+    /// As VS Code's tab says it: `main.rs (Working Tree)`, `main.rs
+    /// (2776ab5)`.
+    pub fn label(self) -> String {
         match self {
-            Self::WorkingTree => "Working Tree",
-            Self::Staged => "Index",
+            Self::WorkingTree => "Working Tree".into(),
+            Self::Staged => "Index".into(),
+            Self::Commit(id) => id.to_hex_with_len(7).to_string(),
         }
+    }
+
+    /// Both sides are git's: keys scroll it, and nothing edits it.
+    pub fn read_only(self) -> bool {
+        !matches!(self, Self::WorkingTree)
     }
 }
 

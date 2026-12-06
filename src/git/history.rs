@@ -2,11 +2,17 @@
 //! from `HEAD` and from its upstream, newest first, a page at a time,
 //! each with the branches and tags at it.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
-use gix::{ObjectId, revision::walk::Sorting, traverse::commit::simple::CommitTimeOrder};
+use gix::{
+    ObjectId, object::tree::diff::ChangeDetached, revision::walk::Sorting,
+    traverse::commit::simple::CommitTimeOrder,
+};
 
-use super::Repo;
+use super::{ChangeKind, Repo, text_of};
 
 /// What a label at a commit names, as VS Code colors them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,6 +55,19 @@ pub struct Page {
     pub commits: Vec<Commit>,
     /// Whether there are older ones.
     pub more: bool,
+}
+
+/// A file a commit changed, against its first parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitFile {
+    /// Absolute, in the working tree (where it may no longer be).
+    pub path: PathBuf,
+    /// Where a renamed file was.
+    pub old_path: Option<PathBuf>,
+    pub kind: ChangeKind,
+    /// Its content before and after; `None` where it was not.
+    pub old: Option<ObjectId>,
+    pub new: Option<ObjectId>,
 }
 
 /// At most this many commits are marked incoming.
@@ -112,6 +131,80 @@ impl Repo {
             commits,
             more,
         })
+    }
+}
+
+impl Repo {
+    /// The files `commit` changed against its first parent (the first
+    /// commit: everything it added), by path.
+    pub fn commit_files(&self, commit: ObjectId) -> anyhow::Result<Vec<CommitFile>> {
+        let repo = gix::open(&self.git_dir)?;
+        let commit = repo.find_commit(commit)?;
+        let tree = commit.tree()?;
+        let parent = match commit.parent_ids().next() {
+            Some(id) => Some(repo.find_commit(id)?.tree()?),
+            None => None,
+        };
+        let changes = repo.diff_tree_to_tree(parent.as_ref(), Some(&tree), None)?;
+        let mut files: Vec<CommitFile> = changes
+            .into_iter()
+            .filter(|change| !change.entry_mode().is_tree())
+            .map(|change| match change {
+                ChangeDetached::Addition { location, id, .. } => CommitFile {
+                    path: self.absolute(location.as_ref()),
+                    old_path: None,
+                    kind: ChangeKind::Added,
+                    old: None,
+                    new: Some(id),
+                },
+                ChangeDetached::Deletion { location, id, .. } => CommitFile {
+                    path: self.absolute(location.as_ref()),
+                    old_path: None,
+                    kind: ChangeKind::Deleted,
+                    old: Some(id),
+                    new: None,
+                },
+                ChangeDetached::Modification {
+                    location,
+                    previous_id,
+                    id,
+                    ..
+                } => CommitFile {
+                    path: self.absolute(location.as_ref()),
+                    old_path: None,
+                    kind: ChangeKind::Modified,
+                    old: Some(previous_id),
+                    new: Some(id),
+                },
+                ChangeDetached::Rewrite {
+                    source_location,
+                    source_id,
+                    location,
+                    id,
+                    copy,
+                    ..
+                } => CommitFile {
+                    path: self.absolute(location.as_ref()),
+                    old_path: Some(self.absolute(source_location.as_ref())),
+                    kind: if copy {
+                        ChangeKind::Added
+                    } else {
+                        ChangeKind::Renamed
+                    },
+                    old: Some(source_id),
+                    new: Some(id),
+                },
+            })
+            .collect();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
+    /// A blob's text; `None` if it is not text (UTF-8).
+    pub fn blob_text(&self, id: ObjectId) -> anyhow::Result<Option<String>> {
+        let repo = gix::open(&self.git_dir)?;
+        let blob = repo.find_blob(id)?;
+        Ok(text_of(blob.data.clone()))
     }
 }
 
@@ -251,6 +344,51 @@ mod tests {
         assert_eq!(summaries(&page), ["Side", "Second"]);
         assert!(page.more);
         assert_eq!(page.skip, 1);
+    }
+
+    #[test]
+    fn a_commits_files_and_their_texts() {
+        let Some((repo, dir)) = repo("history-files") else {
+            return;
+        };
+        fs::create_dir(dir.join("src")).unwrap();
+        fs::write(dir.join("src/new.rs"), "fn main() {}\n").unwrap();
+        fs::write(dir.join("a.txt"), "a\nb\n").unwrap();
+        git(&dir, 10, &["add", "-A"]);
+        git(&dir, 10, &["commit", "-qm", "Second"]);
+        git(&dir, 20, &["mv", "src/new.rs", "src/moved.rs"]);
+        git(&dir, 20, &["commit", "-qm", "Moved"]);
+        git(&dir, 30, &["rm", "-q", "a.txt"]);
+        git(&dir, 30, &["commit", "-qm", "Gone"]);
+
+        let page = repo.log(0, 10).unwrap();
+        let files = |i: usize| repo.commit_files(page.commits[i].id).unwrap();
+        let kinds = |i: usize| -> Vec<(String, ChangeKind)> {
+            files(i)
+                .iter()
+                .map(|f| {
+                    let name = f.path.strip_prefix(&dir).unwrap();
+                    (name.to_string_lossy().replace('\\', "/"), f.kind)
+                })
+                .collect()
+        };
+        assert_eq!(kinds(0), [("a.txt".into(), ChangeKind::Deleted)]);
+        assert_eq!(kinds(1), [("src/moved.rs".into(), ChangeKind::Renamed)]);
+        assert_eq!(files(1)[0].old_path, Some(dir.join("src").join("new.rs")));
+        assert_eq!(
+            kinds(2),
+            [
+                ("a.txt".into(), ChangeKind::Modified),
+                ("src/new.rs".into(), ChangeKind::Added)
+            ]
+        );
+        assert_eq!(kinds(3), [("a.txt".into(), ChangeKind::Added)], "the first");
+
+        let changed = &files(2)[0];
+        let text = |id| repo.blob_text(id).unwrap().unwrap();
+        assert_eq!(text(changed.old.unwrap()), "a\n");
+        assert_eq!(text(changed.new.unwrap()), "a\nb\n");
+        assert_eq!(files(0)[0].new, None);
     }
 
     #[test]

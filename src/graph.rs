@@ -24,6 +24,36 @@ pub struct Row {
     pub cells: Vec<Cell>,
     /// The lane of the commit's node.
     pub lane: usize,
+    /// Whether the node's lane goes on down (it has a parent).
+    pub continues: bool,
+}
+
+impl Row {
+    /// What goes on down from the row: the lanes under an expanded
+    /// commit's files.
+    pub fn below(&self) -> Vec<Cell> {
+        let mut cells: Vec<Cell> = self
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(i, cell)| {
+                let down = match cell.ch {
+                    '●' | '○' => i == self.lane * 2 && self.continues,
+                    '│' | '┼' | '┤' | '├' | '╮' | '╭' | '┬' => i % 2 == 0,
+                    _ => false,
+                };
+                if down {
+                    Cell { ch: '│', ..*cell }
+                } else {
+                    BLANK
+                }
+            })
+            .collect();
+        while cells.len() > 1 && cells.last() == Some(&BLANK) {
+            cells.pop();
+        }
+        cells
+    }
 }
 
 const BLANK: Cell = Cell { ch: ' ', color: 0 };
@@ -158,7 +188,11 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
         while lanes.last() == Some(&None) {
             lanes.pop();
         }
-        rows.push(Row { cells, lane });
+        rows.push(Row {
+            cells,
+            lane,
+            continues: !commit.parents.is_empty(),
+        });
     }
     rows
 }
@@ -246,6 +280,24 @@ mod tests {
         let over = drawn(&[(8, &[3, 2]), (7, &[1]), (2, &[1]), (3, &[1]), (1, &[])]);
         assert_eq!(over[0], "●─╮");
         assert_eq!(over[1], "│ │ ●");
+    }
+
+    #[test]
+    fn the_lanes_going_on_under_a_row() {
+        let laid = layout(&commits(&[(4, &[3, 2]), (2, &[1]), (3, &[1]), (1, &[])]));
+        let below = |row: &Row| -> String { row.below().iter().map(|c| c.ch).collect() };
+        assert_eq!(below(&laid[0]), "│ │", "the merge's two parents");
+        assert_eq!(below(&laid[1]), "│ │");
+        assert_eq!(below(&laid[3]), " ", "the first commit: nothing");
+        let crossed = layout(&commits(&[
+            (7, &[1]),
+            (6, &[1]),
+            (5, &[3, 4]),
+            (4, &[1]),
+            (3, &[1]),
+            (1, &[]),
+        ]));
+        assert_eq!(below(&crossed[2]), "│ │ │ │");
     }
 
     #[test]

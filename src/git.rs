@@ -24,7 +24,7 @@ use crate::{events::AppEvent, theme};
 mod history;
 mod ops;
 
-pub use history::{Commit, Page, RefKind};
+pub use history::{Commit, CommitFile, Page, RefKind};
 pub use ops::{Op, OpDone, OpKind};
 
 /// How a file differs, as VS Code's git decorations show it.
@@ -493,6 +493,22 @@ impl Git {
     /// Whether the workspace is in a repository.
     pub fn has_repo(&self) -> bool {
         self.repo.is_some()
+    }
+
+    /// The files a commit changed, read now (a tree diff).
+    pub fn commit_files(&self, commit: gix::ObjectId) -> Result<Vec<CommitFile>, String> {
+        match &self.repo {
+            Some(repo) => repo.commit_files(commit).map_err(|err| err.to_string()),
+            None => Err("The folder currently open doesn't have a git repository".into()),
+        }
+    }
+
+    /// A blob's text, read now; `None` if it is not text.
+    pub fn blob_text(&self, id: gix::ObjectId) -> Result<Option<String>, String> {
+        match &self.repo {
+            Some(repo) => repo.blob_text(id).map_err(|err| err.to_string()),
+            None => Err("The folder currently open doesn't have a git repository".into()),
+        }
     }
 
     /// The repository's branches, read now (a quick read of the refs).

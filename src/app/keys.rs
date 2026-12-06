@@ -239,7 +239,11 @@ impl App {
         if key.code == KeyCode::Esc && self.peek.take().is_some() {
             return;
         }
-        if self.workspace.active_diff() == Some(DiffKind::Staged) {
+        if self
+            .workspace
+            .active_diff()
+            .is_some_and(DiffKind::read_only)
+        {
             return self.on_staged_diff_key(key);
         }
         if key_changes_text(key) && self.refuse_read_only() {
