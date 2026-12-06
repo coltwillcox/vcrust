@@ -7,25 +7,28 @@ use super::{BRACKET_SCAN_LINES, Editor, Position, closer_of};
 
 impl Editor {
     /// Brings the folds up to the edits made since: a fold below an edit
-    /// moves with its lines, one an edit reaches into opens.
+    /// moves with its lines, one an edit reaches into opens. (A snippet's
+    /// tab stops follow the same edits.)
     pub(super) fn sync_folds(&mut self) {
-        let Some(edits) = self.buffer.take_line_edits() else {
+        let Some(edits) = self.buffer.take_edits() else {
             self.folds.clear();
+            self.snippet = None;
             return;
         };
+        self.follow_edits(&edits);
         if self.folds.is_empty() {
             return;
         }
         for edit in edits {
-            let delta = edit.added as isize - edit.removed as isize;
+            let delta = edit.added_lines as isize - edit.removed_lines as isize;
             self.folds.retain_mut(|(start, end)| {
-                if edit.line + edit.removed < *start {
+                if edit.line + edit.removed_lines < *start {
                     *start = start.saturating_add_signed(delta);
                     *end = end.saturating_add_signed(delta);
                     true
                 } else {
                     edit.line > *end
-                        || (edit.line == *start && edit.removed == 0 && edit.added == 0)
+                        || (edit.line == *start && edit.removed_lines == 0 && edit.added_lines == 0)
                 }
             });
         }

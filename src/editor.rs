@@ -66,6 +66,7 @@ const BRACKET_SCAN_LINES: usize = 5000;
 const WHEEL_LINES: usize = 3;
 
 mod fold;
+mod tabstops;
 
 pub struct Editor {
     pub buffer: Buffer,
@@ -105,6 +106,8 @@ pub struct Editor {
     folds: Vec<(usize, usize)>,
     /// The language server's folding ranges, and the revision they are of.
     fold_ranges: Option<(u64, Vec<(usize, usize)>)>,
+    /// A snippet being filled in: its tab stops.
+    snippet: Option<tabstops::Session>,
 }
 
 impl Editor {
@@ -133,6 +136,7 @@ impl Editor {
             comment,
             folds: Vec::new(),
             fold_ranges: None,
+            snippet: None,
         }
     }
 
@@ -536,20 +540,6 @@ impl Editor {
         self.cursor = self.position_of(range.end);
         self.set_col(self.cursor.col);
         self.center_cursor = true;
-    }
-
-    /// A snippet was inserted at char `at`: the cursor goes to its first
-    /// tab stop, the stop's placeholder selected.
-    pub fn start_snippet(&mut self, at: usize, snippet: &crate::snippet::Snippet) {
-        let Some(range) = snippet.stops.first().and_then(|s| s.ranges.first()) else {
-            return;
-        };
-        if range.is_empty() {
-            let p = self.position_of(at + range.start);
-            self.place(p);
-        } else {
-            self.select_range(at + range.start..at + range.end);
-        }
     }
 
     /// Puts the cursor at `p`, dropping the selection.

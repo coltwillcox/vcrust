@@ -85,6 +85,25 @@ opens the file.
 | `Ctrl+K Ctrl+R` | Revert the changes the selection touches, or the one at the cursor: the indexed lines back in their place, one step of undo |
 | `PageUp` / `PageDown` | A screen up / down |
 
+A snippet (a suggestion with placeholders, one of yours) is filled in
+stop by stop, as in VS Code:
+
+| Key | Action |
+|-----|--------|
+| `Tab` / `Shift+Tab` | The next / previous tab stop, its placeholder selected to type over; what is typed shows in its mirrors. The last `Tab` puts the cursor at the snippet's end (`$0`) |
+| `Esc` | Leave the snippet as it is (so does moving out of the stop) |
+| `↑` `↓` `Enter` | At a stop with choices (`${1\|a,b\|}`), pick one |
+
+Your snippets are in `snippets/<language>.json` beside `settings.json`
+(`rust.json`, `python.json`...), or in `*.code-snippets` files there for
+the languages their `scope` names, in VS Code's format and syntax: tab
+stops, placeholders, choices and variables (`$TM_FILENAME`,
+`$CURRENT_YEAR`, `$CLIPBOARD`, `$UUID`...). Their prefixes come among the
+suggestions as you type (with or without a language server);
+`Snippets: Insert Snippet` in the palette lists them, and
+`Snippets: Configure Snippets` opens the active language's file, made the
+first time with an example.
+
 A region folds from its first line: the language server's ranges where it
 gives them, otherwise those of the brackets the grammar finds in code (up
 to the line before the closing one), otherwise the indentation's (the

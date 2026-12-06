@@ -44,6 +44,8 @@ pub enum Command {
     ToggleFold,
     FoldAll,
     UnfoldAll,
+    InsertSnippet,
+    ConfigureSnippets,
     FindInFiles,
     GoBack,
     GoForward,
@@ -112,7 +114,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 89] = [
+    pub const ALL: [Self; 91] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -173,6 +175,8 @@ impl Command {
         Self::ToggleFold,
         Self::FoldAll,
         Self::UnfoldAll,
+        Self::InsertSnippet,
+        Self::ConfigureSnippets,
         Self::FindInFiles,
         Self::FocusEditor,
         Self::FocusSecondGroup,
@@ -231,6 +235,8 @@ impl Command {
             Self::ToggleFold => "Toggle Fold",
             Self::FoldAll => "Fold All",
             Self::UnfoldAll => "Unfold All",
+            Self::InsertSnippet => "Snippets: Insert Snippet",
+            Self::ConfigureSnippets => "Snippets: Configure Snippets",
             Self::FindInFiles => "Search: Find in Files",
             Self::GoBack => "Go Back",
             Self::GoForward => "Go Forward",
@@ -352,7 +358,11 @@ impl Command {
             Self::InsertLineAbove => "Ctrl+Shift+Enter",
             Self::IndentLine => "Tab",
             Self::OutdentLine => "Shift+Tab",
-            Self::ChangeLineEnding | Self::ChangeEncoding | Self::ShowOutline => "",
+            Self::ChangeLineEnding
+            | Self::ChangeEncoding
+            | Self::ShowOutline
+            | Self::InsertSnippet
+            | Self::ConfigureSnippets => "",
             Self::ShowAllCommands => "Ctrl+Shift+P",
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
@@ -416,6 +426,8 @@ impl Command {
             Self::ToggleFold => "editor.toggleFold",
             Self::FoldAll => "editor.foldAll",
             Self::UnfoldAll => "editor.unfoldAll",
+            Self::InsertSnippet => "editor.action.insertSnippet",
+            Self::ConfigureSnippets => "workbench.action.openSnippets",
             Self::FindInFiles => "workbench.action.findInFiles",
             Self::FocusEditor => "workbench.action.focusFirstEditorGroup",
             Self::FocusSecondGroup => "workbench.action.focusSecondEditorGroup",
@@ -572,6 +584,7 @@ impl Command {
                 | Self::ToggleFold
                 | Self::FoldAll
                 | Self::UnfoldAll
+                | Self::InsertSnippet
         )
     }
 }

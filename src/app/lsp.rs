@@ -56,7 +56,59 @@ pub struct CompletionItem {
     raw: Value,
 }
 
+impl CompletionItem {
+    /// A suggestion of VCRust's own (a user snippet, a choice): `label`
+    /// inserts `text`, as a snippet with `snippet`.
+    pub(super) fn own(label: &str, text: &str, detail: &str, snippet: bool) -> Self {
+        let kind = if snippet { 15 } else { 12 };
+        Self {
+            label: label.to_string(),
+            detail: detail.to_string(),
+            kind,
+            filter: label.to_string(),
+            sort: label.to_string(),
+            raw: json!({
+                "label": label,
+                "insertText": text,
+                "insertTextFormat": if snippet { 2 } else { 1 },
+            }),
+        }
+    }
+}
+
+impl CompletionItem {
+    /// Sorted by `sort` rather than by its label.
+    pub(super) fn sorted_as(mut self, sort: String) -> Self {
+        self.sort = sort;
+        self
+    }
+}
+
 impl Completion {
+    /// A popup of VCRust's own items for the word from `col` (none when
+    /// none match what is typed of it).
+    pub(super) fn own(
+        path: PathBuf,
+        line: usize,
+        col: usize,
+        items: Vec<CompletionItem>,
+        typed: &str,
+    ) -> Option<Self> {
+        let mut completion = Self {
+            path,
+            line,
+            col,
+            items,
+            shown: Vec::new(),
+            selected: 0,
+            scroll: 0,
+            incomplete: false,
+            encoding: PosEncoding::default(),
+        };
+        completion.filter(typed);
+        (!completion.shown.is_empty()).then_some(completion)
+    }
+
     pub fn item(&self, shown: usize) -> Option<&CompletionItem> {
         self.items.get(*self.shown.get(shown)?)
     }
@@ -626,6 +678,10 @@ impl App {
             _ => None,
         };
         let edited = typed.is_some() || matches!(key.code, KeyCode::Backspace | KeyCode::Delete);
+        // A snippet's mirrors follow what is typed in its stop.
+        if let Some(ed) = self.workspace.active_mut() {
+            ed.after_snippet_edit();
+        }
         let Some(ed) = self.workspace.active() else {
             self.completion = None;
             self.signature = None;
@@ -698,10 +754,10 @@ impl App {
 
     /// Ctrl+Space: suggestions for the word at the cursor.
     pub(super) fn trigger_suggest(&mut self) {
-        let Some(path) = self.lsp_target("Trigger Suggest", "completionProvider") else {
+        let Some(ed) = self.workspace.active() else {
             return;
         };
-        let Some(ed) = self.workspace.active() else {
+        let Some(path) = ed.buffer.path().map(Path::to_path_buf) else {
             return;
         };
         let line = ed.cursor().line;
@@ -711,7 +767,11 @@ impl App {
 
     fn request_completion(&mut self, path: &Path, line: usize, col: usize, trigger: Option<char>) {
         self.sync_lsp();
-        if self.lsp.capability(path, "completionProvider").is_none() {
+        if !self.lsp.has_server(path) || self.lsp.capability(path, "completionProvider").is_none() {
+            // Without a server, the user's snippets alone.
+            if trigger.is_none() {
+                self.suggest_user_snippets(path, line, col);
+            }
             return;
         }
         let Some(params) = self.position_params(path) else {
@@ -757,7 +817,7 @@ impl App {
             ),
             _ => (Vec::new(), false),
         };
-        let items: Vec<CompletionItem> = list
+        let mut items: Vec<CompletionItem> = list
             .into_iter()
             .map(|raw| {
                 // clangd marks some with a leading space or bullet.
@@ -780,6 +840,7 @@ impl App {
                 }
             })
             .collect();
+        items.extend(self.user_snippet_items(&path));
         let typed: String = ed
             .buffer
             .line_chars(line)
@@ -813,6 +874,7 @@ impl App {
         let raw = item.raw.clone();
         let label = item.label.clone();
         let encoding = completion.encoding;
+        let context = self.snippet_context(raw["insertText"].as_str().unwrap_or_default());
         let Some(ed) = self.workspace.active_mut() else {
             return;
         };
@@ -843,11 +905,13 @@ impl App {
             .map(|(range, text)| text.chars().count() as isize - range.len() as isize)
             .sum();
         if is_snippet {
-            let parsed = snippet::parse(&text);
+            let parsed = snippet::parse_with(&text, &|name| snippet::variable(name, &context));
+            let parsed = ed.fit_snippet(&parsed, start);
             edits.push((start..cursor_idx, parsed.text.clone()));
             ed.replace_ranges(edits);
             let at = start.saturating_add_signed(shift);
             ed.start_snippet(at, &parsed);
+            self.show_snippet_choices();
         } else {
             edits.push((start..cursor_idx, text));
             ed.replace_ranges(edits);

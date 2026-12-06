@@ -261,9 +261,10 @@ pub struct Buffer {
     /// The first line changed since [`Buffer::take_changed_from`] was last
     /// called (syntax highlighting restarts there).
     changed_from: Option<usize>,
-    /// The edits since [`Buffer::take_line_edits`] was last called, by
-    /// line, for what follows lines (folds); `None` when too many to keep.
-    line_edits: Option<Vec<LineEdit>>,
+    /// The edits since [`Buffer::take_edits`] was last called, for what
+    /// follows the text (folds, a snippet's tab stops); `None` when too
+    /// many to keep.
+    edits: Option<Vec<Edit>>,
 }
 
 impl Buffer {
@@ -369,7 +370,7 @@ impl Buffer {
             dirty: false,
             revision: next_revision(),
             changed_from: None,
-            line_edits: Some(Vec::new()),
+            edits: Some(Vec::new()),
             large: false,
         }
     }
@@ -585,16 +586,16 @@ impl Buffer {
     }
 
     /// The edits since the last call, oldest first; `None` when there were
-    /// too many to keep (whatever follows lines should start over).
-    pub fn take_line_edits(&mut self) -> Option<Vec<LineEdit>> {
-        self.line_edits.replace(Vec::new())
+    /// too many to keep (whatever follows the text should start over).
+    pub fn take_edits(&mut self) -> Option<Vec<Edit>> {
+        self.edits.replace(Vec::new())
     }
 
-    fn log_line_edit(&mut self, edit: LineEdit) {
-        if let Some(edits) = &mut self.line_edits {
-            if edits.len() >= MAX_LINE_EDITS {
-                self.line_edits = None;
-            } else if edit.removed != 0 || edit.added != 0 || edits.last() != Some(&edit) {
+    fn log_edit(&mut self, edit: Edit) {
+        if let Some(edits) = &mut self.edits {
+            if edits.len() >= MAX_EDITS {
+                self.edits = None;
+            } else {
                 edits.push(edit);
             }
         }
@@ -608,13 +609,15 @@ impl Buffer {
     pub fn insert(&mut self, char_idx: usize, text: &str) {
         self.mark_changed(char_idx);
         let line = self.text.char_to_line(char_idx);
-        let before = self.text.len_lines();
+        let before = (self.text.len_lines(), self.text.len_chars());
         self.text.insert(char_idx, text);
-        let added = self.text.len_lines() - before;
-        self.log_line_edit(LineEdit {
-            line,
+        self.log_edit(Edit {
+            at: char_idx,
             removed: 0,
-            added,
+            added: self.text.len_chars() - before.1,
+            line,
+            removed_lines: 0,
+            added_lines: self.text.len_lines() - before.0,
         });
         self.dirty = true;
         self.revision = next_revision();
@@ -626,12 +629,16 @@ impl Buffer {
         }
         self.mark_changed(range.start);
         let line = self.text.char_to_line(range.start);
-        let removed = self.text.char_to_line(range.end) - line;
+        let removed_lines = self.text.char_to_line(range.end) - line;
+        let (at, removed) = (range.start, range.len());
         self.text.remove(range);
-        self.log_line_edit(LineEdit {
-            line,
+        self.log_edit(Edit {
+            at,
             removed,
             added: 0,
+            line,
+            removed_lines,
+            added_lines: 0,
         });
         self.dirty = true;
         self.revision = next_revision();
@@ -643,16 +650,19 @@ impl Buffer {
     }
 }
 
-/// The edits kept for [`Buffer::take_line_edits`] at most.
-const MAX_LINE_EDITS: usize = 10_000;
+/// The edits kept for [`Buffer::take_edits`] at most.
+const MAX_EDITS: usize = 10_000;
 
-/// An edit, by line: from `line`, `removed` line breaks went and `added`
-/// came.
+/// An edit: at char `at`, `removed` chars went and `added` came; by line,
+/// from `line`, `removed_lines` line breaks went and `added_lines` came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LineEdit {
-    pub line: usize,
+pub struct Edit {
+    pub at: usize,
     pub removed: usize,
     pub added: usize,
+    pub line: usize,
+    pub removed_lines: usize,
+    pub added_lines: usize,
 }
 
 /// Line breaks recognized by ropey (with its default `unicode_lines` feature).

@@ -139,6 +139,18 @@ impl History {
         });
     }
 
+    /// Adds changes that follow from the last step's (a snippet's mirrors
+    /// of what was typed) to it, so one undo takes them all.
+    pub fn extend_last(&mut self, changes: Vec<Change>, cursor_after: Position) {
+        match self.undo.last_mut() {
+            Some(top) => {
+                top.changes.extend(changes);
+                top.cursor_after = cursor_after;
+            }
+            None => self.record_step(changes, cursor_after, cursor_after),
+        }
+    }
+
     /// Records edits made together (indenting lines) as one step.
     pub fn record_step(
         &mut self,

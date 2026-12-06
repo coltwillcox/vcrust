@@ -59,6 +59,24 @@ pub fn language_name(path: &Path) -> &'static str {
     }
 }
 
+/// A language's identifier, as VS Code names it in `languageId`s and its
+/// snippet files (`rust.json`).
+pub fn language_id(language: &str) -> String {
+    match language {
+        "C++" => "cpp".into(),
+        "C#" => "csharp".into(),
+        "JavaScript JSX" => "javascriptreact".into(),
+        "TypeScript JSX" => "typescriptreact".into(),
+        "JSON with Comments" => "jsonc".into(),
+        "Shell Script" | "Bourne Again Shell (bash)" => "shellscript".into(),
+        "Plain Text" => "plaintext".into(),
+        "Batch" | "Batch File" => "bat".into(),
+        "Git Attributes" => "gitattributes".into(),
+        "Ignore" => "ignore".into(),
+        other => other.to_lowercase().replace(' ', ""),
+    }
+}
+
 /// How a language comments out a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Comment {

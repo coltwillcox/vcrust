@@ -391,6 +391,20 @@ to free a key.
 They come before the built-in keys.
 Saved, it applies at once.
 .TP
+.I $XDG_CONFIG_HOME/vcrust/snippets/
+The user's snippets, in VS Code's format:
+.I <language>.json
+for a language
+.RI ( rust.json ),
+or
+.I *.code\-snippets
+for those their
+.B scope
+names.
+Their prefixes come among the suggestions;
+.B Tab
+goes from one tab stop to the next.
+.TP
 .I $XDG_STATE_HOME/vcrust/sessions/
 Each folder's session, as it was left
 .RI ( ~/.local/state/vcrust

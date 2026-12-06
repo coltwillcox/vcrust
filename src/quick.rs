@@ -55,6 +55,8 @@ pub enum Target {
     },
     /// A new branch to create (empty: none typed yet).
     NewBranch(String),
+    /// A snippet's body, to insert.
+    Snippet(String),
     /// A place in a file (line and char column from 0).
     Location {
         path: PathBuf,

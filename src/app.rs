@@ -50,6 +50,7 @@ mod lsp;
 mod mouse;
 mod outline;
 mod problems;
+mod snippets;
 mod source_control;
 
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
@@ -888,6 +889,8 @@ impl App {
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
             Command::ShowOutline => self.show_view(Activity::Outline),
             Command::GoToSymbol => self.go_to_symbol(),
+            Command::InsertSnippet => self.pick_snippet(),
+            Command::ConfigureSnippets => self.configure_snippets(),
             Command::Fold | Command::Unfold | Command::ToggleFold => {
                 if let Some(ed) = self.workspace.active_mut() {
                     let done = match command {
@@ -1133,6 +1136,11 @@ impl App {
                     ed.go_to(line, col);
                 }
                 return;
+            }
+            Target::Snippet(body) => {
+                let body = body.clone();
+                self.focus = Focus::Editor;
+                return self.insert_snippet(&body);
             }
             Target::File(path) => path.clone(),
         };

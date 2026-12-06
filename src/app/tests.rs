@@ -1111,3 +1111,99 @@ fn folding_by_the_servers_ranges_chevrons_and_keys() {
     );
     assert!(!fx.screen().contains('⋯'));
 }
+
+// Snippets.
+
+#[test]
+fn user_snippets_suggest_expand_and_take_tab_between_stops() {
+    let mut fx = Fixture::new("snippets", &[("a.rs", "fn main() {\n    \n}\n")]);
+    let dir = fx.root.join("config-snippets");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("rust.json"),
+        r#"{
+            // Comments are fine.
+            "For loop": {
+                "prefix": "forr",
+                "body": ["for ${1:item} in ${2:list} {", "\t$1$0", "}"],
+                "description": "A for loop"
+            },
+            "Pick": {"prefix": "pick", "body": "${1|one,two,three|} = $TM_FILENAME_BASE"}
+        }"#,
+    )
+    .unwrap();
+    crate::snippet::TEST_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    fx.open("a.rs");
+
+    // No language server: the prefix typed suggests the snippet.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.type_text("fo");
+    let screen = fx.screen();
+    assert!(
+        screen.contains("forr") && screen.contains("A for loop"),
+        "{screen}"
+    );
+    fx.press(KeyCode::Enter);
+    // Indented as the line, the tab the file's four spaces; the first
+    // placeholder selected, its mirror filled.
+    assert_eq!(fx.line(1), "    for item in list {");
+    assert_eq!(fx.line(2), "        item");
+    assert_eq!(fx.line(3), "    }");
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.selected_text().as_deref(), Some("item"));
+    fx.type_text("x");
+    assert_eq!(fx.line(2), "        x");
+    fx.press(KeyCode::Tab);
+    assert_eq!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .selected_text()
+            .as_deref(),
+        Some("list")
+    );
+    fx.key(KeyCode::BackTab, KeyModifiers::SHIFT);
+    assert_eq!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .selected_text()
+            .as_deref(),
+        Some("x")
+    );
+    fx.press(KeyCode::Tab);
+    fx.press(KeyCode::Tab);
+    // At the end: Tab indents again, the snippet done.
+    let cursor = fx.app.workspace.active().unwrap().cursor();
+    assert_eq!((cursor.line, cursor.col), (2, 9));
+    assert!(!fx.app.workspace.active().unwrap().in_snippet());
+
+    // Insert Snippet: a choice stop shows its choices; variables filled.
+    fx.app.workspace.active_mut().unwrap().go_to(5, 0);
+    fx.app.run_command(Command::InsertSnippet);
+    let labels: Vec<String> = fx
+        .app
+        .quick
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| i.label.clone())
+        .collect();
+    assert_eq!(labels, ["For loop", "Pick"]);
+    fx.type_text("pick");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.line(5), "one = a");
+    assert!(fx.app.completion.is_some(), "the choices");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.line(5), "two = a");
+
+    // Configure Snippets opens the language's file.
+    fx.app.run_command(Command::ConfigureSnippets);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.buffer.path(), Some(dir.join("rust.json").as_path()));
+    crate::snippet::TEST_DIR.with(|d| *d.borrow_mut() = None);
+}

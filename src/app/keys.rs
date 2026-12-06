@@ -45,7 +45,7 @@ impl App {
                 Activity::Outline => self.on_outline_key(key),
             },
             Focus::Editor => {
-                if self.on_popup_key(key) || self.on_language_key(key) {
+                if self.on_popup_key(key) || self.on_snippet_key(key) || self.on_language_key(key) {
                     return;
                 }
                 self.on_editor_key(key);
