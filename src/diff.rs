@@ -276,4 +276,51 @@ mod tests {
             "removed d is marked on the line after it"
         );
     }
+
+    #[test]
+    fn a_new_file_is_one_added_hunk_and_the_same_text_none() {
+        assert_eq!(
+            hunks("", "a\nb\n"),
+            [Hunk {
+                old: 0..0,
+                new: 0..2
+            }]
+        );
+        assert_eq!(hunks("a\nb\n", "a\nb\n"), []);
+    }
+
+    #[test]
+    fn a_doc_makes_its_rows_from_the_editor_and_scrolls_within_them() {
+        // b became B, d was added.
+        let ed = Editor::new(Buffer::from_str("a\nB\nc\nd\n"));
+        let mut doc = DiffDoc::default();
+        doc.update("a\nb\nc\n", None, &ed, Path::new("t.txt"), false);
+        assert_eq!(
+            lines(&doc.rows),
+            [
+                (Some(0), Some(0), false),
+                (Some(1), Some(1), true),
+                (Some(2), Some(2), false),
+                (None, Some(3), true),
+                (Some(3), Some(4), false),
+            ]
+        );
+        assert_eq!(doc.row_of(3), Some(3));
+        assert_eq!(doc.hunk_rows(), [1, 3]);
+
+        // A change revealed shows a third of the way down.
+        doc.height = 3;
+        doc.reveal(3);
+        assert_eq!((doc.current, doc.scroll), (Some(3), 2));
+        doc.scroll_by(10);
+        assert_eq!(doc.scroll, 4, "no further than the last row");
+        doc.scroll_by(-10);
+        assert_eq!(doc.scroll, 0);
+
+        // Inline, the removed line comes before the one that replaced it.
+        doc.update("a\nb\nc\n", None, &ed, Path::new("t.txt"), true);
+        assert_eq!(doc.rows.len(), 6);
+        assert_eq!(doc.row_of(1), Some(2));
+        assert_eq!(doc.hunk_rows(), [1, 4]);
+    }
 }

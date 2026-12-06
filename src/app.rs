@@ -1293,9 +1293,12 @@ impl App {
     /// Opens the folder as it was left: its tabs where their cursors were,
     /// the sidebar and the explorer's open folders.
     pub fn restore_session(&mut self) {
-        let Some(session) = Session::load(self.workspace.root()) else {
-            return;
-        };
+        if let Some(session) = Session::load(self.workspace.root()) {
+            self.apply_session(session);
+        }
+    }
+
+    fn apply_session(&mut self, session: Session) {
         let layout = session
             .groups
             .into_iter()
@@ -2729,3 +2732,6 @@ fn edit_field(field: &mut Field, key: KeyEvent) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests;

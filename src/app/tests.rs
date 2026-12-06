@@ -1,0 +1,461 @@
+//! The app driven as the terminal drives it: keys and mouse events in,
+//! the screen drawn to a test backend.
+
+use std::{fs, sync::mpsc};
+
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    crossterm::event::{KeyEventState, MouseButton, MouseEvent, MouseEventKind},
+};
+
+use super::*;
+
+/// An app on a folder of its own, with nothing from the user's settings,
+/// keybindings or clipboard.
+struct Fixture {
+    app: App,
+    root: PathBuf,
+    terminal: Terminal<TestBackend>,
+    _events: Receiver<AppEvent>,
+}
+
+impl Fixture {
+    /// A folder named after the test, holding `files` (path, contents).
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let dir = std::env::temp_dir().join(format!("vcrust-app-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let root = fs::canonicalize(&dir).unwrap();
+        for (path, contents) in files {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, contents).unwrap();
+        }
+        let (tx, rx) = mpsc::channel();
+        let mut app = App::new(
+            Workspace::new(root.clone()),
+            Explorer::new(root.clone(), None),
+            Git::new(None, tx.clone()),
+            IconSet::Plain,
+            None,
+            AutoSave::Off,
+            tx,
+        );
+        app.clipboard = Clipboard::detached();
+        // As if the settings and keybindings were just read: they are not
+        // read again.
+        app.settings_stamp = stamp_of(settings::path());
+        app.keybindings_stamp = stamp_of(keybindings::path());
+        Self {
+            app,
+            root,
+            terminal: Terminal::new(TestBackend::new(100, 30)).unwrap(),
+            _events: rx,
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    fn open(&mut self, name: &str) {
+        let path = self.path(name);
+        self.app.open_file(path, true);
+    }
+
+    fn resize(&mut self, width: u16, height: u16) {
+        self.terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    }
+
+    /// Draws until the visible lines are all highlighted.
+    fn draw(&mut self) {
+        for _ in 0..100 {
+            self.terminal
+                .draw(|frame| ui::render(frame, &mut self.app))
+                .unwrap();
+            if !self.app.view.highlight_pending {
+                return;
+            }
+        }
+        panic!("highlighting never finished");
+    }
+
+    /// The screen's text, a line per row, trailing spaces cut.
+    fn screen(&mut self) -> String {
+        self.draw();
+        let buffer = self.terminal.backend().buffer();
+        let width = buffer.area.width as usize;
+        buffer
+            .content
+            .chunks(width)
+            .map(|row| {
+                let line: String = row.iter().map(|cell| cell.symbol()).collect();
+                line.trim_end().to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn event(&mut self, event: Event) {
+        self.app.handle(AppEvent::Input(event)).unwrap();
+    }
+
+    fn key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+        self.event(Event::Key(KeyEvent {
+            code,
+            modifiers,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        }));
+    }
+
+    fn press(&mut self, code: KeyCode) {
+        self.key(code, KeyModifiers::NONE);
+    }
+
+    fn ctrl(&mut self, c: char) {
+        self.key(KeyCode::Char(c), KeyModifiers::CONTROL);
+    }
+
+    fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.press(KeyCode::Char(c));
+        }
+    }
+
+    fn mouse(&mut self, kind: MouseEventKind, at: Position) {
+        self.event(Event::Mouse(MouseEvent {
+            kind,
+            column: at.x,
+            row: at.y,
+            modifiers: KeyModifiers::NONE,
+        }));
+    }
+
+    fn click(&mut self, at: Position) {
+        self.mouse(MouseEventKind::Down(MouseButton::Left), at);
+        self.mouse(MouseEventKind::Up(MouseButton::Left), at);
+    }
+
+    fn text(&self) -> String {
+        self.app.workspace.active().unwrap().buffer.contents()
+    }
+
+    fn cursor(&self) -> (usize, usize) {
+        let cursor = self.app.workspace.active().unwrap().cursor();
+        (cursor.line, cursor.col)
+    }
+
+    /// Sets the file's indexed content, as a git status run would.
+    fn set_git_base(&mut self, name: &str, base: &str) {
+        let path = self.path(name);
+        let snapshot = &mut self.app.git.snapshot;
+        snapshot.bases.insert(path.clone(), Some(base.into()));
+        snapshot.heads.insert(path, Some(base.into()));
+        self.app.apply_git_snapshot();
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// Where `needle` first shows on the screen.
+fn find_on(screen: &str, needle: &str) -> Option<Position> {
+    screen.lines().enumerate().find_map(|(y, line)| {
+        let byte = line.find(needle)?;
+        let x = line[..byte].chars().count();
+        Some(Position::new(x as u16, y as u16))
+    })
+}
+
+const RUST: &str = "fn main() {\n    let a = 1;\n    let b = 2;\n    println!(\"{}\", a + b);\n}\n";
+
+// Keys.
+
+#[test]
+fn typing_edits_the_text_and_ctrl_z_takes_it_back() {
+    let mut fx = Fixture::new("typing", &[("main.rs", RUST)]);
+    fx.open("main.rs");
+    fx.type_text("// ");
+    assert!(fx.text().starts_with("// fn main()"));
+    assert_eq!(fx.cursor(), (0, 3));
+    assert!(
+        fx.screen().contains("● REC"),
+        "the badge shows unsaved changes"
+    );
+    fx.ctrl('z');
+    assert_eq!(fx.text(), RUST);
+    assert!(
+        fx.screen().contains("▶ PLAY"),
+        "undone back to the saved text"
+    );
+}
+
+#[test]
+fn ctrl_s_saves_and_ctrl_k_s_saves_all() {
+    let mut fx = Fixture::new("save", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.type_text("1");
+    fx.ctrl('s');
+    assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "1a\n");
+    assert!(!fx.app.workspace.any_dirty());
+
+    fx.type_text("2");
+    fx.open("b.txt");
+    fx.type_text("3");
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('s'));
+    assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "12a\n");
+    assert_eq!(fs::read_to_string(fx.path("b.txt")).unwrap(), "3b\n");
+    assert!(!fx.app.workspace.any_dirty());
+}
+
+#[test]
+fn unsaved_changes_ask_before_a_tab_closes_or_the_app_quits() {
+    let mut fx = Fixture::new("unsaved", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.type_text("x");
+    fx.ctrl('w');
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+    assert!(
+        fx.app
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("unsaved changes")
+    );
+    fx.ctrl('q');
+    assert!(
+        !fx.app.should_quit,
+        "the tab's warning does not arm quitting"
+    );
+    fx.ctrl('q');
+    assert!(fx.app.should_quit);
+
+    fx.app.should_quit = false;
+    fx.ctrl('w');
+    fx.ctrl('w');
+    assert_eq!(fx.app.workspace.tab_count(), 0, "closed the second time");
+    fx.ctrl('q');
+    assert!(fx.app.should_quit, "nothing unsaved: quits at once");
+}
+
+#[test]
+fn the_explorer_takes_keys_and_opens_files() {
+    let mut fx = Fixture::new("explorer", &[("main.rs", RUST), ("src/lib.rs", "")]);
+    fx.key(
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    fx.press(KeyCode::Home);
+    let main = fx.path("main.rs");
+    for _ in 0..10 {
+        if fx.app.explorer.selected_entry().map(|e| &e.path) == Some(&main) {
+            break;
+        }
+        fx.press(KeyCode::Down);
+    }
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().buffer.path(),
+        Some(main.as_path())
+    );
+
+    // Typing goes to the editor now, Esc in the explorer comes back.
+    fx.type_text("x");
+    assert!(fx.text().starts_with("xfn"));
+    fx.key(
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    fx.press(KeyCode::Esc);
+    assert_eq!(fx.app.focus, Focus::Editor);
+}
+
+#[test]
+fn ctrl_b_hides_the_sidebar_and_tabs_cycle() {
+    let mut fx = Fixture::new("sidebar", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    assert!(fx.screen().contains("EXPLORER"));
+    fx.ctrl('b');
+    assert!(!fx.screen().contains("EXPLORER"));
+
+    let name = |fx: &Fixture| fx.app.workspace.active().unwrap().buffer.name();
+    assert_eq!(name(&fx), "b.txt");
+    fx.key(KeyCode::PageDown, KeyModifiers::CONTROL);
+    assert_eq!(name(&fx), "a.txt", "wraps around");
+    fx.key(KeyCode::Char('9'), KeyModifiers::ALT);
+    assert_eq!(name(&fx), "b.txt", "Alt+9: the last tab");
+}
+
+#[test]
+fn alt_f5_goes_to_the_next_change() {
+    let mut fx = Fixture::new("changes", &[("main.rs", RUST)]);
+    fx.open("main.rs");
+    fx.set_git_base(
+        "main.rs",
+        "fn main() {\n    let a = 0;\n    let b = 2;\n}\n",
+    );
+    fx.draw();
+    fx.key(KeyCode::F(5), KeyModifiers::ALT);
+    assert_eq!(fx.cursor().0, 1, "a changed");
+    fx.key(KeyCode::F(5), KeyModifiers::ALT);
+    assert_eq!(fx.cursor().0, 3, "println added");
+}
+
+// The mouse.
+
+#[test]
+fn clicks_in_the_text_place_the_cursor_and_select() {
+    let mut fx = Fixture::new("click", &[("main.rs", RUST)]);
+    fx.open("main.rs");
+    let screen = fx.screen();
+    let at = find_on(&screen, "let b").unwrap();
+    fx.click(at);
+    assert_eq!(fx.cursor(), (2, 4));
+    assert_eq!(fx.app.workspace.active().unwrap().selection(), None);
+
+    // The second press on the same cell selects the word.
+    fx.click(at);
+    let selection = fx.app.workspace.active().unwrap().selection().unwrap();
+    assert_eq!(
+        (
+            (selection.0.line, selection.0.col),
+            (selection.1.line, selection.1.col)
+        ),
+        ((2, 4), (2, 7))
+    );
+
+    // A drag selects from the press.
+    let end = find_on(&screen, "println").unwrap();
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        Position::new(at.x + 1, at.y),
+    );
+    fx.mouse(MouseEventKind::Drag(MouseButton::Left), end);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), end);
+    let selection = fx.app.workspace.active().unwrap().selection().unwrap();
+    assert_eq!((selection.0.line, selection.1.line), (2, 3));
+    assert_eq!(fx.cursor(), (3, 4));
+}
+
+#[test]
+fn tabs_activate_on_a_click_and_close_on_a_middle_click() {
+    let mut fx = Fixture::new("tabs", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let tab = |fx: &Fixture, index: usize| {
+        let hit = fx.app.view.tabs.iter().find(|t| t.index == index).unwrap();
+        hit.area.as_position()
+    };
+    let first = tab(&fx, 0);
+    fx.click(first);
+    assert_eq!(fx.app.workspace.active_index(), Some(0));
+    fx.mouse(MouseEventKind::Down(MouseButton::Middle), first);
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "b.txt");
+}
+
+#[test]
+fn the_wheel_scrolls_and_the_sidebar_edge_drags() {
+    let lines: String = (0..100).map(|i| format!("line {i}\n")).collect();
+    let mut fx = Fixture::new("wheel", &[("long.txt", &lines)]);
+    fx.open("long.txt");
+    let screen = fx.screen();
+    let text = find_on(&screen, "line 5").unwrap();
+    fx.mouse(MouseEventKind::ScrollDown, text);
+    fx.mouse(MouseEventKind::ScrollDown, text);
+    assert_eq!(fx.app.workspace.active().unwrap().scroll_line(), 6);
+    fx.mouse(MouseEventKind::ScrollUp, text);
+    assert_eq!(fx.app.workspace.active().unwrap().scroll_line(), 3);
+
+    let width = fx.app.layout.sidebar_width();
+    let edge = fx.app.view.areas.sidebar_border().unwrap().as_position();
+    fx.mouse(MouseEventKind::Down(MouseButton::Left), edge);
+    let to = Position::new(edge.x + 5, edge.y);
+    fx.mouse(MouseEventKind::Drag(MouseButton::Left), to);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), to);
+    assert_eq!(fx.app.layout.sidebar_width(), width + 5);
+    // The drag ended: moving on does not resize.
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(to.x + 5, to.y),
+    );
+    assert_eq!(fx.app.layout.sidebar_width(), width + 5);
+}
+
+// The screen.
+
+#[test]
+fn the_screen_shows_the_file_its_tab_and_the_status() {
+    let mut fx = Fixture::new("screen", &[("main.rs", RUST)]);
+    fx.open("main.rs");
+    fx.press(KeyCode::Down);
+    let screen = fx.screen();
+    assert!(find_on(&screen, "main.rs ×").is_some(), "the tab");
+    assert!(find_on(&screen, "1 fn main() {").is_some(), "numbered text");
+    let status = screen.lines().last().unwrap();
+    assert!(status.contains("Ln 2, Col 1"), "{status}");
+    assert!(status.contains("Rust"), "{status}");
+}
+
+#[test]
+fn a_diff_shows_the_old_text_beside_the_new() {
+    let mut fx = Fixture::new("diff", &[("main.rs", RUST)]);
+    fx.resize(140, 30);
+    fx.open("main.rs");
+    fx.set_git_base(
+        "main.rs",
+        "fn main() {\n    let a = 0;\n    let c = 3;\n}\n",
+    );
+    let path = fx.path("main.rs");
+    fx.app.open_diff(path, DiffKind::WorkingTree, true);
+    let screen = fx.screen();
+    assert!(screen.contains("main.rs (Working Tree)"));
+    // The changed lines face what they became; println has filler beside it.
+    let row = |text: &str| screen.lines().find(|line| line.contains(text)).unwrap();
+    assert!(row("let a = 0;").contains("let a = 1;"));
+    assert!(row("let c = 3;").contains("let b = 2;"));
+    assert!(row("println!").contains("╱╱╱"));
+
+    // Inline: removed lines, then added ones, each marked.
+    fx.app.diff_inline = true;
+    let screen = fx.screen();
+    let removed = find_on(&screen, "-     let a = 0;").unwrap();
+    let added = find_on(&screen, "+     let a = 1;").unwrap();
+    assert!(removed.y < added.y);
+}
+
+// The session.
+
+#[test]
+fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
+    let mut fx = Fixture::new("session", &[("a.txt", "a\nb\nc\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Right);
+    fx.open("b.txt");
+    fx.ctrl('b');
+    fx.key(KeyCode::Char('2'), KeyModifiers::ALT);
+    fx.key(KeyCode::Char('1'), KeyModifiers::ALT);
+    let session = fx.app.session();
+    assert_eq!(session.groups[0].tabs.len(), 2);
+
+    fx.ctrl('w');
+    fx.ctrl('w');
+    fx.ctrl('b');
+    assert_eq!(fx.app.workspace.tab_count(), 0);
+    fx.app.apply_session(session);
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.txt");
+    assert_eq!(fx.cursor(), (1, 1));
+    assert!(!fx.app.layout.sidebar_visible);
+}

@@ -53,24 +53,33 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-fn file_for(root: &Path) -> Option<PathBuf> {
+/// The file of `root`'s session in the state directory `dir`.
+fn file_in(dir: &Path, root: &Path) -> PathBuf {
     let hash = fnv1a(root.as_os_str().to_string_lossy().as_bytes());
-    paths::state_dir().map(|dir| dir.join("sessions").join(format!("{hash:016x}.json")))
+    dir.join("sessions").join(format!("{hash:016x}.json"))
 }
 
 impl Session {
     /// The session last left in `root`, if any (and readable).
     pub fn load(root: &Path) -> Option<Self> {
-        let text = fs::read_to_string(file_for(root)?).ok()?;
+        Self::load_from(&paths::state_dir()?, root)
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let dir = paths::state_dir()
+            .ok_or_else(|| std::io::Error::other("no state directory (HOME is not set)"))?;
+        self.save_to(&dir)
+    }
+
+    fn load_from(dir: &Path, root: &Path) -> Option<Self> {
+        let text = fs::read_to_string(file_in(dir, root)).ok()?;
         let session: Self = serde_json::from_str(&text).ok()?;
         (session.root == root).then_some(session)
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
-        let path = file_for(&self.root)
-            .ok_or_else(|| std::io::Error::other("no state directory (HOME is not set)"))?;
+    fn save_to(&self, dir: &Path) -> std::io::Result<()> {
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        paths::write_atomically(&path, json.as_bytes())
+        paths::write_atomically(&file_in(dir, &self.root), json.as_bytes())
     }
 }
 
@@ -98,5 +107,32 @@ mod tests {
         let old: Session = serde_json::from_str(r#"{"root": "/w", "focused": 1}"#).unwrap();
         assert_eq!((old.focused, old.groups.len()), (1, 0));
         assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    #[test]
+    fn saves_to_a_file_per_folder_and_loads_it_back() {
+        let dir = std::env::temp_dir().join(format!("vcrust-session-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let session = Session {
+            root: PathBuf::from("/work/a"),
+            sidebar_visible: true,
+            recent: vec![PathBuf::from("/work/a/main.rs")],
+            ..Session::default()
+        };
+        session.save_to(&dir).unwrap();
+        assert_eq!(
+            Session::load_from(&dir, Path::new("/work/a")),
+            Some(session)
+        );
+        assert_eq!(Session::load_from(&dir, Path::new("/work/b")), None);
+
+        // A file under another folder's name (two hashes met) is not it.
+        let other = file_in(&dir, Path::new("/work/b"));
+        fs::copy(file_in(&dir, Path::new("/work/a")), &other).unwrap();
+        assert_eq!(Session::load_from(&dir, Path::new("/work/b")), None);
+        // Nor is a file that is not a session.
+        fs::write(&other, "not json").unwrap();
+        assert_eq!(Session::load_from(&dir, Path::new("/work/b")), None);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
