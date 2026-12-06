@@ -138,6 +138,8 @@ pub struct View {
     pub highlight_pending: bool,
     /// Quick Open's result rows.
     pub quick_list: Rect,
+    /// The gear's menu, its border included.
+    pub menu: Rect,
     /// The find widget's buttons and inputs.
     pub find_hits: Vec<(Rect, Button)>,
     /// The explorer header's buttons.
@@ -199,6 +201,8 @@ pub enum HoverTarget {
         index: usize,
     },
     Breadcrumb(PathBuf),
+    /// An icon of the activity bar: what it is.
+    Activity(crate::ui::ActivityHit),
     /// The text: diagnostics there, and the language server's hover.
     Text {
         path: PathBuf,
@@ -355,6 +359,8 @@ pub struct App {
     pub prompt: Option<Prompt>,
     /// Quick Open, while it is open; it takes every key.
     pub quick: Option<QuickOpen>,
+    /// The gear's menu, while it is open; it takes every key.
+    pub menu: Option<crate::menu::Menu>,
     /// Files opened, the most recent first, for Quick Open.
     recent: Vec<PathBuf>,
     /// Commands run from the palette, the most recent first.
@@ -463,6 +469,7 @@ impl App {
             message: None,
             prompt: None,
             quick: None,
+            menu: None,
             recent: Vec::new(),
             recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
@@ -1232,8 +1239,14 @@ impl App {
     }
 
     fn hover_target(&mut self, at: Position) -> Option<HoverTarget> {
-        if self.quick.is_some() || self.prompt.is_some() {
+        if self.quick.is_some() || self.prompt.is_some() || self.menu.is_some() {
             return None;
+        }
+        let bar = self.view.areas.activity_bar;
+        if bar.contains(at)
+            && let Some(hit) = crate::ui::activity_at(bar, at)
+        {
+            return Some(HoverTarget::Activity(hit));
         }
         if let Some(tab) = self.view.tabs.iter().find(|tab| tab.area.contains(at)) {
             return Some(HoverTarget::Tab {
@@ -1304,6 +1317,13 @@ impl App {
                 }
             }
             HoverTarget::Breadcrumb(path) => vec![path.display().to_string()],
+            HoverTarget::Activity(hit) => vec![
+                match hit {
+                    crate::ui::ActivityHit::View(activity) => activity.title(),
+                    crate::ui::ActivityHit::Manage => "Manage",
+                }
+                .to_string(),
+            ],
             HoverTarget::Marker {
                 file,
                 marker,
@@ -1775,8 +1795,19 @@ impl App {
         self.focus = Focus::Sidebar;
     }
 
-    /// Clicking the shown view's icon hides the sidebar, as in VS Code.
-    fn click_activity(&mut self, activity: Activity) {
+    /// Clicking the shown view's icon hides the sidebar, as in VS Code;
+    /// the gear opens its menu, or closes it.
+    fn click_activity(&mut self, hit: crate::ui::ActivityHit) {
+        let activity = match hit {
+            crate::ui::ActivityHit::View(activity) => activity,
+            crate::ui::ActivityHit::Manage => {
+                self.menu = match self.menu {
+                    Some(_) => None,
+                    None => Some(crate::menu::Menu::manage()),
+                };
+                return;
+            }
+        };
         match activity {
             _ if self.layout.sidebar_visible && self.sidebar_view == activity => {
                 self.layout.sidebar_visible = false;

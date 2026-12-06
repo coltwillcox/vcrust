@@ -339,6 +339,93 @@ fn the_explorer_takes_keys_and_opens_files() {
 }
 
 #[test]
+fn the_gear_opens_the_manage_menu() {
+    let mut fx = Fixture::new("gear", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    let gear = Position::new(bar.x + 1, crate::ui::manage_row(bar).unwrap());
+    assert_eq!(gear.y, bar.bottom() - 1, "at the bottom");
+
+    // Resting on it says what it is.
+    fx.mouse(MouseEventKind::Moved, gear);
+    fx.app.show_hover();
+    assert_eq!(fx.app.hover.as_ref().unwrap().lines, ["Manage"]);
+
+    fx.click(gear);
+    let screen = fx.screen();
+    for item in [
+        "Command Palette...",
+        "Settings",
+        "Keyboard Shortcuts",
+        "Snippets",
+    ] {
+        assert!(screen.contains(item), "{item} in\n{screen}");
+    }
+    assert!(screen.contains("Ctrl+Shift+P"), "keys at the right");
+    // Its bottom row is the gear's, beside the bar.
+    let menu = fx.app.view.menu;
+    assert_eq!((menu.x, menu.bottom()), (bar.right(), gear.y + 1));
+
+    // Keys: other keys do nothing, Esc closes.
+    fx.type_text("x");
+    assert!(fx.app.menu.is_some());
+    assert_eq!(fx.text(), "a\n", "the file was not typed into");
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.menu.is_none());
+
+    // Down, Down, Enter: the second item, past the line.
+    fx.click(gear);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.menu.is_none());
+    let quick = fx.app.quick.as_ref().expect("Keyboard Shortcuts");
+    assert_eq!(quick.mode(), crate::quick::Mode::Keys);
+    fx.press(KeyCode::Esc);
+
+    // The mouse: resting selects, a click runs.
+    fx.click(gear);
+    fx.screen();
+    let palette = find_on(&fx.screen(), "Command Palette...").unwrap();
+    fx.mouse(MouseEventKind::Moved, palette);
+    assert_eq!(fx.app.menu.as_ref().unwrap().selected, Some(0));
+    fx.click(palette);
+    assert_eq!(
+        fx.app.quick.as_ref().unwrap().mode(),
+        crate::quick::Mode::Commands
+    );
+    fx.press(KeyCode::Esc);
+
+    // A click elsewhere, the gear's too, only closes it.
+    fx.click(gear);
+    fx.screen();
+    fx.click(gear);
+    assert!(fx.app.menu.is_none());
+    fx.click(gear);
+    fx.screen();
+    fx.click(Position::new(bar.x + 1, bar.y));
+    assert!(fx.app.menu.is_none());
+    assert!(
+        fx.app.layout.sidebar_visible,
+        "the Explorer's icon was not clicked"
+    );
+}
+
+#[test]
+fn the_gear_leaves_a_terminal_too_short_for_it() {
+    let mut fx = Fixture::new("gear-short", &[]);
+    fx.resize(100, 10);
+    fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    assert_eq!(crate::ui::manage_row(bar), None, "{bar:?}");
+    fx.app.menu = Some(crate::menu::Menu::manage());
+    fx.screen();
+    assert!(fx.app.menu.is_none(), "its menu goes with it");
+}
+
+#[test]
 fn ctrl_b_hides_the_sidebar_and_tabs_cycle() {
     let mut fx = Fixture::new("sidebar", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
     fx.open("a.txt");

@@ -330,7 +330,8 @@ panel.
 
 | Where | Action |
 |-------|--------|
-| Activity bar | Show that view; click the shown one to hide the sidebar |
+| Activity bar | Show that view; click the shown one to hide the sidebar; rest on an icon for its name |
+| Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
 | Explorer | Drag an entry onto a folder to move it there; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it |

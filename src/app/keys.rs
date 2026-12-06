@@ -17,6 +17,9 @@ impl App {
         if self.prompt.is_some() {
             return self.on_prompt_key(key);
         }
+        if self.menu.is_some() {
+            return self.on_menu_key(key);
+        }
         if self.focus == Focus::Terminal && self.on_terminal_key(key) {
             return;
         }
@@ -51,6 +54,28 @@ impl App {
                 self.on_editor_key(key);
                 self.after_editor_key(key);
             }
+        }
+    }
+
+    /// The open menu's keys: the arrows, Home and End go through its
+    /// items, Enter or Space runs one, Esc closes it. Others do nothing.
+    fn on_menu_key(&mut self, key: KeyEvent) {
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+        match key.code {
+            KeyCode::Down => menu.step(true),
+            KeyCode::Up => menu.step(false),
+            KeyCode::Home | KeyCode::PageUp => menu.select_end(true),
+            KeyCode::End | KeyCode::PageDown => menu.select_end(false),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if let Some(command) = menu.chosen() {
+                    self.menu = None;
+                    self.run_command(command);
+                }
+            }
+            KeyCode::Esc => self.menu = None,
+            _ => {}
         }
     }
 

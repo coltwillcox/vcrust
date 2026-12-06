@@ -1,0 +1,121 @@
+//! A menu, as VS Code's: a box of commands to pick one from, the mouse or
+//! the arrows and Enter, Esc to close. The gear at the bottom of the
+//! activity bar opens the Manage menu.
+
+use crate::commands::Command;
+
+/// A line of a menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// What the menu says, and the command it runs.
+    Item {
+        label: &'static str,
+        command: Command,
+    },
+    /// A line between groups of items.
+    Separator,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Menu {
+    pub entries: Vec<Entry>,
+    /// The item the arrows are on: `None` until they or the mouse go to
+    /// one, as in VS Code.
+    pub selected: Option<usize>,
+}
+
+impl Menu {
+    /// The gear's: the ways into VCRust's configuration.
+    pub fn manage() -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        Self {
+            entries: vec![
+                item("Command Palette...", Command::ShowAllCommands),
+                Entry::Separator,
+                item("Settings", Command::OpenSettings),
+                item("Keyboard Shortcuts", Command::KeyboardShortcuts),
+                item("Snippets", Command::ConfigureSnippets),
+                Entry::Separator,
+                item("Keyboard Shortcuts (JSON)", Command::OpenKeybindings),
+            ],
+            selected: None,
+        }
+    }
+
+    /// The command of the item at `index`; `None` on a separator.
+    pub fn command(&self, index: usize) -> Option<Command> {
+        match self.entries.get(index)? {
+            Entry::Item { command, .. } => Some(*command),
+            Entry::Separator => None,
+        }
+    }
+
+    /// The selected item's command.
+    pub fn chosen(&self) -> Option<Command> {
+        self.command(self.selected?)
+    }
+
+    /// Selects the item at `index`, if it is one.
+    pub fn select(&mut self, index: usize) {
+        if self.command(index).is_some() {
+            self.selected = Some(index);
+        }
+    }
+
+    /// The next item down (`forward`) or up, past separators, around the
+    /// ends; from none, the first or the last.
+    pub fn step(&mut self, forward: bool) {
+        let len = self.entries.len();
+        let mut at = match (self.selected, forward) {
+            (Some(i), _) => i,
+            (None, true) => len - 1,
+            (None, false) => 0,
+        };
+        for _ in 0..len {
+            at = if forward {
+                (at + 1) % len
+            } else {
+                (at + len - 1) % len
+            };
+            if self.command(at).is_some() {
+                self.selected = Some(at);
+                return;
+            }
+        }
+    }
+
+    /// The first item (`first`) or the last.
+    pub fn select_end(&mut self, first: bool) {
+        self.selected = None;
+        self.step(first);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_skip_separators_and_wrap() {
+        let mut menu = Menu::manage();
+        assert_eq!(menu.chosen(), None, "nothing selected at first");
+        menu.step(true);
+        assert_eq!(menu.chosen(), Some(Command::ShowAllCommands));
+        menu.step(true);
+        assert_eq!(menu.chosen(), Some(Command::OpenSettings), "past the line");
+        menu.step(false);
+        menu.step(false);
+        assert_eq!(menu.chosen(), Some(Command::OpenKeybindings), "around");
+        menu.select_end(true);
+        assert_eq!(menu.selected, Some(0));
+        menu.select(1);
+        assert_eq!(menu.selected, Some(0), "a separator is not selected");
+        menu = Menu::manage();
+        menu.step(false);
+        assert_eq!(
+            menu.chosen(),
+            Some(Command::OpenKeybindings),
+            "up from none"
+        );
+    }
+}

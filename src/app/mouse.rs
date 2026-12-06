@@ -16,6 +16,9 @@ impl App {
     /// Returns whether the screen needs a redraw.
     pub(super) fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
         let at = Position::new(mouse.column, mouse.row);
+        if self.menu.is_some() {
+            return self.on_menu_mouse(mouse, at);
+        }
         if mouse.kind == MouseEventKind::Moved {
             return self.hover_at(at);
         }
@@ -57,6 +60,41 @@ impl App {
         }
     }
 
+    /// The mouse while the menu is open: resting on an item selects it, a
+    /// click runs it; a click elsewhere closes the menu (the gear's
+    /// included), and does nothing else.
+    fn on_menu_mouse(&mut self, mouse: MouseEvent, at: Position) -> bool {
+        let rect = self.view.menu;
+        let Some(menu) = &mut self.menu else {
+            return false;
+        };
+        // Inside the border: the entry on that row.
+        let entry = (rect.contains(at) && at.y > rect.y && at.y + 1 < rect.bottom())
+            .then(|| (at.y - rect.y - 1) as usize);
+        match mouse.kind {
+            MouseEventKind::Moved | MouseEventKind::Drag(_) => {
+                let before = menu.selected;
+                match entry {
+                    Some(i) => menu.select(i),
+                    None => menu.selected = None,
+                }
+                menu.selected != before
+            }
+            MouseEventKind::Down(MouseButton::Left) if entry.is_some() => {
+                if let Some(command) = entry.and_then(|i| menu.command(i)) {
+                    self.menu = None;
+                    self.run_command(command);
+                }
+                true
+            }
+            MouseEventKind::Down(_) => {
+                self.menu = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn tab_at(&self, at: Position) -> Option<TabHit> {
         self.view
             .tabs
@@ -76,8 +114,8 @@ impl App {
             false
         } else if areas.activity_bar.contains(at) {
             match ui::activity_at(areas.activity_bar, at) {
-                Some(activity) => {
-                    self.click_activity(activity);
+                Some(hit) => {
+                    self.click_activity(hit);
                     true
                 }
                 None => false,

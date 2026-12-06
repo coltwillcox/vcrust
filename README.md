@@ -54,7 +54,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 ## ⚡ Features
 
 ### 🗂️ Workbench
-- 🧭 **Activity bar** - Explorer, Search and Source Control, a badge with the number of changed files
+- 🧭 **Activity bar** - Explorer, Search, Source Control and Outline, a badge with the number of changed files; the gear at the bottom opens the Manage menu
 - 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, the open file revealed as you switch
 - 🗃️ **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them
 - 👀 **Live** - files created, changed or deleted by other programs show up at once

@@ -205,6 +205,14 @@ impl IconSet {
             (Self::Plain, Activity::Outline) => "O",
         }
     }
+
+    /// The gear at the bottom of the activity bar.
+    pub fn manage(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{eb51}", // cod-settings_gear
+            Self::Plain => "M",
+        }
+    }
 }
 
 /// The views of VS Code's activity bar.

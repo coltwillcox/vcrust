@@ -32,7 +32,7 @@ use crate::{
     icons::{Activity, GitAction},
     language,
     layout::Areas,
-    minimap, prompt, quick,
+    menu, minimap, prompt, quick,
     scm::ScmRow,
     search::Row,
     text, theme,
@@ -96,6 +96,14 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.quick_list = Rect::default();
     if app.quick.is_some() {
         render_quick(frame, app, areas.editor);
+    }
+    app.view.menu = Rect::default();
+    if app.menu.is_some() {
+        match manage_row(areas.activity_bar) {
+            Some(row) => render_menu(frame, app, areas.activity_bar, row),
+            // The gear went: so does its menu.
+            None => app.menu = None,
+        }
     }
     render_hover(frame, app);
 
@@ -298,6 +306,64 @@ fn render_hover(frame: &mut Frame, app: &App) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
+/// The gear's menu, as VS Code's: beside the activity bar, its bottom at
+/// the gear's row, opening upward. Each item's key at the right.
+fn render_menu(frame: &mut Frame, app: &mut App, bar: Rect, row: u16) {
+    let Some(menu) = &app.menu else {
+        return;
+    };
+    let rows: Vec<(String, String)> = menu
+        .entries
+        .iter()
+        .map(|entry| match entry {
+            menu::Entry::Item { label, command } => (label.to_string(), command.key_label()),
+            menu::Entry::Separator => (String::new(), String::new()),
+        })
+        .collect();
+    let widest = rows
+        .iter()
+        .map(|(label, key)| label.width() + if key.is_empty() { 0 } else { key.width() + 4 })
+        .max()
+        .unwrap_or(0) as u16;
+    let screen = frame.area();
+    let width = (widest + 4).min(screen.width.saturating_sub(bar.right()));
+    let height = (rows.len() as u16 + 2).min(row + 1);
+    if width < 8 || height < 3 {
+        return;
+    }
+    let rect = Rect::new(bar.right(), row + 1 - height, width, height);
+    app.view.menu = rect;
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    for (i, (y, (label, key))) in (inner.y..inner.bottom()).zip(&rows).enumerate() {
+        let line = Rect::new(inner.x, y, inner.width, 1);
+        if matches!(menu.entries[i], menu::Entry::Separator) {
+            // Across the box, joining its sides.
+            let rule = format!("├{}┤", "─".repeat(inner.width as usize));
+            let across = Rect::new(rect.x, y, rect.width, 1);
+            frame.render_widget(Span::styled(rule, Style::new().fg(theme::PURPLE)), across);
+            continue;
+        }
+        let selected = menu.selected == Some(i);
+        let mut text = Line::from(format!(" {label}"));
+        if selected {
+            text = text.style(Style::new().bg(theme::PURPLE).fg(theme::FG));
+        }
+        frame.render_widget(text, line);
+        if !key.is_empty() {
+            let width = key.width() as u16 + 1;
+            let at = Rect::new(line.right().saturating_sub(width), y, width, 1);
+            let color = if selected { theme::FG } else { theme::MAGENTA };
+            frame.render_widget(
+                Span::styled(format!("{key} "), Style::new().fg(color)),
+                at.intersection(line),
+            );
+        }
+    }
+}
+
 /// Splits `text` into one span per char, colored along a gradient: as the
 /// foreground, or as the background with black text.
 /// The VCRust logo as one gradient in which "VCR" (and anything before it)
@@ -369,12 +435,30 @@ fn render_title(frame: &mut Frame, app: &App, area: Rect) {
 /// Rows between activity bar icons.
 const ACTIVITY_SPACING: u16 = 2;
 
+/// What the activity bar holds at a row: a view's icon, or the gear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityHit {
+    View(Activity),
+    Manage,
+}
+
+/// The gear's row: the bar's last, as in VS Code, while it is below the
+/// views' icons (and the badge under one).
+pub fn manage_row(area: Rect) -> Option<u16> {
+    let row = area.bottom().checked_sub(1)?;
+    let views_end = area.y + Activity::ALL.len() as u16 * ACTIVITY_SPACING;
+    (row >= views_end).then_some(row)
+}
+
 /// Which activity bar icon is at `at`, if any.
-pub fn activity_at(area: Rect, at: Position) -> Option<Activity> {
+pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
+    if manage_row(area) == Some(at.y) {
+        return Some(ActivityHit::Manage);
+    }
     let offset = at.y.checked_sub(area.y)?;
     Activity::ALL
         .get((offset / ACTIVITY_SPACING) as usize)
-        .copied()
+        .map(|&activity| ActivityHit::View(activity))
 }
 
 /// The shown view's icon is yellow with a magenta marker; the others are
@@ -383,6 +467,17 @@ pub fn activity_at(area: Rect, at: Position) -> Option<Activity> {
 /// gradient.
 fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(purple_border(Borders::RIGHT), area);
+    // The gear: yellow while its menu is open.
+    if let Some(y) = manage_row(area) {
+        let color = if app.menu.is_some() {
+            theme::YELLOW
+        } else {
+            theme::MAGENTA
+        };
+        let icon = Span::styled(app.icons.manage(), Style::new().fg(color));
+        let line = Line::from(vec![Span::raw(" "), icon]);
+        frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+    }
     let sidebar_shown = app.view.areas.sidebar.is_some();
     for (i, activity) in Activity::ALL.into_iter().enumerate() {
         let y = area.y + i as u16 * ACTIVITY_SPACING;
