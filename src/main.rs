@@ -12,6 +12,7 @@ mod field;
 mod fileops;
 mod find;
 mod git;
+mod graph;
 mod history;
 mod icons;
 mod keybindings;

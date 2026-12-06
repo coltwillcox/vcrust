@@ -1,7 +1,10 @@
 //! The Source Control Graph's commits: the history read a page at a time,
 //! read again from the start when `HEAD` or a branch or tag moves.
 
-use crate::git::{Commit, Git, Page};
+use crate::{
+    git::{Commit, Git, Page},
+    graph::{self, Row},
+};
 
 /// Commits read at a time.
 pub const PAGE: usize = 100;
@@ -9,6 +12,8 @@ pub const PAGE: usize = 100;
 #[derive(Default)]
 pub struct GraphList {
     pub commits: Vec<Commit>,
+    /// Each commit's row of the graph.
+    pub rows: Vec<Row>,
     /// Whether there are older commits to read.
     pub more: bool,
     /// A page is being read.
@@ -46,6 +51,7 @@ impl GraphList {
             return false;
         }
         self.more = page.more;
+        self.rows = graph::layout(&self.commits);
         true
     }
 
@@ -91,6 +97,7 @@ mod tests {
         assert!(list.more);
         assert!(list.take(0, page(2, &[3], false)));
         assert_eq!(list.commits.len(), 3);
+        assert_eq!(list.rows.len(), 3, "laid out");
         assert!(!list.more);
         assert!(
             !list.take(0, page(1, &[9], false)),
