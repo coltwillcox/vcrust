@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - 🧠 **Edits at one place** - a language server's insertions at the same place (two imports, say) go in in their order rather than reversed, and before a range it replaces there rather than into it
 - 🗑️ **Undoing a delete on Windows** - `Ctrl+Z` in the explorer brings a deleted file back from the Recycle Bin, which keeps its path without the `\\?\` the explorer's paths carry, rather than saying it is no longer there
 - 🔗 **Copying folders with links** - a link in a copied folder is copied as a link, not followed: one to a folder above no longer copies the folder into itself until the path is too long. A copy that fails leaves nothing of itself behind
+- 🔍 **Regex replacements as VS Code reads them** - `$1foo` is group 1 then `foo` rather than an empty group named `1foo`; `$0` and `$&` are the whole match, `$<name>` a named group, `$$` a `$`, and any other `$` stays itself
 
 ## [0.9.1] - 2026-12-06
 

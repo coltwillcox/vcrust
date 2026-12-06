@@ -211,7 +211,7 @@ impl Find {
         true
     }
 
-    /// The replacement for the match at `range` (with `$1` and `${name}`
+    /// The replacement for the match at `range` (with `$1` and `$<name>`
     /// groups filled in, in regex mode).
     fn replacement_for(&self, re: &Regex, text: &str, byte: usize) -> String {
         if !self.options.regex {
@@ -219,7 +219,7 @@ impl Find {
         }
         let mut out = String::new();
         if let Some(caps) = re.captures_at(text, byte) {
-            caps.expand(&self.replacement.text, &mut out);
+            caps.expand(&expansion(&self.replacement.text), &mut out);
         }
         out
     }
@@ -289,6 +289,56 @@ fn build(query: &str, options: Options) -> Result<Regex, regex::Error> {
         .multi_line(true)
         .crlf(true)
         .build()
+}
+
+/// A replacement as VS Code reads it, in the regex crate's terms: `$1` to
+/// `$99` a group however the text goes on (`$1foo` is group 1, then
+/// `foo`), `$0` and `$&` the whole match, `$<name>` a named group, `$$` a
+/// `$`, and any other `$` itself. `${1}` and `${name}` stay groups.
+fn expansion(replacement: &str) -> String {
+    let mut out = String::with_capacity(replacement.len());
+    let mut chars = replacement.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '$' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek().copied() {
+            Some('$') => {
+                chars.next();
+                out.push_str("$$");
+            }
+            Some('&') => {
+                chars.next();
+                out.push_str("${0}");
+            }
+            Some(d) if d.is_ascii_digit() => {
+                let mut group = String::new();
+                while group.len() < 2
+                    && let Some(d) = chars.next_if(char::is_ascii_digit)
+                {
+                    group.push(d);
+                }
+                out.push_str(&format!("${{{group}}}"));
+            }
+            Some('<') => {
+                let rest: String = chars.clone().skip(1).collect();
+                match rest.find('>') {
+                    Some(end) if end > 0 => {
+                        let name = &rest[..end];
+                        out.push_str(&format!("${{{name}}}"));
+                        for _ in 0..name.chars().count() + 2 {
+                            chars.next();
+                        }
+                    }
+                    _ => out.push_str("$$"),
+                }
+            }
+            Some('{') => out.push('$'),
+            _ => out.push_str("$$"),
+        }
+    }
+    out
 }
 
 fn is_word(c: char) -> bool {
@@ -435,6 +485,26 @@ mod tests {
         assert_eq!(ed.buffer.contents(), "let a = <1>; let b = <22>;");
         ed.undo();
         assert_eq!(ed.buffer.contents(), "let a = 1; let b = 22;");
+    }
+
+    #[test]
+    fn replacements_read_groups_as_vs_code() {
+        let replaced = |query: &str, with: &str, text: &str| {
+            let mut ed = editor(text);
+            let mut find = Find::default();
+            find.options.regex = true;
+            find.query = Field::new(query);
+            find.replacement = Field::new(with);
+            find.search_from_origin(&mut ed);
+            find.replace_all(&mut ed);
+            ed.buffer.contents()
+        };
+        assert_eq!(replaced(r"(\w+)=", "$1foo", "a=1"), "afoo1");
+        assert_eq!(replaced(r"(\w+)=", "$1_$0|$&", "a=1"), "a_a=|a=1");
+        assert_eq!(replaced(r"(?<key>\w+)=", "[$<key>]", "a=1"), "[a]1");
+        assert_eq!(replaced(r"(\w+)=", "${1}x", "a=1"), "ax1");
+        assert_eq!(replaced("=", "$$ $x $", "a=1"), "a$ $x $1");
+        assert_eq!(replaced(r"(\w)", "$12", "ab"), "", "two digits: group 12");
     }
 
     #[test]
