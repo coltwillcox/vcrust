@@ -10,7 +10,10 @@ use ratatui::{
 };
 
 use super::{App, DOUBLE_CLICK, DiffButton, Focus, PeekButton, TabHit};
-use crate::{icons::Activity, minimap, search::Row, ui};
+use crate::{diff::DiffKind, icons::Activity, minimap, search::Row, ui};
+
+/// Sideways wheel step, in columns.
+const WHEEL_COLUMNS: isize = 6;
 
 impl App {
     /// Returns whether the screen needs a redraw.
@@ -57,6 +60,16 @@ impl App {
             }
             MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
             MouseEventKind::Up(MouseButton::Left) => self.release(),
+            // Shift+wheel scrolls sideways, as in VS Code, where the
+            // terminal sends no sideways wheel of its own.
+            MouseEventKind::ScrollLeft => self.scroll_sideways(at, -1),
+            MouseEventKind::ScrollRight => self.scroll_sideways(at, 1),
+            MouseEventKind::ScrollUp if mouse.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.scroll_sideways(at, -1)
+            }
+            MouseEventKind::ScrollDown if mouse.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.scroll_sideways(at, 1)
+            }
             MouseEventKind::ScrollUp => self.scroll_wheel(at, -1),
             MouseEventKind::ScrollDown => self.scroll_wheel(at, 1),
             // Plain mouse moves arrive constantly: never redraw for them.
@@ -406,6 +419,38 @@ impl App {
         }
         self.workspace
             .with_group(group, |ed| ed.scroll_wheel(delta))
+            .is_some()
+    }
+
+    /// The sideways wheel over an editor or a diff: `delta` steps right
+    /// (negative: left).
+    fn scroll_sideways(&mut self, at: Position, delta: isize) -> bool {
+        if !self.view.areas.editor.contains(at) {
+            return false;
+        }
+        let columns = delta * WHEEL_COLUMNS;
+        let group = self.view.groups.iter().position(|g| g.area.contains(at));
+        let group = group.unwrap_or(self.workspace.focused_group());
+        if let Some(key) = self.diff_key(group) {
+            let Some(doc) = self.diffs.get_mut(&key) else {
+                return false;
+            };
+            // Only the working tree's diff scrolls with the editor.
+            if key.1 != DiffKind::WorkingTree {
+                let empty = crate::buffer::Buffer::from_str("");
+                doc.scroll_sideways(columns, &empty);
+                return true;
+            }
+            return self
+                .workspace
+                .with_group(group, |ed| {
+                    let widest = doc.widest_in_view(&ed.buffer);
+                    ed.scroll_sideways(columns, Some(widest));
+                })
+                .is_some();
+        }
+        self.workspace
+            .with_group(group, |ed| ed.scroll_sideways(columns, None))
             .is_some()
     }
 

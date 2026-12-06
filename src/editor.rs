@@ -1949,6 +1949,29 @@ impl Editor {
         self.scroll_row = 0;
     }
 
+    /// Scrolls the view `columns` sideways (negative: left), leaving the
+    /// cursor where it is, no further than the widest line in view needs:
+    /// `widest`, or the editor's own. Wrapped lines need none.
+    pub fn scroll_sideways(&mut self, columns: isize, widest: Option<usize>) {
+        if self.wrap {
+            return;
+        }
+        let widest = widest.unwrap_or_else(|| {
+            self.view_rows
+                .iter()
+                .map(|r| self.line_width(r.line))
+                .max()
+                .unwrap_or(0)
+        });
+        self.scroll_vcol =
+            text::scroll_sideways(self.scroll_vcol, columns, widest, self.viewport_width);
+    }
+
+    /// A line's width in columns.
+    pub fn line_width(&self, line: usize) -> usize {
+        text::vcol_of(self.buffer.line_chars(line), self.buffer.line_len(line))
+    }
+
     pub fn scroll_wheel(&mut self, delta: isize) {
         self.sync_folds();
         let top = (self.scroll_line, self.scroll_row);
@@ -2260,6 +2283,28 @@ mod tests {
         assert_eq!(ed.cursor(), pos(0, 0));
         ed.scroll_wheel(-5);
         assert_eq!(ed.scroll_line(), 0);
+    }
+
+    #[test]
+    fn the_sideways_wheel_scrolls_without_moving_the_cursor() {
+        let mut ed = editor(&format!("{}\nshort\n", "x".repeat(30)));
+        ed.prepare_view(10, 10);
+        ed.scroll_sideways(6, None);
+        ed.prepare_view(10, 10);
+        assert_eq!(ed.scroll_vcol(), 6);
+        assert_eq!(ed.cursor(), pos(0, 0));
+        assert_eq!(ed.cell_of(0, 0), None, "the cursor's cell is off the view");
+        ed.scroll_sideways(60, None);
+        assert_eq!(ed.scroll_vcol(), 21, "to the end of the widest line");
+        // A move brings the cursor back into view.
+        ed.move_right();
+        ed.prepare_view(10, 10);
+        assert_eq!(ed.scroll_vcol(), 1);
+        // Wrapped, there is nothing to the side.
+        ed.set_wrap(true);
+        ed.prepare_view(10, 10);
+        ed.scroll_sideways(6, None);
+        assert_eq!(ed.scroll_vcol(), 0);
     }
 
     #[test]

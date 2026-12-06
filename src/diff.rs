@@ -175,6 +175,8 @@ pub struct DiffDoc {
     pub last_cursor: Option<(usize, usize)>,
     /// The rows shown when last drawn, for paging.
     pub height: usize,
+    /// A side's text columns when last drawn.
+    pub width: usize,
     /// The first row of the change gone to last (Alt+F5).
     pub current: Option<usize>,
 }
@@ -240,6 +242,41 @@ impl DiffDoc {
     }
 
     /// Scrolls by `rows`, as far as the last row.
+    /// The widest line of the rows in view, in columns; the working
+    /// tree's new side is `editor`'s.
+    pub fn widest_in_view(&self, editor: &Buffer) -> usize {
+        let width = |buffer: &Buffer, line: usize| {
+            if line < buffer.len_lines() {
+                crate::text::vcol_of(buffer.line_chars(line), buffer.line_len(line))
+            } else {
+                0
+            }
+        };
+        let new = self.new.as_ref().map_or(editor, |side| &side.buffer);
+        self.rows
+            .iter()
+            .skip(self.scroll)
+            .take(self.height)
+            .flat_map(|row| {
+                let old = self
+                    .old
+                    .as_ref()
+                    .zip(row.old)
+                    .map(|(side, line)| width(&side.buffer, line));
+                [old, row.new.map(|line| width(new, line))]
+            })
+            .flatten()
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// A read-only diff's columns scrolled `columns` sideways.
+    pub fn scroll_sideways(&mut self, columns: isize, editor: &Buffer) {
+        let widest = self.widest_in_view(editor);
+        self.scroll_vcol =
+            crate::text::scroll_sideways(self.scroll_vcol, columns, widest, self.width);
+    }
+
     pub fn scroll_by(&mut self, rows: isize) {
         let max = self.rows.len().saturating_sub(1);
         self.scroll = self.scroll.saturating_add_signed(rows).min(max);
@@ -252,6 +289,23 @@ mod tests {
 
     fn lines(rows: &[Row]) -> Vec<(Option<usize>, Option<usize>, bool)> {
         rows.iter().map(|r| (r.old, r.new, r.changed)).collect()
+    }
+
+    #[test]
+    fn a_read_only_diff_scrolls_sideways_to_its_widest_line_in_view() {
+        let wide = "y".repeat(40);
+        let ed = Editor::new(Buffer::from_str(""));
+        let mut doc = DiffDoc::default();
+        let new = format!("a\n{wide}\n");
+        doc.update("a\nb\n", Some(&new), &ed, Path::new("a.txt"), false);
+        (doc.height, doc.width) = (10, 10);
+        assert_eq!(doc.widest_in_view(&ed.buffer), 40);
+        doc.scroll_sideways(6, &ed.buffer);
+        assert_eq!(doc.scroll_vcol, 6);
+        doc.scroll_sideways(100, &ed.buffer);
+        assert_eq!(doc.scroll_vcol, 31);
+        doc.scroll_sideways(-100, &ed.buffer);
+        assert_eq!(doc.scroll_vcol, 0);
     }
 
     #[test]

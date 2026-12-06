@@ -393,6 +393,7 @@ panel.
 | Quick Open | Click a file to open it, wheel to scroll |
 | Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |
 | Wheel | Scroll the sidebar or the editor, wherever the mouse is |
+| Sideways wheel, or `Shift`+wheel | Scroll the editor or a diff sideways, as far as the widest line in view goes; the cursor stays where it is (nothing to scroll with word wrap) |
 | Status bar sync item | `⟳ 2↓ 1↑` beside the branch: the commits to pull from its upstream and to push; click to sync (pull, then push), after saying what it will do (`git.confirmSync`) |
 | Status bar `☁ Publish` | A branch with no upstream, in a repository with a remote: click to push it there and track it |
 | Status bar branch | The branch picker: pick a branch to check out (a remote one through a new local branch tracking it), or type a new branch's name and `Enter` to create it there; `Git: Checkout to...` and `Git: Create Branch...` in the palette too |

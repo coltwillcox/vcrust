@@ -69,6 +69,20 @@ pub fn visible_text(chars: impl Iterator<Item = char>, start: usize, width: usiz
 
 /// Like [`visible_text`], for chars that carry a tag (their style): returns
 /// the visible text as runs of chars with equal tags.
+/// A view's columns scrolled off to the left, moved `columns` (negative:
+/// back): no further right than shows the end of the widest line, of
+/// `widest` columns, in a view `width` wide (if already further, not
+/// further still).
+pub fn scroll_sideways(scroll: usize, columns: isize, widest: usize, width: usize) -> usize {
+    let to = scroll.saturating_add_signed(columns);
+    if columns > 0 {
+        let max = (widest + 1).saturating_sub(width);
+        to.min(max.max(scroll))
+    } else {
+        to
+    }
+}
+
 pub fn visible_runs<T: Copy + PartialEq>(
     chars: impl Iterator<Item = (char, T)>,
     start: usize,
@@ -110,6 +124,17 @@ pub fn visible_runs<T: Copy + PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sideways_scrolls_stop_at_the_widest_line() {
+        // 30 columns in a view 10 wide: 21 shows the end, and its cell.
+        assert_eq!(scroll_sideways(0, 6, 30, 10), 6);
+        assert_eq!(scroll_sideways(18, 6, 30, 10), 21);
+        assert_eq!(scroll_sideways(3, -6, 30, 10), 0);
+        assert_eq!(scroll_sideways(0, 6, 5, 10), 0, "all of it shows");
+        assert_eq!(scroll_sideways(40, 6, 30, 10), 40, "not back, going on");
+        assert_eq!(scroll_sideways(40, -6, 30, 10), 34);
+    }
 
     #[test]
     fn tabs_expand_to_tab_stops() {

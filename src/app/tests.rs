@@ -475,6 +475,35 @@ fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
 }
 
 #[test]
+fn the_wheel_scrolls_sideways() {
+    let long = format!("start{}finish", "-".repeat(150));
+    let mut fx = Fixture::new("sideways", &[("a.txt", &format!("{long}\n"))]);
+    fx.open("a.txt");
+    assert!(fx.screen().contains("start"));
+    let text = fx.app.view.groups[0].text;
+    let at = Position::new(text.x + 5, text.y + 1);
+    // Shift+wheel, where the terminal has no sideways wheel.
+    fx.event(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: at.x,
+        row: at.y,
+        modifiers: KeyModifiers::SHIFT,
+    }));
+    let screen = fx.screen();
+    assert!(!screen.contains("start"), "{screen}");
+    assert_eq!(fx.cursor(), (0, 0), "the cursor stays");
+    for _ in 0..40 {
+        fx.mouse(MouseEventKind::ScrollRight, at);
+    }
+    let screen = fx.screen();
+    assert!(screen.contains("finish"), "the end shows:\n{screen}");
+    for _ in 0..40 {
+        fx.mouse(MouseEventKind::ScrollLeft, at);
+    }
+    assert!(fx.screen().contains("start"));
+}
+
+#[test]
 fn alt_z_wraps_long_lines() {
     let long = format!("    {}end", "word ".repeat(40));
     let mut fx = Fixture::new("wrap", &[("a.txt", &format!("{long}\nnext\n"))]);
