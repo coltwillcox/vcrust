@@ -121,12 +121,13 @@ pub enum Command {
     PreviousProblem,
     ToggleProblems,
     ToggleMinimap,
+    ToggleWordWrap,
     ToggleBlame,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 103] = [
+    pub const ALL: [Self; 104] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -134,6 +135,7 @@ impl Command {
         Self::OpenSettingsJson,
         Self::OpenKeybindings,
         Self::ToggleMinimap,
+        Self::ToggleWordWrap,
         Self::ToggleBlame,
         Self::ToggleTerminal,
         Self::NewTerminal,
@@ -336,6 +338,7 @@ impl Command {
             Self::PreviousProblem => "Go to Previous Problem (Error, Warning, Info)",
             Self::ToggleProblems => "View: Toggle Problems",
             Self::ToggleMinimap => "View: Toggle Minimap",
+            Self::ToggleWordWrap => "View: Toggle Word Wrap",
             Self::ToggleBlame => "Git: Toggle Blame Editor Decoration",
         }
     }
@@ -403,6 +406,7 @@ impl Command {
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
             Self::SelectTheme => "Ctrl+K Ctrl+T",
+            Self::ToggleWordWrap => "Alt+Z",
             Self::OpenSettingsJson
             | Self::OpenKeybindings
             | Self::KillTerminal
@@ -550,6 +554,7 @@ impl Command {
             Self::PreviousProblem => "editor.action.marker.prev",
             Self::ToggleProblems => "workbench.actions.view.problems",
             Self::ToggleMinimap => "editor.action.toggleMinimap",
+            Self::ToggleWordWrap => "editor.action.toggleWordWrap",
             Self::ToggleBlame => "git.blame.toggleEditorDecoration",
         }
     }

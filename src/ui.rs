@@ -2184,7 +2184,8 @@ fn render_editor(
     let [gutter, text] =
         Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
 
-    ed.set_wrap(false);
+    // Not a large file: it would be laid out a line at a time.
+    ed.set_wrap(crate::settings::current().word_wrap && !ed.buffer.is_large());
     ed.prepare_view(text.width as usize, text.height as usize);
     let cursor = ed.cursor();
     let scroll_line = ed.scroll_line();

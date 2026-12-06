@@ -130,6 +130,9 @@ impl App {
                     Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
             }
             KeyCode::Char('q') if ctrl => self.quit(quit_armed),
+            KeyCode::Char('z' | 'Z') if alt && !ctrl => {
+                self.run_command(crate::commands::Command::ToggleWordWrap)
+            }
             // Alt+F5 / Shift+Alt+F5: the next / previous change.
             KeyCode::F(5) if alt && self.focus == Focus::Editor => self.go_to_change(!shift),
             // Ctrl+Shift+` (kitty) starts another shell; Ctrl+` (sent as

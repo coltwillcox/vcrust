@@ -31,6 +31,9 @@ pub struct Settings {
     pub minimap: bool,
     /// `editor.rulers`: columns to draw a line at.
     pub rulers: Vec<usize>,
+    /// `editor.wordWrap` (`on` or `off`): long lines go on in the rows
+    /// below, at the view's edge.
+    pub word_wrap: bool,
     /// `files.trimTrailingWhitespace`: on save.
     pub trim_trailing_whitespace: bool,
     /// `files.insertFinalNewline`: on save.
@@ -68,6 +71,7 @@ impl Default for Settings {
             detect_indentation: true,
             minimap: true,
             rulers: Vec::new(),
+            word_wrap: false,
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
@@ -238,6 +242,15 @@ pub static SPECS: &[Spec] = &[
                 .filter_map(|c| c.as_u64().map(|c| c as usize))
                 .collect();
         },
+    },
+    Spec {
+        key: "editor.wordWrap",
+        group: Group::TextEditor,
+        title: "Word Wrap",
+        description: "Lines longer than the editor is wide go on in the rows below, from their indentation (Alt+Z).",
+        kind: Kind::Choice(&["off", "on"]),
+        get: |s| Value::from(if s.word_wrap { "on" } else { "off" }),
+        set: |s, v| s.word_wrap = v.as_str() == Some("on"),
     },
     Spec {
         key: "workbench.colorTheme",
@@ -601,6 +614,7 @@ mod tests {
             detect_indentation,
             minimap,
             rulers,
+            word_wrap,
             trim_trailing_whitespace,
             insert_final_newline,
             auto_save,
@@ -617,6 +631,7 @@ mod tests {
         assert_ne!(*detect_indentation, defaults.detect_indentation);
         assert_ne!(*minimap, defaults.minimap);
         assert_eq!(*rulers, [7, 9]);
+        assert_ne!(*word_wrap, defaults.word_wrap);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*auto_save, defaults.auto_save);

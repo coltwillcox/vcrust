@@ -475,6 +475,46 @@ fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
 }
 
 #[test]
+fn alt_z_wraps_long_lines() {
+    let long = format!("    {}end", "word ".repeat(40));
+    let mut fx = Fixture::new("wrap", &[("a.txt", &format!("{long}\nnext\n"))]);
+    fx.open("a.txt");
+    let screen = fx.screen();
+    assert!(!screen.contains("end"), "cut at the edge:\n{screen}");
+
+    fx.key(KeyCode::Char('z'), KeyModifiers::ALT);
+    assert!(crate::settings::current().word_wrap);
+    let file = fx.app.settings_path.clone().unwrap();
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains(r#""editor.wordWrap": "on""#)
+    );
+    let screen = fx.screen();
+    assert!(screen.contains("end"), "all of it shows:\n{screen}");
+    // The line is numbered once; its rows go on from its indentation.
+    let text = fx.app.view.groups[0].text;
+    let row = |screen: &str, y: u16| screen.lines().nth(y as usize).unwrap().to_string();
+    let first = row(&screen, text.y);
+    let second = row(&screen, text.y + 1);
+    assert!(first.contains(" 1 "), "{first}");
+    assert!(
+        !second.contains(" 1 ") && !second.contains(" 2 "),
+        "{second}"
+    );
+    let x = text.x as usize;
+    assert_eq!(second.chars().skip(x).take(5).collect::<String>(), "    w");
+
+    // Down goes a row, not a line.
+    fx.press(KeyCode::Down);
+    assert_eq!(fx.cursor().0, 0, "still the long line");
+    fx.key(KeyCode::Char('z'), KeyModifiers::ALT);
+    assert!(!crate::settings::current().word_wrap);
+    let screen = fx.screen();
+    assert!(!screen.contains("end"), "cut again:\n{screen}");
+}
+
+#[test]
 fn the_terminal_background_shows_through() {
     use crate::theme;
     use ratatui::style::Color;
@@ -527,7 +567,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("15 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("16 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));

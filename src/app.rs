@@ -1019,6 +1019,11 @@ impl App {
                 let on = settings::current().minimap;
                 self.set_setting("editor.minimap.enabled", Some((!on).into()));
             }
+            Command::ToggleWordWrap => {
+                let on = settings::current().word_wrap;
+                let value = if on { "off" } else { "on" };
+                self.set_setting("editor.wordWrap", Some(value.into()));
+            }
             Command::ToggleBlame => {
                 let on = settings::current().blame;
                 self.set_setting("git.blame.editorDecoration.enabled", Some((!on).into()));

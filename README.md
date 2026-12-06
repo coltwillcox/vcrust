@@ -96,6 +96,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - ✂️ **Snippets** - VS Code's snippet syntax and files: `Tab` from stop to stop, mirrors, choices, variables; yours come among the suggestions as you type, or from `Snippets: Insert Snippet`
 - 🪗 **Folding** - by the language server's ranges, the brackets or the indentation; chevrons in the gutter, `Ctrl+Shift+[` / `Ctrl+Shift+]`, fold all with `Ctrl+K Ctrl+0`
 - 🧲 **Matching brackets** - the pair at the cursor tinted, the guide of the pair around it drawn, Ctrl+Shift+\ to jump between them
+- 🌯 **Word wrap** - Alt+Z (or `"editor.wordWrap": "on"`): lines longer than the editor is wide go on in the rows below, broken after a space, from their own indentation; the line is numbered once, and Up / Down go a row at a time
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll; `View: Toggle Minimap` hides it
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
@@ -116,7 +117,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
 - 🎨 **Color themes** - 18 of them, `Ctrl+K Ctrl+T` (or the gear's `Themes`): each shown as you go through the list, `Enter` keeps it, `Esc` goes back. Synthwave by default, then fm84's: Outrun, Vaporwave, High Contrast, Military, Picard and Pacman, and Dracula, Monokai, Nord, Gruvbox, Solarized, Tokyo Night, Catppuccin and GitHub, light ones too. The editor, its syntax colors and every panel change at once; `workbench.colorTheme` keeps the choice, and `vcrust.terminalBackground` lets a transparent or pictured terminal show through
-- ⚙️ **Settings** - the Settings editor (`Ctrl+,`, or the gear): every setting by group, searchable, changed with a key or a click and written to `settings.json` at once, your comments kept. Or `settings.json` itself, with VS Code's names: tab size, spaces, minimap, rulers, the color theme, trimming and a final newline on save, inline blame, the history graph, format on save, suggestions as you type; applied when saved
+- ⚙️ **Settings** - the Settings editor (`Ctrl+,`, or the gear): every setting by group, searchable, changed with a key or a click and written to `settings.json` at once, your comments kept. Or `settings.json` itself, with VS Code's names: tab size, spaces, minimap, rulers, word wrap, the color theme, trimming and a final newline on save, inline blame, the history graph, format on save, suggestions as you type; applied when saved
 - 📜 **Line endings and encodings kept** - LF or CRLF; UTF-8 (with or without a byte order mark), UTF-16, ISO 8859-1 or Windows 1252, saved as they were read
 - 🔤 **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - 🐘 **Large files** - over 5 MB they open fast and read-only, without highlighting or minimap
@@ -149,6 +150,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
 | `Alt+F5` / `Shift+Alt+F5` | Next / previous change against git |
+| `Alt+Z` | Word wrap on / off |
 | `F12` / `Shift+F12` | Go to definition / references (language server) |
 | `F2` / `Shift+Alt+F` | Rename symbol / format document |
 | `F8` / `Ctrl+Shift+M` | Next problem / the Problems view |
