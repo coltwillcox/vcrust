@@ -361,6 +361,7 @@ fn the_gear_opens_the_manage_menu() {
         "Settings",
         "Keyboard Shortcuts",
         "Snippets",
+        "Themes",
     ] {
         assert!(screen.contains(item), "{item} in\n{screen}");
     }
@@ -416,6 +417,64 @@ fn the_gear_opens_the_manage_menu() {
 }
 
 #[test]
+fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
+    use crate::theme;
+    let mut fx = Fixture::new("themes", &[("a.rs", "// a\nfn main() {}\n")]);
+    fx.open("a.rs");
+    let file = fx.app.settings_path.clone().unwrap();
+    let background = |fx: &mut Fixture| {
+        fx.draw();
+        let area = fx.app.view.areas.editor;
+        fx.terminal.backend().buffer()[(area.x + 20, area.y + 1)].bg
+    };
+    assert_eq!(background(&mut fx), theme::SYNTHWAVE.bg);
+
+    fx.ctrl('k');
+    fx.ctrl('t');
+    let screen = fx.screen();
+    for name in ["Synthwave x Fluoromachine", "Dracula", "Nord"] {
+        assert!(screen.contains(name), "{name} in\n{screen}");
+    }
+    // Down shows the next theme at once; Esc goes back to the first.
+    fx.press(KeyCode::Down);
+    assert_eq!(theme::palette().name, "Outrun");
+    fx.press(KeyCode::Esc);
+    assert_eq!(theme::index(), 0);
+    assert!(!file.exists(), "nothing written");
+
+    // Typed, then taken: it stays, in settings.json.
+    fx.ctrl('k');
+    fx.ctrl('t');
+    fx.type_text("nord");
+    assert_eq!(theme::palette().name, "Nord", "shown as it is chosen");
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.quick.is_none());
+    assert_eq!(theme::palette().name, "Nord");
+    assert_eq!(background(&mut fx), theme::NORD.bg);
+    assert_eq!(crate::settings::current().color_theme, "Nord");
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(
+        written.contains(r#""workbench.colorTheme": "Nord""#),
+        "{written}"
+    );
+
+    // Opened again, on it; another picker (Ctrl+P) gives it back.
+    fx.ctrl('k');
+    fx.ctrl('t');
+    let quick = fx.app.quick.as_ref().unwrap();
+    assert_eq!(quick.selected_item().unwrap().label, "Nord");
+    fx.press(KeyCode::Up);
+    assert_eq!(theme::palette().name, "Monokai");
+    fx.ctrl('p');
+    fx.press(KeyCode::Esc);
+    fx.ctrl('k');
+    fx.ctrl('t');
+    fx.press(KeyCode::Up);
+    fx.ctrl('p');
+    assert_eq!(theme::palette().name, "Nord");
+}
+
+#[test]
 fn the_gear_leaves_a_terminal_too_short_for_it() {
     let mut fx = Fixture::new("gear-short", &[]);
     fx.resize(100, 10);
@@ -438,7 +497,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("13 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("14 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));

@@ -57,6 +57,8 @@ pub enum Target {
     NewBranch(String),
     /// A snippet's body, to insert.
     Snippet(String),
+    /// A color theme, by its index in `theme::PALETTES`.
+    Theme(usize),
     /// A place in a file (line and char column from 0).
     Location {
         path: PathBuf,

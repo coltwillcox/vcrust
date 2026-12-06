@@ -35,6 +35,7 @@ impl Menu {
                 item("Settings", Command::OpenSettings),
                 item("Keyboard Shortcuts", Command::KeyboardShortcuts),
                 item("Snippets", Command::ConfigureSnippets),
+                item("Themes", Command::SelectTheme),
                 Entry::Separator,
                 item("Settings (JSON)", Command::OpenSettingsJson),
                 item("Keyboard Shortcuts (JSON)", Command::OpenKeybindings),

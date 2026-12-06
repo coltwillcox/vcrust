@@ -53,6 +53,7 @@ mod problems;
 pub mod settings_tab;
 mod snippets;
 mod source_control;
+mod themes;
 
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
 pub use problems::ProblemRow;
@@ -410,6 +411,8 @@ pub struct App {
     pub prompt: Option<Prompt>,
     /// Quick Open, while it is open; it takes every key.
     pub quick: Option<QuickOpen>,
+    /// While the theme picker shows its themes: the one to go back to.
+    theme_preview: Option<usize>,
     /// The Source Control Graph's commits.
     pub graph: crate::scm_graph::GraphList,
     /// The old and new texts of the files opened from the graph, by file
@@ -530,6 +533,7 @@ impl App {
             message: None,
             prompt: None,
             quick: None,
+            theme_preview: None,
             menu: None,
             graph: Default::default(),
             commit_texts: HashMap::new(),
@@ -763,6 +767,7 @@ impl App {
         };
         self.track_recent();
         self.check_settings();
+        self.preview_theme();
         // Quick Open's line preview is not a move until it is accepted.
         if self.quick.is_none() {
             let here = self.location();
@@ -1007,6 +1012,7 @@ impl App {
             Command::ExplorerDelete => self.ask_delete(),
             Command::FindInFiles => self.open_search(),
             Command::OpenSettings => self.open_settings_editor(),
+            Command::SelectTheme => self.pick_theme(),
             Command::OpenSettingsJson => self.open_settings_json(),
             Command::OpenKeybindings => self.open_keybindings(),
             Command::ToggleMinimap => {
@@ -1246,6 +1252,7 @@ impl App {
                 self.focus = Focus::Editor;
                 return self.insert_snippet(&body);
             }
+            &Target::Theme(index) => return self.keep_theme(index),
             Target::File(path) => path.clone(),
         };
         self.open_file(path, true);
@@ -2506,6 +2513,7 @@ impl App {
             KeyCode::Char('s' | 'S') if ctrl => {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
+            KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             // Ctrl+K Ctrl+\ splits down; legacy terminals send Ctrl+\ as
             // Ctrl+4.

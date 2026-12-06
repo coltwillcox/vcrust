@@ -832,8 +832,25 @@ pub const PALETTES: &[&Palette] = &[
     &GITHUB_LIGHT,
 ];
 
+/// The themes' names, as `workbench.colorTheme` takes them.
+pub const NAMES: [&str; PALETTES.len()] = {
+    let mut names = [""; PALETTES.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = PALETTES[i].name;
+        i += 1;
+    }
+    names
+};
+
+/// The palette called `name`, its case aside.
+pub fn find(name: &str) -> Option<usize> {
+    NAMES
+        .iter()
+        .position(|n| n.eq_ignore_ascii_case(name.trim()))
+}
+
 /// Puts a palette in force, by its index in [`PALETTES`].
-#[cfg(test)]
 pub fn set(index: usize) {
     #[cfg(not(test))]
     CURRENT.store(index, std::sync::atomic::Ordering::Relaxed);

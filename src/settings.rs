@@ -12,9 +12,9 @@ use std::{
 
 use serde_json::Value;
 
-use crate::paths;
 #[cfg(not(test))]
 use crate::text;
+use crate::{paths, theme};
 
 mod jsonc;
 
@@ -51,6 +51,9 @@ pub struct Settings {
     /// `scm.showHistoryGraph`: the Source Control view's Graph, under the
     /// changes.
     pub show_history_graph: bool,
+    /// `workbench.colorTheme`: a theme's name (one not known means the
+    /// first).
+    pub color_theme: String,
 }
 
 impl Default for Settings {
@@ -70,6 +73,7 @@ impl Default for Settings {
             confirm_sync: true,
             quick_suggestions: true,
             show_history_graph: true,
+            color_theme: theme::NAMES[0].into(),
         }
     }
 }
@@ -78,6 +82,7 @@ impl Default for Settings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     TextEditor,
+    Workbench,
     Files,
     SourceControl,
     Git,
@@ -87,6 +92,7 @@ impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Self::TextEditor => "Text Editor",
+            Self::Workbench => "Workbench",
             Self::Files => "Files",
             Self::SourceControl => "Source Control",
             Self::Git => "Git",
@@ -230,6 +236,15 @@ pub static SPECS: &[Spec] = &[
         },
     },
     Spec {
+        key: "workbench.colorTheme",
+        group: Group::Workbench,
+        title: "Color Theme",
+        description: "The colors of the editor, its text and every panel around it.",
+        kind: Kind::Choice(&theme::NAMES),
+        get: |s| Value::from(s.color_theme.clone()),
+        set: |s, v| s.color_theme = v.as_str().unwrap_or(theme::NAMES[0]).to_string(),
+    },
+    Spec {
         key: "files.autoSave",
         group: Group::Files,
         title: "Auto Save",
@@ -334,6 +349,7 @@ pub fn current() -> Arc<Settings> {
 #[cfg(not(test))]
 pub fn apply(settings: Settings) {
     text::set_tab_size(settings.tab_size);
+    theme::set(theme::find(&settings.color_theme).unwrap_or(0));
     if let Ok(mut current) = CURRENT.write() {
         *current = Arc::new(settings);
     }
@@ -353,6 +369,7 @@ pub fn current() -> Arc<Settings> {
 
 #[cfg(test)]
 pub fn apply(settings: Settings) {
+    theme::set(theme::find(&settings.color_theme).unwrap_or(0));
     CURRENT.with(|current| *current.borrow_mut() = Arc::new(settings));
 }
 
@@ -579,6 +596,7 @@ mod tests {
             confirm_sync,
             quick_suggestions,
             show_history_graph,
+            color_theme,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -593,6 +611,7 @@ mod tests {
         assert_ne!(*confirm_sync, defaults.confirm_sync);
         assert_ne!(*quick_suggestions, defaults.quick_suggestions);
         assert_ne!(*show_history_graph, defaults.show_history_graph);
+        assert_ne!(*color_theme, defaults.color_theme);
         // And settings.json fills them as the table does.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()
