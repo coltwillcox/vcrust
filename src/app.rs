@@ -46,9 +46,13 @@ use crate::{
 
 mod blame;
 mod keys;
+mod lsp;
 mod mouse;
+mod problems;
 mod source_control;
 
+pub use lsp::{COMPLETION_ROWS, wrap_lines};
+pub use problems::ProblemRow;
 pub use source_control::ScmButton;
 
 /// Presses this close together, on the same cell, make a double or triple
@@ -138,6 +142,12 @@ pub struct View {
     pub search_hits: Vec<(Rect, Button)>,
     /// The Source Control view's input and buttons.
     pub scm_hits: Vec<(Rect, ScmButton)>,
+    /// Where the active editor's cursor was drawn: the popups' anchor.
+    pub cursor_cell: Option<Position>,
+    /// The panel's PROBLEMS and TERMINAL titles (`true`: Problems).
+    pub panel_views: Vec<(Rect, bool)>,
+    /// The Problems view's rows, by problem.
+    pub problem_rows: Vec<(Rect, usize)>,
     /// Each editor group, in order.
     pub groups: Vec<GroupHit>,
     /// The split buttons at the right of each group's tabs.
@@ -163,6 +173,8 @@ pub enum StatusItem {
     Branch,
     /// The commits to pull and to push: what they are against.
     Sync,
+    /// The errors and warnings: the Problems view.
+    Problems,
     /// `LF` / `CRLF`: converts the document to the other one.
     LineEnding,
     /// `UTF-8`: reopen or save in another encoding.
@@ -181,6 +193,12 @@ pub enum HoverTarget {
         index: usize,
     },
     Breadcrumb(PathBuf),
+    /// The text: diagnostics there, and the language server's hover.
+    Text {
+        path: PathBuf,
+        line: usize,
+        col: usize,
+    },
     /// A git change marker in the gutter.
     Marker {
         file: PathBuf,
@@ -273,6 +291,12 @@ enum PromptAction {
     Discard(Vec<git::Change>),
     /// Nothing staged: stage everything and commit it, or cancel.
     CommitAll,
+    /// The new name of the symbol at `line`, `col` of `path`.
+    RenameSymbol {
+        path: PathBuf,
+        line: usize,
+        col: usize,
+    },
 }
 
 pub struct App {
@@ -345,6 +369,17 @@ pub struct App {
     pub hover: Option<Hover>,
     /// The current line's blame, at its end.
     blame: blame::LineBlame,
+    /// The language servers.
+    pub lsp: crate::lsp::Lsp,
+    /// The completion popup, while it shows.
+    pub completion: Option<lsp::Completion>,
+    /// The signature popup, while it shows.
+    pub signature: Option<lsp::SignatureHelp>,
+    /// A save waiting for the server's formatting.
+    pending_save: Option<lsp::PendingSave>,
+    /// The terminal speaks the kitty keyboard protocol: Ctrl+Space is not
+    /// Ctrl+`.
+    pub keyboard_enhanced: bool,
     /// The user's keys, from keybindings.json.
     keybindings: Keybindings,
     /// The first key of a chord of the user's, waiting for the second.
@@ -382,6 +417,11 @@ impl App {
         auto_save: AutoSave,
         tx: Sender<AppEvent>,
     ) -> Self {
+        let lsp = crate::lsp::Lsp::new(
+            workspace.root().to_path_buf(),
+            tx.clone(),
+            crate::lsp::builtin(),
+        );
         let mut app = Self {
             panel: Panel::new(tx.clone()),
             diffs: HashMap::new(),
@@ -424,6 +464,11 @@ impl App {
             keybindings: Keybindings::default(),
             hover: None,
             blame: Default::default(),
+            lsp,
+            completion: None,
+            signature: None,
+            pending_save: None,
+            keyboard_enhanced: false,
             user_chord: None,
             replace_armed: None,
             resizing_sidebar: false,
@@ -450,6 +495,7 @@ impl App {
         let mut redraw = true;
         while !self.should_quit {
             self.track_blame();
+            self.sync_lsp();
             if redraw {
                 terminal.draw(|frame| ui::render(frame, self))?;
             }
@@ -465,7 +511,12 @@ impl App {
                     }
                     Err(TryRecvError::Disconnected) => anyhow::bail!("event channel closed"),
                 }
-            } else if let Some(wait) = self.hover_wait().into_iter().chain(self.blame_wait()).min()
+            } else if let Some(wait) = self
+                .hover_wait()
+                .into_iter()
+                .chain(self.blame_wait())
+                .chain(self.save_wait())
+                .min()
             {
                 // A hover waiting for the mouse to rest, or the line's
                 // blame for the cursor to: done when no event comes in time.
@@ -477,6 +528,9 @@ impl App {
                         }
                         if self.blame_wait().is_some_and(|wait| wait.is_zero()) {
                             self.look_up_blame();
+                        }
+                        if self.save_wait().is_some_and(|wait| wait.is_zero()) {
+                            self.save_timed_out();
                         }
                         redraw = true;
                         continue;
@@ -598,6 +652,7 @@ impl App {
                 }
                 true
             }
+            AppEvent::Lsp(server, incoming) => self.on_lsp(server, incoming),
             AppEvent::GitOp(done) => {
                 self.git_op_done(done);
                 true
@@ -858,6 +913,18 @@ impl App {
             Command::GitUnstageAll => self.click_scm(ScmButton::UnstageAll),
             Command::GitDiscardAll => self.click_scm(ScmButton::DiscardAll),
             Command::GitStageRanges => self.stage_hunks(None),
+            Command::GoToDefinition => self.go_to_definition(),
+            Command::FindReferences => self.find_references(),
+            Command::RenameSymbol => self.rename_symbol(),
+            Command::FormatDocument => {
+                self.format_document(false);
+            }
+            Command::TriggerSuggest => self.trigger_suggest(),
+            Command::TriggerParameterHints => self.request_signature(),
+            Command::ShowHover => self.show_hover_at_cursor(),
+            Command::NextProblem => self.go_to_problem(true),
+            Command::PreviousProblem => self.go_to_problem(false),
+            Command::ToggleProblems => self.toggle_problems(),
             Command::GitRevertRanges => self.revert_hunks(None),
             _ => self.run_edit_command(command),
         }
@@ -1021,6 +1088,16 @@ impl App {
             Target::NewBranch(name) => {
                 return self.run_git(Op::CreateBranch(name.clone()));
             }
+            Target::Location { path, line, col } => {
+                let (path, line, col) = (path.clone(), *line, *col);
+                self.open_file(path.clone(), true);
+                if let Some(ed) = self.workspace.active_mut()
+                    && ed.buffer.path() == Some(path.as_path())
+                {
+                    ed.go_to(line, col);
+                }
+                return;
+            }
             Target::File(path) => path.clone(),
         };
         self.open_file(path, true);
@@ -1111,6 +1188,12 @@ impl App {
         if let Some((_, path)) = self.view.breadcrumbs.iter().find(|(r, _)| r.contains(at)) {
             return Some(HoverTarget::Breadcrumb(path.clone()));
         }
+        // The text, where a server or a diagnostic has something to say.
+        if let Some((path, line, col)) = self.text_at(at)
+            && (self.lsp.has_server(&path) || !self.lsp.diagnostics(&path).is_empty())
+        {
+            return Some(HoverTarget::Text { path, line, col });
+        }
         // The marker column: right of the line numbers.
         let (group, hit) = self.view.groups.iter().enumerate().find(|(_, g)| {
             !g.text.is_empty()
@@ -1143,7 +1226,15 @@ impl App {
             return;
         };
         hover.shown = true;
+        if let HoverTarget::Text { path, line, col } = hover.target.clone() {
+            let lines = self.text_hover_lines(&path, line, col);
+            if let Some(hover) = &mut self.hover {
+                hover.lines = lines;
+            }
+            return;
+        }
         hover.lines = match &hover.target {
+            HoverTarget::Text { .. } => Vec::new(),
             HoverTarget::Tab { group, index } => {
                 let doc = self.workspace.group_tabs(*group).get(*index).copied();
                 let ed = doc.and_then(|doc| self.workspace.docs().get(doc));
@@ -1420,6 +1511,9 @@ impl App {
         if item == StatusItem::Sync {
             return self.describe_sync();
         }
+        if item == StatusItem::Problems {
+            return self.toggle_problems();
+        }
         if item == StatusItem::LineEnding && self.refuse_read_only() {
             return;
         }
@@ -1427,7 +1521,7 @@ impl App {
             return;
         };
         match item {
-            StatusItem::Branch | StatusItem::Sync => {}
+            StatusItem::Branch | StatusItem::Sync | StatusItem::Problems => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(
                     "Select Action",
@@ -2120,6 +2214,10 @@ impl App {
             KeyCode::Char('r' | 'R') if ctrl && self.focus == Focus::Editor => {
                 self.revert_hunks(None)
             }
+            // Ctrl+K Ctrl+I: the hover at the cursor.
+            KeyCode::Char('i' | 'I') if ctrl && self.focus == Focus::Editor => {
+                self.show_hover_at_cursor()
+            }
             KeyCode::Char('s' | 'S') if ctrl => {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
@@ -2243,16 +2341,30 @@ impl App {
 
     /// Ctrl+S; a file without a name yet asks for one.
     fn save(&mut self) {
-        let Some(ed) = self.workspace.active_mut() else {
+        let Some(ed) = self.workspace.active() else {
             return;
         };
-        if ed.buffer.path().is_none() {
+        let Some(path) = ed.buffer.path().map(PathBuf::from) else {
             return self.open_save_as();
+        };
+        // `editor.formatOnSave`: the save waits for the formatting.
+        if self.format_before_save() {
+            return;
         }
+        self.save_doc(&path);
+    }
+
+    /// Saves the open document of `path`.
+    fn save_doc(&mut self, path: &std::path::Path) {
+        let Some(index) = self.doc_index(path) else {
+            return;
+        };
+        let ed = &mut self.workspace.docs_mut()[index];
         self.message = Some(match ed.save() {
             Ok(()) => format!("Recorded {}", ed.buffer.name()),
             Err(err) => format!("Save failed: {err}"),
         });
+        self.lsp.saved(path);
         self.refresh_git();
     }
 
@@ -2308,6 +2420,9 @@ impl App {
     /// panel's own keys, quit, Quick Open, the palette, the sidebar and
     /// the editor groups. Returns whether the shell took it.
     fn on_terminal_key(&mut self, key: KeyEvent) -> bool {
+        if self.panel.problems {
+            return false;
+        }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let workbench = match key.code {
             KeyCode::Char('`' | '~' | ' ' | 'q' | 'p' | 'P' | 'b' | '1' | '2' | '3') => ctrl,
@@ -2330,7 +2445,15 @@ impl App {
     /// View: Toggle Terminal. Hidden or elsewhere: shows the panel (with a
     /// shell, if none yet) and focuses it; focused: hides it.
     fn toggle_terminal(&mut self) {
-        if self.panel.visible && self.focus == Focus::Terminal {
+        if std::mem::take(&mut self.panel.problems) {
+            // From the Problems view to the terminal's.
+            if self.panel.shells.is_empty() {
+                self.new_terminal();
+            } else {
+                self.panel.visible = true;
+                self.focus = Focus::Terminal;
+            }
+        } else if self.panel.visible && self.focus == Focus::Terminal {
             self.panel.visible = false;
             self.focus = Focus::Editor;
         } else if self.panel.shells.is_empty() {
@@ -2373,6 +2496,22 @@ impl App {
         }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                if let Some(&(_, problems)) =
+                    self.view.panel_views.iter().find(|(r, _)| r.contains(at))
+                {
+                    if problems && !self.panel.problems {
+                        self.toggle_problems();
+                    } else if !problems && self.panel.problems {
+                        self.toggle_terminal();
+                    }
+                    return Some(true);
+                }
+                if let Some(&(_, index)) =
+                    self.view.problem_rows.iter().find(|(r, _)| r.contains(at))
+                {
+                    self.click_problem(index);
+                    return Some(true);
+                }
                 let button = self.view.panel_buttons.iter().find(|(r, _)| r.contains(at));
                 let tab = self.view.panel_tabs.iter().find(|(r, _)| r.contains(at));
                 match (button.map(|&(_, b)| b), tab.map(|&(_, t)| t)) {
@@ -2651,6 +2790,11 @@ impl App {
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
             PromptAction::Discard(changes) => return self.on_discard_key(key, changes),
             PromptAction::CommitAll => return self.on_commit_all_key(key),
+            PromptAction::RenameSymbol { path, line, col } => {
+                if self.on_rename_symbol_key(key, path, line, col) {
+                    return;
+                }
+            }
             PromptAction::EncodingAction | PromptAction::Encoding { .. } => {
                 return self.on_encoding_key(key);
             }

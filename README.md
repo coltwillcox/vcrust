@@ -79,6 +79,13 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔄 **Always current** - refreshed on save, on file changes, on focus, and when another tool commits or stages
 - 🧰 **The git you know** - staging and commits run the `git` binary, as VS Code does: hooks, signing and your config apply as on the command line
 
+### 🧠 Language servers
+- 🦀 **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, each started when its language's first file opens, if it is on the `PATH`
+- 〰️ **Diagnostics** - squiggles in each severity's color, marks in the minimap and the scrollbar, counts in the status bar, and the Problems view (`Ctrl+Shift+M`); `F8` goes from one to the next
+- 💡 **Completion** - suggestions as you type, filtered as you go; `Enter` takes one, its placeholders selected; the call's signature over it, its parameter underlined
+- 🧭 **Navigation** - hover for the type and docs, `F12` (or `Ctrl`+click) to the definition, `Shift+F12` for every reference
+- ✏️ **Refactoring** - `F2` renames across files, `Shift+Alt+F` formats (on save too, with `editor.formatOnSave`)
+
 ### ✍️ Editor
 - 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
 - 🎯 **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
@@ -104,7 +111,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
-- ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame; applied when saved
+- ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame, format on save, suggestions as you type; applied when saved
 - 📜 **Line endings and encodings kept** - LF or CRLF; UTF-8 (with or without a byte order mark), UTF-16, ISO 8859-1 or Windows 1252, saved as they were read
 - 🔤 **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - 🐘 **Large files** - over 5 MB they open fast and read-only, without highlighting or minimap
@@ -136,6 +143,9 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Alt+←` / `Alt+→` | Go back / forward |
 | `Ctrl+G` | Go to line (`42`, `42:7`, `-1` for the last) |
 | `Alt+F5` / `Shift+Alt+F5` | Next / previous change against git |
+| `F12` / `Shift+F12` | Go to definition / references (language server) |
+| `F2` / `Shift+Alt+F` | Rename symbol / format document |
+| `F8` / `Ctrl+Shift+M` | Next problem / the Problems view |
 | `Ctrl+K Ctrl+Alt+S` / `Ctrl+K Ctrl+R` | Stage / revert the changes the selection touches |
 | `Ctrl+Shift+F` | Search in files |
 | `Ctrl+F` / `Ctrl+H` | Find / replace (`Enter`: next, `Esc`: close) |
@@ -229,6 +239,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🧵 **ropey** - the text, as a rope
 - 🔍 **regex** - find, with regular expressions
 - 📋 **arboard** - the system clipboard
+- 🗣️ **serde_json** + **std::process** - the language servers' JSON-RPC, over their stdio
 - 🌿 **gix** - reading git (status, blobs, blame, branches), in pure Rust; staging, commits and checkouts run the `git` binary
 - 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine
 - 🌲 **ignore** - `.gitignore` rules for the explorer, Quick Open and search

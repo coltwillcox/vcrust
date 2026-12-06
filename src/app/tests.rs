@@ -86,6 +86,8 @@ impl Fixture {
             tx,
         );
         app.clipboard = Clipboard::detached();
+        // No language servers but those a test starts.
+        app.lsp = crate::lsp::Lsp::new(root.clone(), app.tx.clone(), Vec::new());
         // As if the settings and keybindings were just read: they are not
         // read again.
         app.settings_stamp = stamp_of(settings::path());
@@ -788,4 +790,189 @@ fn the_sync_item_counts_commits_to_pull_and_push() {
     fx.app.message = None;
     let screen = fx.screen();
     assert!(screen.contains("⎇ main ⟳  Ctrl+S"), "{screen}");
+}
+
+// Language servers.
+
+impl Fixture {
+    /// The mock language server for Rust files.
+    fn with_mock_lsp(mut self) -> Self {
+        let tx = self.app.tx.clone();
+        self.app.lsp =
+            crate::lsp::Lsp::new(self.root.clone(), tx, vec![crate::lsp::mock::config()]);
+        self
+    }
+
+    fn cell_at(&self, at: Position) -> ratatui::buffer::Cell {
+        self.terminal.backend().buffer()[(at.x, at.y)].clone()
+    }
+
+    fn line(&self, line: usize) -> String {
+        let ed = self.app.workspace.active().unwrap();
+        ed.buffer.line_chars(line).collect()
+    }
+}
+
+#[test]
+fn diagnostics_hover_and_navigation_come_from_the_server() {
+    let text = "fn main() {\n    bad();\n    meh(1, 2);\n}\n";
+    let mut fx = Fixture::new("lsp-nav", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 2
+    });
+
+    // Squiggles in the severity's color, and the counts in the status bar.
+    let screen = fx.screen();
+    let bad = find_on(&screen, "bad();").expect(&screen);
+    let cell = fx.cell_at(bad);
+    assert!(cell.modifier.contains(ratatui::style::Modifier::UNDERLINED));
+    assert_eq!(cell.underline_color, crate::theme::DIAGNOSTIC_ERROR);
+    let meh = find_on(&screen, "meh(").unwrap();
+    assert_eq!(
+        fx.cell_at(meh).underline_color,
+        crate::theme::DIAGNOSTIC_WARNING
+    );
+    assert!(screen.contains("⊗ 1 ⚠ 1"), "{screen}");
+
+    // The hover: the diagnostic, then what the server says.
+    fx.app.hover = Some(Hover {
+        target: HoverTarget::Text {
+            path: path.clone(),
+            line: 1,
+            col: 5,
+        },
+        at: bad,
+        since: Instant::now(),
+        shown: false,
+        lines: Vec::new(),
+    });
+    fx.app.show_hover();
+    fx.wait_until("the hover", |app| {
+        app.hover
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .any(|l| l == "The entry point.")
+    });
+    assert_eq!(
+        fx.app.hover.as_ref().unwrap().lines,
+        [
+            "error[M1]: bad call (mock)",
+            "",
+            "fn main()",
+            "",
+            "The entry point."
+        ]
+    );
+
+    // F8: the next problem; F12: the definition; Shift+F12: references.
+    fx.press(KeyCode::F(8));
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
+    assert!(
+        fx.app
+            .message
+            .as_deref()
+            .unwrap()
+            .starts_with("Error 1 of 2: bad call")
+    );
+    fx.press(KeyCode::F(12));
+    fx.wait_until("the definition", |app| {
+        app.workspace.active().unwrap().cursor() == crate::editor::Position { line: 0, col: 3 }
+    });
+    fx.key(KeyCode::F(12), KeyModifiers::SHIFT);
+    fx.wait_until("the references", |app| app.quick.is_some());
+    let labels: Vec<String> = fx
+        .app
+        .quick
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| i.label.clone())
+        .collect();
+    assert_eq!(labels, ["fn main() {", "meh(1, 2);"]);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 2, col: 4 }
+    );
+
+    // The Problems view lists them, and opens one.
+    fx.key(
+        KeyCode::Char('M'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let screen = fx.screen();
+    assert!(
+        screen.contains("bad call  mock(M1) [Ln 2, Col 5]"),
+        "{screen}"
+    );
+    assert!(screen.contains("meh value"));
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
+}
+
+#[test]
+fn completion_signature_help_rename_and_format() {
+    let text = "fn main() {\n    add( 1\n}\n";
+    let mut fx = Fixture::new("lsp-edit", &[("a.rs", text), ("b.rs", "main\n")]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the server", |app| {
+        app.lsp.diagnostics(&path).is_empty() && app.lsp.active()
+    });
+
+    // Typing a word asks for suggestions; they follow what is typed.
+    fx.app.workspace.active_mut().unwrap().go_to(2, 0);
+    fx.type_text("p");
+    fx.wait_until("the suggestions", |app| app.completion.is_some());
+    fx.type_text("r");
+    let completion = fx.app.completion.as_ref().unwrap();
+    let shown: Vec<&str> = (0..completion.shown.len())
+        .map(|i| completion.item(i).unwrap().label.as_str())
+        .collect();
+    assert_eq!(shown, ["print", "println!"]);
+    assert!(fx.screen().contains("fn print()"));
+    // Enter takes one: a snippet's text, the cursor at its first stop.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.completion.is_none());
+    assert_eq!(fx.line(2), "println!(\"\")}");
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().col, 10);
+
+    // `,` shows the signature, its second parameter active.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 10);
+    fx.type_text(",");
+    fx.wait_until("the signature", |app| app.signature.is_some());
+    let signature = fx.app.signature.clone().unwrap();
+    assert_eq!(signature.label, "fn add(a: i32, b: i32)");
+    assert_eq!(signature.active, Some(15..21));
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.signature.is_none());
+
+    // Shift+Alt+F formats.
+    fx.key(KeyCode::Char('F'), KeyModifiers::SHIFT | KeyModifiers::ALT);
+    fx.wait_until("the formatting", |app| {
+        let ed = app.workspace.active().unwrap();
+        ed.buffer.line_chars(1).collect::<String>() == "    add(1,"
+    });
+
+    // F2 renames, here and in a file that is not open (on disk).
+    fx.app.workspace.active_mut().unwrap().go_to(0, 4);
+    fx.press(KeyCode::F(2));
+    assert_eq!(fx.app.prompt.as_ref().unwrap().field.text, "main");
+    fx.app.prompt.as_mut().unwrap().field = crate::field::Field::new("start");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the rename", |app| {
+        app.message.as_deref() == Some("Renamed to 'start' in 2 files")
+    });
+    assert_eq!(fx.line(0), "fn start() {");
+    assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "start\n");
 }

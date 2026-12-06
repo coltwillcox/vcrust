@@ -17,6 +17,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 mod diff;
+mod lsp;
 
 use diff::{render_diff, render_peek};
 
@@ -51,6 +52,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.diff_buttons.clear();
     app.view.peek_buttons.clear();
     app.view.peek = Rect::default();
+    app.view.cursor_cell = None;
     if areas.sidebar.is_none() && app.focus == Focus::Sidebar {
         app.focus = Focus::Editor;
     }
@@ -73,6 +75,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_editor_part(frame, app, editor);
     app.view.panel_tabs.clear();
     app.view.panel_buttons.clear();
+    app.view.panel_views.clear();
+    app.view.problem_rows.clear();
     match panel {
         Some(panel) => render_panel(frame, app, panel),
         None => {
@@ -82,6 +86,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     render_status_border(frame, &areas);
     render_status(frame, app, areas.status);
+    if app.focus == Focus::Editor && app.prompt.is_none() && app.quick.is_none() {
+        lsp::render_signature(frame, app);
+        lsp::render_completion(frame, app);
+    }
     if let Some(prompt) = &app.prompt {
         render_prompt(frame, prompt, areas.editor);
     }
@@ -126,7 +134,37 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
         x += width;
         rect
     };
-    put(frame, " TERMINAL ", title_style);
+    // PROBLEMS and TERMINAL, the one showing underlined.
+    let (errors, warnings) = app.lsp.counts();
+    let problems = if errors + warnings > 0 {
+        format!(" PROBLEMS {} ", errors + warnings)
+    } else {
+        " PROBLEMS ".to_string()
+    };
+    let unselected = Style::new().fg(theme::PURPLE).add_modifier(Modifier::BOLD);
+    let (problems_style, terminal_style) = if app.panel.problems {
+        (title_style, unselected)
+    } else {
+        (unselected, title_style)
+    };
+    let rect = put(frame, &problems, problems_style);
+    app.view.panel_views.push((rect, true));
+    let rect = put(frame, " TERMINAL ", terminal_style);
+    app.view.panel_views.push((rect, false));
+    if app.panel.problems {
+        let right = header.right().saturating_sub(1);
+        let icon = app.icons.panel_button(PanelButton::Close);
+        let width = icon.width() as u16 + 2;
+        let rect = Rect::new(right.saturating_sub(width), header.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {icon} "), Style::new().fg(theme::CYAN)),
+            rect,
+        );
+        app.view.panel_buttons.push((rect, PanelButton::Close));
+        frame.render_widget(Clear, screen);
+        lsp::render_problems(frame, app, screen);
+        return;
+    }
     for (i, label) in app.panel.labels().iter().enumerate() {
         let style = if i == app.panel.active {
             Style::new()
@@ -1039,8 +1077,10 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     }
 
     if group != app.workspace.focused_group() {
+        let lsp = &app.lsp;
         let drawn = app.workspace.with_group(group, |ed| {
-            render_editor(frame, ed, body, false, None, None)
+            let diagnostics = ed.buffer.path().map_or(&[][..], |p| lsp.diagnostics(p));
+            render_editor(frame, ed, body, false, None, None, diagnostics)
         });
         if let Some(drawn) = drawn {
             app.view.highlight_pending |= drawn.highlight_pending;
@@ -1082,8 +1122,18 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         } else {
             None
         };
-        let drawn = render_editor(frame, ed, body, focused, found, blame.as_deref());
+        let diagnostics = ed.buffer.path().map_or(&[][..], |p| app.lsp.diagnostics(p));
+        let drawn = render_editor(
+            frame,
+            ed,
+            body,
+            focused,
+            found,
+            blame.as_deref(),
+            diagnostics,
+        );
         app.view.highlight_pending |= drawn.highlight_pending;
+        app.view.cursor_cell = lsp::cursor_cell(ed, drawn.text);
         if let Some(peek) = &app.peek {
             match render_peek(frame, app.icons, peek, ed, drawn.body, drawn.text) {
                 Some((rect, buttons)) => {
@@ -1518,6 +1568,7 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     let input = Rect::new(inner.x, inner.y, inner.width, 1);
     if quick.field.text.is_empty() {
         let placeholder = match quick.mode() {
+            quick::Mode::List => quick.list_title().unwrap_or_default(),
             quick::Mode::Keys => "Type to search in keybindings",
             quick::Mode::Branches if quick.create_only() => {
                 "Please provide a new branch name (Enter to confirm, Esc to cancel)"
@@ -1765,6 +1816,7 @@ fn render_editor(
     focused: bool,
     found: Found,
     blame: Option<&str>,
+    diagnostics: &[crate::lsp::Diagnostic],
 ) -> DrawnEditor {
     let inner = area;
 
@@ -1883,6 +1935,7 @@ fn render_editor(
             current,
         );
     }
+    lsp::paint_diagnostics(frame.buffer_mut(), ed, visible.clone(), text, diagnostics);
     paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
     paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
@@ -1899,6 +1952,7 @@ fn render_editor(
             .thumb_style(Style::new().fg(theme::SCROLL_THUMB));
         frame.render_stateful_widget(bar, scrollbar, &mut state);
     }
+    lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
 
     if visible.contains(&cursor.line) {
         let row = text.y + (cursor.line - scroll_line) as u16;
@@ -1937,10 +1991,12 @@ fn render_editor(
     } else {
         let top = minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line);
         let lines = top..top + 2 * minimap_area.height as usize;
-        let marks = match found {
-            Some((matches, _)) => minimap_marks(ed, matches, lines, theme::MINIMAP_FIND),
-            None => minimap_marks(ed, &occurrences, lines, theme::MINIMAP_OCCURRENCE),
+        let mut marks = match found {
+            Some((matches, _)) => minimap_marks(ed, matches, lines.clone(), theme::MINIMAP_FIND),
+            None => minimap_marks(ed, &occurrences, lines.clone(), theme::MINIMAP_OCCURRENCE),
         };
+        marks.extend(lsp::minimap_marks(ed, diagnostics, lines));
+        marks.sort_by_key(|mark| mark.line);
         minimap::render(frame.buffer_mut(), minimap_area, ed, &marks)
     };
 
@@ -2292,6 +2348,32 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         left.push(Span::raw(" "));
     }
+    // The problems, as VS Code counts them: errors and warnings.
+    if app.lsp.active() {
+        let (errors, warnings) = app.lsp.counts();
+        let (error, warning) = match app.icons {
+            crate::icons::IconSet::Nerd => ("\u{ea87}", "\u{ea6c}"),
+            crate::icons::IconSet::Plain => ("⊗", "⚠"),
+        };
+        let x = area.x + span_width(&left);
+        let spans = [
+            Span::styled(
+                format!("{error} {errors}"),
+                Style::new().fg(theme::DIAGNOSTIC_ERROR),
+            ),
+            Span::raw(" "),
+            Span::styled(
+                format!("{warning} {warnings}"),
+                Style::new().fg(theme::DIAGNOSTIC_WARNING),
+            ),
+        ];
+        let width = span_width(&spans).min(area.right().saturating_sub(x));
+        app.view
+            .status_items
+            .push((Rect::new(x, area.y, width, 1), StatusItem::Problems));
+        left.extend(spans);
+        left.push(Span::raw("  "));
+    }
     left.push(match &app.message {
         Some(msg) => Span::styled(msg.clone(), Style::new().fg(theme::YELLOW)),
         None => Span::styled(
@@ -2301,6 +2383,10 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     });
 
     let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();
+    if let Some(progress) = app.lsp.progress() {
+        let progress: String = progress.chars().take(48).collect();
+        items.push((progress, None));
+    }
     if let Some(ed) = active {
         if ed.buffer.is_large() {
             items.push(("Large File: Read-only".into(), None));

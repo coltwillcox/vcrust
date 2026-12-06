@@ -96,6 +96,12 @@ pub const INDENT_GUIDE_ACTIVE: Color = rgb(0x505050);
 /// `editorBracketMatch.border` (the theme sets none), as a tint.
 pub const BRACKET_MATCH: Color = rgb(0x888888);
 pub const BRACKET_MATCH_ALPHA: f32 = 0.4;
+/// Diagnostics: VS Code's `editorError.foreground`, `editorWarning`'s,
+/// `editorInfo`'s and a dim hint.
+pub const DIAGNOSTIC_ERROR: Color = rgb(0xf14c4c);
+pub const DIAGNOSTIC_WARNING: Color = rgb(0xcca700);
+pub const DIAGNOSTIC_INFO: Color = rgb(0x3794ff);
+pub const DIAGNOSTIC_HINT: Color = rgb(0x8f8f8f);
 /// "No results": VS Code's default `errorForeground`.
 pub const ERROR: Color = rgb(0xf48771);
 /// The minimap slider: `#8400de` at 20% (`.minimap-slider` in the neon CSS).

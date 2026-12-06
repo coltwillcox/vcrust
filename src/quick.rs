@@ -36,6 +36,9 @@ pub enum Mode {
     Keys,
     /// The branch picker: branches to check out, or a new one to create.
     Branches,
+    /// A list given whole (references, definitions), filtered by what is
+    /// typed.
+    List,
 }
 
 /// What a row stands for.
@@ -50,6 +53,12 @@ pub enum Target {
     },
     /// A new branch to create (empty: none typed yet).
     NewBranch(String),
+    /// A place in a file (line and char column from 0).
+    Location {
+        path: PathBuf,
+        line: usize,
+        col: usize,
+    },
 }
 
 /// One row of results.
@@ -93,6 +102,8 @@ pub struct QuickOpen {
     branches: Option<Vec<Branch>>,
     /// The branch picker only names a new branch.
     create_only: bool,
+    /// A list given whole, and what it is (the placeholder).
+    list: Option<(String, Vec<Item>)>,
     /// While going to a line: the active editor's view before, which Esc
     /// brings back.
     pub preview: Option<ViewState>,
@@ -120,6 +131,7 @@ impl QuickOpen {
             keys: false,
             branches: None,
             create_only: false,
+            list: None,
             preview: None,
         };
         quick.update();
@@ -144,6 +156,19 @@ impl QuickOpen {
         quick.create_only = create_only;
         quick.update();
         quick
+    }
+
+    /// A list to pick from, `title` saying what it is.
+    pub fn list(root: &Path, title: &str, items: Vec<Item>) -> Self {
+        let mut quick = Self::new(root, "", Vec::new(), Vec::new());
+        quick.list = Some((title.to_string(), items));
+        quick.update();
+        quick
+    }
+
+    /// A list's title.
+    pub fn list_title(&self) -> Option<&str> {
+        self.list.as_ref().map(|(title, _)| title.as_str())
     }
 
     /// Whether the picker only names a new branch.
@@ -191,6 +216,7 @@ impl QuickOpen {
             Mode::Commands => self.update_commands(),
             Mode::Keys => self.update_keys(),
             Mode::Branches => self.update_branches(),
+            Mode::List => self.update_list(),
             Mode::Files => self.update_files(),
         }
     }
@@ -331,9 +357,32 @@ impl QuickOpen {
             .collect();
     }
 
+    /// The list's items the words typed match (label and description),
+    /// in its order.
+    fn update_list(&mut self) {
+        let Some((_, items)) = &self.list else {
+            return;
+        };
+        let query = self.field.text.clone();
+        self.items = items
+            .iter()
+            .filter_map(|item| {
+                let text = format!("{} {}", item.label, item.description);
+                let hits = commands::match_words(&query, &text)?;
+                let in_label = item.label.chars().count();
+                let mut item = item.clone();
+                item.label_hits = hits.into_iter().filter(|&i| i < in_label).collect();
+                Some(item)
+            })
+            .collect();
+    }
+
     pub fn mode(&self) -> Mode {
         if self.keys {
             return Mode::Keys;
+        }
+        if self.list.is_some() {
+            return Mode::List;
         }
         if self.branches.is_some() {
             return Mode::Branches;

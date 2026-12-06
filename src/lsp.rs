@@ -1,0 +1,1079 @@
+//! Language servers, as VS Code runs them: one process per server, started
+//! when the first file of one of its languages opens, and told of every
+//! open file's text as it changes. What they answer (diagnostics, hovers,
+//! definitions, completions...) comes back through the app's events.
+//!
+//! The servers known are the usual ones for each language, run from the
+//! `PATH`: `rust-analyzer` first. One that is not installed is skipped.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::mpsc::Sender,
+};
+
+use serde_json::{Value, json};
+
+use crate::{editor::Editor, events::AppEvent, language};
+
+pub mod rpc;
+
+pub use rpc::Incoming;
+
+/// A language server: how to run it and the languages it serves (VCRust's
+/// language name, and the server's id for it).
+#[derive(Clone, Debug)]
+pub struct ServerConfig {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub languages: Vec<(String, String)>,
+}
+
+impl ServerConfig {
+    fn new(name: &str, command: &str, args: &[&str], languages: &[(&str, &str)]) -> Self {
+        Self {
+            name: name.into(),
+            command: command.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            env: Vec::new(),
+            languages: languages
+                .iter()
+                .map(|(l, id)| (l.to_string(), id.to_string()))
+                .collect(),
+        }
+    }
+}
+
+/// The servers VCRust knows.
+pub fn builtin() -> Vec<ServerConfig> {
+    vec![
+        ServerConfig::new("rust-analyzer", "rust-analyzer", &[], &[("Rust", "rust")]),
+        ServerConfig::new("gopls", "gopls", &[], &[("Go", "go")]),
+        ServerConfig::new("clangd", "clangd", &[], &[("C", "c"), ("C++", "cpp")]),
+        ServerConfig::new(
+            "Pyright",
+            "pyright-langserver",
+            &["--stdio"],
+            &[("Python", "python")],
+        ),
+        ServerConfig::new(
+            "TypeScript",
+            "typescript-language-server",
+            &["--stdio"],
+            &[
+                ("TypeScript", "typescript"),
+                ("TypeScript JSX", "typescriptreact"),
+                ("JavaScript", "javascript"),
+                ("JavaScript JSX", "javascriptreact"),
+            ],
+        ),
+    ]
+}
+
+/// How a server counts columns: UTF-16 code units unless it agreed to
+/// another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PosEncoding {
+    Utf8,
+    #[default]
+    Utf16,
+    Utf32,
+}
+
+impl PosEncoding {
+    fn width(self, c: char) -> usize {
+        match self {
+            Self::Utf8 => c.len_utf8(),
+            Self::Utf16 => c.len_utf16(),
+            Self::Utf32 => 1,
+        }
+    }
+}
+
+/// The server's column of char `col` in `line`.
+pub fn to_lsp_col(line: impl Iterator<Item = char>, col: usize, encoding: PosEncoding) -> usize {
+    line.take(col).map(|c| encoding.width(c)).sum()
+}
+
+/// The char column of the server's `character` in `line` (past the end:
+/// the end).
+pub fn from_lsp_col(
+    line: impl Iterator<Item = char>,
+    character: usize,
+    encoding: PosEncoding,
+) -> usize {
+    let mut units = 0;
+    let mut col = 0;
+    for c in line {
+        if units >= character {
+            break;
+        }
+        units += encoding.width(c);
+        col += 1;
+    }
+    col
+}
+
+/// The server's position of `line` and char `col` in `ed`.
+pub fn lsp_position(ed: &Editor, line: usize, col: usize, encoding: PosEncoding) -> Value {
+    let character = to_lsp_col(ed.buffer.line_chars(line), col, encoding);
+    json!({"line": line, "character": character})
+}
+
+/// The line and char column of a server's position in `ed`, kept inside
+/// the text.
+pub fn char_position(ed: &Editor, position: &Value, encoding: PosEncoding) -> (usize, usize) {
+    let line = position["line"].as_u64().unwrap_or(0) as usize;
+    let character = position["character"].as_u64().unwrap_or(0) as usize;
+    let lines = ed.buffer.len_lines();
+    if line >= lines {
+        let last = lines.saturating_sub(1);
+        return (last, ed.buffer.line_len(last));
+    }
+    let col = from_lsp_col(ed.buffer.line_chars(line), character, encoding);
+    (line, col.min(ed.buffer.line_len(line)))
+}
+
+/// A server's range in `ed`, as char indexes.
+pub fn char_range(ed: &Editor, range: &Value, encoding: PosEncoding) -> Range<usize> {
+    let (sl, sc) = char_position(ed, &range["start"], encoding);
+    let (el, ec) = char_position(ed, &range["end"], encoding);
+    let start = ed.buffer.char_idx(sl, sc);
+    let end = ed.buffer.char_idx(el, ec).max(start);
+    start..end
+}
+
+/// A server's text edits as char ranges of `ed` and their new text.
+pub fn text_edits(
+    ed: &Editor,
+    edits: &Value,
+    encoding: PosEncoding,
+) -> Vec<(Range<usize>, String)> {
+    edits
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|edit| {
+            let range = char_range(ed, &edit["range"], encoding);
+            let text = edit["newText"].as_str().unwrap_or_default().to_string();
+            (range, text)
+        })
+        .collect()
+}
+
+/// `file:///home/me/a%20b.rs` for `/home/me/a b.rs`.
+pub fn path_to_uri(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let text = text
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&text)
+        .replace('\\', "/");
+    let mut uri = String::from("file://");
+    if !text.starts_with('/') {
+        uri.push('/');
+    }
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => {
+                uri.push(byte as char)
+            }
+            _ => uri.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    uri
+}
+
+/// The path of a `file://` URI.
+pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let bytes = rest.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(byte) = u8::from_str_radix(rest.get(i + 1..i + 3)?, 16)
+        {
+            decoded.push(byte);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let text = String::from_utf8(decoded).ok()?;
+    // `/C:/x` on Windows.
+    let text = match text.as_bytes() {
+        [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &text[1..],
+        _ => &text,
+    };
+    Some(PathBuf::from(text))
+}
+
+/// How serious a diagnostic is, the most first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+/// A server's diagnostic, at char positions of the text it was about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub start: (usize, usize),
+    pub end: (usize, usize),
+    pub severity: Severity,
+    pub message: String,
+    /// `rustc`, `clippy`...
+    pub source: String,
+    pub code: String,
+}
+
+/// A request in flight, and what its answer is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// The mouse rests on `line`, char `col` of `path`.
+    Hover {
+        path: PathBuf,
+        line: usize,
+        col: usize,
+    },
+    Definition {
+        path: PathBuf,
+    },
+    References {
+        path: PathBuf,
+    },
+    Rename {
+        path: PathBuf,
+        name: String,
+    },
+    /// Suggestions for the word starting at `line`, char `col`.
+    Completion {
+        path: PathBuf,
+        line: usize,
+        col: usize,
+    },
+    SignatureHelp {
+        path: PathBuf,
+    },
+    /// Edits to format `path` as it was at `revision`; with `save`, saved
+    /// after.
+    Format {
+        path: PathBuf,
+        revision: u64,
+        save: bool,
+    },
+}
+
+/// What a message changed, for the app.
+#[derive(Debug)]
+pub enum Update {
+    /// The diagnostics of a file changed.
+    Diagnostics,
+    /// A request's answer: the result, or the server's error.
+    Response {
+        request: Request,
+        result: Result<Value, String>,
+        encoding: PosEncoding,
+    },
+    /// Something to tell the user.
+    Message(String),
+    /// Progress shown in the status bar changed.
+    Progress,
+}
+
+/// An open document the servers know of.
+struct Doc {
+    server: usize,
+    version: i64,
+    revision: u64,
+}
+
+enum State {
+    /// Waiting for the answer to `initialize` (its id); what is sent until
+    /// then waits too.
+    Starting(i64, Vec<Value>),
+    Ready,
+    Exited,
+}
+
+struct Server {
+    name: String,
+    process: rpc::Process,
+    state: State,
+    next_id: i64,
+    pending: HashMap<i64, Request>,
+    capabilities: Value,
+    encoding: PosEncoding,
+    /// Work in progress, by token: its title and what to show.
+    progress: BTreeMap<String, (String, String)>,
+}
+
+impl Server {
+    fn send(&mut self, message: Value) {
+        match &mut self.state {
+            State::Starting(_, queue) => queue.push(message),
+            State::Ready => self.process.send(message),
+            State::Exited => {}
+        }
+    }
+
+    fn notify(&mut self, method: &str, params: Value) {
+        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+}
+
+/// The language servers, the documents they know, and their diagnostics.
+pub struct Lsp {
+    root: PathBuf,
+    tx: Sender<AppEvent>,
+    configs: Vec<ServerConfig>,
+    servers: Vec<Server>,
+    /// The server each config started; `None` if it could not start.
+    started: HashMap<usize, Option<usize>>,
+    docs: HashMap<PathBuf, Doc>,
+    diagnostics: BTreeMap<PathBuf, Vec<Diagnostic>>,
+}
+
+impl Lsp {
+    pub fn new(root: PathBuf, tx: Sender<AppEvent>, configs: Vec<ServerConfig>) -> Self {
+        Self {
+            root,
+            tx,
+            configs,
+            servers: Vec::new(),
+            started: HashMap::new(),
+            docs: HashMap::new(),
+            diagnostics: BTreeMap::new(),
+        }
+    }
+
+    /// The config serving `path`'s language, and the server's id for it.
+    fn config_for(&self, path: &Path) -> Option<(usize, String)> {
+        let language = language::language_name(path);
+        self.configs.iter().enumerate().find_map(|(i, config)| {
+            let (_, id) = config.languages.iter().find(|(l, _)| l == language)?;
+            Some((i, id.clone()))
+        })
+    }
+
+    /// The server of config `index`, started if it was not.
+    fn server_for(&mut self, index: usize) -> Option<usize> {
+        if let Some(&server) = self.started.get(&index) {
+            return server;
+        }
+        let config = &self.configs[index];
+        let id = self.servers.len();
+        let server = match rpc::Process::spawn(
+            &config.command,
+            &config.args,
+            &config.env,
+            &self.root,
+            id,
+            self.tx.clone(),
+        ) {
+            Ok(process) => {
+                let uri = path_to_uri(&self.root);
+                let name = self
+                    .root
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let initialize = json!({
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "method": "initialize",
+                    "params": {
+                        "processId": std::process::id(),
+                        "clientInfo": {"name": "vcrust", "version": env!("CARGO_PKG_VERSION")},
+                        "rootUri": uri,
+                        "workspaceFolders": [{"uri": uri, "name": name}],
+                        "capabilities": client_capabilities(),
+                    },
+                });
+                process.send(initialize);
+                self.servers.push(Server {
+                    name: config.name.clone(),
+                    process,
+                    state: State::Starting(0, Vec::new()),
+                    next_id: 1,
+                    pending: HashMap::new(),
+                    capabilities: Value::Null,
+                    encoding: PosEncoding::Utf16,
+                    progress: BTreeMap::new(),
+                });
+                Some(id)
+            }
+            Err(_) => None,
+        };
+        self.started.insert(index, server);
+        server
+    }
+
+    /// Tells the servers of the documents opened, changed and closed since
+    /// the last call: the whole text of each changed one.
+    pub fn sync(&mut self, docs: &[Editor]) {
+        let mut open = HashSet::new();
+        for ed in docs {
+            let Some(path) = ed.buffer.path() else {
+                continue;
+            };
+            if ed.buffer.is_large() || open.contains(path) {
+                continue;
+            }
+            let revision = ed.buffer.revision();
+            if let Some(doc) = self.docs.get_mut(path) {
+                open.insert(path.to_path_buf());
+                if doc.revision != revision {
+                    doc.revision = revision;
+                    doc.version += 1;
+                    let params = json!({
+                        "textDocument": {"uri": path_to_uri(path), "version": doc.version},
+                        "contentChanges": [{"text": ed.buffer.contents()}],
+                    });
+                    let server = doc.server;
+                    self.servers[server].notify("textDocument/didChange", params);
+                }
+                continue;
+            }
+            let Some((config, language_id)) = self.config_for(path) else {
+                continue;
+            };
+            let Some(server) = self.server_for(config) else {
+                continue;
+            };
+            if matches!(self.servers[server].state, State::Exited) {
+                continue;
+            }
+            open.insert(path.to_path_buf());
+            let params = json!({
+                "textDocument": {
+                    "uri": path_to_uri(path),
+                    "languageId": language_id,
+                    "version": 1,
+                    "text": ed.buffer.contents(),
+                },
+            });
+            self.servers[server].notify("textDocument/didOpen", params);
+            self.docs.insert(
+                path.to_path_buf(),
+                Doc {
+                    server,
+                    version: 1,
+                    revision,
+                },
+            );
+        }
+        let closed: Vec<PathBuf> = self
+            .docs
+            .keys()
+            .filter(|path| !open.contains(*path))
+            .cloned()
+            .collect();
+        for path in closed {
+            let doc = self.docs.remove(&path).expect("listed");
+            let params = json!({"textDocument": {"uri": path_to_uri(&path)}});
+            self.servers[doc.server].notify("textDocument/didClose", params);
+        }
+    }
+
+    /// Tells `path`'s server it was saved.
+    pub fn saved(&mut self, path: &Path) {
+        if let Some(doc) = self.docs.get(path) {
+            let params = json!({"textDocument": {"uri": path_to_uri(path)}});
+            self.servers[doc.server].notify("textDocument/didSave", params);
+        }
+    }
+
+    fn server_of(&self, path: &Path) -> Option<&Server> {
+        let doc = self.docs.get(path)?;
+        let server = &self.servers[doc.server];
+        (!matches!(server.state, State::Exited)).then_some(server)
+    }
+
+    /// Whether `path` has a server (one still starting counts).
+    pub fn has_server(&self, path: &Path) -> bool {
+        self.server_of(path).is_some()
+    }
+
+    /// The server's name for `path`.
+    pub fn server_name(&self, path: &Path) -> Option<&str> {
+        self.server_of(path).map(|server| server.name.as_str())
+    }
+
+    /// How `path`'s server counts columns.
+    pub fn encoding(&self, path: &Path) -> PosEncoding {
+        self.server_of(path)
+            .map_or(PosEncoding::Utf16, |server| server.encoding)
+    }
+
+    /// The capability `key` of `path`'s server, if it has it (while it
+    /// starts, every capability is assumed: the request waits).
+    pub fn capability(&self, path: &Path, key: &str) -> Option<&Value> {
+        let server = self.server_of(path)?;
+        match &server.state {
+            State::Starting(..) => Some(&Value::Bool(true)),
+            _ => match &server.capabilities[key] {
+                Value::Null | Value::Bool(false) => None,
+                value => Some(value),
+            },
+        }
+    }
+
+    /// The characters that start completion, or signature help, as
+    /// `path`'s server declared them.
+    pub fn trigger_characters(&self, path: &Path, key: &str) -> Vec<String> {
+        let Some(server) = self.server_of(path) else {
+            return Vec::new();
+        };
+        server.capabilities[key]["triggerCharacters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_str().map(str::to_owned))
+            .collect()
+    }
+
+    /// Asks `path`'s server `method`; the answer comes back as an
+    /// [`Update::Response`] for `request`. Whether there was one to ask.
+    pub fn request(&mut self, path: &Path, method: &str, params: Value, request: Request) -> bool {
+        let Some(doc) = self.docs.get(path) else {
+            return false;
+        };
+        let server = &mut self.servers[doc.server];
+        if matches!(server.state, State::Exited) {
+            return false;
+        }
+        let id = server.next_id;
+        server.next_id += 1;
+        server.pending.insert(id, request);
+        server.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        true
+    }
+
+    /// Forgets the requests still waiting that `stale` says are no longer
+    /// wanted, and tells their servers.
+    pub fn cancel(&mut self, stale: impl Fn(&Request) -> bool) {
+        for server in &mut self.servers {
+            let ids: Vec<i64> = server
+                .pending
+                .iter()
+                .filter(|(_, request)| stale(request))
+                .map(|(&id, _)| id)
+                .collect();
+            for id in ids {
+                server.pending.remove(&id);
+                server.notify("$/cancelRequest", json!({"id": id}));
+            }
+        }
+    }
+
+    /// Whether a server runs (or starts), or diagnostics are kept.
+    pub fn active(&self) -> bool {
+        !self.diagnostics.is_empty()
+            || self
+                .servers
+                .iter()
+                .any(|server| !matches!(server.state, State::Exited))
+    }
+
+    /// Handles what server `index` sent. `docs` are the open documents,
+    /// to place diagnostics in their text.
+    pub fn on_message(&mut self, index: usize, incoming: Incoming, docs: &[Editor]) -> Vec<Update> {
+        let Some(server) = self.servers.get_mut(index) else {
+            return Vec::new();
+        };
+        let message = match incoming {
+            Incoming::Exited => {
+                if matches!(server.state, State::Exited) {
+                    return Vec::new();
+                }
+                server.state = State::Exited;
+                server.pending.clear();
+                server.progress.clear();
+                let name = server.name.clone();
+                self.docs.retain(|_, doc| doc.server != index);
+                return vec![Update::Message(format!("{name} stopped")), Update::Progress];
+            }
+            Incoming::Message(message) => message,
+        };
+        let method = message["method"].as_str().map(str::to_owned);
+        match (method, message.get("id")) {
+            // A response.
+            (None, Some(id)) => {
+                let id = id.as_i64().unwrap_or(-1);
+                if let State::Starting(init, queue) = &mut server.state
+                    && *init == id
+                {
+                    let queue = std::mem::take(queue);
+                    server.capabilities = message["result"]["capabilities"].clone();
+                    server.encoding = match server.capabilities["positionEncoding"].as_str() {
+                        Some("utf-8") => PosEncoding::Utf8,
+                        Some("utf-32") => PosEncoding::Utf32,
+                        _ => PosEncoding::Utf16,
+                    };
+                    if let Some(error) = message.get("error") {
+                        let text = error["message"].as_str().unwrap_or("failed").to_owned();
+                        server.state = State::Exited;
+                        let name = server.name.clone();
+                        self.docs.retain(|_, doc| doc.server != index);
+                        return vec![Update::Message(format!("{name}: {text}"))];
+                    }
+                    server.state = State::Ready;
+                    server.notify("initialized", json!({}));
+                    for queued in queue {
+                        server.process.send(queued);
+                    }
+                    return Vec::new();
+                }
+                let Some(request) = server.pending.remove(&id) else {
+                    return Vec::new();
+                };
+                let result = match message.get("error") {
+                    Some(error) => Err(error["message"]
+                        .as_str()
+                        .unwrap_or("the request failed")
+                        .to_owned()),
+                    None => Ok(message["result"].clone()),
+                };
+                vec![Update::Response {
+                    request,
+                    result,
+                    encoding: server.encoding,
+                }]
+            }
+            // A request of the server's: answered as well as VCRust can.
+            (Some(method), Some(id)) => {
+                let result = match method.as_str() {
+                    "workspace/configuration" => {
+                        let items = message["params"]["items"].as_array().map_or(0, Vec::len);
+                        Value::Array(vec![Value::Null; items])
+                    }
+                    "workspace/workspaceFolders" => {
+                        json!([{"uri": path_to_uri(&self.root), "name": ""}])
+                    }
+                    "window/workDoneProgress/create"
+                    | "client/registerCapability"
+                    | "client/unregisterCapability"
+                    | "window/showMessageRequest"
+                    | "workspace/diagnostic/refresh"
+                    | "workspace/inlayHint/refresh"
+                    | "workspace/semanticTokens/refresh"
+                    | "workspace/codeLens/refresh" => Value::Null,
+                    "workspace/applyEdit" => json!({"applied": false}),
+                    _ => {
+                        server.process.send(json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": {"code": -32601, "message": "not supported"},
+                        }));
+                        return Vec::new();
+                    }
+                };
+                server
+                    .process
+                    .send(json!({"jsonrpc": "2.0", "id": id, "result": result}));
+                Vec::new()
+            }
+            (Some(method), None) => {
+                let params = &message["params"];
+                match method.as_str() {
+                    "textDocument/publishDiagnostics" => {
+                        let Some(path) = params["uri"].as_str().and_then(uri_to_path) else {
+                            return Vec::new();
+                        };
+                        let encoding = server.encoding;
+                        let ed = docs.iter().find(|ed| ed.buffer.path() == Some(&path));
+                        let list = diagnostics_of(&params["diagnostics"], ed, encoding);
+                        if list.is_empty() {
+                            self.diagnostics.remove(&path);
+                        } else {
+                            self.diagnostics.insert(path, list);
+                        }
+                        vec![Update::Diagnostics]
+                    }
+                    "window/showMessage" => {
+                        // Errors and warnings; the rest is chatter.
+                        let kind = params["type"].as_u64().unwrap_or(4);
+                        let text = params["message"].as_str().unwrap_or_default();
+                        if kind <= 2 && !text.is_empty() {
+                            vec![Update::Message(format!("{}: {text}", server.name))]
+                        } else {
+                            Vec::new()
+                        }
+                    }
+                    "$/progress" => {
+                        let token = match &params["token"] {
+                            Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        };
+                        let value = &params["value"];
+                        match value["kind"].as_str() {
+                            Some("begin") => {
+                                let title = value["title"].as_str().unwrap_or_default();
+                                let text = progress_text(title, value);
+                                server.progress.insert(token, (title.to_owned(), text));
+                            }
+                            Some("report") => {
+                                if let Some((title, text)) = server.progress.get_mut(&token) {
+                                    *text = progress_text(title, value);
+                                }
+                            }
+                            Some("end") => {
+                                server.progress.remove(&token);
+                            }
+                            _ => return Vec::new(),
+                        }
+                        vec![Update::Progress]
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            (None, None) => Vec::new(),
+        }
+    }
+
+    /// The diagnostics of `path`.
+    pub fn diagnostics(&self, path: &Path) -> &[Diagnostic] {
+        self.diagnostics.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every file's diagnostics, by path.
+    pub fn all_diagnostics(&self) -> &BTreeMap<PathBuf, Vec<Diagnostic>> {
+        &self.diagnostics
+    }
+
+    /// Errors and warnings, over every file.
+    pub fn counts(&self) -> (usize, usize) {
+        let all = self.diagnostics.values().flatten();
+        all.fold((0, 0), |(errors, warnings), d| match d.severity {
+            Severity::Error => (errors + 1, warnings),
+            Severity::Warning => (errors, warnings + 1),
+            _ => (errors, warnings),
+        })
+    }
+
+    /// What a server is busy with, for the status bar.
+    pub fn progress(&self) -> Option<String> {
+        self.servers.iter().find_map(|server| {
+            let (_, (_, text)) = server.progress.iter().next()?;
+            Some(format!("{}: {text}", server.name))
+        })
+    }
+}
+
+/// `Indexing: 12/40 (30%)`.
+fn progress_text(title: &str, value: &Value) -> String {
+    let mut text = title.to_string();
+    if let Some(message) = value["message"].as_str().filter(|m| !m.is_empty()) {
+        text.push_str(": ");
+        text.push_str(message);
+    }
+    if let Some(percent) = value["percentage"].as_u64() {
+        text.push_str(&format!(" ({percent}%)"));
+    }
+    text
+}
+
+/// A server's diagnostics, placed in `ed`'s text when it is open; else
+/// columns are taken as chars.
+fn diagnostics_of(list: &Value, ed: Option<&Editor>, encoding: PosEncoding) -> Vec<Diagnostic> {
+    let place = |position: &Value| match ed {
+        Some(ed) => char_position(ed, position, encoding),
+        None => (
+            position["line"].as_u64().unwrap_or(0) as usize,
+            position["character"].as_u64().unwrap_or(0) as usize,
+        ),
+    };
+    let mut diagnostics: Vec<Diagnostic> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|d| Diagnostic {
+            start: place(&d["range"]["start"]),
+            end: place(&d["range"]["end"]),
+            severity: match d["severity"].as_u64() {
+                Some(2) => Severity::Warning,
+                Some(3) => Severity::Information,
+                Some(4) => Severity::Hint,
+                _ => Severity::Error,
+            },
+            message: d["message"].as_str().unwrap_or_default().to_string(),
+            source: d["source"].as_str().unwrap_or_default().to_string(),
+            code: match &d["code"] {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => n.to_string(),
+                _ => String::new(),
+            },
+        })
+        .collect();
+    diagnostics.sort_by_key(|d| (d.start, d.severity));
+    diagnostics
+}
+
+/// What VCRust can do with the servers' answers.
+fn client_capabilities() -> Value {
+    json!({
+        "general": {"positionEncodings": ["utf-32", "utf-16"]},
+        "window": {"workDoneProgress": true},
+        "workspace": {
+            "workspaceFolders": true,
+            "configuration": true,
+            "workspaceEdit": {"documentChanges": true},
+        },
+        "textDocument": {
+            "synchronization": {"didSave": true, "dynamicRegistration": false},
+            "publishDiagnostics": {"relatedInformation": false, "versionSupport": false},
+            "hover": {"contentFormat": ["plaintext", "markdown"]},
+            "definition": {"linkSupport": true},
+            "references": {},
+            "rename": {"prepareSupport": false},
+            "completion": {
+                "completionItem": {
+                    "snippetSupport": true,
+                    "insertReplaceSupport": false,
+                    "documentationFormat": ["plaintext", "markdown"],
+                },
+                "contextSupport": true,
+            },
+            "signatureHelp": {
+                "signatureInformation": {
+                    "documentationFormat": ["plaintext", "markdown"],
+                    "parameterInformation": {"labelOffsetSupport": true},
+                    "activeParameterSupport": true,
+                },
+                "contextSupport": true,
+            },
+            "formatting": {},
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_convert_between_chars_and_the_servers_units() {
+        let line = "a😀é b";
+        for (encoding, units) in [
+            (PosEncoding::Utf32, 4),
+            (PosEncoding::Utf16, 5),
+            (PosEncoding::Utf8, 8),
+        ] {
+            assert_eq!(to_lsp_col(line.chars(), 4, encoding), units, "{encoding:?}");
+            assert_eq!(
+                from_lsp_col(line.chars(), units, encoding),
+                4,
+                "{encoding:?}"
+            );
+        }
+        assert_eq!(from_lsp_col("ab".chars(), 9, PosEncoding::Utf16), 2);
+    }
+
+    #[test]
+    fn paths_and_uris_go_both_ways() {
+        let path = if cfg!(windows) {
+            PathBuf::from(r"C:\code\a b#.rs")
+        } else {
+            PathBuf::from("/code/a b#.rs")
+        };
+        let uri = path_to_uri(&path);
+        if cfg!(windows) {
+            assert_eq!(uri, "file:///C:/code/a%20b%23.rs");
+        } else {
+            assert_eq!(uri, "file:///code/a%20b%23.rs");
+        }
+        let back = uri_to_path(&uri).unwrap();
+        assert_eq!(
+            back.to_string_lossy().replace('\\', "/"),
+            path.to_string_lossy().replace('\\', "/")
+        );
+    }
+}
+
+/// A language server for the tests: the test binary itself, run as
+/// `mock_language_server` with `VCRUST_MOCK_LSP` set. It reports `bad` as
+/// an error and `meh` as a warning, and answers every request VCRUST
+/// makes with something fixed.
+#[cfg(test)]
+pub mod mock {
+    use std::io::{BufReader, Write};
+
+    use serde_json::{Value, json};
+
+    use super::{ServerConfig, path_to_uri, rpc, uri_to_path};
+
+    /// The config that runs the mock for Rust files.
+    pub fn config() -> ServerConfig {
+        ServerConfig {
+            name: "mock".into(),
+            command: std::env::current_exe()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            args: [
+                "--exact",
+                "lsp::mock::mock_language_server",
+                "--nocapture",
+                "-q",
+            ]
+            .map(String::from)
+            .to_vec(),
+            env: vec![("VCRUST_MOCK_LSP".into(), "1".into())],
+            languages: vec![("Rust".into(), "rust".into())],
+        }
+    }
+
+    fn send(message: Value) {
+        let body = message.to_string();
+        let mut out = std::io::stdout().lock();
+        let _ = write!(out, "Content-Length: {}\r\n\r\n{body}", body.len());
+        let _ = out.flush();
+    }
+
+    fn range(sl: usize, sc: usize, el: usize, ec: usize) -> Value {
+        json!({"start": {"line": sl, "character": sc}, "end": {"line": el, "character": ec}})
+    }
+
+    fn diagnostics(uri: &str, text: &str) {
+        let mut list = Vec::new();
+        for (line, content) in text.lines().enumerate() {
+            for (word, severity, message) in [("bad", 1, "bad call"), ("meh", 2, "meh value")] {
+                if let Some(at) = content.find(word) {
+                    let col = content[..at].chars().count();
+                    list.push(json!({
+                        "range": range(line, col, line, col + 3),
+                        "severity": severity,
+                        "message": message,
+                        "source": "mock",
+                        "code": "M1",
+                    }));
+                }
+            }
+        }
+        send(json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/publishDiagnostics",
+            "params": {"uri": uri, "diagnostics": list},
+        }));
+    }
+
+    #[test]
+    fn mock_language_server() {
+        if std::env::var_os("VCRUST_MOCK_LSP").is_none() {
+            return;
+        }
+        let mut reader = BufReader::new(std::io::stdin());
+        let mut texts = std::collections::HashMap::<String, String>::new();
+        let mut root = std::path::PathBuf::new();
+        while let Some(message) = rpc::read_message(&mut reader) {
+            let method = message["method"].as_str().unwrap_or_default().to_string();
+            let params = &message["params"];
+            let uri = params["textDocument"]["uri"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let position = &params["position"];
+            let result = match method.as_str() {
+                "initialize" => {
+                    root = uri_to_path(params["rootUri"].as_str().unwrap()).unwrap();
+                    json!({"capabilities": {
+                        "positionEncoding": "utf-16",
+                        "textDocumentSync": 1,
+                        "hoverProvider": true,
+                        "definitionProvider": true,
+                        "referencesProvider": true,
+                        "renameProvider": true,
+                        "completionProvider": {"triggerCharacters": ["."]},
+                        "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
+                        "documentFormattingProvider": true,
+                    }})
+                }
+                "textDocument/didOpen" => {
+                    let text = params["textDocument"]["text"].as_str().unwrap().to_string();
+                    diagnostics(&uri, &text);
+                    texts.insert(uri, text);
+                    continue;
+                }
+                "textDocument/didChange" => {
+                    let text = params["contentChanges"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .to_string();
+                    diagnostics(&uri, &text);
+                    texts.insert(uri, text);
+                    continue;
+                }
+                "exit" => return,
+                "textDocument/hover" => json!({"contents": {
+                    "kind": "markdown",
+                    "value": "```rust\nfn main()\n```\n\nThe entry point.",
+                }}),
+                "textDocument/definition" => {
+                    json!({"uri": uri, "range": range(0, 3, 0, 7)})
+                }
+                "textDocument/references" => json!([
+                    {"uri": uri, "range": range(0, 3, 0, 7)},
+                    {"uri": uri, "range": range(2, 4, 2, 7)},
+                ]),
+                "textDocument/rename" => {
+                    let name = params["newName"].as_str().unwrap();
+                    let other = path_to_uri(&root.join("b.rs"));
+                    json!({"documentChanges": [
+                        {"textDocument": {"uri": uri, "version": null},
+                         "edits": [{"range": range(0, 3, 0, 7), "newText": name}]},
+                        {"textDocument": {"uri": other, "version": null},
+                         "edits": [{"range": range(0, 0, 0, 4), "newText": name}]},
+                    ]})
+                }
+                "textDocument/completion" => json!({"isIncomplete": false, "items": [
+                    {"label": "println!", "kind": 3, "detail": "macro",
+                     "insertText": "println!(\"$1\")$0", "insertTextFormat": 2},
+                    {"label": "print", "kind": 3, "detail": "fn print()"},
+                    {"label": "main", "kind": 3},
+                ]}),
+                "textDocument/signatureHelp" => {
+                    let text = texts.get(&uri).cloned().unwrap_or_default();
+                    let line = position["line"].as_u64().unwrap() as usize;
+                    let col = position["character"].as_u64().unwrap() as usize;
+                    let before: String = text
+                        .lines()
+                        .nth(line)
+                        .unwrap_or_default()
+                        .chars()
+                        .take(col)
+                        .collect();
+                    match before.rfind('(') {
+                        Some(open) if !before[open..].contains(')') => {
+                            let commas = before[open..].matches(',').count();
+                            json!({
+                                "signatures": [{
+                                    "label": "fn add(a: i32, b: i32)",
+                                    "parameters": [{"label": [7, 13]}, {"label": [15, 21]}],
+                                }],
+                                "activeSignature": 0,
+                                "activeParameter": commas,
+                            })
+                        }
+                        _ => Value::Null,
+                    }
+                }
+                "textDocument/formatting" => {
+                    let text = texts.get(&uri).cloned().unwrap_or_default();
+                    let lines = text.lines().count();
+                    json!([{"range": range(0, 0, lines, 0), "newText": text.replace("( ", "(")}])
+                }
+                _ if message.get("id").is_none() => continue,
+                _ => Value::Null,
+            };
+            send(json!({"jsonrpc": "2.0", "id": message["id"], "result": result}));
+        }
+    }
+}

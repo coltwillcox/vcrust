@@ -194,6 +194,11 @@ pub struct Panel {
     pub shells: Vec<Shell>,
     pub active: usize,
     pub visible: bool,
+    /// The Problems view shows rather than the terminal.
+    pub problems: bool,
+    /// The problem selected, among every file's, and the first row shown.
+    pub problem_selected: usize,
+    pub problem_scroll: usize,
     next_id: usize,
     tx: Sender<AppEvent>,
 }
@@ -204,6 +209,9 @@ impl Panel {
             shells: Vec::new(),
             active: 0,
             visible: false,
+            problems: false,
+            problem_selected: 0,
+            problem_scroll: 0,
             next_id: 1,
             tx,
         }
@@ -243,7 +251,7 @@ impl Panel {
         if self.active > index || self.active >= self.shells.len() {
             self.active = self.active.saturating_sub(1);
         }
-        if self.shells.is_empty() {
+        if self.shells.is_empty() && !self.problems {
             self.visible = false;
         }
     }

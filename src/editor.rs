@@ -529,6 +529,20 @@ impl Editor {
         self.center_cursor = true;
     }
 
+    /// A snippet was inserted at char `at`: the cursor goes to its first
+    /// tab stop, the stop's placeholder selected.
+    pub fn start_snippet(&mut self, at: usize, snippet: &crate::snippet::Snippet) {
+        let Some(range) = snippet.stops.first().and_then(|s| s.ranges.first()) else {
+            return;
+        };
+        if range.is_empty() {
+            let p = self.position_of(at + range.start);
+            self.place(p);
+        } else {
+            self.select_range(at + range.start..at + range.end);
+        }
+    }
+
     /// Puts the cursor at `p`, dropping the selection.
     fn place(&mut self, p: Position) {
         self.anchor = None;

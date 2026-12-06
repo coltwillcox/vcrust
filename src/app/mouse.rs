@@ -19,8 +19,13 @@ impl App {
         if mouse.kind == MouseEventKind::Moved {
             return self.hover_at(at);
         }
-        // Anything else the mouse does closes a hover.
+        // Anything else the mouse does closes a hover; a press, the
+        // popups too.
         self.hover = None;
+        if matches!(mouse.kind, MouseEventKind::Down(_)) {
+            self.completion = None;
+            self.signature = None;
+        }
         if self.quick.is_some() {
             return self.on_quick_mouse(mouse, at);
         }
@@ -81,7 +86,14 @@ impl App {
             self.press_sidebar(at);
             true
         } else if areas.editor.contains(at) {
-            self.press_editor_area(at, modifiers.contains(KeyModifiers::SHIFT))
+            let ctrl = modifiers.contains(KeyModifiers::CONTROL);
+            let pressed = self.press_editor_area(at, modifiers.contains(KeyModifiers::SHIFT));
+            // Ctrl+click: to the definition of what was clicked.
+            if ctrl && self.text_at(at).is_some() {
+                self.selecting_text = false;
+                self.go_to_definition();
+            }
+            pressed
         } else {
             false
         }

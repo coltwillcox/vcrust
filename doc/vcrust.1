@@ -37,6 +37,18 @@ Writing to the repository runs
 .BR git (1),
 as VS Code does.
 .PP
+A file whose language has a language server on the
+.B PATH
+.RB ( rust\-analyzer ,
+.BR gopls ,
+.BR clangd ,
+.BR pyright\-langserver ,
+.BR typescript\-language\-server )
+starts it: its diagnostics are underlined, marked in the minimap and the
+scrollbar and listed in the Problems view; resting the mouse on text shows
+its hover; suggestions come as a word is typed, and a call's signature
+over it.
+.PP
 Files are read as UTF\-8 (with or without a byte order mark), UTF\-16 LE or BE,
 ISO 8859\-1 or Windows 1252, told from a byte order mark or the bytes; each is
 saved with the encoding and line ending it was read with. Clicking the encoding
@@ -250,6 +262,38 @@ copy, cut and paste, and
 .B Ctrl+Z
 undoes them.
 .TP
+.B F12
+Go to the definition of the symbol at the cursor (or
+.BR Ctrl +click
+it), with a language server.
+.TP
+.B Shift+F12
+List every reference to it.
+.TP
+.B F2
+Rename it, in every file that uses it.
+.TP
+.B Shift+Alt+F
+Format the file.
+.TP
+.BR F8 ", " Shift+F8
+Go to the next or previous problem in the file.
+.TP
+.B Ctrl+K Ctrl+I
+Show the hover at the cursor.
+.TP
+.B Ctrl+Space
+Suggestions for the word at the cursor; they also come as a word is typed.
+.B Enter
+or
+.B Tab
+takes one,
+.B Esc
+closes them.
+.TP
+.B Ctrl+Shift+M
+Show or hide the Problems view.
+.TP
 .B Ctrl+Shift+G
 Show Source Control and move there.
 There
@@ -309,9 +353,11 @@ The settings, with VS Code's names, as JSON with comments:
 .BR editor.rulers ,
 .BR files.trimTrailingWhitespace ,
 .BR files.insertFinalNewline ,
-.B files.autoSave
+.BR files.autoSave ,
+.BR git.blame.editorDecoration.enabled ,
+.B editor.formatOnSave
 and
-.BR git.blame.editorDecoration.enabled .
+.BR editor.quickSuggestions .
 Saved, it applies at once.
 .RI ( ~/.config/vcrust
 without

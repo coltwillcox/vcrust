@@ -33,6 +33,8 @@ pub enum AppEvent {
     ShellOutput,
     /// A shell in the terminal panel ended.
     ShellExited(usize),
+    /// A language server's message, by the server's index.
+    Lsp(usize, crate::lsp::Incoming),
     /// A line's commit, for a gutter marker's hover.
     Blame {
         file: PathBuf,

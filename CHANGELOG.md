@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- 🧠 **Language servers** - a file whose language has a server on the `PATH` (`rust-analyzer` first; `gopls`, `clangd`, `pyright-langserver` and `typescript-language-server` too) starts it, as VS Code does: a process per server, speaking JSON-RPC over its stdio, read on a thread of its own and told of each change. Its diagnostics are underlined in their severity's color (red errors, yellow warnings, blue infos), marked in the minimap and the scrollbar and counted in the status bar (`⊗ 1 ⚠ 2`, a click shows the Problems view). The panel has a Problems view beside the terminal (`Ctrl+Shift+M`, `View: Toggle Problems`): each file's problems, errors first, `Enter` or a click opening one; `F8` / `Shift+F8` go from problem to problem in the file. Resting the mouse on text shows the problem there and the server's hover (`Ctrl+K Ctrl+I` at the cursor). `F12` or `Ctrl`+click goes to the definition, `Shift+F12` lists every reference, `F2` renames across files (those not open are saved, as VS Code's `files.refactoring.autoSave`), `Shift+Alt+F` formats, and with `editor.formatOnSave` `Ctrl+S` does too. Suggestions come as a word is typed (`editor.quickSuggestions`), after a `.` and the server's other trigger characters, or on `Ctrl+Space`: a popup with each one's kind and detail, filtered as typing goes on; `Enter` or `Tab` takes one, with its imports, a snippet's first placeholder selected. `(` and `,` show the call's signature over it, the current parameter underlined. A server's progress (indexing) shows in the status bar
+
 ## [0.8.0] - 2026-12-06
 
 ### ✨ Added

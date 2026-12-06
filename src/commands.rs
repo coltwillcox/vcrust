@@ -91,11 +91,21 @@ pub enum Command {
     GitRevertRanges,
     GitCheckout,
     GitCreateBranch,
+    GoToDefinition,
+    FindReferences,
+    RenameSymbol,
+    FormatDocument,
+    TriggerSuggest,
+    TriggerParameterHints,
+    ShowHover,
+    NextProblem,
+    PreviousProblem,
+    ToggleProblems,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 82] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -119,6 +129,16 @@ impl Command {
         Self::GitRevertRanges,
         Self::GitCheckout,
         Self::GitCreateBranch,
+        Self::GoToDefinition,
+        Self::FindReferences,
+        Self::RenameSymbol,
+        Self::FormatDocument,
+        Self::TriggerSuggest,
+        Self::TriggerParameterHints,
+        Self::ShowHover,
+        Self::NextProblem,
+        Self::PreviousProblem,
+        Self::ToggleProblems,
         Self::QuickOpen,
         Self::GoToLine,
         Self::GoBack,
@@ -244,6 +264,16 @@ impl Command {
             Self::GitRevertRanges => "Git: Revert Selected Ranges",
             Self::GitCheckout => "Git: Checkout to...",
             Self::GitCreateBranch => "Git: Create Branch...",
+            Self::GoToDefinition => "Go to Definition",
+            Self::FindReferences => "Go to References",
+            Self::RenameSymbol => "Rename Symbol",
+            Self::FormatDocument => "Format Document",
+            Self::TriggerSuggest => "Trigger Suggest",
+            Self::TriggerParameterHints => "Trigger Parameter Hints",
+            Self::ShowHover => "Show or Focus Hover",
+            Self::NextProblem => "Go to Next Problem (Error, Warning, Info)",
+            Self::PreviousProblem => "Go to Previous Problem (Error, Warning, Info)",
+            Self::ToggleProblems => "View: Toggle Problems",
         }
     }
 
@@ -316,6 +346,16 @@ impl Command {
             | Self::GitDiscardAll
             | Self::GitCheckout
             | Self::GitCreateBranch => "",
+            Self::GoToDefinition => "F12",
+            Self::FindReferences => "Shift+F12",
+            Self::RenameSymbol => "F2",
+            Self::FormatDocument => "Shift+Alt+F",
+            Self::TriggerSuggest => "Ctrl+Space",
+            Self::TriggerParameterHints => "Ctrl+Shift+Space",
+            Self::ShowHover => "Ctrl+K Ctrl+I",
+            Self::NextProblem => "F8",
+            Self::PreviousProblem => "Shift+F8",
+            Self::ToggleProblems => "Ctrl+Shift+M",
         }
     }
 
@@ -394,6 +434,16 @@ impl Command {
             Self::GitRevertRanges => "git.revertSelectedRanges",
             Self::GitCheckout => "git.checkout",
             Self::GitCreateBranch => "git.branch",
+            Self::GoToDefinition => "editor.action.revealDefinition",
+            Self::FindReferences => "editor.action.goToReferences",
+            Self::RenameSymbol => "editor.action.rename",
+            Self::FormatDocument => "editor.action.formatDocument",
+            Self::TriggerSuggest => "editor.action.triggerSuggest",
+            Self::TriggerParameterHints => "editor.action.triggerParameterHints",
+            Self::ShowHover => "editor.action.showHover",
+            Self::NextProblem => "editor.action.marker.next",
+            Self::PreviousProblem => "editor.action.marker.prev",
+            Self::ToggleProblems => "workbench.actions.view.problems",
         }
     }
 
@@ -428,6 +478,12 @@ impl Command {
                     | Self::NextChange
                     | Self::PreviousChange
                     | Self::GitStageRanges
+                    | Self::GoToDefinition
+                    | Self::FindReferences
+                    | Self::TriggerParameterHints
+                    | Self::ShowHover
+                    | Self::NextProblem
+                    | Self::PreviousProblem
             )
     }
 
@@ -463,6 +519,15 @@ impl Command {
                 | Self::PreviousChange
                 | Self::GitStageRanges
                 | Self::GitRevertRanges
+                | Self::GoToDefinition
+                | Self::FindReferences
+                | Self::RenameSymbol
+                | Self::FormatDocument
+                | Self::TriggerSuggest
+                | Self::TriggerParameterHints
+                | Self::ShowHover
+                | Self::NextProblem
+                | Self::PreviousProblem
         )
     }
 }

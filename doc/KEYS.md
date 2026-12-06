@@ -35,6 +35,7 @@ opens the file.
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
 | `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the activity bar's icon) |
 | `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
+| `Ctrl+Shift+M` | Show the Problems view in the panel and move there; again, hide it (*kitty*; or click the problem counts in the status bar) |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
 | `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
 | `Ctrl+K Ctrl+\` | Split the editor down |
@@ -236,6 +237,34 @@ Changes` diffs the active file. In `name (Working Tree)` the right side is
 the file: keys edit it as anywhere. `name (Index)` shows staged changes and
 is read-only: arrows and pages scroll it.
 
+## 🧠 Language servers
+
+With a language server on the `PATH` (`rust-analyzer`, `gopls`, `clangd`,
+`pyright-langserver`, `typescript-language-server`), its language's files
+get what VS Code gives them:
+
+| Key | Action |
+|-----|--------|
+| `F12` | Go to the definition of the symbol at the cursor (or `Ctrl`+click it); several: a list to pick from |
+| `Shift+F12` | Every reference to it, in a list: `Enter` goes to one |
+| `F2` | Rename it, here and in every file that uses it (files not open are saved) |
+| `Shift+Alt+F` | Format the file |
+| `Ctrl+K Ctrl+I` | The hover at the cursor: the problem there, the type and the docs |
+| `F8` / `Shift+F8` | The next / previous problem in the file, wrapping, its message in the status bar |
+| `Ctrl+Space` | Suggestions for the word at the cursor (*kitty*: legacy terminals send ``Ctrl+` `` as `Ctrl+Space`, so there it toggles the terminal; suggestions come as you type anyway) |
+| `Ctrl+Shift+Space` | The signature of the call at the cursor (*kitty*; it comes with `(` and `,` too) |
+
+Suggestions show as a word is typed, and after a `.` or the server's other
+trigger characters: `↑` `↓` choose, `Enter` or `Tab` take one, `Esc` closes
+them. A suggestion with placeholders (a function's arguments) puts the
+cursor on the first, selected. The signature of a call shows over it, its
+current parameter underlined. Errors and warnings are underlined in red and
+yellow, marked in the minimap and the scrollbar, counted in the status
+bar, and listed in the Problems view: `↑` `↓` choose, `Enter` opens one
+(`Space`: and stays), `Esc` goes back to the editor. Settings:
+`editor.formatOnSave` (off) formats on `Ctrl+S`, `editor.quickSuggestions`
+(on) suggests as you type.
+
 ## 🖥️ Terminal
 
 The panel below the editors runs your shell (`$SHELL`, or `%COMSPEC%` on
@@ -249,8 +278,9 @@ the workbench keeps as VS Code does:
 | `Ctrl+Q` / `Ctrl+P` / `Ctrl+Shift+P` / `F1` / `Ctrl+B` | As everywhere |
 | `Ctrl+1`...`Ctrl+3` | That editor group (*kitty*) |
 
-The header's tabs switch shells; its buttons start one, kill the active one
-and close the panel. The wheel scrolls back through 5000 lines; typing comes
+The header's PROBLEMS and TERMINAL switch the panel's view; the tabs after
+them switch shells, and its buttons start one, kill the active one and
+close the panel. The wheel scrolls back through 5000 lines; typing comes
 back to the bottom. A shell that exits closes its tab, and the last one the
 panel.
 
@@ -269,7 +299,9 @@ panel.
 | Breadcrumb | Click to find that folder or file in the explorer; rest on it for its full path |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Source Control | The message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
-| Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line |
+| Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs |
+| Problems view | Click a problem to open it |
+| Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |
 | Minimap | Click to jump there, drag the slider to scroll |
 | Quick Open | Click a file to open it, wheel to scroll |
 | Find widget | The chevron shows or hides replace; click the toggles, `↑` `↓`, `×`, replace and replace all |

@@ -36,14 +36,41 @@ impl App {
             return;
         }
         match self.focus {
+            Focus::Terminal if self.panel.problems => self.on_problems_key(key),
             Focus::Terminal => {}
             Focus::Sidebar => match self.sidebar_view {
                 Activity::Search => self.on_search_key(key),
                 Activity::SourceControl => self.on_scm_key(key),
                 Activity::Explorer => self.on_explorer_key(key),
             },
-            Focus::Editor => self.on_editor_key(key),
+            Focus::Editor => {
+                if self.on_popup_key(key) || self.on_language_key(key) {
+                    return;
+                }
+                self.on_editor_key(key);
+                self.after_editor_key(key);
+            }
         }
+    }
+
+    /// The language features' keys in the editor: F12 to the definition,
+    /// Shift+F12 to the references, F2 renames, Shift+Alt+F formats, F8 /
+    /// Shift+F8 go through the problems.
+    fn on_language_key(&mut self, key: KeyEvent) -> bool {
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::F(12) if shift => self.find_references(),
+            KeyCode::F(12) => self.go_to_definition(),
+            KeyCode::F(2) if !shift && !alt && !ctrl => self.rename_symbol(),
+            KeyCode::F(8) => self.go_to_problem(!shift),
+            KeyCode::Char('f' | 'F') if shift && alt && !ctrl => {
+                self.format_document(false);
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Keys that work in every part. Returns whether the key was one.
@@ -98,6 +125,8 @@ impl App {
             KeyCode::Char('e' | 'E') if ctrl && shift => self.show_explorer(),
             // VS Code's "show source control" (needs the kitty protocol).
             KeyCode::Char('g' | 'G') if ctrl && shift => self.show_view(Activity::SourceControl),
+            // VS Code's Problems (needs the kitty protocol, or the palette).
+            KeyCode::Char('m' | 'M') if ctrl && shift => self.toggle_problems(),
             // Ctrl+1..3 focus that group (Ctrl+2 and Ctrl+3: kitty, as legacy
             // terminals send them as Ctrl+Space and Esc); one past the last
             // splits, as VS Code does.

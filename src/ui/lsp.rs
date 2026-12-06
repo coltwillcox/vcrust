@@ -1,0 +1,423 @@
+//! What the language servers add to the screen: squiggles under the
+//! diagnostics (and their marks in the minimap and the scrollbar), the
+//! completion and signature popups, and the Problems view.
+
+use ratatui::{
+    Frame,
+    buffer::Buffer,
+    layout::{Position, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Borders, Clear, Paragraph},
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::{hit_spans, purple_border};
+use crate::{
+    app::{App, COMPLETION_ROWS, ProblemRow},
+    editor::Editor,
+    lsp::{Diagnostic, Severity},
+    minimap, text, theme,
+};
+
+/// VS Code's `editorError.foreground` and its kin.
+pub fn severity_color(severity: Severity) -> Color {
+    match severity {
+        Severity::Error => theme::DIAGNOSTIC_ERROR,
+        Severity::Warning => theme::DIAGNOSTIC_WARNING,
+        Severity::Information => theme::DIAGNOSTIC_INFO,
+        Severity::Hint => theme::DIAGNOSTIC_HINT,
+    }
+}
+
+/// Underlines each diagnostic's text in its color (an empty one, the cell
+/// after it), the most serious on top.
+pub fn paint_diagnostics(
+    buf: &mut Buffer,
+    ed: &Editor,
+    visible: std::ops::Range<usize>,
+    area: Rect,
+    diagnostics: &[Diagnostic],
+) {
+    let scroll_line = ed.scroll_line();
+    let scroll_vcol = ed.scroll_vcol();
+    let mut sorted: Vec<&Diagnostic> = diagnostics.iter().collect();
+    // Hints are only dots in VS Code; here they go unmarked.
+    sorted.retain(|d| d.severity != Severity::Hint);
+    sorted.sort_by_key(|d| std::cmp::Reverse(d.severity));
+    for d in sorted {
+        let color = severity_color(d.severity);
+        let first = d.start.0.max(visible.start);
+        let last = d.end.0.min(visible.end.saturating_sub(1));
+        for line in first..=last {
+            if line >= ed.buffer.len_lines() || !visible.contains(&line) {
+                continue;
+            }
+            let len = ed.buffer.line_len(line);
+            let from = if line == d.start.0 { d.start.1 } else { 0 };
+            let to = if line == d.end.0 { d.end.1 } else { len };
+            let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
+            let (from, to) = (vcol(from), vcol(to));
+            let to = to.max(from + 1);
+            let y = area.y + (line - scroll_line) as u16;
+            for v in from.max(scroll_vcol)..to.min(scroll_vcol + area.width as usize) {
+                let cell = &mut buf[(area.x + (v - scroll_vcol) as u16, y)];
+                cell.modifier.insert(Modifier::UNDERLINED);
+                cell.underline_color = color;
+                // Where the terminal cannot color underlines, blank cells
+                // show the color through the underline's own.
+                if cell.symbol() == " " {
+                    cell.fg = color;
+                }
+            }
+        }
+    }
+}
+
+/// The diagnostics' marks in the minimap, from `lines`.
+pub fn minimap_marks(
+    ed: &Editor,
+    diagnostics: &[Diagnostic],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    let mut marks: Vec<minimap::Mark> = diagnostics
+        .iter()
+        .filter(|d| d.severity <= Severity::Warning && lines.contains(&d.start.0))
+        .filter(|d| d.start.0 < ed.buffer.len_lines())
+        .map(|d| {
+            let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(d.start.0), col);
+            let to = if d.end.0 == d.start.0 {
+                d.end.1
+            } else {
+                ed.buffer.line_len(d.start.0)
+            };
+            minimap::Mark {
+                line: d.start.0,
+                from: vcol(d.start.1),
+                to: vcol(to).max(vcol(d.start.1) + 1),
+                color: severity_color(d.severity),
+            }
+        })
+        .collect();
+    marks.sort_by_key(|m| m.line);
+    marks
+}
+
+/// Errors and warnings marked in the scrollbar's column, where their lines
+/// are in the file.
+pub fn paint_scrollbar_marks(
+    buf: &mut Buffer,
+    bar: Rect,
+    total: usize,
+    diagnostics: &[Diagnostic],
+) {
+    if bar.is_empty() || total == 0 {
+        return;
+    }
+    let mut sorted: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity <= Severity::Warning)
+        .collect();
+    sorted.sort_by_key(|d| std::cmp::Reverse(d.severity));
+    for d in sorted {
+        let row = (d.start.0 * bar.height as usize / total).min(bar.height as usize - 1);
+        let cell = &mut buf[(bar.x, bar.y + row as u16)];
+        cell.set_symbol("▐");
+        cell.fg = severity_color(d.severity);
+    }
+}
+
+/// A completion kind's icon and color, as VS Code's suggest widget shows
+/// them (LSP's `CompletionItemKind`).
+fn kind_icon(app: &App, kind: u64) -> (&'static str, Color) {
+    let purple = Color::Rgb(0xb1, 0x80, 0xd7);
+    let blue = Color::Rgb(0x75, 0xbe, 0xff);
+    let orange = Color::Rgb(0xee, 0x9d, 0x28);
+    let nerd = app.icons == crate::icons::IconSet::Nerd;
+    let (glyph, plain, color) = match kind {
+        2..=4 => ("\u{ea8c}", "f", purple), // method, function, constructor
+        5 => ("\u{eb5f}", "·", blue),       // field
+        6 => ("\u{ea88}", "v", blue),       // variable
+        7 => ("\u{eb5b}", "C", orange),     // class
+        8 => ("\u{eb61}", "I", blue),       // interface
+        9 => ("\u{ea8b}", "M", theme::FG),  // module
+        10 => ("\u{eb65}", "·", theme::FG), // property
+        13 => ("\u{ea95}", "E", orange),    // enum
+        14 => ("\u{eb62}", "k", theme::FG), // keyword
+        15 => ("\u{eb66}", "s", theme::FG), // snippet
+        20 => ("\u{eb5e}", "e", blue),      // enum member
+        21 => ("\u{eb5d}", "c", blue),      // constant
+        22 => ("\u{ea91}", "S", orange),    // struct
+        25 => ("\u{ea92}", "T", theme::FG), // type parameter
+        _ => ("\u{ea93}", "a", theme::FG),  // text and the rest
+    };
+    (if nerd { glyph } else { plain }, color)
+}
+
+/// The completion popup, under the cursor (over it near the bottom).
+pub fn render_completion(frame: &mut Frame, app: &App) {
+    let (Some(completion), Some(cursor)) = (&app.completion, app.view.cursor_cell) else {
+        return;
+    };
+    let screen = frame.area();
+    let rows = completion.shown.len().min(COMPLETION_ROWS) as u16;
+    let widest = (0..completion.shown.len())
+        .filter_map(|i| completion.item(i))
+        .map(|item| item.label.width() + item.detail.width().min(30) + 6)
+        .max()
+        .unwrap_or(20)
+        .clamp(20, 70) as u16;
+    let width = (widest + 2).min(screen.width);
+    let height = rows + 2;
+    // At the word's start, as VS Code aligns it.
+    let back = app
+        .workspace
+        .active()
+        .map_or(0, |ed| ed.cursor().col.saturating_sub(completion.col)) as u16;
+    let x = cursor
+        .x
+        .saturating_sub(back + 2)
+        .min(screen.right().saturating_sub(width));
+    let y = if cursor.y + 1 + height <= screen.bottom().saturating_sub(1) {
+        cursor.y + 1
+    } else {
+        cursor.y.saturating_sub(height)
+    };
+    let rect = Rect::new(x, y, width, height);
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let typed: String = app
+        .workspace
+        .active()
+        .map(|ed| {
+            let cursor = ed.cursor();
+            ed.buffer
+                .line_chars(completion.line)
+                .skip(completion.col)
+                .take(cursor.col.saturating_sub(completion.col))
+                .collect()
+        })
+        .unwrap_or_default();
+    let hit = Style::new().fg(theme::CYAN).add_modifier(Modifier::BOLD);
+    for (row, i) in (completion.scroll..completion.shown.len())
+        .take(COMPLETION_ROWS)
+        .enumerate()
+    {
+        let Some(item) = completion.item(i) else {
+            continue;
+        };
+        let y = inner.y + row as u16;
+        let line = Rect::new(inner.x, y, inner.width, 1);
+        let selected = i == completion.selected;
+        let base = if selected {
+            Style::new()
+                .fg(theme::YELLOW)
+                .bg(theme::BG_GLOW)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::FG)
+        };
+        if selected {
+            frame
+                .buffer_mut()
+                .set_style(line, Style::new().bg(theme::BG_GLOW));
+        }
+        let (icon, color) = kind_icon(app, item.kind);
+        let hits = crate::quick::score_path(&typed, &item.label)
+            .map(|(_, hits)| hits)
+            .unwrap_or_default();
+        let mut spans = vec![Span::styled(format!(" {icon} "), Style::new().fg(color))];
+        spans.extend(hit_spans(
+            &item.label,
+            &hits,
+            base,
+            hit.bg(base.bg.unwrap_or(theme::BG)),
+        ));
+        frame.render_widget(Line::from(spans), line);
+        if !item.detail.is_empty() {
+            let detail: String = item.detail.chars().take(30).collect();
+            let w = detail.width() as u16 + 1;
+            let used = item.label.width() as u16 + 5;
+            if used + w <= inner.width {
+                let at = Rect::new(inner.right() - w, y, w, 1);
+                frame.render_widget(Span::styled(detail, Style::new().fg(theme::PURPLE)), at);
+            }
+        }
+    }
+}
+
+/// The signature popup, over the cursor's line: the signature, its active
+/// parameter in bold, and the first paragraph of its documentation.
+pub fn render_signature(frame: &mut Frame, app: &App) {
+    let (Some(signature), Some(cursor)) = (&app.signature, app.view.cursor_cell) else {
+        return;
+    };
+    let screen = frame.area();
+    let mut lines = vec![signature.label.clone()];
+    if !signature.documentation.is_empty() {
+        lines.extend(crate::app::wrap_lines(&signature.documentation, 70, 3));
+    }
+    let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
+    let width = (widest + 4).min(screen.width);
+    let height = lines.len() as u16 + 2;
+    let x = cursor.x.min(screen.right().saturating_sub(width));
+    let y = if cursor.y > height {
+        cursor.y - height
+    } else {
+        cursor.y + 1
+    };
+    let rect = Rect::new(x, y, width, height);
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL).style(Style::new().bg(theme::BG).fg(theme::FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let label: Vec<char> = signature.label.chars().collect();
+    let active = signature.active.clone().unwrap_or(0..0);
+    let part = |range: std::ops::Range<usize>| -> String {
+        label[range.start.min(label.len())..range.end.min(label.len())]
+            .iter()
+            .collect()
+    };
+    let mut first = vec![Span::raw(" "), Span::raw(part(0..active.start))];
+    first.push(Span::styled(
+        part(active.clone()),
+        Style::new()
+            .fg(theme::YELLOW)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+    ));
+    first.push(Span::raw(part(active.end..label.len())));
+    let mut text = vec![Line::from(first)];
+    text.extend(
+        lines[1..]
+            .iter()
+            .map(|l| Line::styled(format!(" {l}"), Style::new().fg(theme::PURPLE))),
+    );
+    frame.render_widget(Paragraph::new(text), inner);
+}
+
+/// The Problems view: each file with its count, then its problems, each
+/// with its severity's icon, message, source and place.
+pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
+    app.view.problem_rows.clear();
+    let rows = app.problem_rows();
+    if rows.is_empty() {
+        frame.render_widget(
+            Span::styled(
+                " No problems have been detected in the workspace.",
+                Style::new().fg(theme::PURPLE),
+            ),
+            area,
+        );
+        return;
+    }
+    let selected = app.panel.problem_selected;
+    let focused = app.focus == crate::app::Focus::Terminal;
+    // The selected row in view.
+    let selected_row = rows
+        .iter()
+        .position(|row| matches!(row, ProblemRow::Problem { index, .. } if *index == selected))
+        .unwrap_or(0);
+    let height = area.height as usize;
+    let mut scroll = app.panel.problem_scroll;
+    if selected_row < scroll {
+        scroll = selected_row.saturating_sub(1);
+    } else if selected_row >= scroll + height {
+        scroll = selected_row + 1 - height;
+    }
+    let root = app.workspace.root().to_path_buf();
+    let mut hits = Vec::new();
+    for (y, row) in (area.y..area.bottom()).zip(rows.iter().skip(scroll)) {
+        let line = Rect::new(area.x, y, area.width, 1);
+        match row {
+            ProblemRow::File { path, count } => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let folder = path
+                    .parent()
+                    .map(|p| p.strip_prefix(&root).unwrap_or(p).display().to_string())
+                    .unwrap_or_default();
+                let mut spans = vec![Span::raw(" ")];
+                if let Some(icon) = app.icons.file(&name) {
+                    spans.push(Span::styled(
+                        format!("{} ", icon.glyph),
+                        Style::new().fg(icon.color),
+                    ));
+                }
+                spans.push(Span::styled(
+                    name,
+                    Style::new().fg(theme::FG).add_modifier(Modifier::BOLD),
+                ));
+                spans.push(Span::styled(
+                    format!(" {folder} "),
+                    Style::new().fg(theme::PURPLE),
+                ));
+                spans.extend(super::gradient_spans(
+                    &format!(" {count} "),
+                    theme::BADGE_GRADIENT,
+                    true,
+                ));
+                frame.render_widget(Line::from(spans), line);
+            }
+            ProblemRow::Problem { diagnostic, index } => {
+                let is_selected = *index == selected;
+                let color = severity_color(diagnostic.severity);
+                let icon = match (app.icons, diagnostic.severity) {
+                    (crate::icons::IconSet::Nerd, Severity::Error) => "\u{ea87}",
+                    (crate::icons::IconSet::Nerd, Severity::Warning) => "\u{ea6c}",
+                    (crate::icons::IconSet::Nerd, _) => "\u{ea74}",
+                    (_, Severity::Error) => "⊗",
+                    (_, Severity::Warning) => "⚠",
+                    _ => "ⓘ",
+                };
+                let message = diagnostic.message.lines().next().unwrap_or_default();
+                let label = if is_selected {
+                    Style::new().fg(theme::YELLOW)
+                } else {
+                    Style::new().fg(theme::FG)
+                };
+                let mut source = diagnostic.source.clone();
+                if !diagnostic.code.is_empty() {
+                    source.push_str(&format!("({})", diagnostic.code));
+                }
+                let spans = vec![
+                    Span::raw("   "),
+                    Span::styled(format!("{icon} "), Style::new().fg(color)),
+                    Span::styled(message.to_string(), label),
+                    Span::styled(
+                        format!(
+                            "  {source} [Ln {}, Col {}]",
+                            diagnostic.start.0 + 1,
+                            diagnostic.start.1 + 1
+                        ),
+                        Style::new().fg(theme::PURPLE),
+                    ),
+                ];
+                frame.render_widget(Line::from(spans), line);
+                if is_selected && focused {
+                    super::underline_row(frame.buffer_mut(), line);
+                }
+                hits.push((line, *index));
+            }
+        }
+    }
+    app.panel.problem_scroll = scroll;
+    app.view.problem_rows = hits;
+}
+
+/// Where the cursor is drawn: the popups' anchor.
+pub fn cursor_cell(ed: &Editor, text_area: Rect) -> Option<Position> {
+    let cursor = ed.cursor();
+    let row = cursor.line.checked_sub(ed.scroll_line())?;
+    let cell = ed.cursor_vcol().checked_sub(ed.scroll_vcol())?;
+    if row >= text_area.height as usize || cell > text_area.width as usize {
+        return None;
+    }
+    Some(Position::new(
+        text_area.x + cell as u16,
+        text_area.y + row as u16,
+    ))
+}
