@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-06
+
 ### ✨ Added
 - ⚙️ **Manage menu** - a gear at the bottom of the activity bar, as VS Code's, opens a menu beside it: `Command Palette...`, `Settings`, `Keyboard Shortcuts`, `Snippets`, `Themes`, `Settings (JSON)` and `Keyboard Shortcuts (JSON)`, each with its key. `↑` `↓` (past the separators, around the ends), `Home` `End` and `Enter` or `Space`, or the mouse: resting on an item selects it, a click runs it; `Esc` or a click elsewhere closes it. The gear leaves a terminal too short to hold it below the views' icons. Resting on an activity bar icon names it
 - ↔️ **Sideways scrolling** - a tilting wheel or a touchpad scrolls the editor sideways, as `Shift`+wheel does where the terminal sends no sideways wheel (as in VS Code): 6 columns a step, as far as the end of the widest line in view, the cursor left where it is. Diffs scroll too, read-only ones (staged, a commit's) for the first time
