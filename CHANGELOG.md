@@ -8,6 +8,12 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-06
+
+### 🐛 Fixed
+- 🖱️ A click in a diff places the cursor, and a drag there selects: on the working tree's side, on a line of the old side the line facing it; a staged diff, read-only, leaves them alone
+- 🖥️ A panic in a thread of its own (git status, the search, a terminal's shell) no longer throws the terminal out of the editor while it goes on: the editor keeps running and the message is printed once it ends. One in the editor itself puts the terminal back whole (mouse, keyboard protocol, bracketed paste, cursor) before the message, and one reading the keys ends the editor rather than leaving it deaf to them
+
 ## [0.7.2] - 2026-12-05
 
 ### 🔧 Changed
