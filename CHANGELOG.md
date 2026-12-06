@@ -11,6 +11,9 @@ All notable changes to VCRust will be documented in this file.
 ### ✨ Added
 - ⚙️ **Manage menu** - a gear at the bottom of the activity bar, as VS Code's, opens a menu beside it: `Command Palette...`, `Settings`, `Keyboard Shortcuts`, `Snippets` and `Keyboard Shortcuts (JSON)`, each with its key. `↑` `↓` (past the separators, around the ends), `Home` `End` and `Enter` or `Space`, or the mouse: resting on an item selects it, a click runs it; `Esc` or a click elsewhere closes it. The gear leaves a terminal too short to hold it below the views' icons. Resting on an activity bar icon names it
 
+### 🔧 Changed
+- ⚙️ **settings.json explained** - the file `Preferences: Open User Settings (JSON)` makes the first time lists the settings by group (Text Editor, Files, Git), each under its title and what it does. VCRust's settings are now described in one table, which the Settings editor will show too
+
 ### 🐛 Fixed
 - 🗃️ **Renaming to another case** - renaming `a.txt` to `A.txt` where another `A.txt` exists (Linux keeps both) says it already exists rather than writing over it; undoing a rename no longer writes over a file that took the old name since
 - 🧠 **Edits at one place** - a language server's insertions at the same place (two imports, say) go in in their order rather than reversed, and before a range it replaces there rather than into it

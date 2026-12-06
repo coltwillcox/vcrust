@@ -64,24 +64,240 @@ impl Default for Settings {
     }
 }
 
-/// The file written by `Preferences: Open User Settings (JSON)` when there
-/// is none: every setting, at its default, commented out.
-pub const TEMPLATE: &str = r#"// VCRust settings, with VS Code's names. Saved, they apply at once.
-{
-    // "editor.tabSize": 4,
-    // "editor.insertSpaces": false,
-    // "editor.detectIndentation": true,
-    // "editor.minimap.enabled": true,
-    // "editor.rulers": [80, 100],
-    // "files.trimTrailingWhitespace": false,
-    // "files.insertFinalNewline": false,
-    // "files.autoSave": "off", // or "onFocusChange", "onWindowChange"
-    // "git.blame.editorDecoration.enabled": true,
-    // "git.confirmSync": true,
-    // "editor.formatOnSave": false,
-    // "editor.quickSuggestions": true,
+/// The groups of settings, as VS Code's Settings editor shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    TextEditor,
+    Files,
+    Git,
 }
-"#;
+
+impl Group {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::TextEditor => "Text Editor",
+            Self::Files => "Files",
+            Self::Git => "Git",
+        }
+    }
+}
+
+/// What a setting takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// `true` or `false`.
+    Flag,
+    /// A whole number from `min` to `max`.
+    Number { min: u64, max: u64 },
+    /// A name, one of these as offered; others are kept (VS Code's own,
+    /// such as `afterDelay`, are no error) and mean the first.
+    Choice(&'static [&'static str]),
+    /// Columns: a list of numbers, or of VS Code's `{"column": 80, ...}`.
+    Columns,
+}
+
+impl Kind {
+    /// `value` as the setting keeps it (columns as plain numbers), or
+    /// what it should have been.
+    pub fn check(self, value: &Value) -> Result<Value, String> {
+        match self {
+            Self::Flag => value
+                .as_bool()
+                .map(Value::Bool)
+                .ok_or_else(|| "true or false".into()),
+            Self::Number { min, max } => value
+                .as_u64()
+                .filter(|n| (min..=max).contains(n))
+                .map(Value::from)
+                .ok_or_else(|| format!("a number from {min} to {max}")),
+            Self::Choice(names) => value.as_str().map(Value::from).ok_or_else(|| {
+                let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+                format!("a name: {}", quoted.join(", "))
+            }),
+            Self::Columns => value
+                .as_array()
+                .and_then(|columns| {
+                    columns
+                        .iter()
+                        .map(|c| c.as_u64().or_else(|| c.get("column")?.as_u64()))
+                        .map(|c| c.map(Value::from))
+                        .collect::<Option<Vec<_>>>()
+                })
+                .map(Value::Array)
+                .ok_or_else(|| "a list of columns".into()),
+        }
+    }
+}
+
+/// A setting: its name in settings.json, how the Settings editor shows
+/// it, what it takes, and the field of [`Settings`] it fills.
+pub struct Spec {
+    pub key: &'static str,
+    pub group: Group,
+    /// As VS Code's Settings editor titles it.
+    pub title: &'static str,
+    pub description: &'static str,
+    pub kind: Kind,
+    /// The setting's value in `settings`, as settings.json writes it.
+    pub get: fn(&Settings) -> Value,
+    /// Puts a value [`Kind::check`] took into `settings`.
+    set: fn(&mut Settings, &Value),
+}
+
+/// Every setting VCRust reads, in the order the Settings editor and the
+/// template list them.
+pub static SPECS: &[Spec] = &[
+    Spec {
+        key: "editor.tabSize",
+        group: Group::TextEditor,
+        title: "Tab Size",
+        description: "A tab's width, and an indentation level in spaces.",
+        kind: Kind::Number { min: 1, max: 16 },
+        get: |s| Value::from(s.tab_size),
+        set: |s, v| s.tab_size = v.as_u64().unwrap_or(4) as usize,
+    },
+    Spec {
+        key: "editor.insertSpaces",
+        group: Group::TextEditor,
+        title: "Insert Spaces",
+        description: "Tab and indentation insert spaces rather than a tab.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.insert_spaces),
+        set: |s, v| s.insert_spaces = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "editor.detectIndentation",
+        group: Group::TextEditor,
+        title: "Detect Indentation",
+        description: "A file indented with tabs or spaces keeps to that, whatever Insert Spaces says.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.detect_indentation),
+        set: |s, v| s.detect_indentation = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "editor.formatOnSave",
+        group: Group::TextEditor,
+        title: "Format On Save",
+        description: "The language server formats the file when it is saved.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.format_on_save),
+        set: |s, v| s.format_on_save = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "editor.quickSuggestions",
+        group: Group::TextEditor,
+        title: "Quick Suggestions",
+        description: "Suggestions as words are typed; else only after trigger characters and on Ctrl+Space.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.quick_suggestions),
+        set: |s, v| s.quick_suggestions = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "editor.minimap.enabled",
+        group: Group::TextEditor,
+        title: "Minimap",
+        description: "The minimap at the editor's right edge.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.minimap),
+        set: |s, v| s.minimap = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "editor.rulers",
+        group: Group::TextEditor,
+        title: "Rulers",
+        description: "Columns to draw a vertical line at.",
+        kind: Kind::Columns,
+        get: |s| Value::from(s.rulers.clone()),
+        set: |s, v| {
+            s.rulers = v
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.as_u64().map(|c| c as usize))
+                .collect();
+        },
+    },
+    Spec {
+        key: "files.autoSave",
+        group: Group::Files,
+        title: "Auto Save",
+        description: "Saves by itself: the file being edited when the editor loses focus, or every file when the window does.",
+        kind: Kind::Choice(&["off", "onFocusChange", "onWindowChange"]),
+        get: |s| Value::from(s.auto_save.clone()),
+        set: |s, v| s.auto_save = v.as_str().unwrap_or("off").to_string(),
+    },
+    Spec {
+        key: "files.trimTrailingWhitespace",
+        group: Group::Files,
+        title: "Trim Trailing Whitespace",
+        description: "Takes the spaces and tabs off the ends of lines when saving.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.trim_trailing_whitespace),
+        set: |s, v| s.trim_trailing_whitespace = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "files.insertFinalNewline",
+        group: Group::Files,
+        title: "Insert Final Newline",
+        description: "Ends the file with a line break when saving.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.insert_final_newline),
+        set: |s, v| s.insert_final_newline = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "git.blame.editorDecoration.enabled",
+        group: Group::Git,
+        title: "Inline Blame",
+        description: "The current line ends with who last changed it, when, and the commit's summary.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.blame),
+        set: |s, v| s.blame = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "git.confirmSync",
+        group: Group::Git,
+        title: "Confirm Sync",
+        description: "The sync item asks before it pulls and pushes.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.confirm_sync),
+        set: |s, v| s.confirm_sync = v.as_bool().unwrap_or_default(),
+    },
+];
+
+/// The setting named `key`.
+pub fn spec(key: &str) -> Option<&'static Spec> {
+    SPECS.iter().find(|spec| spec.key == key)
+}
+
+/// The file written by `Preferences: Open User Settings (JSON)` when there
+/// is none: every setting, at its default, commented out under its title
+/// and what it does, by group.
+pub fn template() -> String {
+    let defaults = Settings::default();
+    let mut text =
+        String::from("// VCRust settings, with VS Code's names. Saved, they apply at once.\n{");
+    let mut group = None;
+    for spec in SPECS {
+        if group != Some(spec.group) {
+            group = Some(spec.group);
+            text.push_str(&format!("\n    // ── {} ──\n", spec.group.title()));
+        }
+        text.push_str(&format!("\n    // {}: {}\n", spec.title, spec.description));
+        let value = match (spec.kind, (spec.get)(&defaults)) {
+            // An empty list says nothing: an example says more.
+            (Kind::Columns, Value::Array(columns)) if columns.is_empty() => "[80, 100]".into(),
+            (_, value) => value.to_string(),
+        };
+        text.push_str(&format!("    // \"{}\": {value},", spec.key));
+        if let Kind::Choice(names) = spec.kind {
+            let others: Vec<String> = names[1..].iter().map(|n| format!("\"{n}\"")).collect();
+            text.push_str(&format!(" // or {}", others.join(", ")));
+        }
+        text.push('\n');
+    }
+    text.push_str("}\n");
+    text
+}
 
 static CURRENT: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::default())));
@@ -129,46 +345,16 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         return Err("settings.json: not an object".into());
     };
     let mut settings = Settings::default();
-    let wrong = |name: &str, kind: &str| format!("settings.json: \"{name}\" takes {kind}");
     for (name, value) in &map {
-        let flag = || value.as_bool().ok_or_else(|| wrong(name, "true or false"));
-        match name.as_str() {
-            "editor.tabSize" => {
-                settings.tab_size = value
-                    .as_u64()
-                    .filter(|n| (1..=16).contains(n))
-                    .ok_or_else(|| wrong(name, "a number from 1 to 16"))?
-                    as usize;
-            }
-            "editor.insertSpaces" => settings.insert_spaces = flag()?,
-            "editor.detectIndentation" => settings.detect_indentation = flag()?,
-            "editor.minimap.enabled" => settings.minimap = flag()?,
-            "git.blame.editorDecoration.enabled" => settings.blame = flag()?,
-            "git.confirmSync" => settings.confirm_sync = flag()?,
-            "editor.formatOnSave" => settings.format_on_save = flag()?,
-            "editor.quickSuggestions" => settings.quick_suggestions = flag()?,
-            "files.trimTrailingWhitespace" => settings.trim_trailing_whitespace = flag()?,
-            "files.insertFinalNewline" => settings.insert_final_newline = flag()?,
-            "editor.rulers" => {
-                // VS Code also takes `{ "column": 80, "color": ... }`.
-                let columns = value
-                    .as_array()
-                    .ok_or_else(|| wrong(name, "a list of columns"))?;
-                settings.rulers = columns
-                    .iter()
-                    .map(|c| c.as_u64().or_else(|| c.get("column")?.as_u64()))
-                    .map(|c| c.map(|c| c as usize))
-                    .collect::<Option<_>>()
-                    .ok_or_else(|| wrong(name, "a list of columns"))?;
-            }
-            "files.autoSave" => {
-                settings.auto_save = value
-                    .as_str()
-                    .ok_or_else(|| wrong(name, "a name, as \"onFocusChange\""))?
-                    .to_string();
-            }
-            _ => {}
-        }
+        // Names VCRust does not know (VS Code's others) are left alone.
+        let Some(spec) = spec(name) else {
+            continue;
+        };
+        let value = spec
+            .kind
+            .check(value)
+            .map_err(|kind| format!("settings.json: \"{name}\" takes {kind}"))?;
+        (spec.set)(&mut settings, &value);
     }
     Ok(settings)
 }
@@ -273,8 +459,79 @@ mod tests {
         assert_eq!(settings.rulers, [80, 100]);
         assert!(settings.trim_trailing_whitespace);
         assert!(!settings.insert_final_newline, "the default");
-        assert_eq!(parse(TEMPLATE).unwrap(), Settings::default());
+        assert_eq!(parse(&template()).unwrap(), Settings::default());
         assert_eq!(parse("").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn every_field_has_its_setting() {
+        let defaults = Settings::default();
+        let mut changed = Settings::default();
+        let mut keys = Vec::new();
+        for spec in SPECS {
+            assert!(!keys.contains(&spec.key), "{} twice", spec.key);
+            keys.push(spec.key);
+            let value = match spec.kind {
+                Kind::Flag => Value::from(!(spec.get)(&defaults).as_bool().unwrap()),
+                Kind::Number { max, .. } => Value::from(max),
+                Kind::Choice(names) => Value::from(names[1]),
+                Kind::Columns => serde_json::json!([7, {"column": 9}]),
+            };
+            let value = spec.kind.check(&value).unwrap();
+            (spec.set)(&mut changed, &value);
+            assert_eq!((spec.get)(&changed), value, "{} reads back", spec.key);
+        }
+        // Every field (a new one fails to build here) took its change:
+        // each has a setting.
+        let Settings {
+            tab_size,
+            insert_spaces,
+            detect_indentation,
+            minimap,
+            rulers,
+            trim_trailing_whitespace,
+            insert_final_newline,
+            auto_save,
+            blame,
+            format_on_save,
+            confirm_sync,
+            quick_suggestions,
+        } = &changed;
+        assert_ne!(*tab_size, defaults.tab_size);
+        assert_ne!(*insert_spaces, defaults.insert_spaces);
+        assert_ne!(*detect_indentation, defaults.detect_indentation);
+        assert_ne!(*minimap, defaults.minimap);
+        assert_eq!(*rulers, [7, 9]);
+        assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
+        assert_ne!(*insert_final_newline, defaults.insert_final_newline);
+        assert_ne!(*auto_save, defaults.auto_save);
+        assert_ne!(*blame, defaults.blame);
+        assert_ne!(*format_on_save, defaults.format_on_save);
+        assert_ne!(*confirm_sync, defaults.confirm_sync);
+        assert_ne!(*quick_suggestions, defaults.quick_suggestions);
+        // And settings.json fills them as the table does.
+        let json: serde_json::Map<String, Value> = SPECS
+            .iter()
+            .map(|spec| (spec.key.to_string(), (spec.get)(&changed)))
+            .collect();
+        assert_eq!(parse(&Value::Object(json).to_string()).unwrap(), changed);
+    }
+
+    #[test]
+    fn the_template_lists_every_setting() {
+        let template = template();
+        for spec in SPECS {
+            assert!(
+                template.contains(&format!("// \"{}\": ", spec.key)),
+                "{}",
+                spec.key
+            );
+        }
+        assert!(template.contains(r#"// "editor.rulers": [80, 100],"#));
+        assert!(
+            template
+                .contains(r#"// "files.autoSave": "off", // or "onFocusChange", "onWindowChange""#)
+        );
     }
 
     #[test]
@@ -283,5 +540,13 @@ mod tests {
         assert!(err.contains("1 to 16"), "{err}");
         let err = parse("{\n  \"a\": 1\n  \"b\": 2\n}").unwrap_err();
         assert!(err.contains("line 3"), "{err}");
+        let err = parse(r#"{"files.autoSave": 1}"#).unwrap_err();
+        assert!(
+            err.contains(r#""off", "onFocusChange", "onWindowChange""#),
+            "{err}"
+        );
+        // VS Code's own choices are kept: they mean off here.
+        let settings = parse(r#"{"files.autoSave": "afterDelay"}"#).unwrap();
+        assert_eq!(settings.auto_save, "afterDelay");
     }
 }

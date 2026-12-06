@@ -1462,7 +1462,7 @@ impl App {
             self.message = Some("No config directory (HOME is not set)".into());
             return;
         };
-        self.open_config(path, settings::TEMPLATE);
+        self.open_config(path, &settings::template());
     }
 
     /// `Preferences: Open Keyboard Shortcuts (JSON)`: the keybindings file,
