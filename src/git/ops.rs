@@ -400,10 +400,13 @@ pub(crate) mod tests {
         let dir = fs::canonicalize(&dir).unwrap();
         let run = |args: &[&str]| Command::new("git").args(args).current_dir(&dir).output();
         run(&["init", "-q", "-b", "main"]).ok()?;
+        // Files as written, whatever line endings git is set to check out
+        // (Windows runners convert to CRLF).
         for args in [
             ["config", "user.name", "Test"],
             ["config", "user.email", "test@example.com"],
             ["config", "commit.gpgsign", "false"],
+            ["config", "core.autocrlf", "false"],
         ] {
             run(&args).unwrap();
         }
@@ -546,6 +549,7 @@ pub(crate) mod tests {
             ["config", "user.name", "Test"],
             ["config", "user.email", "test@example.com"],
             ["config", "commit.gpgsign", "false"],
+            ["config", "core.autocrlf", "false"],
         ] {
             git_in(&clone, &args);
         }
@@ -604,7 +608,11 @@ pub(crate) mod tests {
         // No remote: nothing to publish to.
         assert!(!repo.snapshot(&[]).unwrap().publishable);
         assert!(run(&repo, Op::Push).unwrap_err().contains("no remote"));
-        git_in(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        // Without Windows' verbatim prefix (`\\?\C:\`), which git reads as a
+        // host name.
+        let url = bare.to_str().unwrap();
+        let url = url.strip_prefix(r"\\?\").unwrap_or(url);
+        git_in(&work, &["remote", "add", "origin", url]);
         assert!(repo.snapshot(&[]).unwrap().publishable);
         assert!(run(&repo, Op::Pull).unwrap_err().contains("no upstream"));
         // Push without an upstream publishes.
@@ -628,6 +636,7 @@ pub(crate) mod tests {
             ["config", "user.name", "Other"],
             ["config", "user.email", "other@example.com"],
             ["config", "commit.gpgsign", "false"],
+            ["config", "core.autocrlf", "false"],
         ] {
             git_in(&other, &args);
         }

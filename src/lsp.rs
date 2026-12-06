@@ -210,7 +210,10 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
         [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &text[1..],
         _ => &text,
     };
-    Some(PathBuf::from(text))
+    // Canonical, as the workspace opens files: on Windows that is the
+    // verbatim `\\?\C:\x`, which `C:/x` never equals.
+    let path = PathBuf::from(text);
+    Some(std::fs::canonicalize(&path).unwrap_or(path))
 }
 
 /// How serious a diagnostic is, the most first.

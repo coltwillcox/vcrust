@@ -62,10 +62,13 @@ impl Fixture {
             if !Self::git(&root, &["init", "-q", "-b", "main"]) {
                 return None;
             }
+            // Files as written, whatever line endings git is set to check
+            // out (Windows runners convert to CRLF).
             for args in [
                 ["config", "user.name", "Test"],
                 ["config", "user.email", "test@example.com"],
                 ["config", "commit.gpgsign", "false"],
+                ["config", "core.autocrlf", "false"],
             ] {
                 assert!(Self::git(&root, &args));
             }

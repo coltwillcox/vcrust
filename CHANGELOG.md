@@ -8,6 +8,10 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- 🧠 **Language servers on Windows** - diagnostics, hovers, rename and go to definition reach the open files: the paths in the server's replies are made canonical (`\\?\C:\...`), as the files were opened, rather than `C:/...`, which never matched them
+- 🧪 **Tests on Windows** - the test repositories check files out as written whatever `core.autocrlf` says, and the remote of the push test is a path git takes as one
+
 ## [0.9.0] - 2026-12-06
 
 ### ✨ Added
