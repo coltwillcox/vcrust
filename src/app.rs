@@ -142,6 +142,9 @@ pub struct View {
     pub quick_list: Rect,
     /// The gear's menu, its border included.
     pub menu: Rect,
+    /// Help: About, its border included, and its buttons.
+    pub about: Rect,
+    pub about_buttons: Vec<(Rect, usize)>,
     /// The prompt, its border included, and the row of each choice or
     /// completion shown, by its index.
     pub prompt: Rect,
@@ -420,6 +423,8 @@ pub struct App {
     pub commit_texts: HashMap<(PathBuf, gix::ObjectId), (String, String)>,
     /// The gear's menu, while it is open; it takes every key.
     pub menu: Option<crate::menu::Menu>,
+    /// Help: About, while it shows; it takes every key.
+    pub about: Option<crate::about::About>,
     /// The Settings editor's search, selection and input (its tab is the
     /// workspace's).
     pub settings_editor: crate::settings_editor::SettingsEditor,
@@ -535,6 +540,7 @@ impl App {
             quick: None,
             theme_preview: None,
             menu: None,
+            about: None,
             graph: Default::default(),
             commit_texts: HashMap::new(),
             settings_editor: Default::default(),
@@ -1013,6 +1019,12 @@ impl App {
             Command::FindInFiles => self.open_search(),
             Command::OpenSettings => self.open_settings_editor(),
             Command::SelectTheme => self.pick_theme(),
+            Command::ShowAbout => {
+                self.quick = None;
+                self.prompt = None;
+                self.menu = None;
+                self.about = Some(crate::about::About::new(self.keyboard_enhanced));
+            }
             Command::OpenSettingsJson => self.open_settings_json(),
             Command::OpenKeybindings => self.open_keybindings(),
             Command::ToggleMinimap => {
@@ -1360,7 +1372,11 @@ impl App {
     }
 
     fn hover_target(&mut self, at: Position) -> Option<HoverTarget> {
-        if self.quick.is_some() || self.prompt.is_some() || self.menu.is_some() {
+        if self.quick.is_some()
+            || self.prompt.is_some()
+            || self.menu.is_some()
+            || self.about.is_some()
+        {
             return None;
         }
         let bar = self.view.areas.activity_bar;

@@ -22,6 +22,9 @@ impl App {
         if self.menu.is_some() {
             return self.on_menu_mouse(mouse, at);
         }
+        if self.about.is_some() {
+            return self.on_about_mouse(mouse, at);
+        }
         if mouse.kind == MouseEventKind::Moved {
             return self.hover_at(at);
         }
@@ -106,6 +109,39 @@ impl App {
             }
             MouseEventKind::Down(_) => {
                 self.menu = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The mouse over Help: About: resting on a button chooses it, a click
+    /// presses it; a click outside closes it, and does nothing else.
+    fn on_about_mouse(&mut self, mouse: MouseEvent, at: Position) -> bool {
+        let button = self
+            .view
+            .about_buttons
+            .iter()
+            .find(|(rect, _)| rect.contains(at))
+            .map(|&(_, i)| i);
+        let inside = self.view.about.contains(at);
+        let Some(about) = &mut self.about else {
+            return false;
+        };
+        match mouse.kind {
+            MouseEventKind::Moved => match button {
+                Some(i) if about.button != i => {
+                    about.button = i;
+                    true
+                }
+                _ => false,
+            },
+            MouseEventKind::Down(MouseButton::Left) if button.is_some() => {
+                self.press_about(button.unwrap_or_default());
+                true
+            }
+            MouseEventKind::Down(_) if !inside => {
+                self.about = None;
                 true
             }
             _ => false,

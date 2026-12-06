@@ -104,6 +104,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     if app.quick.is_some() {
         render_quick(frame, app, areas.editor);
     }
+    app.view.about = Rect::default();
+    app.view.about_buttons.clear();
+    if app.about.is_some() {
+        render_about(frame, app);
+    }
     app.view.menu = Rect::default();
     if app.menu.is_some() {
         match manage_row(areas.activity_bar) {
@@ -332,6 +337,93 @@ fn render_hover(frame: &mut Frame, app: &App) {
 
 /// The gear's menu, as VS Code's: beside the activity bar, its bottom at
 /// the gear's row, opening upward. Each item's key at the right.
+/// Help: About, in the middle of the screen: the logo, a labelled line
+/// each, the license and the repository, then its buttons. A screen too
+/// small cuts it.
+fn render_about(frame: &mut Frame, app: &mut App) {
+    let Some(about) = &app.about else {
+        return;
+    };
+    let label_style = Style::new().fg(theme::palette().border);
+    let value_style = Style::new().fg(theme::palette().fg);
+    let mut lines = vec![
+        Line::from(logo_spans("▶ VCRUST")).centered(),
+        Line::styled(
+            "Synthwave code editor for the terminal",
+            Style::new().fg(theme::palette().muted),
+        )
+        .centered(),
+        Line::default(),
+    ];
+    lines.extend(about.lines.iter().map(|(label, value)| {
+        Line::from(vec![
+            Span::styled(format!("{label:<10}"), label_style),
+            Span::styled(value.clone(), value_style),
+        ])
+    }));
+    lines.push(Line::default());
+    lines.push(
+        Line::styled(
+            format!(
+                "{} · {}",
+                env!("CARGO_PKG_LICENSE"),
+                crate::about::repository()
+            ),
+            Style::new().fg(theme::palette().info),
+        )
+        .centered(),
+    );
+    lines.push(Line::default());
+
+    let widest = lines.iter().map(Line::width).max().unwrap_or(0) as u16;
+    let screen = frame.area();
+    let width = (widest + 6).min(screen.width);
+    // The lines, a row for the buttons, the border.
+    let height = (lines.len() as u16 + 3).min(screen.height);
+    if width < 12 || height < 5 {
+        return;
+    }
+    let rect = Rect::new(
+        screen.x + (screen.width - width) / 2,
+        screen.y + (screen.height - height) / 2,
+        width,
+        height,
+    );
+    app.view.about = rect;
+    frame.render_widget(Clear, rect);
+    let block = purple_border(Borders::ALL)
+        .title(Line::styled(" About ", Style::new().fg(theme::palette().fg)).centered())
+        .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
+    let inner = block.inner(rect).inner(ratatui::layout::Margin::new(2, 0));
+    frame.render_widget(block, rect);
+    let [text, buttons] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+    frame.render_widget(Paragraph::new(lines), text);
+
+    // The buttons, centered, the chosen one lit.
+    let labels: Vec<String> = crate::about::BUTTONS
+        .iter()
+        .map(|label| format!("[ {label} ]"))
+        .collect();
+    let total = labels.iter().map(|l| l.width() as u16).sum::<u16>() + 3;
+    let mut x = buttons.x + buttons.width.saturating_sub(total) / 2;
+    for (i, label) in labels.iter().enumerate() {
+        let w = (label.width() as u16).min(buttons.right().saturating_sub(x));
+        let at = Rect::new(x, buttons.y, w, 1);
+        let style = if about.button == i {
+            Style::new()
+                .bg(theme::palette().border)
+                .fg(theme::palette().fg)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::palette().accent)
+        };
+        frame.render_widget(Span::styled(label.clone(), style), at);
+        app.view.about_buttons.push((at, i));
+        x += w + 3;
+    }
+}
+
 fn render_menu(frame: &mut Frame, app: &mut App, bar: Rect, row: u16) {
     let Some(menu) = &app.menu else {
         return;

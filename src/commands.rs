@@ -81,6 +81,7 @@ pub enum Command {
     KeyboardShortcuts,
     OpenSettings,
     SelectTheme,
+    ShowAbout,
     OpenSettingsJson,
     OpenKeybindings,
     ToggleTerminal,
@@ -127,11 +128,12 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 104] = [
+    pub const ALL: [Self; 105] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
         Self::SelectTheme,
+        Self::ShowAbout,
         Self::OpenSettingsJson,
         Self::OpenKeybindings,
         Self::ToggleMinimap,
@@ -298,6 +300,7 @@ impl Command {
             Self::KeyboardShortcuts => "Preferences: Open Keyboard Shortcuts",
             Self::OpenSettings => "Preferences: Open Settings",
             Self::SelectTheme => "Preferences: Color Theme",
+            Self::ShowAbout => "Help: About",
             Self::OpenSettingsJson => "Preferences: Open User Settings (JSON)",
             Self::OpenKeybindings => "Preferences: Open Keyboard Shortcuts (JSON)",
             Self::ToggleTerminal => "View: Toggle Terminal",
@@ -406,6 +409,7 @@ impl Command {
             Self::KeyboardShortcuts => "Ctrl+K Ctrl+S",
             Self::OpenSettings => "Ctrl+,",
             Self::SelectTheme => "Ctrl+K Ctrl+T",
+            Self::ShowAbout => "",
             Self::ToggleWordWrap => "Alt+Z",
             Self::OpenSettingsJson
             | Self::OpenKeybindings
@@ -514,6 +518,7 @@ impl Command {
             Self::KeyboardShortcuts => "workbench.action.openGlobalKeybindings",
             Self::OpenSettings => "workbench.action.openSettings",
             Self::SelectTheme => "workbench.action.selectTheme",
+            Self::ShowAbout => "workbench.action.showAboutDialog",
             Self::OpenSettingsJson => "workbench.action.openSettingsJson",
             Self::OpenKeybindings => "workbench.action.openGlobalKeybindingsFile",
             Self::ToggleTerminal => "workbench.action.terminal.toggleTerminal",

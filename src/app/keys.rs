@@ -20,6 +20,9 @@ impl App {
         if self.menu.is_some() {
             return self.on_menu_key(key);
         }
+        if self.about.is_some() {
+            return self.on_about_key(key);
+        }
         if self.focus == Focus::Terminal && self.on_terminal_key(key) {
             return;
         }
@@ -79,6 +82,39 @@ impl App {
             }
             KeyCode::Esc => self.menu = None,
             _ => {}
+        }
+    }
+
+    /// Help: About's keys: the arrows and Tab go between its buttons,
+    /// Enter or Space presses one, Esc closes it. Others do nothing.
+    fn on_about_key(&mut self, key: KeyEvent) {
+        let Some(about) = &mut self.about else {
+            return;
+        };
+        match key.code {
+            KeyCode::Right | KeyCode::Tab => about.step(true),
+            KeyCode::Left | KeyCode::BackTab => about.step(false),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                let button = about.button;
+                self.press_about(button);
+            }
+            KeyCode::Esc => self.about = None,
+            _ => {}
+        }
+    }
+
+    /// A button of Help: About: Copy puts what it says on the clipboard;
+    /// either closes it, as VS Code's.
+    pub(super) fn press_about(&mut self, button: usize) {
+        let Some(about) = self.about.take() else {
+            return;
+        };
+        if crate::about::BUTTONS[button] == "Copy" {
+            self.clipboard.copy(crate::clipboard::Clip {
+                text: about.text(),
+                linewise: false,
+            });
+            self.message = Some("About: copied to the clipboard".into());
         }
     }
 

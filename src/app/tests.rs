@@ -475,6 +475,59 @@ fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
 }
 
 #[test]
+fn help_about_says_what_this_is_and_copies_it() {
+    use crate::commands::Command;
+    let mut fx = Fixture::new("about", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.app.run_command(Command::ShowAbout);
+    let screen = fx.screen();
+    println!("{screen}");
+    for text in [
+        " About ",
+        "Version",
+        crate::about::VERSION,
+        "Synthwave",
+        "MIT · github.com/coltwillcox/vcrust",
+        "[ Copy ]",
+        "[ OK ]",
+    ] {
+        assert!(screen.contains(text), "{text} in\n{screen}");
+    }
+    // Keys go to it, not the file.
+    fx.type_text("x");
+    assert_eq!(fx.text(), "a\n");
+    assert!(fx.app.about.is_some());
+
+    // Tab to Copy, Enter: on the clipboard, and closed.
+    fx.press(KeyCode::Tab);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.about.is_none());
+    let copied = fx.app.clipboard.paste().unwrap().text;
+    assert!(
+        copied.starts_with(&format!("Version: {}\n", crate::about::VERSION)),
+        "{copied}"
+    );
+
+    // Esc closes it; so does a click outside, not one inside.
+    fx.app.run_command(Command::ShowAbout);
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.about.is_none());
+    fx.app.run_command(Command::ShowAbout);
+    fx.screen();
+    let about = fx.app.view.about;
+    fx.click(Position::new(about.x + 2, about.y + 1));
+    assert!(fx.app.about.is_some(), "inside");
+    fx.click(Position::new(0, 0));
+    assert!(fx.app.about.is_none(), "outside");
+
+    // A click on OK closes it.
+    fx.app.run_command(Command::ShowAbout);
+    let ok = find_on(&fx.screen(), "[ OK ]").unwrap();
+    fx.click(ok);
+    assert!(fx.app.about.is_none());
+}
+
+#[test]
 fn the_wheel_scrolls_sideways() {
     let long = format!("start{}finish", "-".repeat(150));
     let mut fx = Fixture::new("sideways", &[("a.txt", &format!("{long}\n"))]);

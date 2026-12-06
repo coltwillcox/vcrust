@@ -9,7 +9,7 @@ fn var(name: &str) -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
 }
 
-fn home() -> Option<PathBuf> {
+pub fn home() -> Option<PathBuf> {
     var("HOME").or_else(|| var("USERPROFILE"))
 }
 
