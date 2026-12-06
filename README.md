@@ -239,7 +239,7 @@ tar -xzf vcrust-v*.tar.gz
 
 ## 📦 Dependencies
 
-- 🦀 **Rust** 1.95 or newer (2024 edition)
+- 🦀 **Rust** 1.96 or newer (2024 edition)
 - 🖥️ **ratatui** + **crossterm** - TUI framework and terminal magic
 - 🧵 **ropey** - the text, as a rope
 - 🔍 **regex** - find, with regular expressions

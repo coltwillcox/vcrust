@@ -2,9 +2,9 @@
 name = "vcrust"
 version = "0.8.0"
 edition = "2024"
-# `if let` guards in `match` arms are stable from 1.95, as is the newest
-# dependency (gix's).
-rust-version = "1.95"
+# `if let` guards in `match` arms are stable from 1.95; the newest
+# dependencies (grep-matcher, grep-regex, grep-searcher) need 1.96.
+rust-version = "1.96"
 license = "MIT"
 description = "A blazing-fast, synthwave-themed terminal code editor in the image of VS Code"
 repository = "https://github.com/coltwillcox/vcrust"
