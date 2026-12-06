@@ -700,12 +700,19 @@ impl Editor {
 
     /// Replaces ranges of char indexes, which must not overlap, as one
     /// step of undo. The cursor moves with the text around it; inside a
-    /// replaced range, it goes to the end of the new text.
-    pub fn replace_ranges(&mut self, mut edits: Vec<(std::ops::Range<usize>, String)>) {
+    /// replaced range, it goes to the end of the new text. Insertions at
+    /// the same place go in in their order, before a range replaced there,
+    /// as a language server's edits are meant.
+    pub fn replace_ranges(&mut self, edits: Vec<(std::ops::Range<usize>, String)>) {
         if edits.is_empty() {
             return;
         }
-        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        // Applied from the end, so each leaves the places of those before
+        // it alone: at one place, the replaced range first, then the
+        // insertions from the last.
+        let mut edits: Vec<_> = edits.into_iter().enumerate().collect();
+        edits.sort_by_key(|(i, (range, _))| std::cmp::Reverse((range.start, range.end, *i)));
+        let edits: Vec<_> = edits.into_iter().map(|(_, edit)| edit).collect();
         let before = self.cursor;
         let mut cursor = self.cursor_idx();
         let mut changes = Vec::new();
@@ -2029,6 +2036,23 @@ fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_at_one_place_go_in_in_order() {
+        let mut ed = Editor::new(Buffer::from_str("xy"));
+        ed.replace_ranges(vec![(1..1, "A".into()), (1..1, "B".into())]);
+        assert_eq!(ed.buffer.contents(), "xABy");
+        for edits in [
+            vec![(1..2, "R".into()), (1..1, "I".into())],
+            vec![(1..1, "I".into()), (1..2, "R".into())],
+        ] {
+            let mut ed = Editor::new(Buffer::from_str("xyz"));
+            ed.replace_ranges(edits);
+            assert_eq!(ed.buffer.contents(), "xIRz");
+        }
+        ed.undo();
+        assert_eq!(ed.buffer.contents(), "xy", "one step of undo");
+    }
 
     /// Text without a line break gets LF, not the platform's own (CRLF on
     /// Windows), so the expected texts hold everywhere.
