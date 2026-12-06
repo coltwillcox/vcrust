@@ -73,6 +73,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
 - ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines and stage or revert that change alone
 - 🔀 **Diff editor** - changed files open from Source Control against the index (or staged ones against HEAD), side by side or inline; Alt+F5 / Shift+Alt+F5 jump between changes
+- 🕵️ **Inline blame** - the current line ends with who last changed it and when, faded, and the commit's summary, as GitLens shows it (`You, Uncommitted changes` on a changed line); `git.blame.editorDecoration.enabled` turns it off
 - ⎇ **Branches** - click the branch in the status bar to pick one to check out (a remote one gets a local branch tracking it) or type a new one's name; `Git: Checkout to...` and `Git: Create Branch...` in the palette
 - 🔄 **Always current** - refreshed on save, on file changes, on focus, and when another tool commits or stages
 - 🧰 **The git you know** - staging and commits run the `git` binary, as VS Code does: hooks, signing and your config apply as on the command line
@@ -102,7 +103,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🔄 **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - ⇥ **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - ⌨️ **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over
-- ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save; applied when saved
+- ⚙️ **Settings** - `settings.json` with VS Code's names: tab size, spaces, minimap, rulers, trimming and a final newline on save, inline blame; applied when saved
 - 📜 **Line endings and encodings kept** - LF or CRLF; UTF-8 (with or without a byte order mark), UTF-16, ISO 8859-1 or Windows 1252, saved as they were read
 - 🔤 **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - 🐘 **Large files** - over 5 MB they open fast and read-only, without highlighting or minimap

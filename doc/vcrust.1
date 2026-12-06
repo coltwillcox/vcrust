@@ -28,6 +28,8 @@ lines in the gutter, and a changed file against the index, or a staged one
 against HEAD, side by side or inline.
 Source Control stages, unstages and discards files, and commits with the
 message typed there; single changes stage or revert from the gutter.
+The current line ends with its blame, faded: who last changed it, when,
+and the commit's summary.
 The branch in the status bar opens the branch picker: check a branch out,
 or type a new one's name to create it.
 Writing to the repository runs
@@ -305,9 +307,10 @@ The settings, with VS Code's names, as JSON with comments:
 .BR editor.minimap.enabled ,
 .BR editor.rulers ,
 .BR files.trimTrailingWhitespace ,
-.B files.insertFinalNewline
+.BR files.insertFinalNewline ,
+.B files.autoSave
 and
-.BR files.autoSave .
+.BR git.blame.editorDecoration.enabled .
 Saved, it applies at once.
 .RI ( ~/.config/vcrust
 without

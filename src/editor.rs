@@ -275,6 +275,13 @@ impl Editor {
         git::base_line(base, &self.buffer.contents(), line, self.buffer.len_lines())
     }
 
+    /// Where an unchanged line stands in the git base; `None` for a
+    /// changed one.
+    pub fn git_unchanged_line(&self, line: usize) -> Option<usize> {
+        let base = self.git_base.as_ref()?;
+        git::unchanged_line(base, &self.buffer.contents(), line)
+    }
+
     /// A git change marker for each line, recomputed after edits.
     pub fn line_markers(&mut self) -> &[Option<LineMarker>] {
         let Some(base) = self.git_base.as_ref().filter(|_| !self.buffer.is_large()) else {

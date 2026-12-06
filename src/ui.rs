@@ -1039,9 +1039,9 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     }
 
     if group != app.workspace.focused_group() {
-        let drawn = app
-            .workspace
-            .with_group(group, |ed| render_editor(frame, ed, body, false, None));
+        let drawn = app.workspace.with_group(group, |ed| {
+            render_editor(frame, ed, body, false, None, None)
+        });
         if let Some(drawn) = drawn {
             app.view.highlight_pending |= drawn.highlight_pending;
             app.view.groups.push(GroupHit {
@@ -1060,6 +1060,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         return;
     }
 
+    let blame = app.blame_text().map(str::to_owned);
     let find = &mut app.find;
     let focused = app.focus == Focus::Editor && !(find.visible && find.focused);
     // The find widget takes rows of its own above the text (as VS Code's
@@ -1081,7 +1082,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         } else {
             None
         };
-        let drawn = render_editor(frame, ed, body, focused, found);
+        let drawn = render_editor(frame, ed, body, focused, found, blame.as_deref());
         app.view.highlight_pending |= drawn.highlight_pending;
         if let Some(peek) = &app.peek {
             match render_peek(frame, app.icons, peek, ed, drawn.body, drawn.text) {
@@ -1763,6 +1764,7 @@ fn render_editor(
     area: Rect,
     focused: bool,
     found: Found,
+    blame: Option<&str>,
 ) -> DrawnEditor {
     let inner = area;
 
@@ -1901,6 +1903,27 @@ fn render_editor(
     if visible.contains(&cursor.line) {
         let row = text.y + (cursor.line - scroll_line) as u16;
         underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
+
+        // The line's blame, faded, three columns after its text.
+        if let Some(blame) = blame {
+            let end = text::vcol_of(
+                ed.buffer.line_chars(cursor.line),
+                ed.buffer.line_len(cursor.line),
+            );
+            let x = (end + 3).saturating_sub(scroll_vcol);
+            if x < text.width as usize {
+                let area = Rect::new(text.x + x as u16, row, text.width - x as u16, 1);
+                frame.render_widget(
+                    Span::styled(
+                        blame,
+                        Style::new()
+                            .fg(theme::lerp(theme::BG, theme::PURPLE, 0.8))
+                            .add_modifier(Modifier::ITALIC),
+                    ),
+                    area,
+                );
+            }
+        }
 
         let vcol = ed.cursor_vcol();
         let on_screen = (scroll_vcol..scroll_vcol + text.width as usize).contains(&vcol);

@@ -44,6 +44,7 @@ use crate::{
     workspace::Workspace,
 };
 
+mod blame;
 mod keys;
 mod mouse;
 mod source_control;
@@ -340,6 +341,8 @@ pub struct App {
     keybindings_stamp: Option<std::time::SystemTime>,
     /// The hover under the mouse: waiting, or shown.
     pub hover: Option<Hover>,
+    /// The current line's blame, at its end.
+    blame: blame::LineBlame,
     /// The user's keys, from keybindings.json.
     keybindings: Keybindings,
     /// The first key of a chord of the user's, waiting for the second.
@@ -418,6 +421,7 @@ impl App {
             keybindings_stamp: None,
             keybindings: Keybindings::default(),
             hover: None,
+            blame: Default::default(),
             user_chord: None,
             replace_armed: None,
             resizing_sidebar: false,
@@ -443,6 +447,7 @@ impl App {
     ) -> anyhow::Result<()> {
         let mut redraw = true;
         while !self.should_quit {
+            self.track_blame();
             if redraw {
                 terminal.draw(|frame| ui::render(frame, self))?;
             }
@@ -458,13 +463,19 @@ impl App {
                     }
                     Err(TryRecvError::Disconnected) => anyhow::bail!("event channel closed"),
                 }
-            } else if let Some(wait) = self.hover_wait() {
-                // A hover waiting for the mouse to rest: shown when no
-                // event comes in time.
+            } else if let Some(wait) = self.hover_wait().into_iter().chain(self.blame_wait()).min()
+            {
+                // A hover waiting for the mouse to rest, or the line's
+                // blame for the cursor to: done when no event comes in time.
                 match events.recv_timeout(wait) {
                     Ok(event) => event,
                     Err(RecvTimeoutError::Timeout) => {
-                        self.show_hover();
+                        if self.hover_wait().is_some_and(|wait| wait.is_zero()) {
+                            self.show_hover();
+                        }
+                        if self.blame_wait().is_some_and(|wait| wait.is_zero()) {
+                            self.look_up_blame();
+                        }
                         redraw = true;
                         continue;
                     }
@@ -565,7 +576,13 @@ impl App {
                 self.search.on_event(event);
                 true
             }
-            AppEvent::Blame { file, line, result } => self.blamed(file, line, result),
+            AppEvent::Blame { file, line, result } => {
+                let inline = match &result {
+                    Ok(commit) => self.blamed_line(&file, line, commit.clone()),
+                    Err(_) => false,
+                };
+                self.blamed(file, line, result) | inline
+            }
             AppEvent::ShellOutput => {
                 for shell in &self.panel.shells {
                     shell.seen();
@@ -1763,6 +1780,7 @@ impl App {
     }
 
     fn apply_git_snapshot(&mut self) {
+        self.forget_blame();
         let snapshot = &self.git.snapshot;
         for doc in self.workspace.docs_mut() {
             if let Some(base) = doc.buffer.path().and_then(|p| snapshot.bases.get(p)) {

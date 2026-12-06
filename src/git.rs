@@ -480,6 +480,26 @@ pub enum LineMarker {
 
 /// Compares a file's indexed content with its current text, line by line.
 /// Returns a marker (or `None`) for each line of `current`.
+/// Where an unchanged `line` of `current` stands in `base`: moved by the
+/// lines added and removed above it. `None` for a changed line.
+pub fn unchanged_line(base: &str, current: &str, line: usize) -> Option<usize> {
+    let input = InternedInput::new(base, current);
+    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+    diff.postprocess_lines(&input);
+    let mut shift = 0isize;
+    for hunk in diff.hunks() {
+        let (after, before) = (hunk.after, hunk.before);
+        if (after.start..after.end).contains(&(line as u32)) {
+            return None;
+        }
+        if after.start as usize > line {
+            break;
+        }
+        shift += before.len() as isize - after.len() as isize;
+    }
+    line.checked_add_signed(shift)
+}
+
 pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<LineMarker>> {
     let mut markers = vec![None; line_count];
     let input = InternedInput::new(base, current);
@@ -557,6 +577,15 @@ pub fn ago(seconds: i64, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_lines_move_with_the_changes_above() {
+        let base = "a\nb\nc\nd\n";
+        let current = "new\na\nc\nD\n";
+        // `a` moved down one, `b` is gone, `c` moved back, `D` changed.
+        let lines: Vec<_> = (0..4).map(|l| unchanged_line(base, current, l)).collect();
+        assert_eq!(lines, [None, Some(0), Some(2), None]);
+    }
 
     #[test]
     fn marked_lines_map_back_to_the_base() {

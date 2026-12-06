@@ -32,6 +32,9 @@ pub struct Settings {
     /// `files.autoSave`: `off`, `onFocusChange` or `onWindowChange`
     /// (`VCRUST_AUTOSAVE` wins).
     pub auto_save: String,
+    /// `git.blame.editorDecoration.enabled`: the current line's author and
+    /// date at its end.
+    pub blame: bool,
 }
 
 impl Default for Settings {
@@ -46,6 +49,7 @@ impl Default for Settings {
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
+            blame: true,
         }
     }
 }
@@ -62,6 +66,7 @@ pub const TEMPLATE: &str = r#"// VCRust settings, with VS Code's names. Saved, t
     // "files.trimTrailingWhitespace": false,
     // "files.insertFinalNewline": false,
     // "files.autoSave": "off", // or "onFocusChange", "onWindowChange"
+    // "git.blame.editorDecoration.enabled": true,
 }
 "#;
 
@@ -125,6 +130,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             "editor.insertSpaces" => settings.insert_spaces = flag()?,
             "editor.detectIndentation" => settings.detect_indentation = flag()?,
             "editor.minimap.enabled" => settings.minimap = flag()?,
+            "git.blame.editorDecoration.enabled" => settings.blame = flag()?,
             "files.trimTrailingWhitespace" => settings.trim_trailing_whitespace = flag()?,
             "files.insertFinalNewline" => settings.insert_final_newline = flag()?,
             "editor.rulers" => {

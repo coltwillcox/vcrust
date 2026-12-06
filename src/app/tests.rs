@@ -731,3 +731,32 @@ fn the_branch_picker_creates_and_switches_branches() {
         app.git.snapshot.branch.as_deref() == Some("fix")
     });
 }
+
+#[test]
+fn the_current_line_shows_its_blame() {
+    let Some(mut fx) = Fixture::with_git("blame", &[("a.txt", "one\ntwo\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "one\nTWO\n").unwrap();
+    fx.open("a.txt");
+    fx.wait_until("the base", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+
+    // A committed line: its author, when, and the commit's summary.
+    fx.app.track_blame();
+    assert_eq!(fx.app.blame_text(), None, "not before the cursor rests");
+    fx.app.look_up_blame();
+    fx.wait_until("the commit", |app| app.blame_text().is_some());
+    assert_eq!(fx.app.blame_text(), Some("Test, just now • First"));
+    let screen = fx.screen();
+    let row = screen.lines().find(|l| l.contains("1 one")).unwrap();
+    assert!(row.contains("one   Test, just now • First"), "{screen}");
+
+    // A changed one is the user's own.
+    fx.press(KeyCode::Down);
+    fx.app.track_blame();
+    assert_eq!(fx.app.blame_text(), None);
+    fx.app.look_up_blame();
+    assert_eq!(fx.app.blame_text(), Some("You, Uncommitted changes"));
+}
