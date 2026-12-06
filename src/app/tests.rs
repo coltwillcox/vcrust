@@ -618,6 +618,28 @@ fn the_settings_editor_changes_settings_json() {
     assert!(settings::current().minimap);
     assert!(!written().contains("\"editor.minimap.enabled\": "));
 
+    // A switch: a flag too, written in VS Code's words.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("word wrap");
+    let screen = fx.screen();
+    assert!(screen.contains("[ ] Off"), "{screen}");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Char(' '));
+    assert!(settings::current().word_wrap);
+    assert!(
+        written().contains("\"editor.wordWrap\": \"on\","),
+        "{}",
+        written()
+    );
+    assert!(fx.screen().contains("[x] On"));
+    fx.press(KeyCode::Char(' '));
+    assert!(
+        written().contains("\"editor.wordWrap\": \"off\","),
+        "{}",
+        written()
+    );
+
     // A number: Enter, the value, Enter. One out of range is refused.
     fx.press(KeyCode::Esc);
     fx.press(KeyCode::Esc);

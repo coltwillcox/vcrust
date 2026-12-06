@@ -113,6 +113,10 @@ impl Group {
 pub enum Kind {
     /// `true` or `false`.
     Flag,
+    /// On or off, as VS Code writes it in words: `"on"` or `"off"`.
+    /// Shown and changed as a flag; another word (VS Code's own, such as
+    /// `bounded`) is kept, and means off.
+    Switch { off: &'static str, on: &'static str },
     /// A whole number from `min` to `max`.
     Number { min: u64, max: u64 },
     /// A name, one of these as offered; others are kept (VS Code's own,
@@ -123,6 +127,22 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Whether a flag or a switch's `value` is on.
+    pub fn is_on(self, value: &Value) -> bool {
+        match self {
+            Self::Switch { on, .. } => value.as_str() == Some(on),
+            _ => value.as_bool().unwrap_or_default(),
+        }
+    }
+
+    /// A flag or a switch's value, on or off.
+    pub fn switched(self, value: bool) -> Value {
+        match self {
+            Self::Switch { off, on } => Value::from(if value { on } else { off }),
+            _ => Value::Bool(value),
+        }
+    }
+
     /// `value` as the setting keeps it (columns as plain numbers), or
     /// what it should have been.
     pub fn check(self, value: &Value) -> Result<Value, String> {
@@ -136,6 +156,10 @@ impl Kind {
                 .filter(|n| (min..=max).contains(n))
                 .map(Value::from)
                 .ok_or_else(|| format!("a number from {min} to {max}")),
+            Self::Switch { off, on } => value
+                .as_str()
+                .map(Value::from)
+                .ok_or_else(|| format!("\"{on}\" or \"{off}\"")),
             Self::Choice(names) => value.as_str().map(Value::from).ok_or_else(|| {
                 let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
                 format!("a name: {}", quoted.join(", "))
@@ -248,7 +272,10 @@ pub static SPECS: &[Spec] = &[
         group: Group::TextEditor,
         title: "Word Wrap",
         description: "Lines longer than the editor is wide go on in the rows below, from their indentation (Alt+Z).",
-        kind: Kind::Choice(&["off", "on"]),
+        kind: Kind::Switch {
+            off: "off",
+            on: "on",
+        },
         get: |s| Value::from(if s.word_wrap { "on" } else { "off" }),
         set: |s, v| s.word_wrap = v.as_str() == Some("on"),
     },
@@ -351,9 +378,13 @@ pub fn template() -> String {
             (_, value) => value.to_string(),
         };
         text.push_str(&format!("    // \"{}\": {value},", spec.key));
-        if let Kind::Choice(names) = spec.kind {
-            let others: Vec<String> = names[1..].iter().map(|n| format!("\"{n}\"")).collect();
-            text.push_str(&format!(" // or {}", others.join(", ")));
+        match spec.kind {
+            Kind::Choice(names) => {
+                let others: Vec<String> = names[1..].iter().map(|n| format!("\"{n}\"")).collect();
+                text.push_str(&format!(" // or {}", others.join(", ")));
+            }
+            Kind::Switch { on, .. } => text.push_str(&format!(" // or \"{on}\"")),
+            _ => {}
         }
         text.push('\n');
     }
@@ -597,7 +628,9 @@ mod tests {
             assert!(!keys.contains(&spec.key), "{} twice", spec.key);
             keys.push(spec.key);
             let value = match spec.kind {
-                Kind::Flag => Value::from(!(spec.get)(&defaults).as_bool().unwrap()),
+                Kind::Flag | Kind::Switch { .. } => {
+                    spec.kind.switched(!spec.kind.is_on(&(spec.get)(&defaults)))
+                }
                 Kind::Number { max, .. } => Value::from(max),
                 Kind::Choice(names) => Value::from(names[1]),
                 Kind::Columns => serde_json::json!([7, {"column": 9}]),

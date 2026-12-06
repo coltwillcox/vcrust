@@ -209,8 +209,8 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 let value = (spec.get)(&current);
                 let editing = editor.editing.as_ref().filter(|_| index == editor.selected);
                 control = match (spec.kind, editing) {
-                    (Kind::Flag, _) => {
-                        let on = value.as_bool().unwrap_or_default();
+                    (Kind::Flag | Kind::Switch { .. }, _) => {
+                        let on = spec.kind.is_on(&value);
                         let (mark, label, color) = if on {
                             ("[x]", " On", theme::palette().info)
                         } else {
@@ -281,7 +281,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 // What the keys do, at the right of the selected one.
                 if selected && list_focused && editor.invalid.is_none() {
                     let mut hint = match (spec.kind, editor.editing.is_some()) {
-                        (Kind::Flag, _) => "Space: turn on or off",
+                        (Kind::Flag | Kind::Switch { .. }, _) => "Space: turn on or off",
                         (Kind::Choice(_), _) => "← →: choose",
                         (_, true) => "Enter: set · Esc: cancel",
                         (_, false) => "Enter: type a value",

@@ -91,7 +91,7 @@ pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
                 .map(number)
                 .collect::<Result<Vec<_>, _>>()?,
         ),
-        Kind::Flag | Kind::Choice(_) => return Err("not typed".into()),
+        Kind::Flag | Kind::Switch { .. } | Kind::Choice(_) => return Err("not typed".into()),
     };
     kind.check(&value)
         .map_err(|what| format!("It takes {what}"))

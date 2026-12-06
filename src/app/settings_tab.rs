@@ -133,9 +133,9 @@ impl App {
         let spec = &SPECS[editor.selected];
         let value = (spec.get)(&current);
         match spec.kind {
-            Kind::Flag => {
-                let on = value.as_bool().unwrap_or_default();
-                self.set_setting(spec.key, Some(Value::Bool(!on)));
+            Kind::Flag | Kind::Switch { .. } => {
+                let on = spec.kind.is_on(&value);
+                self.set_setting(spec.key, Some(spec.kind.switched(!on)));
             }
             Kind::Choice(names) => {
                 let next = next_choice(names, value.as_str().unwrap_or_default(), forward);
