@@ -39,6 +39,8 @@ impl Menu {
                 Entry::Separator,
                 item("Settings (JSON)", Command::OpenSettingsJson),
                 item("Keyboard Shortcuts (JSON)", Command::OpenKeybindings),
+                Entry::Separator,
+                item("About", Command::ShowAbout),
             ],
             selected: None,
         }
@@ -107,17 +109,13 @@ mod tests {
         assert_eq!(menu.chosen(), Some(Command::OpenSettings), "past the line");
         menu.step(false);
         menu.step(false);
-        assert_eq!(menu.chosen(), Some(Command::OpenKeybindings), "around");
+        assert_eq!(menu.chosen(), Some(Command::ShowAbout), "around");
         menu.select_end(true);
         assert_eq!(menu.selected, Some(0));
         menu.select(1);
         assert_eq!(menu.selected, Some(0), "a separator is not selected");
         menu = Menu::manage();
         menu.step(false);
-        assert_eq!(
-            menu.chosen(),
-            Some(Command::OpenKeybindings),
-            "up from none"
-        );
+        assert_eq!(menu.chosen(), Some(Command::ShowAbout), "up from none");
     }
 }

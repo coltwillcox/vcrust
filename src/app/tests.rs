@@ -362,6 +362,7 @@ fn the_gear_opens_the_manage_menu() {
         "Keyboard Shortcuts",
         "Snippets",
         "Themes",
+        "About",
     ] {
         assert!(screen.contains(item), "{item} in\n{screen}");
     }
@@ -525,6 +526,19 @@ fn help_about_says_what_this_is_and_copies_it() {
     let ok = find_on(&fx.screen(), "[ OK ]").unwrap();
     fx.click(ok);
     assert!(fx.app.about.is_none());
+
+    // The gear's menu ends with it.
+    fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    fx.click(Position::new(
+        bar.x + 1,
+        crate::ui::manage_row(bar).unwrap(),
+    ));
+    fx.screen();
+    let menu = fx.app.view.menu;
+    fx.click(Position::new(menu.x + 2, menu.bottom() - 2));
+    assert!(fx.app.menu.is_none());
+    assert!(fx.app.about.is_some());
 }
 
 #[test]
