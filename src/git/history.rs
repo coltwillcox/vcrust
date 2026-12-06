@@ -1,0 +1,291 @@
+//! The repository's history, for the Source Control Graph: the commits
+//! from `HEAD` and from its upstream, newest first, a page at a time,
+//! each with the branches and tags at it.
+
+use std::collections::{HashMap, HashSet};
+
+use gix::{ObjectId, revision::walk::Sorting, traverse::commit::simple::CommitTimeOrder};
+
+use super::Repo;
+
+/// What a label at a commit names, as VS Code colors them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RefKind {
+    /// The branch checked out (or `HEAD`, detached).
+    Head,
+    Branch,
+    Remote,
+    Tag,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefLabel {
+    /// `main`, `origin/main`, `v0.9.1`.
+    pub name: String,
+    pub kind: RefKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    pub id: ObjectId,
+    /// The first one is the parent its changes are against.
+    pub parents: Vec<ObjectId>,
+    pub author: String,
+    pub email: String,
+    /// When it was authored, in seconds since the epoch.
+    pub seconds: i64,
+    /// The message's first line.
+    pub summary: String,
+    pub message: String,
+    pub refs: Vec<RefLabel>,
+    /// On the upstream, not yet pulled.
+    pub incoming: bool,
+}
+
+/// Some of the history: `commits` from the `skip`th on.
+#[derive(Clone, Debug, Default)]
+pub struct Page {
+    pub skip: usize,
+    pub commits: Vec<Commit>,
+    /// Whether there are older ones.
+    pub more: bool,
+}
+
+/// At most this many commits are marked incoming.
+const INCOMING_LIMIT: usize = 1000;
+
+impl Repo {
+    /// Up to `limit` commits from the `skip`th on, newest first: those
+    /// reachable from `HEAD` and from its upstream. Empty before the first
+    /// commit.
+    pub fn log(&self, skip: usize, limit: usize) -> anyhow::Result<Page> {
+        let repo = gix::open(&self.git_dir)?;
+        let Ok(head) = repo.head_id() else {
+            return Ok(Page {
+                skip,
+                ..Page::default()
+            });
+        };
+        let head = head.detach();
+        let upstream = upstream_id(&repo)?;
+
+        let mut tips = vec![head];
+        let mut incoming = HashSet::new();
+        if let Some(theirs) = upstream.filter(|theirs| *theirs != head) {
+            tips.push(theirs);
+            let walk = repo.rev_walk([theirs]).with_hidden([head]).all()?;
+            for info in walk.take(INCOMING_LIMIT) {
+                incoming.insert(info?.id);
+            }
+        }
+
+        let labels = labels(&repo, head)?;
+        let walk = repo
+            .rev_walk(tips)
+            .sorting(Sorting::ByCommitTime(CommitTimeOrder::NewestFirst))
+            .all()?;
+        let mut commits = Vec::new();
+        let mut more = false;
+        for info in walk.skip(skip) {
+            let info = info?;
+            if commits.len() == limit {
+                more = true;
+                break;
+            }
+            let commit = info.object()?;
+            let author = commit.author()?;
+            let message = commit.message_raw()?.to_string();
+            commits.push(Commit {
+                id: info.id,
+                parents: info.parent_ids().map(|id| id.detach()).collect(),
+                author: author.name.to_string(),
+                email: author.email.to_string(),
+                seconds: author.time().map(|time| time.seconds).unwrap_or_default(),
+                summary: commit.message()?.summary().to_string(),
+                message: message.trim_end().to_string(),
+                refs: labels.get(&info.id).cloned().unwrap_or_default(),
+                incoming: incoming.contains(&info.id),
+            });
+        }
+        Ok(Page {
+            skip,
+            commits,
+            more,
+        })
+    }
+}
+
+/// The checked-out branch's upstream's commit, when it has one fetched.
+fn upstream_id(repo: &gix::Repository) -> anyhow::Result<Option<ObjectId>> {
+    let Some(head) = repo.head_name()? else {
+        return Ok(None);
+    };
+    let Some(tracking) =
+        repo.branch_remote_tracking_ref_name(head.as_ref(), gix::remote::Direction::Fetch)
+    else {
+        return Ok(None);
+    };
+    let tracking = tracking?;
+    let Some(mut reference) = repo.try_find_reference(tracking.as_ref())? else {
+        return Ok(None);
+    };
+    Ok(Some(reference.peel_to_id()?.detach()))
+}
+
+/// The labels at each commit: the branch checked out first, then local
+/// branches, remote ones and tags, each by name.
+fn labels(
+    repo: &gix::Repository,
+    head: ObjectId,
+) -> anyhow::Result<HashMap<ObjectId, Vec<RefLabel>>> {
+    let current = repo.head_name()?;
+    let mut labels: HashMap<ObjectId, Vec<RefLabel>> = HashMap::new();
+    if current.is_none() {
+        labels.entry(head).or_default().push(RefLabel {
+            name: "HEAD".into(),
+            kind: RefKind::Head,
+        });
+    }
+    let platform = repo.references()?;
+    for reference in platform.all()?.flatten() {
+        let name = reference.name();
+        let category = name.category();
+        let kind = match category {
+            Some(gix::reference::Category::LocalBranch) => {
+                if current.as_ref().map(|c| c.as_bstr()) == Some(name.as_bstr()) {
+                    RefKind::Head
+                } else {
+                    RefKind::Branch
+                }
+            }
+            Some(gix::reference::Category::RemoteBranch) => RefKind::Remote,
+            Some(gix::reference::Category::Tag) => RefKind::Tag,
+            _ => continue,
+        };
+        let short = name.shorten().to_string();
+        // A remote's `HEAD` only says which of its branches is the main one.
+        if kind == RefKind::Remote && short.ends_with("/HEAD") {
+            continue;
+        }
+        let mut reference = reference;
+        let Ok(id) = reference.peel_to_id() else {
+            continue;
+        };
+        labels
+            .entry(id.detach())
+            .or_default()
+            .push(RefLabel { name: short, kind });
+    }
+    for at in labels.values_mut() {
+        at.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
+    }
+    Ok(labels)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, process::Command};
+
+    use super::*;
+    use crate::git::ops::tests::repo;
+
+    /// Runs git in `dir`, its commits dated `seconds` after a minute from
+    /// now (after the first commit: the order by date is the one meant).
+    fn git(dir: &std::path::Path, seconds: u64, args: &[&str]) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let date = format!("{} +0000", now + 60 + seconds);
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    }
+
+    fn summaries(page: &Page) -> Vec<&str> {
+        page.commits.iter().map(|c| c.summary.as_str()).collect()
+    }
+
+    #[test]
+    fn the_history_with_its_branches_tags_and_merges() {
+        let Some((repo, dir)) = repo("history") else {
+            return;
+        };
+        // First (main) ── Second ─────── Merge (main, v1)
+        //            └─── Side (side) ──┘
+        fs::write(dir.join("a.txt"), "a\nb\n").unwrap();
+        git(&dir, 10, &["commit", "-qam", "Second\n\nIts body."]);
+        git(&dir, 20, &["checkout", "-qb", "side", "HEAD~1"]);
+        fs::write(dir.join("s.txt"), "s\n").unwrap();
+        git(&dir, 20, &["add", "s.txt"]);
+        git(&dir, 30, &["commit", "-qm", "Side"]);
+        git(&dir, 40, &["checkout", "-q", "main"]);
+        git(&dir, 50, &["merge", "-q", "--no-ff", "-m", "Merge", "side"]);
+        git(&dir, 50, &["tag", "v1"]);
+
+        let page = repo.log(0, 10).unwrap();
+        assert_eq!(summaries(&page), ["Merge", "Side", "Second", "First"]);
+        assert!(!page.more);
+        let merge = &page.commits[0];
+        assert_eq!(merge.parents.len(), 2);
+        assert_eq!(merge.parents[1], page.commits[1].id, "the side branch");
+        let names: Vec<_> = merge
+            .refs
+            .iter()
+            .map(|r| (r.name.as_str(), r.kind))
+            .collect();
+        assert_eq!(names, [("main", RefKind::Head), ("v1", RefKind::Tag)]);
+        assert_eq!(page.commits[1].refs[0].name, "side");
+        assert_eq!(page.commits[2].message, "Second\n\nIts body.");
+        assert_eq!(page.commits[3].author, "Test");
+        assert_eq!(page.commits[3].email, "test@example.com");
+        assert!(page.commits.iter().all(|c| !c.incoming));
+
+        // A page at a time.
+        let page = repo.log(1, 2).unwrap();
+        assert_eq!(summaries(&page), ["Side", "Second"]);
+        assert!(page.more);
+        assert_eq!(page.skip, 1);
+    }
+
+    #[test]
+    fn commits_to_pull_are_incoming() {
+        let Some((repo, dir)) = repo("history-incoming") else {
+            return;
+        };
+        // The upstream: a clone a commit ahead, fetched back as `origin`.
+        let other = dir.with_extension("upstream");
+        let _ = fs::remove_dir_all(&other);
+        git(&dir, 0, &["clone", "-q", ".", other.to_str().unwrap()]);
+        for args in [
+            ["config", "user.name", "Other"],
+            ["config", "user.email", "other@example.com"],
+        ] {
+            git(&other, 0, &args);
+        }
+        fs::write(other.join("a.txt"), "theirs\n").unwrap();
+        git(&other, 100, &["commit", "-qam", "Theirs"]);
+        git(
+            &dir,
+            0,
+            &["remote", "add", "origin", other.to_str().unwrap()],
+        );
+        git(&dir, 0, &["fetch", "-q", "origin"]);
+        git(&dir, 0, &["branch", "-q", "-u", "origin/main"]);
+        fs::write(dir.join("a.txt"), "ours\n").unwrap();
+        git(&dir, 50, &["commit", "-qam", "Ours"]);
+
+        let page = repo.log(0, 10).unwrap();
+        assert_eq!(summaries(&page), ["Theirs", "Ours", "First"]);
+        let incoming: Vec<_> = page.commits.iter().map(|c| c.incoming).collect();
+        assert_eq!(incoming, [true, false, false]);
+        assert_eq!(page.commits[0].refs[0].name, "origin/main");
+        assert_eq!(page.commits[0].refs[0].kind, RefKind::Remote);
+        let _ = fs::remove_dir_all(&other);
+    }
+}

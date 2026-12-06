@@ -25,6 +25,7 @@ mod paths;
 mod prompt;
 mod quick;
 mod scm;
+mod scm_graph;
 mod search;
 mod session;
 mod settings;

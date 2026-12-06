@@ -366,6 +366,8 @@ pub struct App {
     pub prompt: Option<Prompt>,
     /// Quick Open, while it is open; it takes every key.
     pub quick: Option<QuickOpen>,
+    /// The Source Control Graph's commits.
+    pub graph: crate::scm_graph::GraphList,
     /// The gear's menu, while it is open; it takes every key.
     pub menu: Option<crate::menu::Menu>,
     /// The Settings editor's search, selection and input (its tab is the
@@ -482,6 +484,7 @@ impl App {
             prompt: None,
             quick: None,
             menu: None,
+            graph: Default::default(),
             settings_editor: Default::default(),
             recent: Vec::new(),
             recent_commands: Vec::new(),
@@ -694,6 +697,14 @@ impl App {
                 self.git_op_done(done);
                 true
             }
+            AppEvent::History { generation, result } => match result {
+                Ok(page) => self.graph.take(generation, page),
+                Err(err) => {
+                    self.graph.failed(generation);
+                    self.message = Some(format!("Git history failed: {err}"));
+                    true
+                }
+            },
             AppEvent::GitStatus(result) => {
                 if let Some(error) = self.git.finished(result) {
                     self.message = Some(error);
@@ -2030,6 +2041,8 @@ impl App {
 
     fn apply_git_snapshot(&mut self) {
         self.forget_blame();
+        self.graph
+            .refs_changed(self.git.snapshot.refs_stamp, &self.git);
         let snapshot = &self.git.snapshot;
         for doc in self.workspace.docs_mut() {
             if let Some(base) = doc.buffer.path().and_then(|p| snapshot.bases.get(p)) {

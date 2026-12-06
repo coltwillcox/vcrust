@@ -41,6 +41,12 @@ pub enum AppEvent {
         line: usize,
         result: Result<Option<LineCommit>, String>,
     },
+    /// A page of the history, for the Source Control Graph.
+    History {
+        /// Which read from the start it belongs to.
+        generation: u64,
+        result: Result<crate::git::Page, String>,
+    },
 }
 
 /// Creates the event channel and starts the terminal input thread.

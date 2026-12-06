@@ -21,8 +21,10 @@ use ratatui::style::Color;
 
 use crate::{events::AppEvent, theme};
 
+mod history;
 mod ops;
 
+pub use history::{Commit, Page};
 pub use ops::{Op, OpDone, OpKind};
 
 /// How a file differs, as VS Code's git decorations show it.
@@ -90,6 +92,9 @@ pub struct Snapshot {
     /// The content at `HEAD` of each requested file, for staged diffs.
     /// `None` if it is not in `HEAD`.
     pub heads: HashMap<PathBuf, Option<String>>,
+    /// Changes when `HEAD`, a branch or a tag moves: the history is read
+    /// again.
+    pub refs_stamp: u64,
 }
 
 /// How the branch stands against its upstream, as VS Code's sync item
@@ -187,6 +192,7 @@ impl Repo {
         let mut snapshot = Snapshot {
             branch,
             publishable,
+            refs_stamp: refs_stamp(&repo),
             // A broken upstream (a config typo, a pruned ref) is not worth
             // losing the status over.
             upstream: upstream(&repo).ok().flatten(),
@@ -255,6 +261,30 @@ impl Repo {
         }
         Ok(snapshot)
     }
+}
+
+/// A hash of where `HEAD` and every reference point.
+fn refs_stamp(repo: &gix::Repository) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    if let Ok(Some(name)) = repo.head_name() {
+        name.as_bstr().hash(&mut hasher);
+    }
+    if let Ok(id) = repo.head_id() {
+        id.detach().hash(&mut hasher);
+    }
+    if let Ok(platform) = repo.references()
+        && let Ok(all) = platform.all()
+    {
+        for reference in all.flatten() {
+            reference.name().as_bstr().hash(&mut hasher);
+            match reference.target() {
+                gix::refs::TargetRef::Object(id) => id.hash(&mut hasher),
+                gix::refs::TargetRef::Symbolic(name) => name.as_bstr().hash(&mut hasher),
+            }
+        }
+    }
+    hasher.finish()
 }
 
 /// The checked-out branch's upstream and the commits each side has that
@@ -514,6 +544,19 @@ impl Git {
         thread::spawn(move || {
             let result = repo.blame_line(&file, line).map_err(|err| err.to_string());
             let _ = tx.send(AppEvent::Blame { file, line, result });
+        });
+    }
+
+    /// Reads a page of the history on a thread of its own; it comes back
+    /// as [`AppEvent::History`].
+    pub fn history(&self, generation: u64, skip: usize, limit: usize) {
+        let Some(repo) = &self.repo else {
+            return;
+        };
+        let (repo, tx) = (Arc::clone(repo), self.tx.clone());
+        thread::spawn(move || {
+            let result = repo.log(skip, limit).map_err(|err| err.to_string());
+            let _ = tx.send(AppEvent::History { generation, result });
         });
     }
 
