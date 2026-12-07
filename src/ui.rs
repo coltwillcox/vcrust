@@ -2485,6 +2485,7 @@ fn render_editor(
     }
     lsp::paint_diagnostics(frame.buffer_mut(), ed, visible.clone(), text, diagnostics);
     paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
+    paint_whitespace(frame.buffer_mut(), ed, visible.clone(), text);
     paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
 
@@ -2754,6 +2755,69 @@ fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<u
                 theme::palette().indent_guide_text
             };
             cell.set_symbol("│").set_fg(color);
+        }
+    }
+}
+
+/// `editor.renderWhitespace`: spaces as `·` and tabs as `→`, faint, in
+/// the blank cells: nowhere (the default), in the selection, all but single spaces between words
+/// (`boundary`), at the ends of lines (`trailing`), everywhere, or nowhere.
+fn paint_whitespace(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
+    let settings = crate::settings::current();
+    let mode = settings.render_whitespace.as_str();
+    let selection = ed.selection();
+    // `none`, the default, and names not known: nothing shown.
+    match mode {
+        "all" | "boundary" | "trailing" => {}
+        "selection" if selection.is_some() => {}
+        _ => return,
+    }
+    let color = theme::lerp(theme::palette().bg, theme::palette().border, 0.5);
+    for line in visible {
+        let chars: Vec<char> = ed
+            .buffer
+            .line_chars(line)
+            .take(ed.buffer.line_len(line))
+            .collect();
+        let trailing = chars
+            .iter()
+            .rposition(|c| !c.is_whitespace())
+            .map_or(0, |i| i + 1);
+        let mut vcol = 0;
+        for (col, &c) in chars.iter().enumerate() {
+            let at = vcol;
+            vcol += text::char_width(c, vcol);
+            let glyph = match c {
+                ' ' => "·",
+                '\t' => "→",
+                _ => continue,
+            };
+            let shown = match mode {
+                "all" => true,
+                "trailing" => col >= trailing,
+                "boundary" => {
+                    let word = |i: Option<usize>| {
+                        i.and_then(|i| chars.get(i))
+                            .is_some_and(|c| !c.is_whitespace())
+                    };
+                    c != ' ' || !(word(col.checked_sub(1)) && word(Some(col + 1)))
+                }
+                // `selection`.
+                _ => selection.is_some_and(|(start, end)| {
+                    let p = crate::editor::Position { line, col };
+                    start <= p && p < end
+                }),
+            };
+            if !shown {
+                continue;
+            }
+            let Some((row, x)) = ed.cell_of(line, at) else {
+                continue;
+            };
+            let cell = &mut buf[(text.x + x as u16, text.y + row as u16)];
+            if cell.symbol() == " " {
+                cell.set_symbol(glyph).set_fg(color);
+            }
         }
     }
 }

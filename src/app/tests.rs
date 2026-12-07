@@ -663,7 +663,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("19 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("20 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -2047,4 +2047,45 @@ fn line_numbers_can_be_relative_or_off() {
         4,
         "no numbers, but the markers and chevrons"
     );
+}
+
+#[test]
+fn whitespace_shows_as_set() {
+    let mut fx = Fixture::new("whitespace", &[("a.txt", "a  b c \n\tx\n")]);
+    fx.open("a.txt");
+    let row = |fx: &mut Fixture, line: usize| {
+        let screen = fx.screen();
+        let text = fx.app.view.editor_text;
+        let row: String = screen
+            .lines()
+            .nth(text.y as usize + line)
+            .unwrap()
+            .chars()
+            .skip(text.x as usize)
+            .take(8)
+            .collect();
+        row.trim_end().to_string()
+    };
+    // None by default, even selected.
+    fx.ctrl('a');
+    assert_eq!(row(&mut fx, 0), "a  b c");
+    fx.app
+        .set_setting("editor.renderWhitespace", Some("selection".into()));
+    assert_eq!(row(&mut fx, 0), "a··b·c·");
+    assert_eq!(row(&mut fx, 1), "→   x");
+    fx.press(KeyCode::Right);
+    assert_eq!(row(&mut fx, 0), "a  b c", "none without a selection");
+
+    // Where no `→` shows, the indent guide does.
+    for (mode, first, second) in [
+        ("all", "a··b·c·", "→   x"),
+        ("boundary", "a··b c·", "→   x"),
+        ("trailing", "a  b c·", "│   x"),
+        ("none", "a  b c", "│   x"),
+    ] {
+        fx.app
+            .set_setting("editor.renderWhitespace", Some(mode.into()));
+        assert_eq!(row(&mut fx, 0), first, "{mode}");
+        assert_eq!(row(&mut fx, 1), second, "{mode}");
+    }
 }
