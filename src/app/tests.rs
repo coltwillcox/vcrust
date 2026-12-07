@@ -675,7 +675,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("23 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("25 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -3966,4 +3966,65 @@ fn conflict_actions_chevrons_and_the_badge_say_what_they_are() {
         fx.hover_lines(chevron),
         ["Unfold (Ctrl+K Ctrl+L)", "lines 2–3 hidden"]
     );
+}
+
+#[test]
+fn settings_turn_the_hovers_off() {
+    let text = "fn main() {\n    bad();\n}\n";
+    let mut fx = Fixture::new("hover-settings", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the problems", |app| !app.lsp.diagnostics(&path).is_empty());
+    fx.draw();
+    let split = fx.app.view.split_buttons[0].0;
+    let split = Position::new(split.x + 1, split.y);
+    let text_area = fx.app.view.groups[0].text;
+    let bad = Position::new(text_area.x + 5, text_area.y + 1);
+    let target = |fx: &mut Fixture, at| {
+        fx.draw();
+        fx.app.hover_target(at)
+    };
+    assert!(matches!(
+        target(&mut fx, split),
+        Some(HoverTarget::Tip { .. })
+    ));
+    assert!(matches!(
+        target(&mut fx, bad),
+        Some(HoverTarget::Text { .. })
+    ));
+
+    // The workbench's off: the buttons say nothing; the text still does.
+    fx.app
+        .set_setting("vcrust.workbenchHovers", Some(false.into()));
+    assert_eq!(target(&mut fx, split), None);
+    assert!(matches!(
+        target(&mut fx, bad),
+        Some(HoverTarget::Text { .. })
+    ));
+
+    // The text's off too; Ctrl+K Ctrl+I shows it anyway.
+    fx.app
+        .set_setting("editor.hover.enabled", Some("off".into()));
+    assert_eq!(target(&mut fx, bad), None);
+    fx.app.workspace.active_mut().unwrap().go_to(1, 5);
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.key(KeyCode::Char('i'), KeyModifiers::CONTROL);
+    assert!(matches!(
+        fx.app.hover.as_ref().map(|h| &h.target),
+        Some(HoverTarget::Text { .. })
+    ));
+
+    // Back on.
+    fx.app
+        .set_setting("editor.hover.enabled", Some("on".into()));
+    fx.app.set_setting("vcrust.workbenchHovers", None);
+    assert!(matches!(
+        target(&mut fx, split),
+        Some(HoverTarget::Tip { .. })
+    ));
+    assert!(matches!(
+        target(&mut fx, bad),
+        Some(HoverTarget::Text { .. })
+    ));
 }

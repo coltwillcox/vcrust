@@ -83,6 +83,14 @@ pub struct Settings {
     /// `vcrust.outerFrame`: a line around the whole screen, as fm84's
     /// (VCRust's own setting).
     pub outer_frame: bool,
+    /// `editor.hover.enabled` (`on` or `off`): the text's hover, its
+    /// problems and the language server's docs (Ctrl+K Ctrl+I shows it
+    /// anyway).
+    pub editor_hover: bool,
+    /// `vcrust.workbenchHovers`: every other hover: the buttons' tooltips,
+    /// the status bar's, the rows', the tabs', the commits'... (VCRust's
+    /// own setting).
+    pub workbench_hovers: bool,
 }
 
 impl Default for Settings {
@@ -112,6 +120,8 @@ impl Default for Settings {
             outer_frame: true,
             files_exclude: crate::exclude::defaults(),
             enable_preview: false,
+            editor_hover: true,
+            workbench_hovers: true,
         }
     }
 }
@@ -297,6 +307,18 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.minimap = v.as_bool().unwrap_or_default(),
     },
     Spec {
+        key: "editor.hover.enabled",
+        group: Group::TextEditor,
+        title: "Hover",
+        description: "Resting the mouse on the text shows its problems and the language server's types and docs (Ctrl+K Ctrl+I shows them anyway).",
+        kind: Kind::Switch {
+            off: "off",
+            on: "on",
+        },
+        get: |s| Value::from(if s.editor_hover { "on" } else { "off" }),
+        set: |s, v| s.editor_hover = v.as_str() == Some("on"),
+    },
+    Spec {
         key: "editor.rulers",
         group: Group::TextEditor,
         title: "Rulers",
@@ -386,6 +408,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.outer_frame),
         set: |s, v| s.outer_frame = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.workbenchHovers",
+        group: Group::Workbench,
+        title: "Workbench Hovers",
+        description: "Resting the mouse on a button says what it does and its key; on a status bar item, a row, a tab, a commit or the blame, what it is in full.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.workbench_hovers),
+        set: |s, v| s.workbench_hovers = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "files.autoSave",
@@ -777,6 +808,8 @@ mod tests {
             outer_frame,
             files_exclude,
             enable_preview,
+            editor_hover,
+            workbench_hovers,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -796,6 +829,8 @@ mod tests {
         assert_ne!(*confirm_sync, defaults.confirm_sync);
         assert_ne!(*quick_suggestions, defaults.quick_suggestions);
         assert_ne!(*show_history_graph, defaults.show_history_graph);
+        assert_ne!(*editor_hover, defaults.editor_hover);
+        assert_ne!(*workbench_hovers, defaults.workbench_hovers);
         assert_ne!(*color_theme, defaults.color_theme);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);

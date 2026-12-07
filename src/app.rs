@@ -1558,7 +1558,19 @@ impl App {
         was_shown
     }
 
+    /// What the mouse rests on that has a hover, if the settings show
+    /// hovers of its kind.
     fn hover_target(&mut self, at: Position) -> Option<HoverTarget> {
+        let target = self.find_hover_target(at)?;
+        let settings = settings::current();
+        let shown = match target {
+            HoverTarget::Text { .. } => settings.editor_hover,
+            _ => settings.workbench_hovers,
+        };
+        shown.then_some(target)
+    }
+
+    fn find_hover_target(&mut self, at: Position) -> Option<HoverTarget> {
         if self.quick.is_some()
             || self.prompt.is_some()
             || self.menu.is_some()

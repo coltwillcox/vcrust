@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- ⚙️ **Hovers can be turned off** - `editor.hover.enabled` (`"on"` or `"off"`, as VS Code) for the text's problems and docs (`Ctrl+K Ctrl+I` shows them anyway), `vcrust.workbenchHovers` for every other hover: tooltips, the status bar's, the rows', tabs', commits' and the blame's
 - 💬 **Smaller hovers** - Source Control's icon counts the pending changes behind its badge, a merge conflict's actions say their whole name and key, and a fold chevron says Fold or Unfold and which lines
 - 💬 **Hovers on cut-short rows** - a search match's whole line and place (a file's count of matches), a problem's whole message with its source, code and place, a stash's whole message, name and file count, and an outline symbol's kind, lines and detail
 - 💬 **The blame's hover** - resting on the current line's blame shows its commit in full, as a graph commit's hover does, and what a click opens
