@@ -2949,3 +2949,59 @@ fn a_right_click_in_the_text_opens_the_editors_menu() {
     fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
     assert!(fx.app.menu.as_ref().unwrap().anchor.is_some());
 }
+
+#[test]
+fn a_changed_files_menu_opens_stages_and_unstages_it() {
+    let Some(mut fx) = Fixture::with_git("change-menu", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "a\nb\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the change", |app| app.git.snapshot.unstaged.len() == 1);
+    fx.app.run_command(Command::ShowSourceControl);
+    let right_click = |fx: &mut Fixture| {
+        let screen = fx.screen();
+        let row = find_on(&screen, "    a.txt").expect(&screen);
+        fx.mouse(MouseEventKind::Down(MouseButton::Right), row);
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    right_click(&mut fx);
+    let screen = fx.screen();
+    for item in [
+        "Open Changes",
+        "Open File",
+        "Stage Changes",
+        "Discard Changes",
+        "View File History",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    assert!(!screen.contains("Unstage Changes"));
+    choose(&mut fx, "Open Changes");
+    assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::WorkingTree));
+
+    // Staged: its menu unstages.
+    fx.app.run_command(Command::ShowSourceControl);
+    right_click(&mut fx);
+    choose(&mut fx, "Stage Changes");
+    fx.wait_until("staged", |app| app.git.snapshot.staged.len() == 1);
+    right_click(&mut fx);
+    assert!(fx.screen().contains("Unstage Changes"));
+    choose(&mut fx, "Open File");
+    assert_eq!(fx.app.workspace.active_diff(), None);
+    assert!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .buffer
+            .path()
+            .unwrap()
+            .ends_with("a.txt")
+    );
+}

@@ -95,6 +95,17 @@ impl App {
             KeyCode::Down if scm.at_last_file() && self.graph.shows_commits() => {
                 self.graph.enter();
             }
+            // Shift+F10 / the Menu key: the selected file's menu.
+            KeyCode::F(10) | KeyCode::Menu
+                if key.modifiers.contains(KeyModifiers::SHIFT) || key.code == KeyCode::Menu =>
+            {
+                let list = self.view.sidebar_list;
+                let row = scm
+                    .selected_index()
+                    .unwrap_or(0)
+                    .saturating_sub(scm.scroll()) as u16;
+                self.open_change_menu((list.x + 4, list.y + row + 1));
+            }
             KeyCode::Up => scm.move_selection(-1),
             KeyCode::Down => scm.move_selection(1),
             KeyCode::PageUp => scm.page(-1),
@@ -447,6 +458,23 @@ impl App {
         self.prompt_action = PromptAction::SaveAs;
         if run {
             self.run_git(op);
+        }
+    }
+
+    /// Whether Source Control has the focus, on a file of its changes.
+    pub(super) fn scm_file_focused(&self) -> bool {
+        self.focus == Focus::Sidebar
+            && self.sidebar_view == Activity::SourceControl
+            && !self.graph.active
+            && !self.scm.in_input
+            && self.scm.selected_file().is_some()
+    }
+
+    /// The menu of the selected changed file, at `at`.
+    pub(super) fn open_change_menu(&mut self, at: (u16, u16)) {
+        if let Some((change, staged)) = self.scm.selected_file() {
+            let conflict = change.kind == ChangeKind::Conflict;
+            self.menu = Some(crate::menu::Menu::change(at, staged, conflict));
         }
     }
 

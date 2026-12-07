@@ -1108,6 +1108,13 @@ impl App {
                 self.set_setting("git.blame.editorDecoration.enabled", Some((!on).into()));
             }
             Command::ToggleTerminal => self.toggle_terminal(),
+            // From Source Control, its selected file's.
+            Command::OpenChanges if self.scm_file_focused() => self.open_selected_change(true),
+            Command::OpenFileOfDiff if self.scm_file_focused() => {
+                if let Some((change, _)) = self.scm.selected_file() {
+                    self.open_file(change.path, true);
+                }
+            }
             Command::OpenChanges => self.open_changes(),
             Command::OpenFileOfDiff => self.open_file_of_diff(),
             Command::ToggleInlineDiff => self.diff_inline = !self.diff_inline,

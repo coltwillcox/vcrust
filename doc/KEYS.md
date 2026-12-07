@@ -280,6 +280,7 @@ respected) as you type; a selection within a line becomes the query.
 | `Space` | Open the change and stay in the list |
 | `+` / `-` | Stage / unstage the selected file |
 | `Delete` | Discard the selected file's changes, once confirmed: a tracked file goes back to the index, an untracked one to the trash |
+| `Shift+F10` / `Menu` (or a right click) | The file's menu: Open Changes, Open File, Stage / Unstage Changes, Discard Changes, View File History |
 | Typing | Goes to the message |
 | `Ctrl+Enter` | Commit |
 | `Esc` | Back to the editor |

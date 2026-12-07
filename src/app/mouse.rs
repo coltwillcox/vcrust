@@ -318,6 +318,16 @@ impl App {
         if self.view.groups.iter().any(|g| g.text.contains(at)) {
             return self.right_press_text(at, menu_at);
         }
+        let list = self.view.sidebar_list;
+        if self.sidebar_view == Activity::SourceControl && list.contains(at) {
+            self.focus = Focus::Sidebar;
+            self.scm.in_input = false;
+            self.graph.active = false;
+            if self.scm.click((at.y - list.y) as usize) {
+                self.open_change_menu(menu_at);
+            }
+            return true;
+        }
         let graph = self.view.graph_list;
         if self.sidebar_view != Activity::SourceControl || !graph.contains(at) {
             return false;

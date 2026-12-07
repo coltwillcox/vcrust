@@ -72,6 +72,32 @@ impl Menu {
         }
     }
 
+    /// A changed file's in Source Control: staged, its staged changes';
+    /// in conflict, no discarding (git refuses it).
+    pub fn change(at: (u16, u16), staged: bool, conflict: bool) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        let mut entries = vec![
+            item("Open Changes", Command::OpenChanges),
+            item("Open File", Command::OpenFileOfDiff),
+            Entry::Separator,
+        ];
+        if staged {
+            entries.push(item("Unstage Changes", Command::GitUnstage));
+        } else {
+            entries.push(item("Stage Changes", Command::GitStage));
+            if !conflict {
+                entries.push(item("Discard Changes", Command::GitDiscard));
+            }
+        }
+        entries.push(Entry::Separator);
+        entries.push(item("View File History", Command::GitViewFileHistory));
+        Self {
+            entries,
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// A graph commit's, as VS Code's context menu on a commit.
     pub fn commit(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };
