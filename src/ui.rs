@@ -3663,6 +3663,10 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         " ▶ PLAY "
     };
+    let badge_width = (badge.width() as u16).min(area.width);
+    app.view
+        .status_items
+        .push((Rect::new(area.x, area.y, badge_width, 1), StatusItem::Badge));
     let mut left = gradient_spans(badge, &theme::palette().badge_gradient(), true);
     left.push(Span::raw(" "));
     // The branch, which opens the branch picker as VS Code's does, and
@@ -3787,7 +3791,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();
     if let Some(progress) = app.lsp.progress() {
         let progress: String = progress.chars().take(48).collect();
-        items.push((progress, None));
+        items.push((progress, Some(StatusItem::Progress)));
     }
     if let Some(ed) = active {
         if ed.buffer.is_large() {

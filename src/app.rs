@@ -240,6 +240,10 @@ pub enum StatusItem {
     Language,
     /// A part of the idle hint: its command.
     Run(Command),
+    /// The ▶ PLAY / ● REC badge, and a language server's progress: only
+    /// a hover.
+    Badge,
+    Progress,
 }
 
 /// How long the mouse rests on something before its hover shows
@@ -267,7 +271,7 @@ pub enum HoverTarget {
     /// A button: what it does (and its key), by where it is.
     Tip {
         area: Rect,
-        text: String,
+        lines: Vec<String>,
     },
     /// A git change marker in the gutter.
     Marker {
@@ -1569,7 +1573,16 @@ impl App {
             return Some(HoverTarget::Activity(hit));
         }
         if let Some((area, text)) = self.button_tip(at) {
-            return Some(HoverTarget::Tip { area, text });
+            return Some(HoverTarget::Tip {
+                area,
+                lines: vec![text],
+            });
+        }
+        if let Some(&(area, item)) = self.view.status_items.iter().find(|(r, _)| r.contains(at)) {
+            let lines = self.status_tip(item);
+            if !lines.is_empty() {
+                return Some(HoverTarget::Tip { area, lines });
+            }
         }
         let graph = self.view.graph_list;
         if self.sidebar_view == Activity::SourceControl
@@ -1669,7 +1682,7 @@ impl App {
                 }
             }
             HoverTarget::Breadcrumb(path) => vec![path.display().to_string()],
-            HoverTarget::Tip { text, .. } => vec![text.clone()],
+            HoverTarget::Tip { lines, .. } => lines.clone(),
             HoverTarget::Activity(hit) => vec![
                 match hit {
                     crate::ui::ActivityHit::View(activity) => activity.title(),
@@ -1990,7 +2003,9 @@ impl App {
             | StatusItem::Position
             | StatusItem::Indentation
             | StatusItem::Language
-            | StatusItem::Run(_) => {}
+            | StatusItem::Run(_)
+            | StatusItem::Badge
+            | StatusItem::Progress => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(
                     "Select Action",

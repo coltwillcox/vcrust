@@ -3683,3 +3683,64 @@ fn buttons_say_what_they_do_and_their_keys() {
         .0;
     assert!(fx.hover_lines(at(input)).is_empty());
 }
+
+#[test]
+fn status_bar_items_say_what_they_show_and_do() {
+    let Some(mut fx) = Fixture::with_git("status-tips", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    let bare = root.with_extension("bare");
+    let _ = fs::remove_dir_all(&bare);
+    let bare_path = bare.to_str().unwrap();
+    assert!(Fixture::git(&root, &["init", "-q", "--bare", bare_path]));
+    assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
+    assert!(Fixture::git(&root, &["push", "-q", "-u", "origin", "HEAD"]));
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    assert!(Fixture::git(&root, &["commit", "-qam", "Second"]));
+    fx.app.refresh_git();
+    fx.wait_until("ahead", |app| {
+        app.git
+            .snapshot
+            .upstream
+            .as_ref()
+            .is_some_and(|u| u.ahead == 1)
+    });
+    fx.open("a.txt");
+    fx.app.message = None;
+    fx.draw();
+    let item = |fx: &Fixture, item: StatusItem| {
+        let rect = fx
+            .app
+            .view
+            .status_items
+            .iter()
+            .find(|(_, i)| *i == item)
+            .unwrap()
+            .0;
+        Position::new(rect.x + 1, rect.y)
+    };
+    let branch = fx.app.git.snapshot.branch.clone().unwrap();
+
+    let lines = fx.hover_lines(item(&fx, StatusItem::Branch));
+    assert_eq!(lines[0], format!("{branch}, tracking origin/{branch}"));
+    let lines = fx.hover_lines(item(&fx, StatusItem::Sync));
+    assert_eq!(
+        lines[0],
+        format!("0 commits to pull, 1 commit to push (origin/{branch})")
+    );
+    let lines = fx.hover_lines(item(&fx, StatusItem::Position));
+    assert_eq!(lines, ["Go to Line/Column (Ctrl+G)"]);
+    let lines = fx.hover_lines(item(&fx, StatusItem::Language));
+    assert_eq!(lines, ["Select Language Mode (Ctrl+K M)"]);
+    assert_eq!(
+        fx.hover_lines(item(&fx, StatusItem::Badge)),
+        ["No unsaved changes"]
+    );
+    fx.type_text("x");
+    fx.app.message = None;
+    fx.app.hover = None;
+    let lines = fx.hover_lines(item(&fx, StatusItem::Badge));
+    assert_eq!(lines, ["a.txt has unsaved changes", "Save (Ctrl+S)"]);
+    let _ = fs::remove_dir_all(&bare);
+}

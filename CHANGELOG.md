@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 💬 **Status bar hovers** - each item says what it shows and what a click does: the branch and its upstream, the commits to pull and to push, the errors and warnings, the badge's unsaved file, the language server's whole progress, and the position, indentation, encoding, line ending and language pickers with their keys
 - 💬 **Button tooltips** - resting the mouse on a button says what it does and its key, as VS Code's do: the views' title and row buttons, the graph's, the search and find toggles, the diff and split buttons, the tab arrows, the panel's and the peek's
 - ⌨️ **More keys** - `Ctrl+K Ctrl+M` the minimap, `Ctrl+K Ctrl+B` the blame, `Ctrl+K Ctrl+D` Open Changes, `Ctrl+K Ctrl+Enter` commit from anywhere, `Ctrl+K Ctrl+Shift+Down` / `Up` pull and push, `Ctrl+K Ctrl+C` compare a conflict's sides; the man page lists these and the other new keys
 - 📊 **Indentation and language pickers** - a click on `Spaces: 4` offers Indent Using Spaces, Indent Using Tabs, Change Tab Display Size and Convert Indentation to Spaces or Tabs; a click on the language (or `Ctrl+K M`, Change Language Mode) highlights, comments and suggests snippets for the file as another language

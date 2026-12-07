@@ -93,6 +93,92 @@ fn peek_tip(button: PeekButton) -> String {
 }
 
 impl App {
+    /// A status bar item's hover: what it shows in full, and what a click
+    /// does.
+    pub(super) fn status_tip(&self, item: super::StatusItem) -> Vec<String> {
+        use super::StatusItem;
+        let snapshot = &self.git.snapshot;
+        let plural =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let ed = self.workspace.active();
+        match item {
+            StatusItem::Badge => match ed {
+                Some(ed) if ed.buffer.is_dirty() => vec![
+                    format!("{} has unsaved changes", ed.buffer.name()),
+                    with_key("Save", Command::Save),
+                ],
+                _ => vec!["No unsaved changes".into()],
+            },
+            StatusItem::Branch => {
+                let branch = snapshot.branch.clone().unwrap_or_default();
+                let first = match &snapshot.upstream {
+                    Some(upstream) => format!("{branch}, tracking {}", upstream.name),
+                    None => format!("{branch}, with no upstream"),
+                };
+                vec![first, "Checkout Branch/Tag...".into()]
+            }
+            StatusItem::Sync => {
+                let Some(upstream) = &snapshot.upstream else {
+                    return Vec::new();
+                };
+                let first = if upstream.ahead + upstream.behind == 0 {
+                    format!("Up to date with {}", upstream.name)
+                } else {
+                    format!(
+                        "{} to pull, {} to push ({})",
+                        plural(upstream.behind, "commit", "commits"),
+                        plural(upstream.ahead, "commit", "commits"),
+                        upstream.name
+                    )
+                };
+                vec![first, with_key("Synchronize Changes", Command::GitSync)]
+            }
+            StatusItem::Publish => vec![
+                format!(
+                    "{} is not on the remote",
+                    snapshot.branch.as_deref().unwrap_or_default()
+                ),
+                with_key("Publish Branch", Command::GitPublish),
+            ],
+            StatusItem::Problems => {
+                let (errors, warnings) = self.lsp.counts();
+                vec![
+                    format!(
+                        "{}, {}",
+                        plural(errors, "error", "errors"),
+                        plural(warnings, "warning", "warnings")
+                    ),
+                    with_key("Toggle Problems", Command::ToggleProblems),
+                ]
+            }
+            StatusItem::Conflicts => vec![
+                "Merge conflicts in this file".into(),
+                with_key("Next Conflict", Command::MergeNext),
+            ],
+            StatusItem::Position => vec![with_key("Go to Line/Column", Command::GoToLine)],
+            StatusItem::Indentation => vec!["Select Indentation".into()],
+            StatusItem::Encoding => vec!["Select Encoding".into()],
+            StatusItem::LineEnding => {
+                let other = match ed.map(|ed| ed.buffer.line_ending().label()) {
+                    Some("LF") => "CRLF",
+                    _ => "LF",
+                };
+                vec![
+                    "End of Line Sequence".into(),
+                    format!("Click to convert to {other}"),
+                ]
+            }
+            StatusItem::Language => {
+                vec![with_key(
+                    "Select Language Mode",
+                    Command::ChangeLanguageMode,
+                )]
+            }
+            StatusItem::Run(command) => vec![with_key(command.title(), command)],
+            StatusItem::Progress => self.lsp.progress().into_iter().collect(),
+        }
+    }
+
     /// The button at `at` and its tooltip.
     pub(super) fn button_tip(&self, at: Position) -> Option<(Rect, String)> {
         let view = &self.view;
