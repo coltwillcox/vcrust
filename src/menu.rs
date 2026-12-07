@@ -14,8 +14,28 @@ pub enum Entry {
     },
     /// A code action: its index among the app's choices, which say what.
     Action(usize),
+    /// Something to do to a tape of the welcome page's shelf.
+    Tape(TapeAction),
     /// A line between groups of items.
     Separator,
+}
+
+/// What a tape's menu does to its folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TapeAction {
+    Open,
+    CopyPath,
+    Remove,
+}
+
+impl TapeAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::CopyPath => "Copy Path",
+            Self::Remove => "Remove from Recently Opened",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +69,20 @@ impl Menu {
             ],
             selected: None,
             anchor: None,
+        }
+    }
+
+    /// A tape's on the welcome page's shelf.
+    pub fn tape(at: (u16, u16)) -> Self {
+        Self {
+            entries: vec![
+                Entry::Tape(TapeAction::Open),
+                Entry::Tape(TapeAction::CopyPath),
+                Entry::Separator,
+                Entry::Tape(TapeAction::Remove),
+            ],
+            selected: None,
+            anchor: Some(at),
         }
     }
 
@@ -227,7 +261,7 @@ impl Menu {
     pub fn command(&self, index: usize) -> Option<Command> {
         match self.entries.get(index)? {
             Entry::Item { command, .. } => Some(*command),
-            Entry::Action(_) | Entry::Separator => None,
+            Entry::Action(_) | Entry::Tape(_) | Entry::Separator => None,
         }
     }
 
@@ -244,9 +278,24 @@ impl Menu {
         self.action(self.selected?)
     }
 
+    /// The tape action at `index`, if it is one.
+    pub fn tape_action(&self, index: usize) -> Option<TapeAction> {
+        match self.entries.get(index)? {
+            Entry::Tape(action) => Some(*action),
+            _ => None,
+        }
+    }
+
+    /// The selected tape action.
+    pub fn chosen_tape_action(&self) -> Option<TapeAction> {
+        self.tape_action(self.selected?)
+    }
+
     /// Whether the entry at `index` can be picked.
     fn pickable(&self, index: usize) -> bool {
-        self.command(index).is_some() || self.action(index).is_some()
+        self.command(index).is_some()
+            || self.action(index).is_some()
+            || self.tape_action(index).is_some()
     }
 
     /// The selected item's command.

@@ -155,9 +155,6 @@ pub fn render(buf: &mut Buffer, at: (u16, u16), tape: Tape) {
     put(6, 9, &format!("╲{}╱", "▁".repeat(30)), shell);
 }
 
-/// The most tapes on the shelf.
-pub const SHELF_MAX: usize = 5;
-
 /// A tape's color: one of the theme's, the same for a folder each time.
 fn tape_color(root: &std::path::Path) -> ratatui::style::Color {
     let p = theme::palette();

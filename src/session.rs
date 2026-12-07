@@ -97,6 +97,12 @@ pub fn recent_folders(dir: &Path, except: &Path) -> Vec<Recent> {
     folders
 }
 
+/// Forgets `root`'s session in the state directory `dir`: it is no
+/// longer a recent folder, and opens as new.
+pub fn forget(dir: &Path, root: &Path) -> std::io::Result<()> {
+    fs::remove_file(file_in(dir, root))
+}
+
 impl Session {
     /// The session last left in `root`, if any (and readable).
     pub fn load(root: &Path) -> Option<Self> {

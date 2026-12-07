@@ -675,7 +675,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("29 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("30 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -4356,4 +4356,72 @@ fn the_welcome_shelf_has_a_tape_per_recent_folder() {
     fx.click(Position::new(alpha.x + 4, alpha.y));
     assert!(fx.app.should_quit);
     assert_eq!(fx.app.reopen.as_deref(), Some(roots[0].as_path()));
+}
+
+#[test]
+fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
+    let mut fx = Fixture::new("tape-menu", &[]);
+    let state = fx.root.join("state");
+    fx.app.state_dir = Some(state.clone());
+    let roots: Vec<PathBuf> = ["alpha", "beta", "gamma"]
+        .iter()
+        .map(|name| fx.root.join("work").join(name))
+        .collect();
+    for root in &roots {
+        std::fs::create_dir_all(root).unwrap();
+        crate::session::Session {
+            root: root.clone(),
+            ..Default::default()
+        }
+        .save_to(&state)
+        .unwrap();
+    }
+    fx.resize(100, 34);
+    fx.draw();
+    assert_eq!(fx.app.view.tapes.len(), 3);
+    let tape_of = |fx: &Fixture, root: &PathBuf| {
+        fx.app
+            .view
+            .tapes
+            .iter()
+            .find(|(_, r)| r == root)
+            .map(|(rect, _)| Position::new(rect.x + 4, rect.y))
+    };
+
+    // A right click: its menu.
+    let at = tape_of(&fx, &roots[1]).unwrap();
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
+    let screen = fx.screen();
+    assert!(screen.contains("Remove from Recently Opened"), "{screen}");
+    // Copy Path.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    let copied = roots[1].display().to_string();
+    assert_eq!(fx.app.message, Some(format!("Copied {copied}")));
+    assert_eq!(fx.app.clipboard.paste().map(|c| c.text), Some(copied));
+
+    // Remove: off the shelf, and out of Open Recent.
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
+    fx.press(KeyCode::End);
+    fx.press(KeyCode::Enter);
+    fx.draw();
+    assert_eq!(fx.app.view.tapes.len(), 2);
+    assert!(tape_of(&fx, &roots[1]).is_none());
+    let left: Vec<PathBuf> = fx
+        .app
+        .recent_folders()
+        .into_iter()
+        .map(|r| r.root)
+        .collect();
+    assert!(!left.contains(&roots[1]) && left.len() == 2);
+
+    // vcrust.recentFolders: as many as it says; 0, no shelf.
+    fx.app.set_setting("vcrust.recentFolders", Some(1.into()));
+    fx.draw();
+    assert_eq!(fx.app.view.tapes.len(), 1);
+    fx.app.set_setting("vcrust.recentFolders", Some(0.into()));
+    let screen = fx.screen();
+    assert!(fx.app.view.tapes.is_empty());
+    assert!(!screen.contains("━━━━━━"), "no board either");
 }

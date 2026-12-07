@@ -78,6 +78,9 @@ impl App {
                 if let Some(action) = menu.chosen_action() {
                     self.menu = None;
                     self.run_code_action(action);
+                } else if let Some(action) = menu.chosen_tape_action() {
+                    self.menu = None;
+                    self.tape_action(action);
                 } else if let Some(command) = menu.chosen() {
                     self.menu = None;
                     self.run_command(command);

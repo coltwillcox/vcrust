@@ -545,6 +545,8 @@ pub struct App {
     pub welcome_since: Option<Instant>,
     /// The folders on the welcome page's shelf, read as it showed.
     pub welcome_recent: Vec<crate::session::Recent>,
+    /// The folder of the tape whose menu is open.
+    menu_tape: Option<PathBuf>,
     /// Help: About, while it shows; it takes every key.
     pub about: Option<crate::about::About>,
     /// The Settings editor's search, selection and input (its tab is the
@@ -680,6 +682,7 @@ impl App {
             inlay_hints: HashMap::new(),
             welcome_since: None,
             welcome_recent: Vec::new(),
+            menu_tape: None,
             about: None,
             graph: Default::default(),
             commit_texts: HashMap::new(),

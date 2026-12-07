@@ -103,6 +103,9 @@ pub struct Settings {
     /// welcome page's cassette still (a terminal cannot tell the system's
     /// wish: `auto` moves).
     pub reduce_motion: String,
+    /// `vcrust.recentFolders`: how many recent folders the welcome page's
+    /// shelf shows (0: no shelf; VCRust's own setting).
+    pub recent_folders: u64,
 }
 
 impl Default for Settings {
@@ -137,6 +140,7 @@ impl Default for Settings {
             editor_hover_delay: 500,
             inlay_hints: true,
             reduce_motion: "auto".into(),
+            recent_folders: 5,
             workbench_hover_delay: 500,
         }
     }
@@ -436,6 +440,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&["auto", "on", "off"]),
         get: |s| Value::from(s.reduce_motion.clone()),
         set: |s, v| s.reduce_motion = v.as_str().unwrap_or("auto").to_string(),
+    },
+    Spec {
+        key: "vcrust.recentFolders",
+        group: Group::Workbench,
+        title: "Recent Folders",
+        description: "How many recent folders the welcome page's shelf shows, a tape each (0: no shelf). Ctrl+R lists them all.",
+        kind: Kind::Number { min: 0, max: 10 },
+        get: |s| Value::from(s.recent_folders),
+        set: |s, v| s.recent_folders = v.as_u64().unwrap_or(5),
     },
     Spec {
         key: "vcrust.terminalBackground",
@@ -869,6 +882,7 @@ mod tests {
             workbench_hover_delay,
             inlay_hints,
             reduce_motion,
+            recent_folders,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -894,6 +908,7 @@ mod tests {
         assert_ne!(*workbench_hover_delay, defaults.workbench_hover_delay);
         assert_ne!(*inlay_hints, defaults.inlay_hints);
         assert_ne!(*reduce_motion, defaults.reduce_motion);
+        assert_ne!(*recent_folders, defaults.recent_folders);
         assert_ne!(*color_theme, defaults.color_theme);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);

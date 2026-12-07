@@ -60,6 +60,42 @@ impl App {
         Some((*area, lines))
     }
 
+    /// What the tape's menu was asked to do.
+    pub(super) fn tape_action(&mut self, action: crate::menu::TapeAction) {
+        use crate::menu::TapeAction;
+        let Some(root) = self.menu_tape.take() else {
+            return;
+        };
+        match action {
+            TapeAction::Open => self.open_folder(root),
+            TapeAction::CopyPath => {
+                let text = root.display().to_string();
+                self.clipboard.copy(crate::clipboard::Clip {
+                    text: text.clone(),
+                    linewise: false,
+                });
+                self.message = Some(format!("Copied {text}"));
+            }
+            TapeAction::Remove => {
+                let removed = self
+                    .state_dir
+                    .as_deref()
+                    .map(|dir| session::forget(dir, &root));
+                match removed {
+                    Some(Ok(())) => {
+                        self.welcome_recent.retain(|r| r.root != root);
+                        self.message =
+                            Some(format!("Removed {} from Recently Opened", tilde(&root)));
+                    }
+                    Some(Err(err)) => {
+                        self.message = Some(format!("Could not remove it: {err}"));
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
     /// A press on a tape opens its folder.
     pub(super) fn press_tape(&mut self, at: ratatui::layout::Position) -> bool {
         let Some((_, root)) = self.view.tapes.iter().find(|(r, _)| r.contains(at)) else {

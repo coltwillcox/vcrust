@@ -104,6 +104,9 @@ impl App {
                 if let Some(action) = entry.and_then(|i| menu.action(i)) {
                     self.menu = None;
                     self.run_code_action(action);
+                } else if let Some(action) = entry.and_then(|i| menu.tape_action(i)) {
+                    self.menu = None;
+                    self.tape_action(action);
                 } else if let Some(command) = entry.and_then(|i| menu.command(i)) {
                     self.menu = None;
                     self.run_command(command);
@@ -325,6 +328,11 @@ impl App {
     /// A right click: on a graph commit, its menu. Elsewhere nothing.
     fn right_press(&mut self, at: Position) -> bool {
         let menu_at = (at.x, at.y + 1);
+        if let Some((_, root)) = self.view.tapes.iter().find(|(r, _)| r.contains(at)) {
+            self.menu_tape = Some(root.clone());
+            self.menu = Some(crate::menu::Menu::tape(menu_at));
+            return true;
+        }
         if let Some(&(_, index)) = self.view.problem_rows.iter().find(|(r, _)| r.contains(at)) {
             self.right_click_problem(index, menu_at);
             return true;

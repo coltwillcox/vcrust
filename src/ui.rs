@@ -463,6 +463,7 @@ fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
                 .map_or((String::new(), String::new()), |c| {
                     (c.title.clone(), String::new())
                 }),
+            menu::Entry::Tape(action) => (action.label().to_string(), String::new()),
             menu::Entry::Separator => (String::new(), String::new()),
         })
         .collect();
@@ -2559,15 +2560,18 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     // The shelf's folders are read as the page shows.
     if app.welcome_since.is_none() {
         app.welcome_recent = app.recent_folders();
-        app.welcome_recent.truncate(cassette::SHELF_MAX);
     }
+    let shown = app
+        .welcome_recent
+        .len()
+        .min(crate::settings::current().recent_folders as usize);
     let since = *app.welcome_since.get_or_insert_with(Instant::now);
     // As room allows: the cassette over the shelf, beside it, the logo over
     // it, the cassette alone, the logo alone.
     let keys_h = keys.len() as u16;
     let (w, h) = (area.width, area.height);
     let (cw, ch) = (cassette::WIDTH, cassette::HEIGHT);
-    let shelf_h = match app.welcome_recent.len() {
+    let shelf_h = match shown {
         0 => 0,
         n => n as u16 + 1,
     };
@@ -2609,7 +2613,8 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         (x, (x, top.y + art + 1))
     };
     if shelf {
-        app.view.tapes = cassette::render_shelf(frame.buffer_mut(), shelf_at, &app.welcome_recent);
+        app.view.tapes =
+            cassette::render_shelf(frame.buffer_mut(), shelf_at, &app.welcome_recent[..shown]);
     }
     let top = Rect::new(top.x, top.y, top.width, art);
     if art == 1 {
