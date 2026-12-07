@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- ⇣ **Stash buttons and keys** - the Changes header's stash button and `Ctrl+K Ctrl+Z` stash the changes; the Stashes header's pop button pops the newest, and `Ctrl+K Ctrl+Shift+Z` picks one to pop
 - ⋯ **A commit's menu button** - the selected commit of the graph ends with `⋯`, which opens its menu; a commit's hover says how to reach its actions
 - ⟲ **Ways into the file history** - `Ctrl+K Ctrl+H` and a history button right of a tracked file's tabs open `Git: View File History`; a click on the current line's blame opens what its commit did to the file (on `You, Uncommitted changes`, the file's changes). A diff's buttons no longer cover the last tabs on a narrow tab bar
 - ⌨️ **Merge conflict keys** - `Alt+F8` / `Shift+Alt+F8` go to the next / previous conflict, `Ctrl+K C`, `Ctrl+K I` and `Ctrl+K B` accept the current, incoming or both changes at the cursor; the sides are marked in the minimap and the scrollbar, and the status bar counts the file's conflicts (`⇄ 2 conflicts`), a click going to the next

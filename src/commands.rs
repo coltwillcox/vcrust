@@ -518,8 +518,6 @@ impl Command {
             | Self::GitCreateBranchFrom
             | Self::GitCherryPick
             | Self::GitRevertCommit
-            | Self::GitStash
-            | Self::GitStashPop
             | Self::GitStashApply
             | Self::GitStashDrop
             | Self::MergeAcceptAllCurrent
@@ -535,6 +533,8 @@ impl Command {
             Self::ShowHover => "Ctrl+K Ctrl+I",
             Self::NextProblem => "F8",
             Self::GitViewFileHistory => "Ctrl+K Ctrl+H",
+            Self::GitStash => "Ctrl+K Ctrl+Z",
+            Self::GitStashPop => "Ctrl+K Ctrl+Shift+Z",
             Self::MergeAcceptCurrent => "Ctrl+K C",
             Self::MergeAcceptIncoming => "Ctrl+K I",
             Self::MergeAcceptBoth => "Ctrl+K B",

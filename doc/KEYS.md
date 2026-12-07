@@ -286,8 +286,10 @@ respected) as you type; a selection within a line becomes the query.
 
 ### 📦 Stashes
 
-`Git: Stash` asks a message (or none: git's `WIP on main: ...`) and puts
-every change away, untracked files too, saving unsaved files first.
+`Git: Stash` (`Ctrl+K Ctrl+Z`, or the Changes header's `⇣`) asks a
+message (or none: git's `WIP on main: ...`) and puts every change away,
+untracked files too, saving unsaved files first. The Stashes header's
+`↑` pops the newest; `Ctrl+K Ctrl+Shift+Z` (*kitty*) picks one to pop.
 `Git: Pop Stash...`, `Git: Apply Stash...` and `Git: Drop Stash...` pick
 one: popping applies it and drops it, applying keeps it, dropping asks
 first. Source Control lists them under **Stashes**, below the changes:

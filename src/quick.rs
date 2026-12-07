@@ -744,7 +744,7 @@ mod tests {
         let mut keys = QuickOpen::keyboard_shortcuts(root);
         keys.field.insert("ctrl+shift");
         keys.update();
-        assert!(keys.items.iter().all(|i| i.key.starts_with("Ctrl+Shift")));
+        assert!(keys.items.iter().all(|i| i.key.contains("Ctrl+Shift")));
         assert!(!keys.items.is_empty());
     }
 

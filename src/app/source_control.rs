@@ -40,6 +40,10 @@ pub enum ScmButton {
     Stage(usize),
     Unstage(usize),
     Discard(usize),
+    /// The Changes section's: the changes into a new stash.
+    Stash,
+    /// The Stashes section's: pops the newest.
+    PopLatestStash,
     /// A stash's buttons, by its row in the list.
     StashApply(usize),
     StashPop(usize),
@@ -513,6 +517,8 @@ impl App {
                 graph.active &= !graph.collapsed;
             }
             ScmButton::GraphRefresh => self.graph.reload(&self.git),
+            ScmButton::Stash => self.ask_stash(),
+            ScmButton::PopLatestStash => self.stash_action(0, StashAction::Pop),
             ScmButton::CommitMenu(x, y) => {
                 self.focus = Focus::Sidebar;
                 self.scm.in_input = false;

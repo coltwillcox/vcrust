@@ -1308,9 +1308,10 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                 } else if *title == crate::scm::MERGE_CHANGES {
                     &[(GitAction::Stage, ScmButton::StageAllMerge)]
                 } else if *title == crate::scm::STASHES {
-                    &[]
+                    &[(GitAction::Pop, ScmButton::PopLatestStash)]
                 } else {
                     &[
+                        (GitAction::Stash, ScmButton::Stash),
                         (GitAction::Discard, ScmButton::DiscardAll),
                         (GitAction::Stage, ScmButton::StageAll),
                     ]

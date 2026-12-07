@@ -2670,6 +2670,16 @@ impl App {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
+            // Ctrl+K Ctrl+Z: stash the changes; Ctrl+K Ctrl+Shift+Z (kitty)
+            // pops a stash.
+            KeyCode::Char('z' | 'Z')
+                if ctrl
+                    && (key.modifiers.contains(KeyModifiers::SHIFT)
+                        || key.code == KeyCode::Char('Z')) =>
+            {
+                self.run_command(Command::GitStashPop)
+            }
+            KeyCode::Char('z') if ctrl => self.run_command(Command::GitStash),
             // Ctrl+K Ctrl+H: the active file's history.
             KeyCode::Char('h' | 'H') if ctrl => self.run_command(Command::GitViewFileHistory),
             KeyCode::Char('s' | 'S') if plain => self.save_all(),

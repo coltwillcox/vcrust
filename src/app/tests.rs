@@ -2818,3 +2818,56 @@ fn the_selected_commit_has_a_menu_button_and_says_so() {
             .starts_with("Right click, ⋯ or Shift+F10")
     );
 }
+
+#[test]
+fn the_sections_buttons_and_keys_stash_and_pop() {
+    let Some(mut fx) = Fixture::with_git("stash-buttons", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "a\nb\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the change", |app| app.git.snapshot.unstaged.len() == 1);
+    fx.app.run_command(Command::ShowSourceControl);
+    let button = |fx: &mut Fixture, which: super::source_control::ScmButton| {
+        fx.draw();
+        let rect = fx
+            .app
+            .view
+            .scm_hits
+            .iter()
+            .find(|(_, b)| *b == which)
+            .expect("the button")
+            .0;
+        Position::new(rect.x + 1, rect.y)
+    };
+
+    // The Changes header's stash button asks the message.
+    let stash = button(&mut fx, super::source_control::ScmButton::Stash);
+    fx.click(stash);
+    assert!(fx.screen().contains("Stash message"));
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the stash", |app| app.git.snapshot.stashes.len() == 1);
+
+    // The Stashes header's pop button pops the newest.
+    let pop = button(&mut fx, super::source_control::ScmButton::PopLatestStash);
+    fx.click(pop);
+    fx.wait_until("popped", |app| {
+        app.git.snapshot.stashes.is_empty() && app.git.snapshot.unstaged.len() == 1
+    });
+
+    // Ctrl+K Ctrl+Z stashes; Ctrl+K Ctrl+Shift+Z picks one to pop.
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.key(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert!(fx.screen().contains("Stash message"));
+    fx.press(KeyCode::Enter);
+    fx.wait_until("stashed again", |app| app.git.snapshot.stashes.len() == 1);
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.key(
+        KeyCode::Char('Z'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(
+        fx.app.quick.as_ref().unwrap().list_title(),
+        Some("Pick a stash to pop")
+    );
+}

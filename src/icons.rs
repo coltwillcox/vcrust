@@ -210,6 +210,8 @@ impl IconSet {
             (Self::Plain, GitAction::Apply) => "✓",
             (Self::Plain, GitAction::Pop) => "↑",
             (Self::Plain, GitAction::Drop) => "×",
+            (Self::Nerd, GitAction::Stash) => "\u{ea98}", // cod-archive
+            (Self::Plain, GitAction::Stash) => "⇣",
         }
     }
 
@@ -272,6 +274,8 @@ pub enum GitAction {
     Apply,
     Pop,
     Drop,
+    /// The changes into a new stash.
+    Stash,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
