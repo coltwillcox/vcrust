@@ -482,6 +482,13 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::ToggleMinimap => "Ctrl+K Ctrl+M",
+            Self::ToggleBlame => "Ctrl+K Ctrl+B",
+            Self::OpenChanges => "Ctrl+K Ctrl+D",
+            Self::GitCommit => "Ctrl+K Ctrl+Enter",
+            Self::GitPull => "Ctrl+K Ctrl+Shift+Down",
+            Self::GitPush => "Ctrl+K Ctrl+Shift+Up",
+            Self::MergeCompare => "Ctrl+K Ctrl+C",
             Self::ChangeLanguageMode => "Ctrl+K M",
             Self::IndentUsingSpaces => "",
             Self::IndentUsingTabs => "",
@@ -569,20 +576,15 @@ impl Command {
             Self::ShowAbout => "",
             Self::ToggleWordWrap => "Alt+Z",
             Self::KeepEditor => "Ctrl+K Enter",
-            Self::OpenSettingsJson
-            | Self::OpenKeybindings
-            | Self::KillTerminal
-            | Self::ToggleMinimap
-            | Self::ToggleBlame => "",
-            Self::OpenChanges | Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
+            Self::OpenSettingsJson | Self::OpenKeybindings | Self::KillTerminal => "",
+            Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
             Self::NextChange => "Alt+F5",
             Self::PreviousChange => "Shift+Alt+F5",
             Self::ToggleTerminal => "Ctrl+`",
             Self::NewTerminal => "Ctrl+Shift+`",
             Self::GitStageRanges => "Ctrl+K Ctrl+Alt+S",
             Self::GitRevertRanges => "Ctrl+K Ctrl+R",
-            Self::GitCommit
-            | Self::GitStage
+            Self::GitStage
             | Self::GitUnstage
             | Self::GitDiscard
             | Self::GitStageAll
@@ -590,8 +592,6 @@ impl Command {
             | Self::GitDiscardAll
             | Self::GitCheckout
             | Self::GitCreateBranch
-            | Self::GitPush
-            | Self::GitPull
             | Self::GitFetch
             | Self::GitSync
             | Self::GitPublish
@@ -606,8 +606,7 @@ impl Command {
             | Self::GitStashDrop
             | Self::MergeAcceptAllCurrent
             | Self::MergeAcceptAllIncoming
-            | Self::MergeAcceptAllBoth
-            | Self::MergeCompare => "",
+            | Self::MergeAcceptAllBoth => "",
             Self::GoToDefinition => "F12",
             Self::FindReferences => "Shift+F12",
             Self::RenameSymbol => "F2",

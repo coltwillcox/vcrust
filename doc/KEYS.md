@@ -30,6 +30,12 @@ opens the file.
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K W` | Close all the group's tabs; one with unsaved changes stays |
 | `Ctrl+K P` | Copy the active file's path |
+| `Ctrl+K M` | Change Language Mode: the file highlighted, commented and given snippets as another language (or click the language in the status bar) |
+| `Ctrl+K Ctrl+M` | Show / hide the minimap (*kitty*: legacy terminals send `Ctrl+M` as `Enter`) |
+| `Ctrl+K Ctrl+B` | Show / hide the blame at the cursor's line |
+| `Ctrl+K Ctrl+D` | Open the active file's changes (`Git: Open Changes`) |
+| `Ctrl+K Ctrl+Enter` | Commit, from anywhere, with the message typed in Source Control (*kitty*) |
+| `Ctrl+K Ctrl+Shift+Down` / `Ctrl+K Ctrl+Shift+Up` | Pull / push |
 | `Ctrl+K Enter` | Keep the preview tab (in italics) open: the next file opened from the explorer or search no longer takes its place |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
@@ -331,6 +337,7 @@ counts the file's conflicts (`⇄ 2 conflicts`): a click goes to the next.
 |-----|--------|
 | `Alt+F8` / `Shift+Alt+F8` | The next / previous conflict, round the file's end |
 | `Ctrl+K C` / `Ctrl+K I` / `Ctrl+K B` | Accept the current / incoming / both changes of the conflict at the cursor |
+| `Ctrl+K Ctrl+C` | Compare the conflicts' sides: every current change against every incoming one |
 
 ### 🕸️ Graph
 

@@ -2948,6 +2948,25 @@ impl App {
             KeyCode::Char('z') if ctrl => self.run_command(Command::GitStash),
             // Ctrl+K Ctrl+H: the active file's history.
             KeyCode::Char('h' | 'H') if ctrl => self.run_command(Command::GitViewFileHistory),
+            // Ctrl+K Ctrl+M (kitty: legacy terminals send Ctrl+M as Enter),
+            // Ctrl+K Ctrl+B: the minimap, the blame.
+            KeyCode::Char('m' | 'M') if ctrl => self.run_command(Command::ToggleMinimap),
+            KeyCode::Char('b' | 'B') if ctrl => self.run_command(Command::ToggleBlame),
+            // Ctrl+K Ctrl+D: the active file's changes.
+            KeyCode::Char('d' | 'D') if ctrl => self.run_command(Command::OpenChanges),
+            // Ctrl+K Ctrl+C: compare the conflicts' sides.
+            KeyCode::Char('c' | 'C') if ctrl && self.focus == Focus::Editor => {
+                self.run_command(Command::MergeCompare)
+            }
+            // Ctrl+K Ctrl+Enter (kitty): commit, from anywhere.
+            KeyCode::Enter if ctrl => self.run_command(Command::GitCommit),
+            // Ctrl+K Ctrl+Shift+Down / Up: pull, push.
+            KeyCode::Down if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::GitPull)
+            }
+            KeyCode::Up if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::GitPush)
+            }
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
             KeyCode::Char('p' | 'P') if plain => self.run_command(Command::CopyPath),

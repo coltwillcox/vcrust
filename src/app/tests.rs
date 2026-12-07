@@ -3500,3 +3500,93 @@ fn the_status_bars_language_and_indentation_pick() {
     let file = fs::read_to_string(fx.app.settings_path.clone().unwrap()).unwrap();
     assert!(file.contains("\"editor.tabSize\": 2"), "{file}");
 }
+
+#[test]
+fn the_new_chord_keys_run_their_commands() {
+    let Some(mut fx) = Fixture::with_git("chord-keys", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    let chord = |fx: &mut Fixture, code: KeyCode, modifiers: KeyModifiers| {
+        fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+        fx.key(code, modifiers);
+    };
+    let ctrl = KeyModifiers::CONTROL;
+    fx.open("a.txt");
+
+    // The minimap and the blame, as settings.
+    let (minimap, blame) = (settings::current().minimap, settings::current().blame);
+    chord(&mut fx, KeyCode::Char('m'), ctrl);
+    chord(&mut fx, KeyCode::Char('b'), ctrl);
+    assert_eq!(settings::current().minimap, !minimap);
+    assert_eq!(settings::current().blame, !blame);
+
+    // Ctrl+K Ctrl+D: the changes.
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    fx.app.refresh_git();
+    // The settings file is a change too: a.txt's is looked for.
+    let a_changed = |app: &App| {
+        app.git
+            .snapshot
+            .unstaged
+            .iter()
+            .any(|c| c.path.ends_with("a.txt"))
+    };
+    fx.wait_until("the change", a_changed);
+    fx.wait_until("the base", |app| {
+        app.workspace
+            .active()
+            .is_some_and(|ed| ed.git_base().is_some())
+    });
+    chord(&mut fx, KeyCode::Char('d'), ctrl);
+    assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::WorkingTree));
+
+    // Ctrl+K Ctrl+Enter: commit what is staged, with the message typed.
+    assert!(Fixture::git(&root, &["add", "a.txt"]));
+    fx.app.refresh_git();
+    fx.wait_until("staged", |app| app.git.snapshot.staged.len() == 1);
+    fx.app.scm.message = crate::field::Field::new("Second");
+    chord(&mut fx, KeyCode::Enter, ctrl);
+    fx.wait_until("the commit", |app| app.git.snapshot.staged.is_empty());
+    let out = Process::new("git")
+        .args(["log", "-1", "--format=%s"])
+        .current_dir(&root)
+        .output();
+    assert_eq!(
+        String::from_utf8_lossy(&out.unwrap().stdout).trim(),
+        "Second"
+    );
+
+    // Ctrl+K Ctrl+C: a conflict's sides compared.
+    fs::write(fx.path("c.txt"), "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> b\n").unwrap();
+    fx.open("c.txt");
+    chord(&mut fx, KeyCode::Char('c'), ctrl);
+    assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::Conflicts));
+
+    // Ctrl+K Ctrl+Shift+Up: push.
+    let bare = root.with_extension("bare");
+    let _ = fs::remove_dir_all(&bare);
+    let bare_path = bare.to_str().unwrap();
+    assert!(Fixture::git(&root, &["init", "-q", "--bare", bare_path]));
+    assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
+    assert!(Fixture::git(&root, &["push", "-q", "-u", "origin", "HEAD"]));
+    fs::write(fx.path("a.txt"), "c\n").unwrap();
+    assert!(Fixture::git(&root, &["commit", "-qam", "Third"]));
+    fx.app.refresh_git();
+    fx.wait_until("ahead", |app| {
+        app.git
+            .snapshot
+            .upstream
+            .as_ref()
+            .is_some_and(|u| u.ahead == 1)
+    });
+    chord(&mut fx, KeyCode::Up, ctrl | KeyModifiers::SHIFT);
+    fx.wait_until("the push", |app| {
+        app.git
+            .snapshot
+            .upstream
+            .as_ref()
+            .is_some_and(|u| u.ahead == 0)
+    });
+    let _ = fs::remove_dir_all(&bare);
+}

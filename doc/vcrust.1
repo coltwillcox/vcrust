@@ -154,6 +154,39 @@ search, which the next takes until it is edited or double-clicked).
 .B Ctrl+K
 starts a chord, as in VS Code; the next key finishes it.
 .TP
+.BR "Ctrl+K W" ", " "Ctrl+K P"
+Close all the group's tabs (one with unsaved changes stays); copy the
+active file's path.
+.TP
+.B Ctrl+K M
+Change the file's language mode: how it is highlighted, commented and
+given snippets.
+.TP
+.BR "Ctrl+K Ctrl+M" ", " "Ctrl+K Ctrl+B"
+Show or hide the minimap; the blame at the cursor's line
+(\fBCtrl+K Ctrl+M\fR needs the kitty keyboard protocol).
+.TP
+.B Ctrl+K Ctrl+D
+Open the active file's changes.
+.TP
+.BR "Ctrl+K Ctrl+Enter" ", " "Ctrl+K Ctrl+Shift+Down" ", " "Ctrl+K Ctrl+Shift+Up"
+Commit (from anywhere; kitty keyboard protocol), pull, push.
+.TP
+.BR "Ctrl+K Ctrl+H" ", " "Ctrl+K Ctrl+Z" ", " "Ctrl+K Ctrl+Shift+Z"
+The active file's history; stash the changes; pop a stash.
+.TP
+.BR "Alt+F8" ", " "Shift+Alt+F8"
+The next / previous merge conflict;
+.BR "Ctrl+K C" ", " "Ctrl+K I" ", " "Ctrl+K B"
+accept its current, incoming or both changes,
+.B Ctrl+K Ctrl+C
+compares its sides.
+.TP
+.BR "Shift+F10" ", " Menu
+The context menu of what has the focus: the editor's at the cursor, the
+explorer's entry, Source Control's file, a graph commit, a problem (a
+right click opens it too, on a tab as well).
+.TP
 .B Ctrl+P
 Quick Open: the files of the folder, matched as you type, recently opened
 ones first;
