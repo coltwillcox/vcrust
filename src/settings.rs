@@ -37,6 +37,9 @@ pub struct Settings {
     /// `editor.renderWhitespace`: where spaces and tabs show as `·` and
     /// `→`: `none`, `selection`, `boundary`, `trailing` or `all`.
     pub render_whitespace: String,
+    /// `editor.cursorBlinking`: `blink`, `smooth`, `phase`, `expand` or
+    /// `solid`; a terminal's cursor only blinks or not.
+    pub cursor_blinking: String,
     /// `editor.wordWrap` (`on` or `off`): long lines go on in the rows
     /// below, at the view's edge.
     pub word_wrap: bool,
@@ -85,6 +88,7 @@ impl Default for Settings {
             line_numbers: "on".into(),
             rulers: Vec::new(),
             render_whitespace: "none".into(),
+            cursor_blinking: "blink".into(),
             word_wrap: false,
             sticky_scroll: true,
             trim_trailing_whitespace: false,
@@ -309,6 +313,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&["none", "selection", "boundary", "trailing", "all"]),
         get: |s| Value::from(s.render_whitespace.clone()),
         set: |s, v| s.render_whitespace = v.as_str().unwrap_or("none").to_string(),
+    },
+    Spec {
+        key: "editor.cursorBlinking",
+        group: Group::TextEditor,
+        title: "Cursor Blinking",
+        description: "Whether the cursor blinks: solid keeps it still; the terminal blinks it its own way for the others.",
+        kind: Kind::Choice(&["blink", "solid", "smooth", "phase", "expand"]),
+        get: |s| Value::from(s.cursor_blinking.clone()),
+        set: |s, v| s.cursor_blinking = v.as_str().unwrap_or("blink").to_string(),
     },
     Spec {
         key: "editor.wordWrap",
@@ -701,6 +714,7 @@ mod tests {
             line_numbers,
             rulers,
             render_whitespace,
+            cursor_blinking,
             word_wrap,
             sticky_scroll,
             trim_trailing_whitespace,
@@ -723,6 +737,7 @@ mod tests {
         assert_eq!(*rulers, [7, 9]);
         assert_ne!(*word_wrap, defaults.word_wrap);
         assert_ne!(*render_whitespace, defaults.render_whitespace);
+        assert_ne!(*cursor_blinking, defaults.cursor_blinking);
         assert_ne!(*sticky_scroll, defaults.sticky_scroll);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);

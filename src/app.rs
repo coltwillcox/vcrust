@@ -599,6 +599,7 @@ impl App {
             self.sync_lsp();
             if redraw {
                 terminal.draw(|frame| ui::render(frame, self))?;
+                crate::terminal::set_cursor_blinking(&settings::current().cursor_blinking);
             }
             // Block for one event, then drain the queue so a burst (fast
             // typing, mouse drags) costs a single redraw. While highlighting

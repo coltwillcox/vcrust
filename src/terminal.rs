@@ -5,7 +5,7 @@ use std::{
     panic,
     sync::{
         Mutex, OnceLock, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     thread::{self, ThreadId},
 };
@@ -34,6 +34,9 @@ use crate::theme;
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the kitty keyboard flags were pushed, to pop them again.
 static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
+/// The cursor's style as last set: 0 none yet, 1 a blinking bar, 2 a
+/// steady one.
+static CURSOR_BLINKING: AtomicU8 = AtomicU8::new(0);
 /// The thread that set the terminal up and draws on it.
 static UI_THREAD: OnceLock<ThreadId> = OnceLock::new();
 /// Panics of other threads while the editor ran, told once it has ended.
@@ -87,12 +90,8 @@ impl TerminalSession {
                 PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
             );
         }
-        let _ = execute!(
-            out,
-            EnableMouseCapture,
-            EnableFocusChange,
-            SetCursorStyle::BlinkingBar
-        );
+        let _ = execute!(out, EnableMouseCapture, EnableFocusChange);
+        set_cursor_blinking(&crate::settings::current().cursor_blinking);
         // Pastes arrive whole, not as typed keys (unsupported on Windows,
         // where the error is ignored).
         let _ = execute!(out, EnableBracketedPaste);
@@ -113,6 +112,28 @@ impl Drop for TerminalSession {
     }
 }
 
+/// `editor.cursorBlinking`: the terminal's bar cursor blinks, but for
+/// `solid`. A terminal blinks one way only, so VS Code's `smooth`, `phase`
+/// and `expand` blink as `blink` does.
+fn cursor_style(blinking: &str) -> (u8, SetCursorStyle) {
+    match blinking {
+        "solid" => (2, SetCursorStyle::SteadyBar),
+        _ => (1, SetCursorStyle::BlinkingBar),
+    }
+}
+
+/// Sets the cursor's blinking as `editor.cursorBlinking` says, when it
+/// changed.
+pub fn set_cursor_blinking(blinking: &str) {
+    if !ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
+    let (id, style) = cursor_style(blinking);
+    if CURSOR_BLINKING.swap(id, Ordering::SeqCst) != id {
+        let _ = execute!(io::stdout(), style);
+    }
+}
+
 /// Undoes what `start` set up, once: a panic restores the terminal before
 /// the session is dropped, and the keyboard flags must not be popped twice.
 fn restore() {
@@ -129,6 +150,7 @@ fn restore() {
         DisableFocusChange,
         SetCursorStyle::DefaultUserShape
     );
+    CURSOR_BLINKING.store(0, Ordering::SeqCst);
     let _ = execute!(out, DisableBracketedPaste);
     let _ = write!(out, "\x1b]112\x07").and_then(|()| out.flush());
     // Raw mode first: leaving it has more effects than leaving the screen.
@@ -155,4 +177,17 @@ fn install_panic_hook() {
         restore();
         default(info);
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_solid_cursor_stays_still() {
+        assert_eq!(cursor_style("solid").0, 2);
+        for blinking in ["blink", "smooth", "phase", "expand", "unknown"] {
+            assert_eq!(cursor_style(blinking).0, 1, "{blinking}");
+        }
+    }
 }

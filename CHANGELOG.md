@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- ⏸️ **Cursor blinking** - `editor.cursorBlinking`, as VS Code's: `solid` keeps the cursor still, applied at once; `blink` (the default), `smooth`, `phase` and `expand` blink it as the terminal blinks
 - · **Render whitespace** - `editor.renderWhitespace`, as VS Code's: spaces show as a faint `·` and tabs as `→`: nowhere (`none`, the default), in the selection (`selection`), all but single spaces between words (`boundary`), at the ends of lines (`trailing`) or everywhere (`all`)
 - 🔢 **Line numbers** - `editor.lineNumbers`, as VS Code's (in the Settings editor's Text Editor group): `on`, `off` (the gutter keeps only the git markers and the chevrons) or `relative` (each line numbered by how far it is from the cursor's, which keeps its own number)
 - 📌 **Sticky scroll** - as VS Code's: the first lines of the blocks the top of the editor is in (a `fn`, an `impl`, a class, up to 5) stay at the top as it scrolls, each with its number, on a raised background, the last underlined. The blocks are those that fold: the language server's ranges, else the brackets', else the indentation's. A block goes when its last line comes up, and none covers the cursor's row. A click on one puts the cursor on it and its line at the top. `editor.stickyScroll.enabled` (in the Settings editor's Text Editor group) turns it off; on by default
