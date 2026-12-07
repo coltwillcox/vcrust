@@ -58,6 +58,13 @@ pub enum Target {
     Snippet(String),
     /// A color theme, by its index in `theme::PALETTES`.
     Theme(usize),
+    /// What a commit did to a file, from its history: the file's path
+    /// in it, and where it was before when it renamed it.
+    CommitFile {
+        commit: gix::ObjectId,
+        path: PathBuf,
+        old_path: Option<PathBuf>,
+    },
     /// A place in a file (line and char column from 0).
     Location {
         path: PathBuf,

@@ -111,6 +111,7 @@ pub enum Command {
     FocusGraph,
     GitCopyCommitId,
     GitCopyCommitMessage,
+    GitViewFileHistory,
     MergeAcceptCurrent,
     MergeAcceptIncoming,
     MergeAcceptBoth,
@@ -142,7 +143,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 119] = [
+    pub const ALL: [Self; 120] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -181,6 +182,7 @@ impl Command {
         Self::FocusGraph,
         Self::GitCopyCommitId,
         Self::GitCopyCommitMessage,
+        Self::GitViewFileHistory,
         Self::MergeAcceptCurrent,
         Self::MergeAcceptIncoming,
         Self::MergeAcceptBoth,
@@ -362,6 +364,7 @@ impl Command {
             Self::FocusGraph => "Source Control: Focus on Graph View",
             Self::GitCopyCommitId => "Git: Copy Commit ID",
             Self::GitCopyCommitMessage => "Git: Copy Commit Message",
+            Self::GitViewFileHistory => "Git: View File History",
             Self::MergeAcceptCurrent => "Merge Conflict: Accept Current",
             Self::MergeAcceptIncoming => "Merge Conflict: Accept Incoming",
             Self::MergeAcceptBoth => "Merge Conflict: Accept Both",
@@ -487,6 +490,7 @@ impl Command {
             | Self::FocusGraph
             | Self::GitCopyCommitId
             | Self::GitCopyCommitMessage
+            | Self::GitViewFileHistory
             | Self::MergeAcceptCurrent
             | Self::MergeAcceptIncoming
             | Self::MergeAcceptBoth
@@ -608,6 +612,7 @@ impl Command {
             Self::FocusGraph => "workbench.scm.history.focus",
             Self::GitCopyCommitId => "git.copyCommitId",
             Self::GitCopyCommitMessage => "git.copyCommitMessage",
+            Self::GitViewFileHistory => "git.viewFileHistory",
             Self::MergeAcceptCurrent => "merge-conflict.accept.current",
             Self::MergeAcceptIncoming => "merge-conflict.accept.incoming",
             Self::MergeAcceptBoth => "merge-conflict.accept.both",

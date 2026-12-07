@@ -228,6 +228,96 @@ impl App {
         }
     }
 
+    /// `Git: View File History` (VS Code's Timeline): the commits that
+    /// changed the active file (or the one selected in Source Control),
+    /// its renames followed, newest first; one opens what it did to the
+    /// file.
+    pub(super) fn view_file_history(&mut self) {
+        let Some(path) = self.git_target() else {
+            self.message = Some("Open a file to see its history".into());
+            return;
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let history = match self.git.file_history(&path) {
+            Ok(history) => history,
+            Err(err) => {
+                self.message = Some(err);
+                return;
+            }
+        };
+        if history.is_empty() {
+            self.message = Some(format!("{name} has no history: it is not committed"));
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let root = self.workspace.root().to_path_buf();
+        let items = history
+            .into_iter()
+            .map(|commit| {
+                let short = commit.id.to_hex_with_len(7).to_string();
+                let ago = crate::git::ago(commit.seconds, now);
+                let mut description = format!("{}, {ago} · {short}", commit.author);
+                if let Some(old) = &commit.old_path {
+                    let from = old.strip_prefix(&root).unwrap_or(old);
+                    description += &format!(" · renamed from {}", from.display());
+                }
+                crate::quick::Item {
+                    label: commit.summary,
+                    label_hits: Vec::new(),
+                    description,
+                    description_hits: Vec::new(),
+                    key: String::new(),
+                    target: crate::quick::Target::CommitFile {
+                        commit: commit.id,
+                        path: commit.path,
+                        old_path: commit.old_path,
+                    },
+                }
+            })
+            .collect();
+        let title = format!("File History: {name}");
+        self.quick = Some(QuickOpen::list(&root, &title, items));
+    }
+
+    /// What `commit` did to `path` (named `old_path` before it, if it
+    /// renamed it), in a read-only diff tab.
+    pub(super) fn open_commit_path(
+        &mut self,
+        commit: gix::ObjectId,
+        path: &std::path::Path,
+        old_path: Option<&std::path::Path>,
+        focus_editor: bool,
+    ) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let old = self.git.text_at(commit, old_path.unwrap_or(path), true);
+        let new = self.git.text_at(commit, path, false);
+        match (old, new) {
+            (Ok(old), Ok(new)) => {
+                // Not there (added, deleted): empty; there, not text: none.
+                let old = old.unwrap_or_default();
+                let new = new.unwrap_or_default();
+                self.commit_texts
+                    .insert((path.to_path_buf(), commit), (old, new));
+                self.workspace.open_commit_diff(path, commit);
+                self.peek = None;
+                if focus_editor {
+                    self.focus = Focus::Editor;
+                }
+            }
+            (Err(err), _) | (_, Err(err)) => {
+                self.message = Some(format!("Cannot read {name}: {err}"));
+            }
+        }
+    }
+
     /// `Source Control: Focus on Graph View`: the graph, open, its
     /// selected commit (or its first) taking the keys.
     pub(super) fn focus_graph(&mut self) {

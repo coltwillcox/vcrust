@@ -2457,3 +2457,58 @@ fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
     });
     assert!(!fx.screen().contains("Merge Changes"));
 }
+
+#[test]
+fn a_files_history_follows_its_renames_and_opens_each_change() {
+    let Some(mut fx) = Fixture::with_git("file-history", &[("a.txt", "one\n"), ("o.txt", "o\n")])
+    else {
+        return;
+    };
+    let git = |args: &[&str]| assert!(Fixture::git(&fx.root, args), "git {args:?}");
+    fs::write(fx.path("a.txt"), "one\ntwo\n").unwrap();
+    git(&["commit", "-q", "-am", "Add two"]);
+    fs::write(fx.path("o.txt"), "other\n").unwrap();
+    git(&["commit", "-q", "-am", "Not this file"]);
+    git(&["mv", "a.txt", "b.txt"]);
+    git(&["commit", "-q", "-m", "Rename it"]);
+    fx.open("b.txt");
+
+    fx.app.run_command(Command::GitViewFileHistory);
+    let quick = fx.app.quick.as_ref().unwrap();
+    assert_eq!(quick.list_title(), Some("File History: b.txt"));
+    let labels: Vec<&str> = quick.items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, ["Rename it", "Add two", "First"]);
+    assert!(quick.items[0].description.contains("renamed from a.txt"));
+    assert!(quick.items[1].description.starts_with("Test, "));
+    let screen = fx.screen();
+    assert!(screen.contains("Add two"), "{screen}");
+
+    // A commit before the rename: the file under its old name.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    let Some(DiffKind::Commit(id)) = fx.app.workspace.active_diff() else {
+        panic!("a commit's diff");
+    };
+    let texts = &fx.app.commit_texts[&(fx.path("a.txt"), id)];
+    assert_eq!(texts, &("one\n".to_string(), "one\ntwo\n".to_string()));
+    let screen = fx.screen();
+    assert!(screen.contains("a.txt ("), "{screen}");
+
+    // The first commit: everything added.
+    fx.open("b.txt");
+    fx.app.run_command(Command::GitViewFileHistory);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    let Some(DiffKind::Commit(id)) = fx.app.workspace.active_diff() else {
+        panic!("a commit's diff");
+    };
+    assert_eq!(fx.app.commit_texts[&(fx.path("a.txt"), id)].0, "");
+
+    // Not committed: no history.
+    fs::write(fx.path("new.txt"), "n\n").unwrap();
+    fx.open("new.txt");
+    fx.app.run_command(Command::GitViewFileHistory);
+    assert!(fx.app.quick.is_none());
+    assert!(fx.app.message.as_deref().unwrap().contains("no history"));
+}

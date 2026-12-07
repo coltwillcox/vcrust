@@ -318,6 +318,15 @@ pulled are hollow (`○`). More are read as the list nears its end. Folded
 The palette has `Source Control: Focus on Graph View`, and `Git: Copy
 Commit ID` and `Git: Copy Commit Message` for the selected commit.
 
+### 📜 File history
+
+`Git: View File History` (VS Code's Timeline) lists the commits that
+changed the active file (in Source Control, the selected one), newest
+first, each with its author, age and short ID, following the file across
+renames (`git log --follow`): a commit that renamed it says from what.
+Typing filters them; `Enter` opens what the commit did to the file, a
+read-only diff `name (2776ab5)`, under the name it had then.
+
 At the top are the commit message and the Commit button. In the message,
 `Enter` commits what is staged (`↓` goes back to the list). With nothing
 staged, it offers to stage every change, untracked files too, and commit

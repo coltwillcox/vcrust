@@ -1113,6 +1113,7 @@ impl App {
             Command::FocusGraph => self.focus_graph(),
             Command::GitCopyCommitId => self.copy_commit(false),
             Command::GitCopyCommitMessage => self.copy_commit(true),
+            Command::GitViewFileHistory => self.view_file_history(),
             Command::MergeAcceptCurrent => self.accept_conflict(Resolution::Current, false),
             Command::MergeAcceptIncoming => self.accept_conflict(Resolution::Incoming, false),
             Command::MergeAcceptBoth => self.accept_conflict(Resolution::Both, false),
@@ -1317,6 +1318,14 @@ impl App {
                     ed.go_to(line, col);
                 }
                 return;
+            }
+            Target::CommitFile {
+                commit,
+                path,
+                old_path,
+            } => {
+                let (commit, path, old_path) = (*commit, path.clone(), old_path.clone());
+                return self.open_commit_path(commit, &path, old_path.as_deref(), true);
             }
             Target::Snippet(body) => {
                 let body = body.clone();

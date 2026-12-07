@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- 📜 **File history** - `Git: View File History`, as VS Code's Timeline: the commits that changed the active file (or the one selected in Source Control), newest first, with their authors, ages and short IDs, followed across renames (`git log --follow`); typing filters them, and one opens what the commit did to the file as a read-only diff, under the name the file had then
+
 ## [0.12.0] - 2026-12-07
 
 ### ✨ Added

@@ -24,7 +24,7 @@ use crate::{events::AppEvent, theme};
 mod history;
 mod ops;
 
-pub use history::{Commit, CommitFile, Page, RefKind};
+pub use history::{Commit, CommitFile, FileCommit, Page, RefKind};
 pub use ops::{Op, OpDone, OpKind};
 
 /// How a file differs, as VS Code's git decorations show it.
@@ -507,6 +507,29 @@ impl Git {
     pub fn blob_text(&self, id: gix::ObjectId) -> Result<Option<String>, String> {
         match &self.repo {
             Some(repo) => repo.blob_text(id).map_err(|err| err.to_string()),
+            None => Err("The folder currently open doesn't have a git repository".into()),
+        }
+    }
+
+    /// The commits that changed `file`, its renames followed, read now.
+    pub fn file_history(&self, file: &Path) -> Result<Vec<FileCommit>, String> {
+        match &self.repo {
+            Some(repo) => repo.file_history(file),
+            None => Err("The folder currently open doesn't have a git repository".into()),
+        }
+    }
+
+    /// `file`'s text in `commit`, or (`before`) in its first parent.
+    pub fn text_at(
+        &self,
+        commit: gix::ObjectId,
+        file: &Path,
+        before: bool,
+    ) -> Result<Option<String>, String> {
+        match &self.repo {
+            Some(repo) => repo
+                .text_at(commit, file, before)
+                .map_err(|err| err.to_string()),
             None => Err("The folder currently open doesn't have a git repository".into()),
         }
     }

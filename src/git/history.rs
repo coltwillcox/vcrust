@@ -423,3 +423,131 @@ mod tests {
         let _ = fs::remove_dir_all(&other);
     }
 }
+
+/// A commit that changed a file, for its history.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileCommit {
+    pub id: ObjectId,
+    pub author: String,
+    /// When it was authored, in seconds since the epoch.
+    pub seconds: i64,
+    pub summary: String,
+    /// The file's path in that commit, absolute in the working tree.
+    pub path: PathBuf,
+    /// Where it was before, when the commit renamed it there.
+    pub old_path: Option<PathBuf>,
+}
+
+impl Repo {
+    /// The commits from `HEAD` that changed `file`, newest first, followed
+    /// across renames (`git log --follow`).
+    pub fn file_history(&self, file: &std::path::Path) -> Result<Vec<FileCommit>, String> {
+        let relative = self
+            .relative(file)
+            .ok_or_else(|| format!("{} is not in the repository", file.display()))?;
+        let out = super::ops::git(
+            self,
+            &[
+                "-c",
+                "core.quotePath=false",
+                "log",
+                "--follow",
+                "--name-status",
+                "--format=%x1e%H%x1f%an%x1f%at%x1f%s",
+                "--",
+            ],
+            &[relative],
+            None,
+        )?;
+        Ok(parse_file_history(&out, |p| {
+            self.absolute(p.as_bytes().as_bstr())
+        }))
+    }
+
+    /// `file`'s text in `commit` (`None`: not there, or not text); with
+    /// `before`, in the commit's first parent.
+    pub fn text_at(
+        &self,
+        commit: ObjectId,
+        file: &std::path::Path,
+        before: bool,
+    ) -> anyhow::Result<Option<String>> {
+        let repo = gix::open(&self.git_dir)?;
+        let mut commit = repo.find_commit(commit)?;
+        if before {
+            let parent = commit.parent_ids().next().map(|id| id.detach());
+            match parent {
+                Some(parent) => commit = repo.find_commit(parent)?,
+                None => return Ok(None),
+            }
+        }
+        let Some(relative) = self.relative(file) else {
+            return Ok(None);
+        };
+        let Some(entry) = commit.tree()?.lookup_entry_by_path(&relative)? else {
+            return Ok(None);
+        };
+        Ok(text_of(entry.object()?.detach().data))
+    }
+}
+
+use gix::bstr::ByteSlice;
+
+/// `git log --name-status` with each commit as `␞id␟author␟time␟summary`.
+fn parse_file_history(out: &str, absolute: impl Fn(&str) -> PathBuf) -> Vec<FileCommit> {
+    let mut commits = Vec::new();
+    for record in out.split('\u{1e}').filter(|r| !r.trim().is_empty()) {
+        let mut lines = record.lines();
+        let header: Vec<&str> = lines.next().unwrap_or_default().split('\u{1f}').collect();
+        let [id, author, seconds, summary] = header[..] else {
+            continue;
+        };
+        let Ok(id) = ObjectId::from_hex(id.as_bytes()) else {
+            continue;
+        };
+        // The status line: `M\tpath`, `R096\told\tnew`.
+        let Some(status) = lines.find(|line| !line.trim().is_empty()) else {
+            continue;
+        };
+        let fields: Vec<&str> = status.split('\t').collect();
+        let (path, old_path) = match fields[..] {
+            [kind, old, new] if kind.starts_with('R') || kind.starts_with('C') => {
+                (absolute(new), Some(absolute(old)))
+            }
+            [_, path, ..] => (absolute(path), None),
+            _ => continue,
+        };
+        commits.push(FileCommit {
+            id,
+            author: author.to_string(),
+            seconds: seconds.parse().unwrap_or_default(),
+            summary: summary.to_string(),
+            path,
+            old_path,
+        });
+    }
+    commits
+}
+
+#[cfg(test)]
+mod file_history_tests {
+    use super::*;
+
+    #[test]
+    fn the_log_is_read_with_its_renames() {
+        let a = "a".repeat(40);
+        let b = "b".repeat(40);
+        let out = format!(
+            "\u{1e}{a}\u{1f}Ann\u{1f}20\u{1f}Rename it\n\nR096\told name.rs\tsrc/new.rs\n\
+             \u{1e}{b}\u{1f}Bob\u{1f}10\u{1f}First\n\nA\told name.rs\n"
+        );
+        let list = parse_file_history(&out, |p| PathBuf::from("/r").join(p));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].summary, "Rename it");
+        assert_eq!(list[0].path, PathBuf::from("/r/src/new.rs"));
+        assert_eq!(list[0].old_path, Some(PathBuf::from("/r/old name.rs")));
+        assert_eq!((list[1].author.as_str(), list[1].seconds), ("Bob", 10));
+        assert_eq!(list[1].path, PathBuf::from("/r/old name.rs"));
+        assert_eq!(list[1].old_path, None);
+    }
+}
