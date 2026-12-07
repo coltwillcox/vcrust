@@ -3910,3 +3910,60 @@ fn a_stash_row_says_its_message_and_name() {
     assert!(lines[0].ends_with("half done"), "{lines:?}");
     assert_eq!(lines[1], "stash@{0}");
 }
+
+#[test]
+fn conflict_actions_chevrons_and_the_badge_say_what_they_are() {
+    let Some(mut fx) = Fixture::with_git(
+        "small-tips",
+        &[("a.rs", "fn main() {\n    let a = 1;\n    let b = 2;\n}\n")],
+    ) else {
+        return;
+    };
+    fs::write(fx.path("c.txt"), "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> b\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the change", |app| app.git.snapshot.change_count() == 1);
+    fx.resize(200, 30);
+
+    // The badge's count, under the icon's name.
+    fx.draw();
+    let bar = fx.app.view.areas.activity_bar;
+    let icon = (bar.y..bar.bottom())
+        .map(|y| Position::new(bar.x + 1, y))
+        .find(|&p| {
+            crate::ui::activity_at(bar, p)
+                == Some(crate::ui::ActivityHit::View(Activity::SourceControl))
+        })
+        .unwrap();
+    assert_eq!(fx.hover_lines(icon), ["Source Control", "1 pending change"]);
+
+    // A conflict's action: its whole name and key.
+    fx.app.hover = None;
+    fx.open("c.txt");
+    fx.draw();
+    let &(rect, ..) = fx
+        .app
+        .view
+        .conflict_actions
+        .iter()
+        .find(|(.., a)| *a == crate::editor::ConflictAction::Compare)
+        .unwrap();
+    let at = Position::new(rect.x + 1, rect.y);
+    assert_eq!(fx.hover_lines(at), ["Compare Changes (Ctrl+K Ctrl+C)"]);
+
+    // A fold chevron: what a click does to which lines.
+    fx.app.hover = None;
+    fx.open("a.rs");
+    fx.draw();
+    let text = fx.app.view.groups[0].text;
+    let chevron = Position::new(text.x - 2, text.y);
+    assert_eq!(
+        fx.hover_lines(chevron),
+        ["Fold (Ctrl+K Ctrl+L)", "lines 2–3"]
+    );
+    fx.app.hover = None;
+    fx.click(chevron);
+    assert_eq!(
+        fx.hover_lines(chevron),
+        ["Unfold (Ctrl+K Ctrl+L)", "lines 2–3 hidden"]
+    );
+}

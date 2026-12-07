@@ -474,8 +474,9 @@ panel.
 
 | Where | Action |
 |-------|--------|
-| Activity bar | Show that view; click the shown one to hide the sidebar; rest on an icon for its name |
-| Any button | Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)` |
+| Activity bar | Show that view; click the shown one to hide the sidebar; rest on an icon for its name (Source Control's: and its pending changes) |
+| Gutter chevron | Rest on it for Fold or Unfold and the lines it hides |
+| Any button | Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)`; a merge conflict's actions too, whole when shortened |
 | Status bar item | Rest on it for what it shows in full and what a click does: the branch and its upstream, the commits to pull and push, the problems counted, the unsaved changes behind `● REC`, a language server's whole progress |
 | Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it, a stash for its whole message, name and files; in the Outline, a symbol for its kind, lines and detail |

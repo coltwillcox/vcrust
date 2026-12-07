@@ -301,6 +301,29 @@ impl App {
         Some((area, lines))
     }
 
+    /// A fold chevron's hover, in the focused editor's gutter: what a
+    /// click does to which lines.
+    pub(super) fn chevron_tip(&self, at: Position) -> Option<(Rect, Vec<String>)> {
+        let text = self.view.groups.get(self.workspace.focused_group())?.text;
+        let column = at.x + 2 == text.x || at.x + 1 == text.x;
+        if text.is_empty() || !column || !(text.y..text.bottom()).contains(&at.y) {
+            return None;
+        }
+        let ed = self.workspace.active()?;
+        let line = ed.line_on_row((at.y - text.y) as usize)?;
+        let end = ed.fold_range(line)?;
+        let lines = format!("lines {}–{}", line + 2, end + 1);
+        let tip = if ed.is_folded(line) {
+            vec![
+                with_key("Unfold", Command::ToggleFold),
+                format!("{lines} hidden"),
+            ]
+        } else {
+            vec![with_key("Fold", Command::ToggleFold), lines]
+        };
+        Some((Rect::new(text.x - 2, at.y, 2, 1), tip))
+    }
+
     /// A problem's hover in the Problems view: its whole message, its
     /// source and code, and where it is.
     pub(super) fn problem_tip(&self, at: Position) -> Option<(Rect, Vec<String>)> {
@@ -326,6 +349,22 @@ impl App {
         }
         if let Some(&(rect, button)) = view.peek_buttons.iter().find(|(r, _)| on(r)) {
             return Some((rect, peek_tip(button)));
+        }
+        if let Some(&(rect, .., action)) = view.conflict_actions.iter().find(|(r, ..)| on(r)) {
+            use crate::editor::{ConflictAction, Resolution};
+            let tip = match action {
+                ConflictAction::Accept(Resolution::Current) => {
+                    with_key("Accept Current Change", Command::MergeAcceptCurrent)
+                }
+                ConflictAction::Accept(Resolution::Incoming) => {
+                    with_key("Accept Incoming Change", Command::MergeAcceptIncoming)
+                }
+                ConflictAction::Accept(Resolution::Both) => {
+                    with_key("Accept Both Changes", Command::MergeAcceptBoth)
+                }
+                ConflictAction::Compare => with_key("Compare Changes", Command::MergeCompare),
+            };
+            return Some((rect, tip));
         }
         if let Some(&(rect, action)) = view.explorer_hits.iter().find(|(r, _)| on(r)) {
             use crate::explorer::Action;

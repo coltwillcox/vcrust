@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 💬 **Smaller hovers** - Source Control's icon counts the pending changes behind its badge, a merge conflict's actions say their whole name and key, and a fold chevron says Fold or Unfold and which lines
 - 💬 **Hovers on cut-short rows** - a search match's whole line and place (a file's count of matches), a problem's whole message with its source, code and place, a stash's whole message, name and file count, and an outline symbol's kind, lines and detail
 - 💬 **The blame's hover** - resting on the current line's blame shows its commit in full, as a graph commit's hover does, and what a click opens
 - 💬 **Row hovers in the Explorer and Source Control** - a file's path and its change in words instead of a letter, staged or not; a folder's count of changed files inside; and whether git ignores an entry

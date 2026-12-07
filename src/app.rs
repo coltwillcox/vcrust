@@ -1583,7 +1583,11 @@ impl App {
         {
             return Some(HoverTarget::Tip { area, lines });
         }
-        if let Some((area, lines)) = self.row_tip(at).or_else(|| self.problem_tip(at)) {
+        if let Some((area, lines)) = self
+            .row_tip(at)
+            .or_else(|| self.problem_tip(at))
+            .or_else(|| self.chevron_tip(at))
+        {
             return Some(HoverTarget::Tip { area, lines });
         }
         if let Some(&(area, item)) = self.view.status_items.iter().find(|(r, _)| r.contains(at)) {
@@ -1691,13 +1695,22 @@ impl App {
             }
             HoverTarget::Breadcrumb(path) => vec![path.display().to_string()],
             HoverTarget::Tip { lines, .. } => lines.clone(),
-            HoverTarget::Activity(hit) => vec![
-                match hit {
-                    crate::ui::ActivityHit::View(activity) => activity.title(),
-                    crate::ui::ActivityHit::Manage => "Manage",
+            HoverTarget::Activity(hit) => {
+                let mut lines = vec![
+                    match hit {
+                        crate::ui::ActivityHit::View(activity) => activity.title(),
+                        crate::ui::ActivityHit::Manage => "Manage",
+                    }
+                    .to_string(),
+                ];
+                // What the badge counts.
+                let count = self.git.snapshot.change_count();
+                if *hit == crate::ui::ActivityHit::View(Activity::SourceControl) && count > 0 {
+                    let noun = if count == 1 { "change" } else { "changes" };
+                    lines.push(format!("{count} pending {noun}"));
                 }
-                .to_string(),
-            ],
+                lines
+            }
             HoverTarget::Commit(id) => match self.graph.commits.iter().find(|c| c.id == *id) {
                 Some(commit) => commit_lines(commit),
                 None => Vec::new(),
