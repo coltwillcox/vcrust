@@ -2734,3 +2734,60 @@ fn conflicts_have_keys_a_status_item_and_marks() {
     let shortcut = Command::MergeAcceptCurrent.key_label();
     assert_eq!(shortcut, "Ctrl+K C");
 }
+
+#[test]
+fn the_history_has_a_button_a_key_and_the_blame_opens_its_commit() {
+    let Some(mut fx) = Fixture::with_git("history-ways", &[("a.txt", "one\ntwo\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "one\nTWO\n").unwrap();
+    fx.open("a.txt");
+    fx.wait_until("the base", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+
+    // The history button right of a tracked file's tabs.
+    fx.draw();
+    let button = fx
+        .app
+        .view
+        .diff_buttons
+        .iter()
+        .find(|(_, _, b)| *b == DiffButton::History)
+        .expect("the history button")
+        .0;
+    fx.click(Position::new(button.x + 1, button.y));
+    assert_eq!(
+        fx.app.quick.as_ref().unwrap().list_title(),
+        Some("File History: a.txt")
+    );
+    fx.press(KeyCode::Esc);
+    // Ctrl+K Ctrl+H too.
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.key(KeyCode::Char('h'), KeyModifiers::CONTROL);
+    assert!(fx.app.quick.is_some());
+    fx.press(KeyCode::Esc);
+
+    // A click on the blame: its commit's change to the file.
+    fx.app.track_blame();
+    fx.app.look_up_blame();
+    fx.wait_until("the commit", |app| app.blame_text().is_some());
+    let screen = fx.screen();
+    let blame = find_on(&screen, "Test, just now").expect(&screen);
+    fx.click(blame);
+    let Some(DiffKind::Commit(id)) = fx.app.workspace.active_diff() else {
+        panic!("the commit's diff");
+    };
+    let texts = &fx.app.commit_texts[&(fx.path("a.txt"), id)];
+    assert_eq!(texts, &(String::new(), "one\ntwo\n".to_string()));
+
+    // On a changed line: the file's own changes.
+    fx.app.run_command(Command::CloseEditor);
+    fx.press(KeyCode::Down);
+    fx.app.track_blame();
+    fx.app.look_up_blame();
+    let screen = fx.screen();
+    let blame = find_on(&screen, "You, Uncommitted").expect(&screen);
+    fx.click(blame);
+    assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::WorkingTree));
+}

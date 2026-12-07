@@ -95,11 +95,13 @@ pub enum PeekButton {
     Close,
 }
 
-/// A diff tab's buttons, right of its group's tabs.
+/// The active tab's buttons, right of its group's tabs: a diff's, or a
+/// tracked file's history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffButton {
     OpenFile,
     ToggleInline,
+    History,
 }
 
 /// Where a diff was drawn: its new side's text, and the new line on each
@@ -192,6 +194,9 @@ pub struct View {
     /// The sticky lines over each editor's top rows: the row, its group
     /// and the line it shows.
     pub sticky: Vec<(Rect, usize, usize)>,
+    /// Where the focused editor's line blame was drawn: a click opens its
+    /// commit.
+    pub blame: Option<Rect>,
     /// The merge conflicts' actions over each editor: where each was
     /// drawn, its group, its conflict's first line and what it does.
     pub conflict_actions: Vec<(Rect, usize, usize, crate::editor::ConflictAction)>,
@@ -2663,6 +2668,8 @@ impl App {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
+            // Ctrl+K Ctrl+H: the active file's history.
+            KeyCode::Char('h' | 'H') if ctrl => self.run_command(Command::GitViewFileHistory),
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             // Ctrl+K C / I / B: accept the current, incoming or both
             // changes of the conflict at the cursor.

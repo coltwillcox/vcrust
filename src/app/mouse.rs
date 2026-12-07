@@ -409,12 +409,14 @@ impl App {
             match button {
                 DiffButton::OpenFile => self.open_file_of_diff(),
                 DiffButton::ToggleInline => self.diff_inline = !self.diff_inline,
+                DiffButton::History => self.view_file_history(),
             }
             return true;
         }
         self.focus_group_at(at);
         self.focus = Focus::Editor;
         if self.press_sticky(at)
+            || self.press_blame(at)
             || self.press_conflict_action(at)
             || self.press_marker(at)
             || self.press_chevron(at)
@@ -592,6 +594,15 @@ impl App {
         let capacity = area.height as usize * 2;
         let total = ed.buffer.len_lines();
         ed.scroll_to(minimap::scroll_for_slider(line - grab, total, capacity));
+    }
+
+    /// A press on the line's blame opens its commit's change to the file.
+    fn press_blame(&mut self, at: Position) -> bool {
+        if !self.view.blame.is_some_and(|r| r.contains(at)) {
+            return false;
+        }
+        self.open_blame();
+        true
     }
 
     /// A press on a sticky line goes to it, as VS Code's: the cursor at its

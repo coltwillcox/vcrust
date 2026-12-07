@@ -60,6 +60,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.peek_buttons.clear();
     app.view.sticky.clear();
     app.view.conflict_actions.clear();
+    app.view.blame = None;
     app.view.settings = Default::default();
     app.view.peek = Rect::default();
     app.view.cursor_cell = None;
@@ -1653,6 +1654,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
                 .iter()
                 .map(|&(rect, line, action)| (rect, group, line, action)),
         );
+        app.view.blame = drawn.blame;
         app.view.cursor_cell = lsp::cursor_cell(ed, drawn.text);
         if let Some(peek) = &app.peek {
             match render_peek(frame, app.icons, peek, ed, drawn.body, drawn.text) {
@@ -1907,10 +1909,23 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             button,
         );
         app.view.split_buttons.push((button, group));
-        // A diff's own buttons, left of it: open the file, inline.
+        // A diff's own buttons, left of it: open the file, inline; a
+        // tracked file's history.
         let mut right = button.x;
-        if app.workspace.group_diff(group).is_some() {
-            for kind in [DiffButton::ToggleInline, DiffButton::OpenFile] {
+        let kinds: &[DiffButton] = if app.workspace.group_diff(group).is_some() {
+            &[DiffButton::ToggleInline, DiffButton::OpenFile]
+        } else if app.git.has_repo()
+            && app
+                .workspace
+                .group_editor(group)
+                .is_some_and(|ed| ed.git_base().is_some())
+        {
+            &[DiffButton::History]
+        } else {
+            &[]
+        };
+        {
+            for &kind in kinds {
                 let label = app.icons.diff_button(kind);
                 let width = label.width() as u16 + 2;
                 right = right.saturating_sub(width);
@@ -1922,7 +1937,8 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
                 app.view.diff_buttons.push((rect, group, kind));
             }
         }
-        Rect::new(area.x, area.y, area.width - width, 1)
+        // The tabs end where the buttons start.
+        Rect::new(area.x, area.y, right.saturating_sub(area.x), 1)
     } else {
         area
     };
@@ -2455,6 +2471,8 @@ struct DrawnEditor {
     /// The merge conflicts' actions: where each was drawn, the line of
     /// its conflict's `<<<<<<<`, and what it does.
     conflict_actions: Vec<(Rect, usize, crate::editor::ConflictAction)>,
+    /// Where the line's blame was drawn.
+    blame: Option<Rect>,
 }
 
 /// Draws a document: line numbers, text, minimap (when there is room) and
@@ -2708,6 +2726,7 @@ fn render_editor(
     lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
     paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
 
+    let mut blame_area = None;
     let vcol = ed.cursor_vcol();
     let cursor_cell = ed.cell_of(cursor.line, vcol);
     if let Some(row) = cursor_cell.map(|(row, _)| row).or(ed.row_of(cursor.line)) {
@@ -2723,6 +2742,8 @@ fn render_editor(
             if let Some((row, x)) = ed.cell_of(cursor.line, end + 3) {
                 let row = text.y + row as u16;
                 let area = Rect::new(text.x + x as u16, row, text.width - x as u16, 1);
+                let width = (blame.width() as u16).min(area.width);
+                blame_area = Some(Rect::new(area.x, area.y, width, 1));
                 frame.render_widget(
                     Span::styled(
                         blame,
@@ -2790,6 +2811,7 @@ fn render_editor(
         highlight_pending: !highlighted,
         sticky,
         conflict_actions,
+        blame: blame_area,
     }
 }
 

@@ -430,6 +430,8 @@ impl Repo {
 pub struct LineCommit {
     /// Abbreviated, as `git log --oneline` shows it.
     pub id: String,
+    /// Whole, to open the commit.
+    pub full_id: gix::ObjectId,
     pub author: String,
     /// When it was authored, in seconds since the epoch.
     pub seconds: i64,
@@ -465,6 +467,7 @@ impl Repo {
         let summary = commit.message()?.summary().to_string();
         Ok(Some(LineCommit {
             id: entry.commit_id.to_hex_with_len(8).to_string(),
+            full_id: entry.commit_id,
             author: author.name.to_string(),
             seconds,
             summary,

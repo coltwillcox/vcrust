@@ -26,6 +26,8 @@ pub struct LineBlame {
     asked: Option<(PathBuf, usize)>,
     /// What to show at the end of the line there.
     text: Option<String>,
+    /// The commit shown, for a click on it (`None` with a changed line).
+    commit: Option<LineCommit>,
     /// Commits found, by file and committed line; emptied when git changes.
     found: HashMap<(PathBuf, usize), Option<LineCommit>>,
 }
@@ -40,6 +42,7 @@ impl App {
             blame.at = spot.map(|spot| (spot, Instant::now()));
             blame.looked = false;
             blame.text = None;
+            blame.commit = None;
         }
     }
 
@@ -78,7 +81,10 @@ impl App {
         };
         let key = (path, base_line);
         match self.blame.found.get(&key) {
-            Some(commit) => self.blame.text = commit.as_ref().map(blame_text),
+            Some(commit) => {
+                self.blame.text = commit.as_ref().map(blame_text);
+                self.blame.commit = commit.clone();
+            }
             None => {
                 self.git.blame(key.0.clone(), key.1);
                 self.blame.asked = Some(key);
@@ -99,6 +105,7 @@ impl App {
         if shown {
             self.blame.asked = None;
             self.blame.text = commit.as_ref().map(blame_text);
+            self.blame.commit = commit.clone();
         }
         self.blame.found.insert(key, commit);
         shown
@@ -108,6 +115,22 @@ impl App {
     pub(super) fn forget_blame(&mut self) {
         self.blame.found.clear();
         self.blame.looked = false;
+    }
+
+    /// A click on the blame: what its commit did to the file; on the
+    /// user's own changes, the file's changes.
+    pub(super) fn open_blame(&mut self) {
+        let Some(path) = self
+            .workspace
+            .active()
+            .and_then(|ed| ed.buffer.path().map(Path::to_path_buf))
+        else {
+            return;
+        };
+        match self.blame.commit.clone() {
+            Some(commit) => self.open_commit_path(commit.full_id, &path, None, true),
+            None => self.run_command(crate::commands::Command::OpenChanges),
+        }
     }
 
     /// What to show at the end of the cursor's line, if it is known.

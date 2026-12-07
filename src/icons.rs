@@ -159,6 +159,8 @@ impl IconSet {
             (Self::Nerd, DiffButton::ToggleInline) => "\u{eae1}", // cod-diff
             (Self::Plain, DiffButton::OpenFile) => "open",
             (Self::Plain, DiffButton::ToggleInline) => "+-",
+            (Self::Nerd, DiffButton::History) => "\u{ea82}", // cod-history
+            (Self::Plain, DiffButton::History) => "⟲",
         }
     }
 

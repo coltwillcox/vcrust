@@ -356,12 +356,15 @@ them, stage them and commit.
 
 ### 📜 File history
 
-`Git: View File History` (VS Code's Timeline) lists the commits that
+`Git: View File History` (`Ctrl+K Ctrl+H`, or the history button `⟲`
+right of a tracked file's tabs; VS Code's Timeline) lists the commits that
 changed the active file (in Source Control, the selected one), newest
 first, each with its author, age and short ID, following the file across
 renames (`git log --follow`): a commit that renamed it says from what.
 Typing filters them; `Enter` opens what the commit did to the file, a
-read-only diff `name (2776ab5)`, under the name it had then.
+read-only diff `name (2776ab5)`, under the name it had then. A click on
+the current line's blame opens what its commit did to the file (on a
+changed line, `You, Uncommitted changes`: the file's changes).
 
 At the top are the commit message and the Commit button. In the message,
 `Enter` commits what is staged (`↓` goes back to the list). With nothing

@@ -514,7 +514,6 @@ impl Command {
             | Self::FocusGraph
             | Self::GitCopyCommitId
             | Self::GitCopyCommitMessage
-            | Self::GitViewFileHistory
             | Self::GitCheckoutDetached
             | Self::GitCreateBranchFrom
             | Self::GitCherryPick
@@ -535,6 +534,7 @@ impl Command {
             Self::TriggerParameterHints => "Ctrl+Shift+Space",
             Self::ShowHover => "Ctrl+K Ctrl+I",
             Self::NextProblem => "F8",
+            Self::GitViewFileHistory => "Ctrl+K Ctrl+H",
             Self::MergeAcceptCurrent => "Ctrl+K C",
             Self::MergeAcceptIncoming => "Ctrl+K I",
             Self::MergeAcceptBoth => "Ctrl+K B",
