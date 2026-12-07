@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-07
+
 ### ✨ Added
 - 🏷️ **Inlay hints** - the language server's inferred types and parameter names, faded, between the text; the cursor sits before a hint at its spot and steps over it, clicks land on the text they point at, and the line being edited drops its stale ones until new ones come; `editor.inlayHints.enabled` (`"on"` or `"off"`) turns them off
 - 💡 **Code actions** - a lightbulb by the cursor's line when the language server has fixes for it; `Ctrl+.` or a click on it lists them (quick fixes first, the preferred on top, then refactors and source actions) and makes the one picked as one undo step, in every file it touches; an action's command runs on the server, whose edits are made the same way

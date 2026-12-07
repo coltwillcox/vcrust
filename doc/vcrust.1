@@ -1,5 +1,5 @@
 .\" Manual page for vcrust. View with: man ./doc/vcrust.1
-.TH VCRUST 1 "2026-12-07" "vcrust 0.12.0" "User Commands"
+.TH VCRUST 1 "2026-12-07" "vcrust 0.13.0" "User Commands"
 .SH NAME
 vcrust \- a synthwave terminal code editor in the image of VS Code
 .SH SYNOPSIS
@@ -19,6 +19,10 @@ Quick Open goes to any file, the command palette runs any action, and the
 Search view searches every file of the folder.
 The explorer creates, renames, moves, copies and deletes files, to the
 trash, and undoes that.
+A right click (or
+.BR Shift+F10 )
+opens the menu of the text, a tab, a file or a problem, and resting the
+mouse on a button says what it does and its key.
 .PP
 It highlights 221 languages, colors bracket pairs by depth, draws indent
 guides, keeps the first lines of the blocks the view is in at its top
@@ -75,6 +79,10 @@ scrollbar and listed in the Problems view, filtered by typing and by
 severity; resting the mouse on text shows
 its hover; suggestions come as a word is typed, and a call's signature
 over it.
+The inferred types and parameter names show faded between the text
+(inlay hints), and a lightbulb marks a line the server has fixes for:
+.B Ctrl+.
+lists its code actions, each made as one undo step.
 The breadcrumbs go on into the symbols the cursor is in, and the Outline
 view lists the file's symbols, following the cursor, by position, name or
 category.
