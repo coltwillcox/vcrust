@@ -50,6 +50,28 @@ impl Menu {
         }
     }
 
+    /// The editor's, as VS Code's context menu in the text.
+    pub fn editor(at: (u16, u16)) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        Self {
+            entries: vec![
+                item("Go to Definition", Command::GoToDefinition),
+                item("Go to References", Command::FindReferences),
+                Entry::Separator,
+                item("Rename Symbol", Command::RenameSymbol),
+                item("Format Document", Command::FormatDocument),
+                Entry::Separator,
+                item("Cut", Command::Cut),
+                item("Copy", Command::Copy),
+                item("Paste", Command::Paste),
+                Entry::Separator,
+                item("Command Palette...", Command::ShowAllCommands),
+            ],
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// A graph commit's, as VS Code's context menu on a commit.
     pub fn commit(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };

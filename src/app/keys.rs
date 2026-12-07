@@ -173,6 +173,14 @@ impl App {
             }
             // Alt+F5 / Shift+Alt+F5: the next / previous change.
             KeyCode::F(5) if alt && self.focus == Focus::Editor => self.go_to_change(!shift),
+            // Shift+F10 / the Menu key: the editor's menu, under the cursor.
+            KeyCode::F(10) | KeyCode::Menu
+                if self.focus == Focus::Editor
+                    && (shift || key.code == KeyCode::Menu)
+                    && let Some(cell) = self.view.cursor_cell =>
+            {
+                self.menu = Some(crate::menu::Menu::editor((cell.x, cell.y + 1)));
+            }
             // Ctrl+Shift+` (kitty) starts another shell; Ctrl+` (sent as
             // Ctrl+Space by legacy terminals) shows or hides the panel.
             KeyCode::Char('`' | '~') if ctrl && shift => self.new_terminal(),

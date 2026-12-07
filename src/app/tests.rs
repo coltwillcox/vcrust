@@ -2905,3 +2905,47 @@ fn arrows_show_and_scroll_the_tabs_out_of_sight() {
     // Not onto a tab: the active one stays.
     assert_eq!(fx.app.workspace.active_index(), Some(11));
 }
+
+#[test]
+fn a_right_click_in_the_text_opens_the_editors_menu() {
+    let mut fx = Fixture::new("editor-menu", &[("a.txt", "one two\nthree\n")]);
+    fx.open("a.txt");
+    let screen = fx.screen();
+    let three = find_on(&screen, "three").unwrap();
+
+    // The cursor goes where it was clicked; the menu opens under it.
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), three);
+    assert_eq!(fx.cursor(), (1, 0));
+    let menu = fx.app.menu.as_ref().expect("the editor's menu");
+    assert_eq!(menu.anchor, Some((three.x, three.y + 1)));
+    let screen = fx.screen();
+    for item in [
+        "Go to Definition",
+        "Rename Symbol",
+        "Cut",
+        "Paste",
+        "Command Palette...",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    // Its items run their commands: Copy, then Paste.
+    fx.press(KeyCode::Esc);
+    fx.key(KeyCode::Char('a'), KeyModifiers::CONTROL);
+    let one = find_on(&fx.screen(), "one").unwrap();
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), one);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().selected_chars(),
+        14,
+        "kept"
+    );
+    let screen = fx.screen();
+    let copy = find_on(&screen, " Copy ").unwrap();
+    fx.click(Position::new(copy.x + 1, copy.y));
+    assert!(fx.app.menu.is_none());
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "one two\nthree\n");
+
+    // Shift+F10: under the cursor.
+    fx.press(KeyCode::Right);
+    fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
+    assert!(fx.app.menu.as_ref().unwrap().anchor.is_some());
+}

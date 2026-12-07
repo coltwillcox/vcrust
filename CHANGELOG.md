@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🖱️ **The editor's menu** - a right click in the text (or `Shift+F10`, the Menu key) opens VS Code's context menu: Go to Definition, Go to References, Rename Symbol, Format Document, Cut, Copy, Paste and the Command Palette; the cursor goes where it was clicked, unless text is selected
 - ‹› **Tab bar arrows** - with more tabs than fit, `‹` and `›` at the bar's ends, bright where tabs are out of sight that way; a click scrolls a tab
 - ⇣ **Stash buttons and keys** - the Changes header's stash button and `Ctrl+K Ctrl+Z` stash the changes; the Stashes header's pop button pops the newest, and `Ctrl+K Ctrl+Shift+Z` picks one to pop
 - ⋯ **A commit's menu button** - the selected commit of the graph ends with `⋯`, which opens its menu; a commit's hover says how to reach its actions

@@ -314,6 +314,10 @@ impl App {
 
     /// A right click: on a graph commit, its menu. Elsewhere nothing.
     fn right_press(&mut self, at: Position) -> bool {
+        let menu_at = (at.x, at.y + 1);
+        if self.view.groups.iter().any(|g| g.text.contains(at)) {
+            return self.right_press_text(at, menu_at);
+        }
         let graph = self.view.graph_list;
         if self.sidebar_view != Activity::SourceControl || !graph.contains(at) {
             return false;
@@ -324,6 +328,23 @@ impl App {
         {
             self.open_commit_menu((at.x, at.y + 1));
         }
+        true
+    }
+
+    /// A right click in an editor's text: the cursor goes there (a
+    /// selection stays, to copy or cut), and the editor's menu opens.
+    fn right_press_text(&mut self, at: Position, menu_at: (u16, u16)) -> bool {
+        self.focus_group_at(at);
+        self.focus = Focus::Editor;
+        let selected = self
+            .workspace
+            .active()
+            .is_some_and(|ed| ed.selected_chars() > 0);
+        if !selected {
+            self.click_editor(at, false);
+            self.selecting_text = false;
+        }
+        self.menu = Some(crate::menu::Menu::editor(menu_at));
         true
     }
 
