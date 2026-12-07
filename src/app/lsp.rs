@@ -1146,7 +1146,7 @@ fn covers(d: &Diagnostic, line: usize, col: usize) -> bool {
 }
 
 /// A diagnostic in the hover: `error[E0308]: mismatched types (rustc)`.
-fn diagnostic_lines(d: &Diagnostic) -> Vec<String> {
+pub(super) fn diagnostic_lines(d: &Diagnostic) -> Vec<String> {
     let mut first = severity_label(d.severity).to_lowercase();
     if !d.code.is_empty() {
         first.push_str(&format!("[{}]", d.code));

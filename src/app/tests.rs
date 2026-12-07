@@ -3840,3 +3840,73 @@ fn the_blame_says_its_commit_in_full() {
         ["Not committed yet", "Click to open the file's changes"]
     );
 }
+
+#[test]
+fn search_outline_and_problem_rows_say_them_whole() {
+    let text = "struct Point {\n    x: i32,\n}\n\nfn main() {\n    bad();\n}\n";
+    let mut fx = Fixture::new("list-tips", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the symbols and problems", |app| {
+        app.doc_symbols(&path).is_some() && !app.lsp.diagnostics(&path).is_empty()
+    });
+    let row_of = |fx: &mut Fixture, text: &str| {
+        fx.app.hover = None;
+        let screen = fx.screen();
+        let at = find_on(&screen, text).expect(&screen);
+        Position::new(at.x + 1, at.y)
+    };
+
+    // The Outline: the kind and the lines.
+    fx.app.run_command(Command::ShowOutline);
+    let point = row_of(&mut fx, "S Point");
+    let lines = fx.hover_lines(point);
+    assert_eq!(&lines[..2], ["Point", "struct, lines 1–3"]);
+
+    // The Problems view: the message, then where.
+    fx.app.run_command(Command::ToggleProblems);
+    fx.draw();
+    let row = fx.app.view.problem_rows[0].0;
+    let lines = fx.hover_lines(Position::new(row.x + 4, row.y));
+    assert!(
+        lines[0].ends_with("bad call") || lines[0].contains("bad call"),
+        "{lines:?}"
+    );
+    assert_eq!(lines.last().unwrap(), "a.rs:6:5");
+
+    // Search: a match's whole line and place; a file's count.
+    fx.app.run_command(Command::FindInFiles);
+    fx.type_text("bad");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the results", |app| {
+        !app.search.running && app.search.counts() == (1, 1)
+    });
+    let found = row_of(&mut fx, "bad();");
+    assert_eq!(fx.hover_lines(found), ["bad();", "a.rs:6"]);
+    let list = fx.app.view.sidebar_list;
+    let file = Position::new(list.x + 3, list.y);
+    assert_eq!(fx.hover_lines(file), ["a.rs", "1 match"]);
+}
+
+#[test]
+fn a_stash_row_says_its_message_and_name() {
+    let Some(mut fx) = Fixture::with_git("stash-tip", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    assert!(Fixture::git(
+        &root,
+        &["stash", "push", "-q", "-m", "half done"]
+    ));
+    fx.app.refresh_git();
+    fx.wait_until("the stash", |app| app.git.snapshot.stashes.len() == 1);
+    fx.app.run_command(Command::ShowSourceControl);
+    let screen = fx.screen();
+    // Cut short by its buttons: the hover has it whole.
+    let at = find_on(&screen, ": half").expect(&screen);
+    let lines = fx.hover_lines(Position::new(at.x + 1, at.y));
+    assert!(lines[0].ends_with("half done"), "{lines:?}");
+    assert_eq!(lines[1], "stash@{0}");
+}

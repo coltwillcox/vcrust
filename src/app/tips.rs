@@ -221,8 +221,55 @@ impl App {
                     }
                     vec![self.relative(&change.path), status]
                 }
-                _ => return None,
+                ScmRow::Stash { stash, .. } => {
+                    let mut lines = vec![stash.message.clone(), stash.name()];
+                    match self.scm.stash_files(&stash.id).map(<[_]>::len) {
+                        Some(1) => lines.push("1 file".into()),
+                        Some(n) => lines.push(format!("{n} files")),
+                        None => {}
+                    }
+                    lines
+                }
+                ScmRow::StashFile { file, .. } => {
+                    vec![self.relative(&file.path), kind_words(file.kind).into()]
+                }
+                ScmRow::Header { .. } => return None,
             },
+            Activity::Search => {
+                let search = &self.search;
+                let row = *search.rows().get(search.scroll() + row)?;
+                match row {
+                    crate::search::Row::File(file) => {
+                        let result = &search.results()[file];
+                        let count = result.matches.len();
+                        let noun = if count == 1 { "match" } else { "matches" };
+                        vec![result.relative.clone(), format!("{count} {noun}")]
+                    }
+                    crate::search::Row::Match(..) => {
+                        let (result, found) = search.row_match(row)?;
+                        vec![
+                            found.text.trim().to_string(),
+                            format!("{}:{}", result.relative, found.line + 1),
+                        ]
+                    }
+                }
+            }
+            Activity::Outline => {
+                let rows = self.outline_rows();
+                let (_, symbol) = rows.get(self.outline.scroll + row)?;
+                let kind = crate::symbols::kind_name(symbol.kind);
+                let (first, last) = (symbol.start.0 + 1, symbol.end.0 + 1);
+                let lines = if first == last {
+                    format!("{kind}, line {first}")
+                } else {
+                    format!("{kind}, lines {first}–{last}")
+                };
+                let mut tip = vec![symbol.name.clone(), lines];
+                if !symbol.detail.is_empty() {
+                    tip.push(symbol.detail.clone());
+                }
+                tip
+            }
             Activity::Explorer => {
                 let entry = &self.explorer.row_at(row)?.entry;
                 let mut lines = vec![self.relative(&entry.path)];
@@ -250,8 +297,22 @@ impl App {
                 }
                 lines
             }
-            _ => return None,
         };
+        Some((area, lines))
+    }
+
+    /// A problem's hover in the Problems view: its whole message, its
+    /// source and code, and where it is.
+    pub(super) fn problem_tip(&self, at: Position) -> Option<(Rect, Vec<String>)> {
+        let &(area, index) = self
+            .view
+            .problem_rows
+            .iter()
+            .find(|(r, _)| r.contains(at))?;
+        let (path, diagnostic) = self.problem(index)?;
+        let mut lines = super::lsp::diagnostic_lines(&diagnostic);
+        let (line, col) = diagnostic.start;
+        lines.push(format!("{}:{}:{}", self.relative(&path), line + 1, col + 1));
         Some((area, lines))
     }
 

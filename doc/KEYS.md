@@ -478,9 +478,9 @@ panel.
 | Any button | Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)` |
 | Status bar item | Rest on it for what it shows in full and what a click does: the branch and its upstream, the commits to pull and push, the problems counted, the unsaved changes behind `● REC`, a language server's whole progress |
 | Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
-| Explorer / Source Control | Click a file to open it, a folder to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it |
+| Explorer / Source Control | Click a file to open it, a folder to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it, a stash for its whole message, name and files; in the Outline, a symbol for its kind, lines and detail |
 | Explorer | Drag an entry onto a folder to move it there; right click one for its menu; the header's buttons: new file, new folder, collapse |
-| Search | Click the input or a toggle; a match to open it, a file to fold it; the title's buttons search again, clear the results and collapse (or expand) every file |
+| Search | Click the input or a toggle; a match to open it, a file to fold it; rest on a match for its whole line and place, on a file for its count; the title's buttons search again, clear the results and collapse (or expand) every file |
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click; right click for its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Reveal in Explorer View, View File History |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
@@ -492,7 +492,7 @@ panel.
 | Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it, its `↻` reads it again, and (in a sidebar wide enough) its `⇩` `↓` `↑` fetch, pull and push |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |
-| Problems view | Click a problem to open it; right click for its menu: Go to Problem, Copy Message |
+| Problems view | Click a problem to open it; rest on one for its whole message, source, code and place; right click for its menu: Go to Problem, Copy Message |
 | Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |
 | Minimap | Click to jump there, drag the slider to scroll (`View: Toggle Minimap` in the palette hides or shows it) |
 | Quick Open | Click a file to open it, wheel to scroll |

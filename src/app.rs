@@ -1583,7 +1583,7 @@ impl App {
         {
             return Some(HoverTarget::Tip { area, lines });
         }
-        if let Some((area, lines)) = self.row_tip(at) {
+        if let Some((area, lines)) = self.row_tip(at).or_else(|| self.problem_tip(at)) {
             return Some(HoverTarget::Tip { area, lines });
         }
         if let Some(&(area, item)) = self.view.status_items.iter().find(|(r, _)| r.contains(at)) {

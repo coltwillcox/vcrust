@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 💬 **Hovers on cut-short rows** - a search match's whole line and place (a file's count of matches), a problem's whole message with its source, code and place, a stash's whole message, name and file count, and an outline symbol's kind, lines and detail
 - 💬 **The blame's hover** - resting on the current line's blame shows its commit in full, as a graph commit's hover does, and what a click opens
 - 💬 **Row hovers in the Explorer and Source Control** - a file's path and its change in words instead of a letter, staged or not; a folder's count of changed files inside; and whether git ignores an entry
 - 💬 **Status bar hovers** - each item says what it shows and what a click does: the branch and its upstream, the commits to pull and to push, the errors and warnings, the badge's unsaved file, the language server's whole progress, and the position, indentation, encoding, line ending and language pickers with their keys

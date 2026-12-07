@@ -97,7 +97,7 @@ impl App {
     }
 
     /// The problem at `index`, with its file.
-    fn problem(&self, index: usize) -> Option<(PathBuf, Diagnostic)> {
+    pub(super) fn problem(&self, index: usize) -> Option<(PathBuf, Diagnostic)> {
         let (path, diagnostic) = self.problems().get(index).copied()?;
         Some((path.to_path_buf(), diagnostic.clone()))
     }

@@ -290,6 +290,11 @@ impl ScmList {
     }
 
     /// The row at `index` of the list.
+    /// A stash's files, once read.
+    pub fn stash_files(&self, id: &gix::ObjectId) -> Option<&[CommitFile]> {
+        self.stash_files.get(id).map(Vec::as_slice)
+    }
+
     pub fn row(&self, index: usize) -> Option<&ScmRow> {
         self.rows.get(index)
     }
