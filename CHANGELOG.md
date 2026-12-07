@@ -8,11 +8,16 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-07
+
 ### ✨ Added
 - 🖱️ **A tape's menu** - a right click on a tape of the welcome page's shelf opens its menu: Open, Copy Path, and Remove from Recently Opened, which forgets the folder's session (it leaves the shelf and Open Recent, and opens as new); `vcrust.recentFolders` says how many tapes the shelf holds (5; 0 for none)
 - 📚 **A shelf of recent folders** - under the welcome page's cassette (beside it in a wide, short window; under the one-line logo in a small one), a tape lying flat for each of the last five folders worked in, each in a color of the theme of its own: its name, where it is and when it was left. Resting on one says where it is, when it was left, the tabs it was left with and its branch; a click opens it in place of this one, as Open Recent does
 - 🗄️ **Open Recent** - `Ctrl+R` (`File: Open Recent...`) lists the other folders worked in, from their saved sessions, the last left first, with where they are and when they were left; `Enter` opens one in place of this one, as it was left: VCRust starts over there in the same terminal, its shells, language servers and watchers ending with the old folder. With unsaved changes, picking it again leaves them
 - 📼 **A cassette on the welcome page** - with no tab open, a VHS tape in the theme's colors: its reels turn, its tape winds from the left reel to the right over three minutes, then rewinds fast (`◀◀ VCRUST`); the keys to begin with stay under it, and a small window shows the one-line logo as before. `workbench.reduceMotion` set to `"on"` keeps it still, rewound
+
+### 🐛 Fixed
+- 🪟 **Tests on Windows** - four tests failed there (a path's separator, and git refusing the `\\?\C:\` paths of the bare repositories they made), which stopped the 0.13.0 release before its binaries and crates.io: this release carries 0.13.0 too
 
 ## [0.13.0] - 2026-12-07
 
