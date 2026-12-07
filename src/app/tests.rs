@@ -27,6 +27,18 @@ struct Fixture {
     events: Receiver<AppEvent>,
 }
 
+/// `path` as git takes it: on Windows without the `\\?\` that
+/// `fs::canonicalize` puts before it, which Git for Windows refuses.
+fn git_path(path: &Path) -> String {
+    let path = path.to_str().unwrap();
+    path.strip_prefix(r"\\?\").unwrap_or(path).to_owned()
+}
+
+/// A `/`-separated relative path as the platform shows it.
+fn native(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 impl Fixture {
     /// A folder named after the test, holding `files` (path, contents).
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
@@ -3428,7 +3440,7 @@ fn the_graph_headings_buttons_fetch_pull_and_push() {
     let root = fx.root.clone();
     let bare = root.with_extension("bare");
     let _ = fs::remove_dir_all(&bare);
-    let bare_path = bare.to_str().unwrap();
+    let bare_path = &git_path(&bare);
     assert!(Fixture::git(
         &root,
         &["clone", "-q", "--bare", ".", bare_path]
@@ -3717,7 +3729,7 @@ fn the_new_chord_keys_run_their_commands() {
     // Ctrl+K Ctrl+Shift+Up: push.
     let bare = root.with_extension("bare");
     let _ = fs::remove_dir_all(&bare);
-    let bare_path = bare.to_str().unwrap();
+    let bare_path = &git_path(&bare);
     assert!(Fixture::git(&root, &["init", "-q", "--bare", bare_path]));
     assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
     assert!(Fixture::git(&root, &["push", "-q", "-u", "origin", "HEAD"]));
@@ -3831,7 +3843,7 @@ fn status_bar_items_say_what_they_show_and_do() {
     let root = fx.root.clone();
     let bare = root.with_extension("bare");
     let _ = fs::remove_dir_all(&bare);
-    let bare_path = bare.to_str().unwrap();
+    let bare_path = &git_path(&bare);
     assert!(Fixture::git(&root, &["init", "-q", "--bare", bare_path]));
     assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
     assert!(Fixture::git(&root, &["push", "-q", "-u", "origin", "HEAD"]));
@@ -3911,12 +3923,12 @@ fn changed_and_explorer_rows_say_their_path_and_change() {
     let a = row_of(&mut fx, "    a.txt");
     assert_eq!(
         fx.hover_lines(Position::new(a.x + 5, a.y)),
-        ["dir/a.txt", "Modified"]
+        [native("dir/a.txt").as_str(), "Modified"]
     );
     let c = row_of(&mut fx, "    c.txt");
     assert_eq!(
         fx.hover_lines(Position::new(c.x + 5, c.y)),
-        ["dir/c.txt", "Untracked"]
+        [native("dir/c.txt").as_str(), "Untracked"]
     );
 
     fx.app.run_command(Command::ShowExplorer);
@@ -3929,7 +3941,7 @@ fn changed_and_explorer_rows_say_their_path_and_change() {
     let a = row_of(&mut fx, " a.txt");
     assert_eq!(
         fx.hover_lines(Position::new(a.x + 2, a.y)),
-        ["dir/a.txt", "Modified"]
+        [native("dir/a.txt").as_str(), "Modified"]
     );
     let out = row_of(&mut fx, " out");
     assert_eq!(
