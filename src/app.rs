@@ -56,6 +56,7 @@ mod snippets;
 mod source_control;
 mod stash;
 mod themes;
+mod tips;
 
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
 pub use outline::OutlineSort;
@@ -263,6 +264,11 @@ pub enum HoverTarget {
     },
     /// A commit of the Source Control Graph: all about it.
     Commit(gix::ObjectId),
+    /// A button: what it does (and its key), by where it is.
+    Tip {
+        area: Rect,
+        text: String,
+    },
     /// A git change marker in the gutter.
     Marker {
         file: PathBuf,
@@ -1562,6 +1568,9 @@ impl App {
         {
             return Some(HoverTarget::Activity(hit));
         }
+        if let Some((area, text)) = self.button_tip(at) {
+            return Some(HoverTarget::Tip { area, text });
+        }
         let graph = self.view.graph_list;
         if self.sidebar_view == Activity::SourceControl
             && graph.contains(at)
@@ -1660,6 +1669,7 @@ impl App {
                 }
             }
             HoverTarget::Breadcrumb(path) => vec![path.display().to_string()],
+            HoverTarget::Tip { text, .. } => vec![text.clone()],
             HoverTarget::Activity(hit) => vec![
                 match hit {
                     crate::ui::ActivityHit::View(activity) => activity.title(),

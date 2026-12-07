@@ -66,7 +66,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🖥️ **Integrated terminal** - Ctrl+\` opens your shell in a panel below the editors; several, each in a tab
 - 🖼️ **Outer frame** - a line around the whole screen, as fm84's: the title written on its top edge, the lines inside joined to it; `vcrust.outerFrame` turns it off
 - 📊 **Status bar** - the ▶ PLAY / ● REC badge, branch (click to switch or create one) with the commits to pull and push, Ln/Col (click to go to a line), Tab Size (click to indent with spaces or tabs, change the size, convert the indentation), encoding, line endings (click to convert) and language (click to change it, `Ctrl+K M`)
-- 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll (sideways too, or with Shift), the wheel over the tabs to scroll them (or the `‹` `›` at the ends of a full tab bar), middle-click a tab to close it
+- 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll (sideways too, or with Shift), the wheel over the tabs to scroll them (or the `‹` `›` at the ends of a full tab bar), middle-click a tab to close it; rest on a button for what it does and its key
 
 ### 🌿 Git
 - 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter; stage, unstage and discard a file or all of them, and commit with the message box (nothing staged: stage everything and commit it); the title's buttons commit, refresh, and open a menu of pull, push, fetch, sync, branches and stashes

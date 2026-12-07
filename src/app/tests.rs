@@ -121,6 +121,18 @@ impl Fixture {
         self.root.join(name)
     }
 
+    /// The hover shown where the mouse rests at `at` (none: empty).
+    fn hover_lines(&mut self, at: Position) -> Vec<String> {
+        self.draw();
+        self.mouse(MouseEventKind::Moved, at);
+        self.app.show_hover();
+        self.app
+            .hover
+            .as_ref()
+            .map(|h| h.lines.clone())
+            .unwrap_or_default()
+    }
+
     fn open(&mut self, name: &str) {
         let path = self.path(name);
         self.app.open_file(path, true);
@@ -3589,4 +3601,85 @@ fn the_new_chord_keys_run_their_commands() {
             .is_some_and(|u| u.ahead == 0)
     });
     let _ = fs::remove_dir_all(&bare);
+}
+
+#[test]
+fn buttons_say_what_they_do_and_their_keys() {
+    let Some(mut fx) = Fixture::with_git("tips", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the change", |app| app.git.snapshot.unstaged.len() == 1);
+    fx.open("a.txt");
+    fx.app.run_command(Command::ShowExplorer);
+    fx.draw();
+    let at = |rect: Rect| Position::new(rect.x + 1, rect.y);
+
+    let new_file = fx
+        .app
+        .view
+        .explorer_hits
+        .iter()
+        .find(|(_, a)| *a == crate::explorer::Action::NewFile)
+        .unwrap()
+        .0;
+    assert_eq!(fx.hover_lines(at(new_file)), ["New File..."]);
+    let split = fx.app.view.split_buttons[0].0;
+    assert_eq!(fx.hover_lines(at(split)), ["Split Editor Right (Ctrl+\\)"]);
+
+    fx.app.run_command(Command::ShowSourceControl);
+    fx.draw();
+    let hit = |fx: &Fixture, button: ScmButton| {
+        fx.app
+            .view
+            .scm_hits
+            .iter()
+            .find(|(_, b)| *b == button)
+            .unwrap()
+            .0
+    };
+    let stash = hit(&fx, ScmButton::Stash);
+    assert_eq!(fx.hover_lines(at(stash)), ["Stash (Ctrl+K Ctrl+Z)"]);
+    let stage = fx
+        .app
+        .view
+        .scm_hits
+        .iter()
+        .find(|(_, b)| matches!(b, ScmButton::Stage(_)))
+        .unwrap()
+        .0;
+    assert_eq!(fx.hover_lines(at(stage)), ["Stage Changes (+)"]);
+    // Another button: another hover, at once.
+    let discard = fx
+        .app
+        .view
+        .scm_hits
+        .iter()
+        .find(|(_, b)| matches!(b, ScmButton::Discard(_)))
+        .unwrap()
+        .0;
+    assert_eq!(fx.hover_lines(at(discard)), ["Discard Changes (Delete)"]);
+
+    fx.app.run_command(Command::FindInFiles);
+    fx.draw();
+    let case = fx
+        .app
+        .view
+        .search_hits
+        .iter()
+        .find(|(_, b)| *b == Button::Case)
+        .unwrap()
+        .0;
+    assert_eq!(fx.hover_lines(at(case)), ["Match Case (Alt+C)"]);
+    // Not on a button: no tip.
+    let input = fx
+        .app
+        .view
+        .search_hits
+        .iter()
+        .find(|(_, b)| *b == Button::FindInput)
+        .unwrap()
+        .0;
+    assert!(fx.hover_lines(at(input)).is_empty());
 }

@@ -473,6 +473,7 @@ panel.
 | Where | Action |
 |-------|--------|
 | Activity bar | Show that view; click the shown one to hide the sidebar; rest on an icon for its name |
+| Any button | Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)` |
 | Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
 | Explorer | Drag an entry onto a folder to move it there; right click one for its menu; the header's buttons: new file, new folder, collapse |
