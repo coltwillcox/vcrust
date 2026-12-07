@@ -3754,13 +3754,36 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         ));
         left.push(Span::raw("  "));
     }
-    left.push(match &app.message {
-        Some(msg) => Span::styled(msg.clone(), Style::new().fg(theme::palette().emphasis)),
-        None => Span::styled(
-            "Ctrl+S save · Ctrl+B sidebar · Ctrl+Q quit",
-            Style::new().fg(theme::palette().border),
-        ),
-    });
+    // The idle hint: a click on a part runs it (quitting is left to the
+    // key, a stray click being too easy).
+    let mut hints = Vec::new();
+    match &app.message {
+        Some(msg) => left.push(Span::styled(
+            msg.clone(),
+            Style::new().fg(theme::palette().emphasis),
+        )),
+        None => {
+            let faint = Style::new().fg(theme::palette().border);
+            let parts = [
+                ("Ctrl+S save", Some(crate::commands::Command::Save)),
+                (
+                    "Ctrl+B sidebar",
+                    Some(crate::commands::Command::ToggleSidebar),
+                ),
+                ("Ctrl+Q quit", None),
+            ];
+            for (i, (text, command)) in parts.into_iter().enumerate() {
+                if i > 0 {
+                    left.push(Span::styled(" · ", faint));
+                }
+                let x = area.x + span_width(&left);
+                if let Some(command) = command {
+                    hints.push((Rect::new(x, area.y, text.width() as u16, 1), command));
+                }
+                left.push(Span::styled(text, faint));
+            }
+        }
+    }
 
     let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();
     if let Some(progress) = app.lsp.progress() {
@@ -3777,7 +3800,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         if selected > 0 {
             position.push_str(&format!(" ({selected} selected)"));
         }
-        items.push((position, None));
+        items.push((position, Some(StatusItem::Position)));
         // As VS Code's indentation item: spaces or a tab, and the size.
         let indentation = if ed.indents_with_spaces() {
             "Spaces"
@@ -3808,6 +3831,12 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     // Rendered into separate areas so a long message is clipped instead of
     // running into the items.
     frame.render_widget(Line::from(left), left_area);
+    for (rect, command) in hints {
+        let rect = rect.intersection(left_area);
+        if !rect.is_empty() {
+            app.view.status_items.push((rect, StatusItem::Run(command)));
+        }
+    }
     let mut x = right_area.x + 1;
     for (text, item) in items {
         let item_area = Rect::new(x, area.y, text.width() as u16, 1).intersection(right_area);

@@ -493,3 +493,5 @@ panel.
 | Status bar branch | The branch picker: pick a branch to check out (a remote one through a new local branch tracking it), or type a new branch's name and `Enter` to create it there; `Git: Checkout to...` and `Git: Create Branch...` in the palette too |
 | Status bar `LF` / `CRLF` | Convert the file to the other line ending |
 | Status bar encoding | Reopen or save the file in another encoding |
+| Status bar `Ln 3, Col 7` | Go to Line |
+| Status bar hint | `Ctrl+S save` saves, `Ctrl+B sidebar` shows or hides the sidebar (quitting stays on its key) |

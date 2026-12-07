@@ -231,6 +231,10 @@ pub enum StatusItem {
     LineEnding,
     /// `UTF-8`: reopen or save in another encoding.
     Encoding,
+    /// `Ln 3, Col 7`: Go to Line.
+    Position,
+    /// A part of the idle hint: its command.
+    Run(Command),
 }
 
 /// How long the mouse rests on something before its hover shows
@@ -1919,6 +1923,12 @@ impl App {
             self.focus = Focus::Editor;
             return self.go_to_conflict(true);
         }
+        if item == StatusItem::Position {
+            return self.run_command(Command::GoToLine);
+        }
+        if let StatusItem::Run(command) = item {
+            return self.run_command(command);
+        }
         if item == StatusItem::LineEnding && self.refuse_read_only() {
             return;
         }
@@ -1930,7 +1940,9 @@ impl App {
             | StatusItem::Sync
             | StatusItem::Publish
             | StatusItem::Problems
-            | StatusItem::Conflicts => {}
+            | StatusItem::Conflicts
+            | StatusItem::Position
+            | StatusItem::Run(_) => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(
                     "Select Action",

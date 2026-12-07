@@ -3417,3 +3417,40 @@ fn a_diffs_arrows_go_from_change_to_change() {
     fx.click(previous);
     assert_eq!(fx.cursor().0, 2);
 }
+
+#[test]
+fn the_status_bars_position_and_hint_are_clickable() {
+    let mut fx = Fixture::new("status-clicks", &[("a.txt", "one\ntwo\n")]);
+    fx.open("a.txt");
+    fx.app.message = None;
+
+    // Ln, Col: Go to Line.
+    let screen = fx.screen();
+    let position = find_on(&screen, "Ln 1, Col 1").expect(&screen);
+    fx.click(position);
+    let prompt = fx.app.quick.as_ref().map(|q| q.field.text.clone());
+    assert_eq!(prompt.as_deref(), Some(":"), "Go to Line is open");
+    fx.press(KeyCode::Esc);
+
+    // The hint: Ctrl+B sidebar toggles it; Ctrl+S save saves.
+    fx.app.message = None;
+    let visible = fx.app.layout.sidebar_visible;
+    let screen = fx.screen();
+    let sidebar = find_on(&screen, "Ctrl+B sidebar").expect(&screen);
+    fx.click(sidebar);
+    assert_ne!(fx.app.layout.sidebar_visible, visible);
+
+    fx.type_text("x");
+    fx.app.message = None;
+    let screen = fx.screen();
+    let save = find_on(&screen, "Ctrl+S save").expect(&screen);
+    fx.click(save);
+    assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "xone\ntwo\n");
+
+    // Quit is the key's alone.
+    fx.app.message = None;
+    let screen = fx.screen();
+    let quit = find_on(&screen, "Ctrl+Q").expect(&screen);
+    fx.click(quit);
+    assert!(!fx.app.should_quit);
+}
