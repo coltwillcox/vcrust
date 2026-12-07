@@ -116,6 +116,10 @@ pub enum Command {
     GitCreateBranchFrom,
     GitCherryPick,
     GitRevertCommit,
+    GitStash,
+    GitStashPop,
+    GitStashApply,
+    GitStashDrop,
     MergeAcceptCurrent,
     MergeAcceptIncoming,
     MergeAcceptBoth,
@@ -147,7 +151,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 124] = [
+    pub const ALL: [Self; 128] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -191,6 +195,10 @@ impl Command {
         Self::GitCreateBranchFrom,
         Self::GitCherryPick,
         Self::GitRevertCommit,
+        Self::GitStash,
+        Self::GitStashPop,
+        Self::GitStashApply,
+        Self::GitStashDrop,
         Self::MergeAcceptCurrent,
         Self::MergeAcceptIncoming,
         Self::MergeAcceptBoth,
@@ -377,6 +385,10 @@ impl Command {
             Self::GitCreateBranchFrom => "Git: Create Branch from Commit...",
             Self::GitCherryPick => "Git: Cherry Pick Commit",
             Self::GitRevertCommit => "Git: Revert Commit",
+            Self::GitStash => "Git: Stash",
+            Self::GitStashPop => "Git: Pop Stash...",
+            Self::GitStashApply => "Git: Apply Stash...",
+            Self::GitStashDrop => "Git: Drop Stash...",
             Self::MergeAcceptCurrent => "Merge Conflict: Accept Current",
             Self::MergeAcceptIncoming => "Merge Conflict: Accept Incoming",
             Self::MergeAcceptBoth => "Merge Conflict: Accept Both",
@@ -507,6 +519,10 @@ impl Command {
             | Self::GitCreateBranchFrom
             | Self::GitCherryPick
             | Self::GitRevertCommit
+            | Self::GitStash
+            | Self::GitStashPop
+            | Self::GitStashApply
+            | Self::GitStashDrop
             | Self::MergeAcceptCurrent
             | Self::MergeAcceptIncoming
             | Self::MergeAcceptBoth
@@ -633,6 +649,10 @@ impl Command {
             Self::GitCreateBranchFrom => "git.graph.branch",
             Self::GitCherryPick => "git.graph.cherryPick",
             Self::GitRevertCommit => "git.graph.revert",
+            Self::GitStash => "git.stash",
+            Self::GitStashPop => "git.stashPop",
+            Self::GitStashApply => "git.stashApply",
+            Self::GitStashDrop => "git.stashDrop",
             Self::MergeAcceptCurrent => "merge-conflict.accept.current",
             Self::MergeAcceptIncoming => "merge-conflict.accept.incoming",
             Self::MergeAcceptBoth => "merge-conflict.accept.both",

@@ -202,6 +202,12 @@ impl IconSet {
             (Self::Plain, GitAction::Unstage) => "-",
             (Self::Plain, GitAction::Discard) => "↶",
             (Self::Plain, GitAction::Commit) => "✓",
+            (Self::Nerd, GitAction::Apply) => "\u{eab2}", // cod-check
+            (Self::Nerd, GitAction::Pop) => "\u{eaa1}",   // cod-arrow-up
+            (Self::Nerd, GitAction::Drop) => "\u{ea81}",  // cod-trash
+            (Self::Plain, GitAction::Apply) => "✓",
+            (Self::Plain, GitAction::Pop) => "↑",
+            (Self::Plain, GitAction::Drop) => "×",
         }
     }
 
@@ -260,6 +266,10 @@ pub enum GitAction {
     Unstage,
     Discard,
     Commit,
+    /// A stash's: apply it, pop it, drop it.
+    Apply,
+    Pop,
+    Drop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

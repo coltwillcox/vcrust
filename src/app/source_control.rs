@@ -10,7 +10,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::{App, Focus, PromptAction, edit_field};
 use crate::{
     diff::Hunk,
-    git::{Change, ChangeKind, Op, OpDone, OpKind},
+    git::{Change, ChangeKind, Op, OpDone, OpKind, StashAction},
     icons::Activity,
     prompt::Prompt,
     quick::QuickOpen,
@@ -40,6 +40,10 @@ pub enum ScmButton {
     Stage(usize),
     Unstage(usize),
     Discard(usize),
+    /// A stash's buttons, by its row in the list.
+    StashApply(usize),
+    StashPop(usize),
+    StashDrop(usize),
     /// The graph's heading folds it; its button reads the history again.
     GraphHeading,
     GraphRefresh,
@@ -104,13 +108,31 @@ impl App {
                     self.run_git(Op::Unstage(vec![change.path]));
                 }
             }
-            KeyCode::Delete => {
-                if let Some((change, false)) = scm.selected_file()
-                    && change.kind != ChangeKind::Conflict
-                {
-                    self.ask_discard(vec![change]);
+            KeyCode::Delete => match scm.selected_row() {
+                Some(crate::scm::ScmRow::Stash { stash, .. }) => {
+                    let index = stash.index;
+                    self.stash_action(index, StashAction::Drop);
                 }
-            }
+                _ => {
+                    if let Some((change, false)) = scm.selected_file()
+                        && change.kind != ChangeKind::Conflict
+                    {
+                        self.ask_discard(vec![change]);
+                    }
+                }
+            },
+            // A stash: its files listed / folded.
+            KeyCode::Right | KeyCode::Left => match scm.selected_row() {
+                Some(crate::scm::ScmRow::Stash { stash, .. }) => {
+                    let id = stash.id;
+                    self.fold_stash(id, key.code == KeyCode::Right);
+                }
+                Some(crate::scm::ScmRow::StashFile { stash, .. }) if key.code == KeyCode::Left => {
+                    let id = stash.id;
+                    self.fold_stash(id, false);
+                }
+                _ => {}
+            },
             KeyCode::Char(c) if !ctrl && !alt => {
                 scm.in_input = true;
                 scm.message.end();
@@ -226,6 +248,17 @@ impl App {
         ) else {
             return;
         };
+        self.open_change_of(id, &file, focus_editor);
+    }
+
+    /// What `id` (a commit, a stash) did to `file`, in a read-only diff
+    /// tab, from the file's blobs.
+    pub(super) fn open_change_of(
+        &mut self,
+        id: gix::ObjectId,
+        file: &crate::git::CommitFile,
+        focus_editor: bool,
+    ) {
         let text = |blob: Option<gix::ObjectId>| match blob {
             Some(blob) => self.git.blob_text(blob),
             None => Ok(Some(String::new())),
@@ -501,6 +534,17 @@ impl App {
                     ScmButton::Unstage(_) => self.run_git(Op::Unstage(vec![change.path])),
                     _ => self.ask_discard(vec![change]),
                 }
+            }
+            ScmButton::StashApply(row) | ScmButton::StashPop(row) | ScmButton::StashDrop(row) => {
+                let Some(crate::scm::ScmRow::Stash { stash, .. }) = self.scm.row(row) else {
+                    return;
+                };
+                let action = match button {
+                    ScmButton::StashApply(_) => StashAction::Apply,
+                    ScmButton::StashPop(_) => StashAction::Pop,
+                    _ => StashAction::Drop,
+                };
+                self.stash_action(stash.index, action);
             }
         }
     }

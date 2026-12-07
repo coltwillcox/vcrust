@@ -146,7 +146,14 @@ impl Repo {
             None => None,
         };
         let changes = repo.diff_tree_to_tree(parent.as_ref(), Some(&tree), None)?;
-        let mut files: Vec<CommitFile> = changes
+        let mut files = self.files_of(changes);
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
+    /// The files of a tree diff's changes.
+    fn files_of(&self, changes: Vec<ChangeDetached>) -> Vec<CommitFile> {
+        changes
             .into_iter()
             .filter(|change| !change.entry_mode().is_tree())
             .map(|change| match change {
@@ -195,8 +202,24 @@ impl Repo {
                     new: Some(id),
                 },
             })
-            .collect();
-        files.sort_by(|a, b| a.path.cmp(&b.path));
+            .collect()
+    }
+
+    /// The files a stash holds: what it changed against the commit it was
+    /// made on, and the untracked files it took (`--include-untracked`).
+    pub fn stash_files(&self, stash: ObjectId) -> anyhow::Result<Vec<CommitFile>> {
+        let mut files = self.commit_files(stash)?;
+        let repo = gix::open(&self.git_dir)?;
+        let commit = repo.find_commit(stash)?;
+        if let Some(untracked) = commit.parent_ids().nth(2) {
+            let tree = repo.find_commit(untracked)?.tree()?;
+            let changes = repo.diff_tree_to_tree(None, Some(&tree), None)?;
+            files.extend(self.files_of(changes).into_iter().map(|file| CommitFile {
+                kind: ChangeKind::Untracked,
+                ..file
+            }));
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+        }
         Ok(files)
     }
 

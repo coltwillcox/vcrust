@@ -25,7 +25,7 @@ mod history;
 mod ops;
 
 pub use history::{Commit, CommitFile, FileCommit, Page, RefKind};
-pub use ops::{Op, OpDone, OpKind};
+pub use ops::{Op, OpDone, OpKind, StashAction};
 
 /// How a file differs, as VS Code's git decorations show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -95,6 +95,47 @@ pub struct Snapshot {
     /// Changes when `HEAD`, a branch or a tag moves: the history is read
     /// again.
     pub refs_stamp: u64,
+    /// The stashes, newest (`stash@{0}`) first.
+    pub stashes: Vec<Stash>,
+}
+
+/// A stash, as `git stash list` shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stash {
+    /// Its place in the list: `stash@{index}`.
+    pub index: usize,
+    /// Its commit (the working tree's state, on the commit it was made on).
+    pub id: gix::ObjectId,
+    /// `On main: message`, or `WIP on main: 2776ab5 summary`.
+    pub message: String,
+}
+
+impl Stash {
+    /// `stash@{0}`.
+    pub fn name(&self) -> String {
+        format!("stash@{{{}}}", self.index)
+    }
+}
+
+/// The stashes: the reflog of `refs/stash`, newest first.
+fn stashes(repo: &gix::Repository) -> anyhow::Result<Vec<Stash>> {
+    let Some(reference) = repo.try_find_reference("refs/stash")? else {
+        return Ok(Vec::new());
+    };
+    let mut platform = reference.log_iter();
+    let Some(lines) = platform.rev()? else {
+        return Ok(Vec::new());
+    };
+    let mut stashes = Vec::new();
+    for (index, line) in lines.enumerate() {
+        let line = line?;
+        stashes.push(Stash {
+            index,
+            id: line.new_oid,
+            message: line.message.to_string(),
+        });
+    }
+    Ok(stashes)
 }
 
 /// How the branch stands against its upstream, as VS Code's sync item
@@ -241,6 +282,8 @@ impl Repo {
             changes.dedup_by(|a, b| a.path == b.path);
         }
         snapshot.decorations = decorations(&snapshot, &self.workdir);
+        // A broken reflog is not worth losing the status over.
+        snapshot.stashes = stashes(&repo).unwrap_or_default();
 
         let index = repo.index_or_empty()?;
         let head_tree = repo.head_tree().ok();
@@ -499,6 +542,14 @@ impl Git {
     pub fn commit_files(&self, commit: gix::ObjectId) -> Result<Vec<CommitFile>, String> {
         match &self.repo {
             Some(repo) => repo.commit_files(commit).map_err(|err| err.to_string()),
+            None => Err("The folder currently open doesn't have a git repository".into()),
+        }
+    }
+
+    /// The files a stash holds, read now.
+    pub fn stash_files(&self, stash: gix::ObjectId) -> Result<Vec<CommitFile>, String> {
+        match &self.repo {
+            Some(repo) => repo.stash_files(stash).map_err(|err| err.to_string()),
             None => Err("The folder currently open doesn't have a git repository".into()),
         }
     }

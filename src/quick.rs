@@ -65,6 +65,11 @@ pub enum Target {
         path: PathBuf,
         old_path: Option<PathBuf>,
     },
+    /// A stash, to pop, apply or drop.
+    Stash {
+        index: usize,
+        action: crate::git::StashAction,
+    },
     /// A place in a file (line and char column from 0).
     Location {
         path: PathBuf,

@@ -335,7 +335,7 @@ impl App {
             },
             Activity::SourceControl => {
                 self.graph.active = false;
-                if self.scm.click(row).is_some() {
+                if self.scm.click(row) {
                     self.open_selected_change(false);
                 }
             }

@@ -2593,3 +2593,99 @@ fn a_graph_commits_menu_asks_then_reverts_branches_and_checks_out() {
     });
     assert!(!Fixture::git(&fx.root, &["symbolic-ref", "-q", "HEAD"]));
 }
+
+#[test]
+fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
+    let Some(mut fx) = Fixture::with_git("stash", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "a\nb\n").unwrap();
+    fs::write(fx.path("new.txt"), "new\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the changes", |app| app.git.snapshot.unstaged.len() == 2);
+
+    // Git: Stash asks a message; the changes go, untracked ones too.
+    fx.app.run_command(Command::GitStash);
+    assert!(fx.screen().contains("Stash message"));
+    fx.type_text("Half done");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the stash", |app| {
+        app.git.snapshot.stashes.len() == 1 && app.git.snapshot.unstaged.is_empty()
+    });
+    assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "a\n");
+    assert!(!fx.path("new.txt").exists());
+
+    // Under Stashes in Source Control; → lists its files, one opens.
+    fx.app.run_command(Command::ShowSourceControl);
+    fx.app.scm.in_input = false;
+    let screen = fx.screen();
+    assert!(screen.contains("Stashes"), "{screen}");
+    assert!(screen.contains("▸ On main: Half"), "{screen}");
+    fx.press(KeyCode::Right);
+    let screen = fx.screen();
+    let a = find_on(&screen, "a.txt").expect(&screen);
+    assert!(find_on(&screen, "new.txt").unwrap().y > a.y, "{screen}");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    let stash = fx.app.git.snapshot.stashes[0].id;
+    assert_eq!(
+        fx.app.workspace.active_diff(),
+        Some(DiffKind::Commit(stash))
+    );
+    let texts = &fx.app.commit_texts[&(fx.path("a.txt"), stash)];
+    assert_eq!(texts, &("a\n".to_string(), "a\nb\n".to_string()));
+
+    // Apply keeps it; a second stash; Pop takes the newest back.
+    fx.app.run_command(Command::GitStashApply);
+    assert_eq!(fx.app.quick.as_ref().unwrap().items.len(), 1);
+    fx.press(KeyCode::Enter);
+    fx.wait_until("applied", |app| app.git.snapshot.unstaged.len() == 2);
+    assert_eq!(fx.app.git.snapshot.stashes.len(), 1);
+    fx.app.run_command(Command::GitStash);
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the second stash", |app| {
+        app.git.snapshot.stashes.len() == 2
+    });
+    assert!(
+        fx.app.git.snapshot.stashes[0]
+            .message
+            .starts_with("WIP on main")
+    );
+    fx.app.run_command(Command::GitStashPop);
+    fx.press(KeyCode::Enter);
+    fx.wait_until("popped", |app| {
+        app.git.snapshot.stashes.len() == 1 && app.git.snapshot.unstaged.len() == 2
+    });
+
+    // A stash's drop button asks first.
+    fx.app.run_command(Command::ShowSourceControl);
+    fx.app.scm.in_input = false;
+    fx.press(KeyCode::End);
+    // Still unfolded: ← from its last file folds it, on the stash.
+    fx.press(KeyCode::Left);
+    assert!(matches!(
+        fx.app.scm.selected_row(),
+        Some(crate::scm::ScmRow::Stash {
+            expanded: false,
+            ..
+        })
+    ));
+    fx.draw();
+    let drop = fx
+        .app
+        .view
+        .scm_hits
+        .iter()
+        .find(|(_, b)| matches!(b, super::source_control::ScmButton::StashDrop(_)))
+        .expect("the stash's buttons")
+        .0;
+    fx.click(Position::new(drop.x + 1, drop.y));
+    assert!(fx.screen().contains("It cannot be undone"));
+    fx.press(KeyCode::Enter);
+    fx.wait_until("dropped", |app| app.git.snapshot.stashes.is_empty());
+    assert!(!fx.screen().contains("Stashes"));
+
+    // Nothing to stash, nothing to pick.
+    fx.app.run_command(Command::GitStashDrop);
+    assert!(fx.app.message.as_deref().unwrap().contains("no stashes"));
+}

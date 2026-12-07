@@ -1306,6 +1306,8 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                     &[(GitAction::Unstage, ScmButton::UnstageAll)]
                 } else if *title == crate::scm::MERGE_CHANGES {
                     &[(GitAction::Stage, ScmButton::StageAllMerge)]
+                } else if *title == crate::scm::STASHES {
+                    &[]
                 } else {
                     &[
                         (GitAction::Discard, ScmButton::DiscardAll),
@@ -1364,6 +1366,74 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                     let right = line_area.right().saturating_sub(2);
                     render_row_buttons(frame, icons, right, y, buttons, &mut hits);
                 }
+                if is_selected && focused && !scm.in_input && !app.graph.active {
+                    underline_row(frame.buffer_mut(), line_area);
+                }
+            }
+            ScmRow::Stash { stash, expanded } => {
+                let is_selected = selected == Some(i);
+                let spans = vec![
+                    Span::raw("   "),
+                    Span::styled(
+                        format!("{} ", icons.chevron(*expanded)),
+                        Style::new().fg(theme::palette().fg),
+                    ),
+                    Span::styled(
+                        stash.message.clone(),
+                        label_style(is_selected, focused, theme::palette().fg),
+                    ),
+                    Span::styled(
+                        format!(" {}", stash.name()),
+                        Style::new().fg(theme::palette().border),
+                    ),
+                ];
+                render_list_row(frame, line_area, spans, None);
+                if is_selected {
+                    let buttons = [
+                        (GitAction::Drop, ScmButton::StashDrop(i)),
+                        (GitAction::Apply, ScmButton::StashApply(i)),
+                        (GitAction::Pop, ScmButton::StashPop(i)),
+                    ];
+                    let right = line_area.right().saturating_sub(1);
+                    render_row_buttons(frame, icons, right, y, &buttons, &mut hits);
+                }
+                if is_selected && focused && !scm.in_input && !app.graph.active {
+                    underline_row(frame.buffer_mut(), line_area);
+                }
+            }
+            ScmRow::StashFile { file, .. } => {
+                let name = file
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let folder = file
+                    .path
+                    .parent()
+                    .and_then(|p| p.strip_prefix(&workdir).ok())
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                let mut spans = vec![Span::raw("       ")];
+                if let Some(icon) = icons.file(&name) {
+                    spans.push(Span::styled(
+                        format!("{} ", icon.glyph),
+                        Style::new().fg(icon.color),
+                    ));
+                }
+                let is_selected = selected == Some(i);
+                let mut name_style = label_style(is_selected, focused, file.kind.color());
+                if file.kind == ChangeKind::Deleted {
+                    name_style = name_style.add_modifier(Modifier::CROSSED_OUT);
+                }
+                spans.push(Span::styled(name, name_style));
+                if !folder.is_empty() {
+                    spans.push(Span::styled(
+                        format!(" {folder}"),
+                        Style::new().fg(theme::palette().border),
+                    ));
+                }
+                let letter = Span::styled(file.kind.letter(), Style::new().fg(file.kind.color()));
+                render_list_row(frame, line_area, spans, Some(letter));
                 if is_selected && focused && !scm.in_input && !app.graph.active {
                     underline_row(frame.buffer_mut(), line_area);
                 }

@@ -74,6 +74,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
 - ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines and stage or revert that change alone
 - 🤝 **Merge conflicts** - files in conflict under Merge Changes in Source Control, staging one marks it resolved; in the editor each conflict's sides tinted, and VS Code's `Accept Current Change | Accept Incoming Change | Accept Both Changes | Compare Changes` over it, the `Merge Conflict:` commands in the palette
+- 📦 **Stash** - `Git: Stash` (with a message, untracked files too), `Git: Pop Stash...`, `Git: Apply Stash...` and `Git: Drop Stash...`; Source Control lists the stashes, each unfolding into its files, which open as diffs
 - 🍒 **Commit actions** - a graph commit's menu (right click, or `Shift+F10`): checkout detached, create a branch there, cherry-pick, revert, each asked first
 - 📜 **File history** - `Git: View File History` lists the commits that changed the active file, renames followed, each opening what it did to the file
 - 🔀 **Diff editor** - changed files open from Source Control against the index (or staged ones against HEAD), side by side or inline; Alt+F5 / Shift+Alt+F5 jump between changes

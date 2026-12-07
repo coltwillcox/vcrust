@@ -54,6 +54,7 @@ mod problems;
 pub mod settings_tab;
 mod snippets;
 mod source_control;
+mod stash;
 mod themes;
 
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
@@ -386,8 +387,11 @@ enum PromptAction {
     CommitAll,
     /// Pull and push, or cancel.
     ConfirmSync,
-    /// A graph commit's action (checkout, cherry-pick, revert), or cancel.
+    /// A graph commit's action (checkout, cherry-pick, revert), or a
+    /// stash's drop, or cancel.
     ConfirmGit(git::Op),
+    /// The message of the stash to make.
+    StashMessage,
     /// The new name of the symbol at `line`, `col` of `path`.
     RenameSymbol {
         path: PathBuf,
@@ -1124,6 +1128,10 @@ impl App {
             Command::GitCreateBranchFrom => self.commit_action(CommitAction::CreateBranch),
             Command::GitCherryPick => self.commit_action(CommitAction::CherryPick),
             Command::GitRevertCommit => self.commit_action(CommitAction::Revert),
+            Command::GitStash => self.ask_stash(),
+            Command::GitStashPop => self.pick_stash(git::StashAction::Pop),
+            Command::GitStashApply => self.pick_stash(git::StashAction::Apply),
+            Command::GitStashDrop => self.pick_stash(git::StashAction::Drop),
             Command::MergeAcceptCurrent => self.accept_conflict(Resolution::Current, false),
             Command::MergeAcceptIncoming => self.accept_conflict(Resolution::Incoming, false),
             Command::MergeAcceptBoth => self.accept_conflict(Resolution::Both, false),
@@ -1341,6 +1349,7 @@ impl App {
                 let (commit, path, old_path) = (*commit, path.clone(), old_path.clone());
                 return self.open_commit_path(commit, &path, old_path.as_deref(), true);
             }
+            &Target::Stash { index, action } => return self.stash_action(index, action),
             Target::Snippet(body) => {
                 let body = body.clone();
                 self.focus = Focus::Editor;
@@ -2252,6 +2261,9 @@ impl App {
     /// against `HEAD`), a new one as itself. A deleted file has nothing to
     /// open.
     fn open_selected_change(&mut self, focus_editor: bool) {
+        if self.open_stash_row(focus_editor) {
+            return;
+        }
         let Some((change, staged)) = self.scm.selected_file() else {
             return;
         };
@@ -3227,6 +3239,11 @@ impl App {
             PromptAction::ConfirmGit(op) => return self.on_confirm_git_key(key, op),
             PromptAction::RenameSymbol { path, line, col } => {
                 if self.on_rename_symbol_key(key, path, line, col) {
+                    return;
+                }
+            }
+            PromptAction::StashMessage => {
+                if self.on_stash_message_key(key) {
                     return;
                 }
             }

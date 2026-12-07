@@ -48,6 +48,13 @@ pub enum Op {
     CherryPick { id: String, merge: bool },
     /// A new commit undoing a commit's changes.
     Revert { id: String, merge: bool },
+    /// The changes, untracked files included, put away in a new stash
+    /// (`message`: its own, else git's `WIP on main: ...`).
+    Stash { message: String },
+    /// `stash@{index}` applied to the working tree; `pop`: then dropped.
+    StashApply { index: usize, pop: bool },
+    /// `stash@{index}` deleted.
+    StashDrop(usize),
     /// The branch's commits pushed to its upstream; without one, published.
     Push,
     /// The upstream's commits pulled into the branch.
@@ -58,6 +65,14 @@ pub enum Op {
     Sync,
     /// The branch pushed to the remote and made to track it there.
     Publish,
+}
+
+/// What is done with a stash.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StashAction {
+    Pop,
+    Apply,
+    Drop,
 }
 
 /// What an operation was, for the app to follow up on its outcome.
@@ -83,7 +98,10 @@ impl Op {
             | Self::CreateBranch { .. }
             | Self::CheckoutDetached(_)
             | Self::CherryPick { .. }
-            | Self::Revert { .. } => OpKind::Checkout,
+            | Self::Revert { .. }
+            | Self::Stash { .. }
+            | Self::StashApply { .. }
+            | Self::StashDrop(_) => OpKind::Checkout,
             Self::Push | Self::Pull | Self::Fetch | Self::Sync | Self::Publish => OpKind::Remote,
         }
     }
@@ -243,6 +261,39 @@ pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
             git(repo, &args, &[], None).map_err(|err| conflicted(err, "revert"))?;
             Ok(format!("Reverted {}", short(&id)))
         }
+        Op::Stash { message } => {
+            let mut args = vec!["push", "--include-untracked"];
+            if !message.trim().is_empty() {
+                args.extend(["-m", message.trim()]);
+            }
+            let out = git_stash(repo, &args)?;
+            if out.contains("No local changes") {
+                return Err("There are no local changes to stash".into());
+            }
+            Ok("Stashed the changes".into())
+        }
+        Op::StashApply { index, pop } => {
+            let name = format!("stash@{{{index}}}");
+            let verb = if pop { "pop" } else { "apply" };
+            git_stash(repo, &[verb, "-q", &name]).map_err(|err| {
+                if err.contains("onflict") {
+                    let kept = if pop { ", and the stash is kept" } else { "" };
+                    format!("{name} left conflicts: resolve them under Merge Changes{kept}")
+                } else {
+                    err
+                }
+            })?;
+            Ok(if pop {
+                format!("Popped {name}")
+            } else {
+                format!("Applied {name}")
+            })
+        }
+        Op::StashDrop(index) => {
+            let name = format!("stash@{{{index}}}");
+            git_stash(repo, &["drop", "-q", &name])?;
+            Ok(format!("Dropped {name}"))
+        }
         Op::Push => match upstream_of(repo) {
             Some(upstream) => {
                 remote_git(repo, &["push", "-q"])?;
@@ -362,11 +413,32 @@ fn git_env(
     input: Option<&[u8]>,
     env: &[(&str, &str)],
 ) -> Result<String, String> {
+    // Paths are files, never patterns, whatever chars they hold.
+    let mut all = vec!["--literal-pathspecs"];
+    all.extend(args);
+    git_command(repo, &all, paths, input, env)
+}
+
+/// `git stash`, which takes no paths: under `--literal-pathspecs`,
+/// `--include-untracked` leaves the untracked files where they are (its
+/// clean's own `:/` is taken as a file's name).
+fn git_stash(repo: &Repo, args: &[&str]) -> Result<String, String> {
+    let mut all = vec!["stash"];
+    all.extend(args);
+    git_command(repo, &all, &[], None, &[])
+}
+
+/// Runs `git args... paths...` as it is.
+fn git_command(
+    repo: &Repo,
+    args: &[&str],
+    paths: &[String],
+    input: Option<&[u8]>,
+    env: &[(&str, &str)],
+) -> Result<String, String> {
     let mut command = Command::new("git");
     command.envs(env.iter().copied());
     command
-        // Paths are files, never patterns, whatever chars they hold.
-        .arg("--literal-pathspecs")
         .args(args)
         .args(paths)
         .current_dir(&repo.workdir)
@@ -675,6 +747,74 @@ pub(crate) mod tests {
         )
         .unwrap_err();
         assert!(err.contains("Merge Changes"), "{err}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn changes_are_stashed_listed_applied_popped_and_dropped() {
+        let Some((repo, dir)) = repo("stash") else {
+            return;
+        };
+        let stash = |message: &str| Op::Stash {
+            message: message.into(),
+        };
+        assert!(
+            run(&repo, stash(""))
+                .unwrap_err()
+                .contains("no local changes")
+        );
+        fs::write(dir.join("a.txt"), "a\nb\n").unwrap();
+        fs::write(dir.join("new.txt"), "new\n").unwrap();
+        assert_eq!(
+            run(&repo, stash("Half done")),
+            Ok("Stashed the changes".into())
+        );
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "a\n");
+        assert!(!dir.join("new.txt").exists(), "untracked files go too");
+
+        fs::write(dir.join("a.txt"), "a\nc\n").unwrap();
+        run(&repo, stash("")).unwrap();
+        let stashes = repo.snapshot(&[]).unwrap().stashes;
+        let messages: Vec<&str> = stashes.iter().map(|s| s.message.as_str()).collect();
+        assert_eq!(messages.len(), 2);
+        assert!(messages[0].starts_with("WIP on main: "), "{messages:?}");
+        assert_eq!(messages[1], "On main: Half done");
+        assert_eq!(stashes[1].name(), "stash@{1}");
+
+        // Its files: the changed and the untracked ones, each with its text.
+        let files = repo.stash_files(stashes[1].id).unwrap();
+        let kinds: Vec<_> = files.iter().map(|f| (name(&f.path), f.kind)).collect();
+        assert_eq!(
+            kinds,
+            [
+                ("a.txt".into(), crate::git::ChangeKind::Modified),
+                ("new.txt".into(), crate::git::ChangeKind::Untracked)
+            ]
+        );
+        let new = repo.blob_text(files[1].new.unwrap()).unwrap();
+        assert_eq!(new.as_deref(), Some("new\n"));
+
+        let apply = |index, pop| Op::StashApply { index, pop };
+        assert_eq!(run(&repo, apply(1, false)), Ok("Applied stash@{1}".into()));
+        assert!(dir.join("new.txt").exists());
+        assert_eq!(
+            repo.snapshot(&[]).unwrap().stashes.len(),
+            2,
+            "applied: kept"
+        );
+        run(
+            &repo,
+            Op::Discard {
+                tracked: vec![dir.join("a.txt")],
+                untracked: Vec::new(),
+            },
+        )
+        .unwrap();
+        fs::remove_file(dir.join("new.txt")).unwrap();
+        assert_eq!(run(&repo, apply(0, true)), Ok("Popped stash@{0}".into()));
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "a\nc\n");
+        assert_eq!(run(&repo, Op::StashDrop(0)), Ok("Dropped stash@{0}".into()));
+        assert!(repo.snapshot(&[]).unwrap().stashes.is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -284,6 +284,24 @@ respected) as you type; a selection within a line becomes the query.
 | `Ctrl+Enter` | Commit |
 | `Esc` | Back to the editor |
 
+### 📦 Stashes
+
+`Git: Stash` asks a message (or none: git's `WIP on main: ...`) and puts
+every change away, untracked files too, saving unsaved files first.
+`Git: Pop Stash...`, `Git: Apply Stash...` and `Git: Drop Stash...` pick
+one: popping applies it and drops it, applying keeps it, dropping asks
+first. Source Control lists them under **Stashes**, below the changes:
+
+| Key | Action |
+|-----|--------|
+| `→` / `←` on a stash, `Enter` / `Space` | List the files it holds under it / fold them |
+| `Enter` on a stash's file | What the stash holds of it: a read-only diff against the commit it was made on (an untracked one, against nothing) |
+| `Delete` on a stash | Drop it, once confirmed |
+
+A selected stash's buttons drop (`×`), apply (`✓`) and pop (`↑`) it. One
+that conflicts with the working tree leaves the conflicts under Merge
+Changes; a pop then keeps the stash.
+
 ### 🔀 Merge conflicts
 
 A file in conflict is listed under **Merge Changes**, at the top; it opens
