@@ -271,6 +271,17 @@ impl App {
             KeyCode::Char('x') if ctrl => self.copy_entry(true),
             KeyCode::Char('v') if ctrl => self.paste_entry(),
             KeyCode::Char('z') if ctrl => self.undo_file_op(),
+            KeyCode::Enter if ctrl => self.open_to_side(),
+            // Shift+F10 / the Menu key: the selected entry's menu.
+            KeyCode::F(10) | KeyCode::Menu
+                if key.modifiers.contains(KeyModifiers::SHIFT) || key.code == KeyCode::Menu =>
+            {
+                if let Some(index) = ex.selected_index() {
+                    let list = self.view.sidebar_list;
+                    let row = index.saturating_sub(ex.scroll()) as u16;
+                    self.open_explorer_menu((list.x + 2, list.y + row + 1));
+                }
+            }
             // Enter opens and moves to the editor; Space opens and stays in
             // the tree.
             KeyCode::Enter | KeyCode::Char(' ') => {

@@ -125,6 +125,44 @@ impl Menu {
         }
     }
 
+    /// An explorer entry's, as VS Code's (`dir`: a folder's, which has
+    /// nothing to open nor a history).
+    pub fn explorer(at: (u16, u16), dir: bool) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        let mut entries = vec![
+            item("New File...", Command::ExplorerNewFile),
+            item("New Folder...", Command::ExplorerNewFolder),
+            Entry::Separator,
+        ];
+        if !dir {
+            entries.extend([
+                item("Open to the Side", Command::ExplorerOpenToSide),
+                Entry::Separator,
+            ]);
+        }
+        entries.extend([
+            item("Cut", Command::ExplorerCut),
+            item("Copy", Command::ExplorerCopy),
+            item("Paste", Command::ExplorerPaste),
+            Entry::Separator,
+            item("Copy Path", Command::CopyPath),
+            Entry::Separator,
+            item("Rename...", Command::ExplorerRename),
+            item("Delete", Command::ExplorerDelete),
+        ]);
+        if !dir {
+            entries.extend([
+                Entry::Separator,
+                item("View File History", Command::GitViewFileHistory),
+            ]);
+        }
+        Self {
+            entries,
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// A graph commit's, as VS Code's context menu on a commit.
     pub fn commit(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };

@@ -695,6 +695,9 @@ impl App {
         if self.focus == Focus::Sidebar && self.sidebar_view == Activity::SourceControl {
             return self.scm.selected_file().map(|(change, _)| change.path);
         }
+        if let Some(entry) = self.explorer_target() {
+            return (!entry.is_dir).then(|| entry.path.clone());
+        }
         self.workspace
             .active()
             .and_then(|ed| ed.buffer.path())

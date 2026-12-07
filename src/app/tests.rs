@@ -3080,3 +3080,79 @@ fn a_tabs_menu_closes_others_copies_and_reveals() {
     fx.press(KeyCode::Char('w'));
     assert_eq!(tabs(&fx), ["c.txt"]);
 }
+
+#[test]
+fn an_explorer_entrys_menu_copies_pastes_and_opens_to_the_side() {
+    let mut fx = Fixture::new("explorer-menu", &[("a.txt", "a\n"), ("dir/b.txt", "b\n")]);
+    fx.app.run_command(Command::ShowExplorer);
+    let right_click = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        let path = fx.path(name);
+        let list = fx.app.view.sidebar_list;
+        let row = (0..list.height as usize)
+            .find(|&r| {
+                fx.app
+                    .explorer
+                    .row_at(r)
+                    .is_some_and(|row| row.entry.path == path)
+            })
+            .expect(name);
+        let at = Position::new(list.x + 4, list.y + row as u16);
+        fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    // A folder's: no Open to the Side, no history; nothing opened or folded.
+    right_click(&mut fx, "dir");
+    let screen = fx.screen();
+    for item in [
+        "New File...",
+        "New Folder...",
+        "Cut",
+        "Paste",
+        "Copy Path",
+        "Rename...",
+        "Delete",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    assert!(!screen.contains("Open to the Side"));
+    assert!(fx.app.workspace.active().is_none());
+    fx.press(KeyCode::Esc);
+
+    // Copy a file, paste it into the folder.
+    right_click(&mut fx, "a.txt");
+    assert!(fx.screen().contains("View File History"));
+    choose(&mut fx, "Copy");
+    right_click(&mut fx, "dir");
+    choose(&mut fx, "Paste");
+    assert_eq!(fs::read_to_string(fx.path("dir/a.txt")).unwrap(), "a\n");
+
+    // Copy Path: the entry's, not the editor's.
+    right_click(&mut fx, "a.txt");
+    choose(&mut fx, "Copy Path");
+    let path = fx.path("a.txt").display().to_string();
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, path);
+
+    // Open to the Side: a group of its own, made once, then reused.
+    right_click(&mut fx, "a.txt");
+    choose(&mut fx, "Open to the Side");
+    assert_eq!(fx.app.workspace.group_count(), 1, "nothing shown: no split");
+    fx.app.run_command(Command::ShowExplorer);
+    right_click(&mut fx, "a.txt");
+    choose(&mut fx, "Open to the Side");
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    fx.app.workspace.focus_group(0);
+    fx.app.run_command(Command::ShowExplorer);
+    // a.txt is the last row; above it, dir/b.txt.
+    fx.press(KeyCode::Up);
+    fx.key(KeyCode::Enter, KeyModifiers::CONTROL);
+    assert_eq!(fx.app.workspace.group_count(), 2, "the next group, reused");
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+}

@@ -552,6 +552,29 @@ impl Workspace {
         Ok(())
     }
 
+    /// Opens `path` to the side, as VS Code's explorer does: in the group
+    /// after the focused one, a new one when the focused is the last and
+    /// shows a file (and there is room for one). The focus goes along.
+    pub fn open_beside(&mut self, path: &Path) -> io::Result<()> {
+        // Read first: a file that cannot be leaves no empty group.
+        self.doc_for(path)?;
+        let next = self.focused + 1;
+        if next < self.groups.len() {
+            self.focus_group(next);
+        } else if self.groups[self.focused].active.is_some() && self.groups.len() < MAX_GROUPS {
+            self.leave();
+            self.groups.insert(
+                next,
+                Group {
+                    tabs: Vec::new(),
+                    active: None,
+                },
+            );
+            self.focused = next;
+        }
+        self.open(path)
+    }
+
     /// Opens `path` as a preview, as VS Code's explorer does: in the place
     /// of the focused group's preview tab (its document closing if no
     /// other tab shows it), else in a new preview tab. A tab it has

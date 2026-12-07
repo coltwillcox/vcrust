@@ -333,6 +333,13 @@ impl App {
             return self.right_press_text(at, menu_at);
         }
         let list = self.view.sidebar_list;
+        if self.sidebar_view == Activity::Explorer && list.contains(at) {
+            self.focus = Focus::Sidebar;
+            if self.explorer.select_row((at.y - list.y) as usize) {
+                self.open_explorer_menu(menu_at);
+            }
+            return true;
+        }
         if self.sidebar_view == Activity::SourceControl && list.contains(at) {
             self.focus = Focus::Sidebar;
             self.scm.in_input = false;
@@ -353,6 +360,13 @@ impl App {
             self.open_commit_menu((at.x, at.y + 1));
         }
         true
+    }
+
+    /// The menu of the entry selected in the explorer, at `at`.
+    pub(super) fn open_explorer_menu(&mut self, at: (u16, u16)) {
+        if let Some(entry) = self.explorer.selected_entry() {
+            self.menu = Some(crate::menu::Menu::explorer(at, entry.is_dir));
+        }
     }
 
     /// A right click in an editor's text: the cursor goes there (a

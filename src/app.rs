@@ -1192,6 +1192,10 @@ impl App {
             Command::CloseEditorsToRight => self.close_tabs(TabsToClose::ToTheRight),
             Command::CloseAllEditors => self.close_tabs(TabsToClose::All),
             Command::CopyPath => self.copy_active_path(),
+            Command::ExplorerCut => self.copy_entry(true),
+            Command::ExplorerCopy => self.copy_entry(false),
+            Command::ExplorerPaste => self.paste_entry(),
+            Command::ExplorerOpenToSide => self.open_to_side(),
             Command::RevealInExplorer => self.reveal_in_explorer(),
             _ => self.run_edit_command(command),
         }
@@ -2623,9 +2627,38 @@ impl App {
         }
     }
 
-    /// File: Copy Path of Active File.
+    /// The entry selected in the explorer, when it has the focus.
+    fn explorer_target(&self) -> Option<&explorer::Entry> {
+        (self.focus == Focus::Sidebar && self.sidebar_view == Activity::Explorer)
+            .then(|| self.explorer.selected_entry())
+            .flatten()
+    }
+
+    /// Explorer: Open to the Side: the selected file in the next group.
+    fn open_to_side(&mut self) {
+        let Some(path) = self
+            .explorer_target()
+            .filter(|entry| !entry.is_dir)
+            .map(|entry| entry.path.clone())
+        else {
+            return;
+        };
+        match self.workspace.open_beside(&path) {
+            Ok(()) => {
+                self.focus = Focus::Editor;
+                self.find.close();
+            }
+            Err(err) => self.message = Some(format!("Cannot open {}: {err}", path.display())),
+        }
+    }
+
+    /// File: Copy Path of Active File; from the explorer, its selected
+    /// entry's.
     fn copy_active_path(&mut self) {
-        let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) else {
+        let explorer = self.explorer_target().map(|entry| entry.path.as_path());
+        let Some(path) =
+            explorer.or_else(|| self.workspace.active().and_then(|ed| ed.buffer.path()))
+        else {
             self.message = Some("The active editor has no file".into());
             return;
         };

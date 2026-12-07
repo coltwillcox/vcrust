@@ -411,6 +411,14 @@ impl Explorer {
         }
     }
 
+    /// Selects the entry at a row of the viewport, without opening it (a
+    /// right click). Whether there was one.
+    pub fn select_row(&mut self, row: usize) -> bool {
+        let index = self.scroll + row;
+        self.select_index(index);
+        index < self.rows.len()
+    }
+
     /// Selects and activates the entry at a row of the viewport.
     pub fn click(&mut self, row: usize) -> Option<PathBuf> {
         let index = self.scroll + row;

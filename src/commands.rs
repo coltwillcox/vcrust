@@ -41,6 +41,10 @@ pub enum Command {
     ExplorerRename,
     ExplorerDelete,
     ExplorerCollapse,
+    ExplorerCut,
+    ExplorerCopy,
+    ExplorerPaste,
+    ExplorerOpenToSide,
     ShowSourceControl,
     ShowOutline,
     GoToSymbol,
@@ -156,7 +160,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 133] = [
+    pub const ALL: [Self; 137] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -247,6 +251,10 @@ impl Command {
         Self::ExplorerRename,
         Self::ExplorerDelete,
         Self::ExplorerCollapse,
+        Self::ExplorerCut,
+        Self::ExplorerCopy,
+        Self::ExplorerPaste,
+        Self::ExplorerOpenToSide,
         Self::ShowSourceControl,
         Self::ShowOutline,
         Self::OutlineFollowCursor,
@@ -295,6 +303,10 @@ impl Command {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewFile => "File: New Untitled Text File",
+            Self::ExplorerCut => "Explorer: Cut",
+            Self::ExplorerCopy => "Explorer: Copy",
+            Self::ExplorerPaste => "Explorer: Paste",
+            Self::ExplorerOpenToSide => "Explorer: Open to the Side",
             Self::CloseOtherEditors => "View: Close Other Editors in Group",
             Self::CloseEditorsToRight => "View: Close Editors to the Right in Group",
             Self::CloseAllEditors => "View: Close All Editors in Group",
@@ -434,6 +446,10 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::ExplorerCut => "Ctrl+X",
+            Self::ExplorerCopy => "Ctrl+C",
+            Self::ExplorerPaste => "Ctrl+V",
+            Self::ExplorerOpenToSide => "Ctrl+Enter",
             Self::CloseOtherEditors => "",
             Self::CloseEditorsToRight => "",
             Self::CloseAllEditors => "Ctrl+K W",
@@ -569,6 +585,10 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::ExplorerCut => "filesExplorer.cut",
+            Self::ExplorerCopy => "filesExplorer.copy",
+            Self::ExplorerPaste => "filesExplorer.paste",
+            Self::ExplorerOpenToSide => "explorer.openToSide",
             Self::CloseOtherEditors => "workbench.action.closeOtherEditors",
             Self::CloseEditorsToRight => "workbench.action.closeEditorsToTheRight",
             Self::CloseAllEditors => "workbench.action.closeEditorsInGroup",
