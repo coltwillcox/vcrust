@@ -31,7 +31,6 @@ use crate::{
     find::{Button, Input},
     git::{ChangeKind, LineMarker},
     icons::{Activity, GitAction},
-    language,
     layout::Areas,
     menu, minimap, prompt, quick,
     scm::ScmRow,
@@ -3807,7 +3806,10 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             "Tab Size"
         };
-        items.push((format!("{indentation}: {}", text::tab_size()), None));
+        items.push((
+            format!("{indentation}: {}", text::tab_size()),
+            Some(StatusItem::Indentation),
+        ));
         items.push((
             ed.buffer.encoding().label().into(),
             Some(StatusItem::Encoding),
@@ -3816,11 +3818,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             ed.buffer.line_ending().label().into(),
             Some(StatusItem::LineEnding),
         ));
-        let language = ed
-            .buffer
-            .path()
-            .map_or("Plain Text", language::language_name);
-        items.push((language.into(), None));
+        items.push((ed.language().into(), Some(StatusItem::Language)));
     }
 
     // Items are two spaces apart, with one space at the right edge.

@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 📊 **Indentation and language pickers** - a click on `Spaces: 4` offers Indent Using Spaces, Indent Using Tabs, Change Tab Display Size and Convert Indentation to Spaces or Tabs; a click on the language (or `Ctrl+K M`, Change Language Mode) highlights, comments and suggests snippets for the file as another language
 - 🖱️ **More of the status bar clickable** - `Ln, Col` opens Go to Line, and the idle hint's `Ctrl+S save` and `Ctrl+B sidebar` run what they say
 - 🔀 **Change arrows on a diff** - `↑` and `↓` right of a diff's tabs go to the previous and next change, as `Shift+Alt+F5` and `Alt+F5`
 - 🔎 **Search's title buttons** - Refresh, Clear Search Results and Collapse All (Expand All once all are), each in the palette too

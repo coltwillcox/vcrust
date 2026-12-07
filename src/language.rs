@@ -59,6 +59,57 @@ pub fn language_name(path: &Path) -> &'static str {
     }
 }
 
+/// The languages to pick from (Change Language Mode), each with a file
+/// name it is found by, which picks its grammar.
+pub const LANGUAGES: &[(&str, &str)] = &[
+    ("Batch", "a.bat"),
+    ("C", "a.c"),
+    ("C#", "a.cs"),
+    ("C++", "a.cpp"),
+    ("CSS", "a.css"),
+    ("Dart", "a.dart"),
+    ("Diff", "a.diff"),
+    ("Dockerfile", "Dockerfile"),
+    ("Git Attributes", ".gitattributes"),
+    ("Go", "a.go"),
+    ("HTML", "a.html"),
+    ("Ignore", ".gitignore"),
+    ("Ini", "a.ini"),
+    ("Java", "a.java"),
+    ("JavaScript", "a.js"),
+    ("JavaScript JSX", "a.jsx"),
+    ("JSON", "a.json"),
+    ("JSON with Comments", "a.jsonc"),
+    ("Kotlin", "a.kt"),
+    ("Log", "a.log"),
+    ("Lua", "a.lua"),
+    ("Makefile", "Makefile"),
+    ("Markdown", "a.md"),
+    ("PHP", "a.php"),
+    ("Plain Text", "a.txt"),
+    ("PowerShell", "a.ps1"),
+    ("Python", "a.py"),
+    ("Ruby", "a.rb"),
+    ("Rust", "a.rs"),
+    ("SCSS", "a.scss"),
+    ("Shell Script", "a.sh"),
+    ("SQL", "a.sql"),
+    ("Swift", "a.swift"),
+    ("TOML", "a.toml"),
+    ("TypeScript", "a.ts"),
+    ("TypeScript JSX", "a.tsx"),
+    ("XML", "a.xml"),
+    ("YAML", "a.yaml"),
+];
+
+/// A file name `language` is found by.
+pub fn sample_name(language: &str) -> Option<&'static str> {
+    LANGUAGES
+        .iter()
+        .find(|(name, _)| *name == language)
+        .map(|&(_, sample)| sample)
+}
+
 /// A language's identifier, as VS Code names it in `languageId`s and its
 /// snippet files (`rust.json`).
 pub fn language_id(language: &str) -> String {
@@ -118,6 +169,13 @@ pub fn comment(language: &str) -> Option<Comment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_to_pick_is_found_by_its_sample() {
+        for &(name, sample) in LANGUAGES {
+            assert_eq!(language_name(Path::new(sample)), name);
+        }
+    }
 
     #[test]
     fn names_by_file_name_and_extension() {

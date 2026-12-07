@@ -70,6 +70,10 @@ pub enum Target {
         index: usize,
         action: crate::git::StashAction,
     },
+    /// A language mode for the active document.
+    Language(&'static str),
+    /// A tab size, for `editor.tabSize`.
+    TabSize(usize),
     /// A place in a file (line and char column from 0).
     Location {
         path: PathBuf,

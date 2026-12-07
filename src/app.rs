@@ -233,6 +233,10 @@ pub enum StatusItem {
     Encoding,
     /// `Ln 3, Col 7`: Go to Line.
     Position,
+    /// `Spaces: 4`: the indentation's actions.
+    Indentation,
+    /// `Rust`: Change Language Mode.
+    Language,
     /// A part of the idle hint: its command.
     Run(Command),
 }
@@ -1201,6 +1205,22 @@ impl App {
             Command::CloseEditorsToRight => self.close_tabs(TabsToClose::ToTheRight),
             Command::CloseAllEditors => self.close_tabs(TabsToClose::All),
             Command::CopyPath => self.copy_active_path(),
+            Command::ChangeLanguageMode => self.pick_language(),
+            Command::IndentUsingSpaces | Command::IndentUsingTabs => {
+                let spaces = command == Command::IndentUsingSpaces;
+                if let Some(ed) = self.workspace.active_mut() {
+                    ed.set_indent_spaces(spaces);
+                }
+            }
+            Command::ConvertIndentationToSpaces | Command::ConvertIndentationToTabs => {
+                let spaces = command == Command::ConvertIndentationToSpaces;
+                if let Some(ed) = self.workspace.active_mut() {
+                    let lines = ed.convert_indentation(spaces);
+                    let noun = if lines == 1 { "line" } else { "lines" };
+                    self.message = Some(format!("Converted the indentation of {lines} {noun}"));
+                }
+            }
+            Command::ChangeTabSize => self.pick_tab_size(),
             Command::SearchRefresh => self.search.start(self.workspace.root(), &self.tx),
             Command::SearchClear => {
                 self.search.query = crate::field::Field::new("");
@@ -1413,6 +1433,16 @@ impl App {
                 return self.insert_snippet(&body);
             }
             &Target::Theme(index) => return self.keep_theme(index),
+            &Target::Language(language) => {
+                self.focus = Focus::Editor;
+                if let Some(ed) = self.workspace.active_mut() {
+                    ed.set_language(language);
+                }
+                return;
+            }
+            &Target::TabSize(size) => {
+                return self.set_setting("editor.tabSize", Some(size.into()));
+            }
             Target::File(path) => path.clone(),
         };
         self.open_file(path, true);
@@ -1926,6 +1956,12 @@ impl App {
         if item == StatusItem::Position {
             return self.run_command(Command::GoToLine);
         }
+        if item == StatusItem::Indentation {
+            return self.pick_indentation();
+        }
+        if item == StatusItem::Language {
+            return self.run_command(Command::ChangeLanguageMode);
+        }
         if let StatusItem::Run(command) = item {
             return self.run_command(command);
         }
@@ -1942,6 +1978,8 @@ impl App {
             | StatusItem::Problems
             | StatusItem::Conflicts
             | StatusItem::Position
+            | StatusItem::Indentation
+            | StatusItem::Language
             | StatusItem::Run(_) => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(
@@ -2681,6 +2719,88 @@ impl App {
         }
     }
 
+    /// Change Language Mode: every language, the active one's first.
+    fn pick_language(&mut self) {
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        let current = ed.language();
+        let detected = ed
+            .buffer
+            .path()
+            .map_or("Plain Text", crate::language::language_name);
+        let mut languages: Vec<&'static str> = crate::language::LANGUAGES
+            .iter()
+            .map(|&(name, _)| name)
+            .collect();
+        languages.sort_by_key(|&name| name != current);
+        let items = languages
+            .into_iter()
+            .map(|name| quick::Item {
+                label: name.into(),
+                label_hits: Vec::new(),
+                description: match name {
+                    _ if name == current => "(current)".into(),
+                    _ if name == detected => "(its file's)".into(),
+                    _ => String::new(),
+                },
+                description_hits: Vec::new(),
+                key: String::new(),
+                target: quick::Target::Language(name),
+            })
+            .collect();
+        let root = self.workspace.root().to_path_buf();
+        self.quick = Some(QuickOpen::list(&root, "Select Language Mode", items));
+    }
+
+    /// The indentation item's actions, as VS Code's.
+    fn pick_indentation(&mut self) {
+        let commands = [
+            Command::IndentUsingSpaces,
+            Command::IndentUsingTabs,
+            Command::ChangeTabSize,
+            Command::ConvertIndentationToSpaces,
+            Command::ConvertIndentationToTabs,
+        ];
+        let items = commands
+            .into_iter()
+            .map(|command| quick::Item {
+                label: command.title().into(),
+                label_hits: Vec::new(),
+                description: String::new(),
+                description_hits: Vec::new(),
+                key: command.key_label(),
+                target: quick::Target::Command(command),
+            })
+            .collect();
+        let root = self.workspace.root().to_path_buf();
+        self.quick = Some(QuickOpen::list(&root, "Select Action", items));
+    }
+
+    /// Change Tab Display Size: 1 to 8, for `editor.tabSize` (every
+    /// file's: this editor has one tab size).
+    fn pick_tab_size(&mut self) {
+        let current = crate::text::tab_size();
+        let items = (1..=8)
+            .map(|size| quick::Item {
+                label: size.to_string(),
+                label_hits: Vec::new(),
+                description: if size == current {
+                    "(current) editor.tabSize".into()
+                } else {
+                    "editor.tabSize".into()
+                },
+                description_hits: Vec::new(),
+                key: String::new(),
+                target: quick::Target::TabSize(size),
+            })
+            .collect();
+        let root = self.workspace.root().to_path_buf();
+        let mut pick = QuickOpen::list(&root, "Select Tab Size", items);
+        pick.selected = current - 1;
+        self.quick = Some(pick);
+    }
+
     /// File: Copy Path of Active File; from the explorer, its selected
     /// entry's.
     fn copy_active_path(&mut self) {
@@ -2831,6 +2951,7 @@ impl App {
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
             KeyCode::Char('p' | 'P') if plain => self.run_command(Command::CopyPath),
+            KeyCode::Char('m' | 'M') if plain => self.run_command(Command::ChangeLanguageMode),
             // Ctrl+K C / I / B: accept the current, incoming or both
             // changes of the conflict at the cursor.
             KeyCode::Char('c' | 'C') if plain && self.focus == Focus::Editor => {

@@ -492,6 +492,8 @@ panel.
 | Status bar `☁ Publish` | A branch with no upstream, in a repository with a remote: click to push it there and track it |
 | Status bar branch | The branch picker: pick a branch to check out (a remote one through a new local branch tracking it), or type a new branch's name and `Enter` to create it there; `Git: Checkout to...` and `Git: Create Branch...` in the palette too |
 | Status bar `LF` / `CRLF` | Convert the file to the other line ending |
+| Status bar `Spaces: 4` / `Tab Size: 4` | Indent Using Spaces or Tabs (this file), Change Tab Display Size (`editor.tabSize`, every file), Convert Indentation to Spaces or Tabs (one undo step) |
+| Status bar language | Change Language Mode (`Ctrl+K M`): the file highlighted, commented and given snippets as another language; its language server stays its file type's |
 | Status bar encoding | Reopen or save the file in another encoding |
 | Status bar `Ln 3, Col 7` | Go to Line |
 | Status bar hint | `Ctrl+S save` saves, `Ctrl+B sidebar` shows or hides the sidebar (quitting stays on its key) |

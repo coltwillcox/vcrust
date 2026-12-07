@@ -3454,3 +3454,49 @@ fn the_status_bars_position_and_hint_are_clickable() {
     fx.click(quit);
     assert!(!fx.app.should_quit);
 }
+
+#[test]
+fn the_status_bars_language_and_indentation_pick() {
+    let mut fx = Fixture::new("status-pickers", &[("a.txt", "x\n\ty\n")]);
+    fx.open("a.txt");
+    fx.app.message = None;
+    let click_item = |fx: &mut Fixture, text: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, text).expect(&screen);
+        fx.click(at);
+    };
+
+    // The language: picked by typing, the status bar after it.
+    click_item(&mut fx, "Plain Text");
+    let quick = fx.app.quick.as_ref().expect("the languages");
+    assert_eq!(quick.items[0].label, "Plain Text", "the current one first");
+    fx.type_text("python");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.workspace.active().unwrap().language(), "Python");
+    assert!(fx.screen().contains("Python"));
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('m'));
+    assert!(fx.app.quick.is_some(), "Ctrl+K M");
+    fx.press(KeyCode::Esc);
+
+    // The indentation: its actions, the conversion one undo step.
+    fx.app.message = None;
+    click_item(&mut fx, "Tab Size: 4");
+    fx.type_text("to spaces");
+    fx.press(KeyCode::Enter);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.buffer.contents(), "x\n    y\n");
+    assert!(fx.screen().contains("Spaces: 4"));
+
+    // The tab size: editor.tabSize.
+    fx.app.message = None;
+    click_item(&mut fx, "Spaces: 4");
+    fx.type_text("tab display");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.quick.as_ref().unwrap().selected, 3, "the size now");
+    fx.press(KeyCode::Up);
+    fx.press(KeyCode::Up);
+    fx.press(KeyCode::Enter);
+    let file = fs::read_to_string(fx.app.settings_path.clone().unwrap()).unwrap();
+    assert!(file.contains("\"editor.tabSize\": 2"), "{file}");
+}

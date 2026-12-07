@@ -77,15 +77,24 @@ impl App {
         }
     }
 
+    /// The language of `path`: the one picked for it when it is the
+    /// active file, else its name's.
+    fn language_for(&self, path: &Path) -> &'static str {
+        self.workspace
+            .active()
+            .filter(|ed| ed.buffer.path() == Some(path))
+            .map_or_else(|| language::language_name(path), |ed| ed.language())
+    }
+
     /// The user's snippets for the language of `path`.
-    fn user_snippets_for(path: &Path) -> Vec<UserSnippet> {
-        let id = language::language_id(language::language_name(path));
+    fn user_snippets_for(&self, path: &Path) -> Vec<UserSnippet> {
+        let id = language::language_id(self.language_for(path));
         snippet::user_snippets(&id)
     }
 
     /// The user's snippets as suggestions: one per prefix.
     pub(super) fn user_snippet_items(&self, path: &Path) -> Vec<CompletionItem> {
-        Self::user_snippets_for(path)
+        self.user_snippets_for(path)
             .into_iter()
             .flat_map(|s| {
                 let detail = if s.description.is_empty() {
@@ -184,7 +193,8 @@ impl App {
             self.message = Some("Insert Snippet: save the file first".into());
             return;
         };
-        let items: Vec<Item> = Self::user_snippets_for(&path)
+        let items: Vec<Item> = self
+            .user_snippets_for(&path)
             .into_iter()
             .map(|s| Item {
                 label: s.name,
@@ -196,7 +206,7 @@ impl App {
             })
             .collect();
         if items.is_empty() {
-            let language = language::language_name(&path);
+            let language = self.language_for(&path);
             self.message = Some(format!(
                 "No snippets for {language}: Snippets: Configure Snippets makes the file"
             ));
@@ -234,8 +244,7 @@ impl App {
         let language = self
             .workspace
             .active()
-            .and_then(|ed| ed.buffer.path())
-            .map_or("Plain Text", language::language_name);
+            .map_or("Plain Text", |ed| ed.language());
         let path = dir.join(format!("{}.json", language::language_id(language)));
         if !path.exists() {
             let made = std::fs::create_dir_all(&dir)

@@ -1,6 +1,9 @@
 //! Editor state: a buffer plus cursor and viewport scrolling.
 
-use std::{path::PathBuf, time::Instant};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use crate::{
     buffer::{Buffer, Encoding, LineEnding},
@@ -123,6 +126,10 @@ pub struct Editor {
     fold_ranges: Option<(u64, Vec<(usize, usize)>)>,
     /// A snippet being filled in: its tab stops.
     snippet: Option<tabstops::Session>,
+    /// The language picked for it (Change Language Mode), over its name's.
+    language: Option<&'static str>,
+    /// Spaces or tabs picked for it (Indent Using...), over what is found.
+    indent_spaces: Option<bool>,
 }
 
 impl Editor {
@@ -156,7 +163,63 @@ impl Editor {
             folds: Vec::new(),
             fold_ranges: None,
             snippet: None,
+            language: None,
+            indent_spaces: None,
         }
+    }
+
+    /// Its language mode: the one picked, else its file name's.
+    pub fn language(&self) -> &'static str {
+        self.language.unwrap_or_else(|| {
+            self.buffer
+                .path()
+                .map_or("Plain Text", language::language_name)
+        })
+    }
+
+    /// Change Language Mode: highlighted and commented as `language`.
+    pub fn set_language(&mut self, language: &'static str) {
+        self.language = Some(language);
+        let sample = language::sample_name(language).filter(|_| !self.buffer.is_large());
+        self.highlighter = Highlighter::new(sample.map(Path::new), "");
+        self.comment = language::comment(language);
+    }
+
+    /// Indent Using Spaces / Tabs, for this document.
+    pub fn set_indent_spaces(&mut self, spaces: bool) {
+        self.indent_spaces = Some(spaces);
+    }
+
+    /// Convert Indentation to Spaces / Tabs: every line's leading
+    /// whitespace redone so (a tab's width of spaces to a tab), as one undo
+    /// step; then indenting so too. How many lines changed.
+    pub fn convert_indentation(&mut self, spaces: bool) -> usize {
+        let size = text::tab_size();
+        let mut edits = Vec::new();
+        for line in 0..self.buffer.len_lines() {
+            let lead: String = self
+                .buffer
+                .line_chars(line)
+                .take_while(|&c| c == ' ' || c == '\t')
+                .collect();
+            let width = lead.chars().fold(0, |w, c| match c {
+                '\t' => (w / size + 1) * size,
+                _ => w + 1,
+            });
+            let redone = if spaces {
+                " ".repeat(width)
+            } else {
+                "\t".repeat(width / size) + &" ".repeat(width % size)
+            };
+            if redone != lead {
+                let start = self.buffer.char_idx(line, 0);
+                edits.push((start..start + lead.chars().count(), redone));
+            }
+        }
+        let changed = edits.len();
+        self.replace_ranges(edits);
+        self.indent_spaces = Some(spaces);
+        changed
     }
 
     pub fn highlighter(&self) -> &Highlighter {
@@ -1420,6 +1483,9 @@ impl Editor {
     /// indented lines (`editor.detectIndentation`), else
     /// `editor.insertSpaces`.
     pub fn indents_with_spaces(&self) -> bool {
+        if let Some(spaces) = self.indent_spaces {
+            return spaces;
+        }
         let settings = crate::settings::current();
         if settings.detect_indentation {
             let (mut tabs, mut spaces) = (0, 0);
@@ -1685,6 +1751,7 @@ impl Editor {
     /// its new name.
     pub fn moved_to(&mut self, path: PathBuf) {
         self.buffer.set_path(path);
+        self.language = None;
         let first_line: String = self.buffer.line_chars(0).collect();
         self.highlighter = highlighter_for(&self.buffer, &first_line);
         self.comment = comment_for(&self.buffer, &self.highlighter);
@@ -2107,6 +2174,37 @@ fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indentation_converts_both_ways_in_one_undo_step() {
+        // The tab size is 4 in tests.
+        let text = "a\n\tb\n      c\n  \td\n";
+        let mut ed = Editor::new(Buffer::from_str(text));
+        assert_eq!(ed.convert_indentation(true), 2, "c's are spaces already");
+        assert_eq!(ed.buffer.contents(), "a\n    b\n      c\n    d\n");
+        assert!(ed.indents_with_spaces());
+        ed.undo();
+        assert_eq!(ed.buffer.contents(), text);
+        assert_eq!(ed.convert_indentation(false), 2);
+        assert_eq!(ed.buffer.contents(), "a\n\tb\n\t  c\n\td\n");
+        assert!(!ed.indents_with_spaces());
+        ed.set_indent_spaces(true);
+        assert!(ed.indents_with_spaces(), "picked, over what is found");
+    }
+
+    #[test]
+    fn a_language_picked_highlights_and_comments_so() {
+        let mut ed = Editor::new(Buffer::from_str("x = 1\n"));
+        assert_eq!(ed.language(), "Plain Text");
+        assert_eq!(ed.highlighter().syntax_name(), None);
+        ed.set_language("Python");
+        assert_eq!(ed.language(), "Python");
+        assert_eq!(ed.highlighter().syntax_name(), Some("Python"));
+        ed.toggle_comment();
+        assert_eq!(ed.buffer.contents(), "# x = 1\n");
+        ed.set_language("Plain Text");
+        assert_eq!(ed.highlighter().syntax_name(), None);
+    }
 
     #[test]
     fn edits_at_one_place_go_in_in_order() {

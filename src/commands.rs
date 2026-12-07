@@ -89,6 +89,12 @@ pub enum Command {
     OutdentLine,
     ChangeLineEnding,
     ChangeEncoding,
+    ChangeLanguageMode,
+    IndentUsingSpaces,
+    IndentUsingTabs,
+    ChangeTabSize,
+    ConvertIndentationToSpaces,
+    ConvertIndentationToTabs,
     ShowAllCommands,
     KeyboardShortcuts,
     OpenSettings,
@@ -166,7 +172,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 143] = [
+    pub const ALL: [Self; 149] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -310,11 +316,23 @@ impl Command {
         Self::OutdentLine,
         Self::ChangeLineEnding,
         Self::ChangeEncoding,
+        Self::ChangeLanguageMode,
+        Self::IndentUsingSpaces,
+        Self::IndentUsingTabs,
+        Self::ChangeTabSize,
+        Self::ConvertIndentationToSpaces,
+        Self::ConvertIndentationToTabs,
     ];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::NewFile => "File: New Untitled Text File",
+            Self::ChangeLanguageMode => "Change Language Mode",
+            Self::IndentUsingSpaces => "Indent Using Spaces",
+            Self::IndentUsingTabs => "Indent Using Tabs",
+            Self::ChangeTabSize => "Change Tab Display Size",
+            Self::ConvertIndentationToSpaces => "Convert Indentation to Spaces",
+            Self::ConvertIndentationToTabs => "Convert Indentation to Tabs",
             Self::SearchRefresh => "Search: Refresh",
             Self::SearchClear => "Search: Clear Search Results",
             Self::SearchCollapseAll => "Search: Collapse All",
@@ -464,6 +482,12 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::ChangeLanguageMode => "Ctrl+K M",
+            Self::IndentUsingSpaces => "",
+            Self::IndentUsingTabs => "",
+            Self::ChangeTabSize => "",
+            Self::ConvertIndentationToSpaces => "",
+            Self::ConvertIndentationToTabs => "",
             Self::SearchRefresh => "",
             Self::SearchClear => "",
             Self::SearchCollapseAll => "",
@@ -609,6 +633,12 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::ChangeLanguageMode => "workbench.action.editor.changeLanguageMode",
+            Self::IndentUsingSpaces => "editor.action.indentUsingSpaces",
+            Self::IndentUsingTabs => "editor.action.indentUsingTabs",
+            Self::ChangeTabSize => "editor.action.changeTabDisplaySize",
+            Self::ConvertIndentationToSpaces => "editor.action.indentationToSpaces",
+            Self::ConvertIndentationToTabs => "editor.action.indentationToTabs",
             Self::SearchRefresh => "search.action.refreshSearchResults",
             Self::SearchClear => "search.action.clearSearchResults",
             Self::SearchCollapseAll => "search.action.collapseSearchResults",
@@ -782,6 +812,9 @@ impl Command {
                     | Self::FindPrevious
                     | Self::GoToBracket
                     | Self::ChangeEncoding
+                    | Self::ChangeLanguageMode
+                    | Self::IndentUsingSpaces
+                    | Self::IndentUsingTabs
                     | Self::NextChange
                     | Self::PreviousChange
                     | Self::GitStageRanges
@@ -827,6 +860,11 @@ impl Command {
                 | Self::OutdentLine
                 | Self::ChangeLineEnding
                 | Self::ChangeEncoding
+                | Self::ChangeLanguageMode
+                | Self::IndentUsingSpaces
+                | Self::IndentUsingTabs
+                | Self::ConvertIndentationToSpaces
+                | Self::ConvertIndentationToTabs
                 | Self::NextChange
                 | Self::PreviousChange
                 | Self::GitStageRanges
