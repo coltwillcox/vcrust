@@ -21,7 +21,7 @@ use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, SearcherBuilder, sinks::UTF8};
 use ignore::WalkBuilder;
 
-use crate::{events::AppEvent, explorer::EXCLUDED, field::Field, find::Options};
+use crate::{events::AppEvent, exclude::Exclude, field::Field, find::Options};
 
 /// VS Code stops a search at this many results (`search.maxResults`).
 pub const LIMIT: usize = 20_000;
@@ -140,8 +140,10 @@ impl SearchView {
         let current = Arc::clone(&self.generation);
         let root = root.to_path_buf();
         let tx = tx.clone();
+        // Settings are read here: in tests each thread has its own.
+        let exclude = Exclude::new(&root);
         thread::spawn(move || {
-            let limited = search(&root, &matcher, |file| {
+            let limited = search(&root, &exclude, &matcher, |file| {
                 current.load(Ordering::SeqCst) == generation
                     && tx
                         .send(AppEvent::Search(SearchEvent::File(generation, file)))
@@ -285,7 +287,12 @@ fn matcher(query: &str, options: Options) -> Result<RegexMatcher, String> {
 /// included, `files.exclude` skipped, binary files passed over), giving
 /// each file with matches to `found`, until it returns `false`. Returns
 /// whether it stopped at [`LIMIT`].
-fn search(root: &Path, matcher: &RegexMatcher, mut found: impl FnMut(FileResult) -> bool) -> bool {
+fn search(
+    root: &Path,
+    exclude: &Exclude,
+    matcher: &RegexMatcher,
+    mut found: impl FnMut(FileResult) -> bool,
+) -> bool {
     let mut searcher = SearcherBuilder::new()
         .line_number(true)
         .binary_detection(BinaryDetection::quit(b'\x00'))
@@ -293,7 +300,10 @@ fn search(root: &Path, matcher: &RegexMatcher, mut found: impl FnMut(FileResult)
     let walk = WalkBuilder::new(root)
         .hidden(false)
         .ignore(false)
-        .filter_entry(|entry| !EXCLUDED.contains(&entry.file_name().to_string_lossy().as_ref()))
+        .filter_entry({
+            let exclude = exclude.clone();
+            move |entry| !exclude.excludes(entry.path())
+        })
         .sort_by_file_path(|a, b| a.cmp(b))
         .build();
     let mut total = 0;
@@ -364,12 +374,17 @@ mod tests {
 
     fn found(root: &Path, query: &str, options: Options) -> Vec<(String, usize, Range<usize>)> {
         let mut out = Vec::new();
-        search(root, &matcher(query, options).unwrap(), |file| {
-            for m in &file.matches {
-                out.push((file.relative.replace('\\', "/"), m.line, m.range.clone()));
-            }
-            true
-        });
+        search(
+            root,
+            &Exclude::new(root),
+            &matcher(query, options).unwrap(),
+            |file| {
+                for m in &file.matches {
+                    out.push((file.relative.replace('\\', "/"), m.line, m.range.clone()));
+                }
+                true
+            },
+        );
         out
     }
 
@@ -454,5 +469,25 @@ mod tests {
         assert_eq!(view.selected_row(), Some(Row::File(0)));
         view.move_selection(-1);
         assert!(view.in_input, "up from the first row");
+    }
+
+    #[test]
+    fn files_exclude_is_left_out() {
+        let root = temp_dir("exclude");
+        std::fs::create_dir_all(root.join("skip")).unwrap();
+        std::fs::write(root.join("src/a.txt"), "needle\n").unwrap();
+        std::fs::write(root.join("skip/b.txt"), "needle\n").unwrap();
+        let mut files = Vec::new();
+        search(
+            &root,
+            &Exclude::of(&root, &["**/skip"]),
+            &matcher("needle", Options::default()).unwrap(),
+            |file| {
+                files.push(file.relative.replace('\\', "/"));
+                true
+            },
+        );
+        assert_eq!(files, ["src/a.txt"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

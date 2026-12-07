@@ -3298,6 +3298,7 @@ dependencies = [
  "arboard",
  "encoding_rs",
  "gix",
+ "globset",
  "grep-matcher",
  "grep-regex",
  "grep-searcher",

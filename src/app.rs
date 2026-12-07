@@ -1330,7 +1330,11 @@ impl App {
 
     fn put_settings_in_force(&mut self, settings: settings::Settings) {
         self.auto_save = AutoSave::from_settings(&settings);
+        let excludes_changed = settings.files_exclude != settings::current().files_exclude;
         settings::apply(settings);
+        if excludes_changed {
+            self.explorer.reload();
+        }
         // The graph turned on (or off): read (or not) from the start.
         if self.git.snapshot.refs_stamp != 0 {
             self.graph

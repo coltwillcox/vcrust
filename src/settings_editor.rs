@@ -76,8 +76,9 @@ fn matches(spec: &Spec, query: &str, settings: &Settings) -> bool {
     match_words(&words.join(" "), &text).is_some()
 }
 
-/// The value of an input as typed: a number, or columns apart by commas
-/// or spaces (none: no rulers).
+/// The value of an input as typed: a number, columns apart by commas or
+/// spaces (none: no rulers), or glob patterns apart by commas (VS Code's
+/// defaults not typed are turned off, so they stay out).
 pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
     let number = |word: &str| {
         word.parse::<u64>()
@@ -91,15 +92,51 @@ pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
                 .map(number)
                 .collect::<Result<Vec<_>, _>>()?,
         ),
+        Kind::Patterns => {
+            let typed = split_patterns(text);
+            let mut patterns: serde_json::Map<String, Value> = crate::exclude::DEFAULTS
+                .iter()
+                .filter(|default| !typed.contains(&default.to_string()))
+                .map(|default| (default.to_string(), Value::Bool(false)))
+                .collect();
+            patterns.extend(typed.into_iter().map(|p| (p, Value::Bool(true))));
+            Value::Object(patterns)
+        }
         Kind::Flag | Kind::Switch { .. } | Kind::Choice(_) => return Err("not typed".into()),
     };
     kind.check(&value)
         .map_err(|what| format!("It takes {what}"))
 }
 
-/// An input's text for a value: `4`, or `80, 100`.
+/// Patterns apart by commas, but for those within a `{a,b}`.
+fn split_patterns(text: &str) -> Vec<String> {
+    let mut patterns = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0usize;
+    for c in text.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                patterns.push(std::mem::take(&mut current));
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    patterns.push(current);
+    patterns
+        .into_iter()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// An input's text for a value: `4`, `80, 100`, or the patterns in force.
 pub fn input_text(value: &Value) -> String {
     match value {
+        Value::Object(patterns) => crate::exclude::patterns(patterns).join(", "),
         Value::Array(items) => {
             let items: Vec<String> = items.iter().map(Value::to_string).collect();
             items.join(", ")
@@ -185,7 +222,10 @@ impl SettingsEditor {
     /// selected.
     pub fn start_editing(&mut self, settings: &Settings) {
         let spec = &SPECS[self.selected];
-        if matches!(spec.kind, Kind::Number { .. } | Kind::Columns) {
+        if matches!(
+            spec.kind,
+            Kind::Number { .. } | Kind::Columns | Kind::Patterns
+        ) {
             let mut field = Field::new("");
             field.set_selected(input_text(&(spec.get)(settings)));
             self.editing = Some(field);
@@ -248,7 +288,7 @@ mod tests {
             ..SettingsEditor::default()
         };
         let shown = editor.shown(&settings);
-        assert_eq!(shown.len(), 3, "{shown:?}");
+        assert_eq!(shown.len(), 4, "{shown:?}");
         assert_eq!(
             editor.selected_spec(&settings).unwrap().key,
             SPECS[shown[0]].key
@@ -301,5 +341,23 @@ mod tests {
         editor.selected = index("editor.minimap.enabled");
         editor.start_editing(&settings);
         assert!(editor.editing.is_none(), "a flag is not typed");
+    }
+
+    #[test]
+    fn patterns_are_typed_apart_by_commas() {
+        let value = typed_value(Kind::Patterns, "**/node_modules, **/.git, *.{js,ts}").unwrap();
+        let map = value.as_object().unwrap();
+        assert_eq!(map["**/node_modules"], Value::Bool(true));
+        assert_eq!(map["**/.git"], Value::Bool(true));
+        assert_eq!(map["*.{js,ts}"], Value::Bool(true), "a comma in braces");
+        assert_eq!(
+            map["**/.hg"],
+            Value::Bool(false),
+            "a default not typed goes"
+        );
+        let defaults = (spec("files.exclude").unwrap().get)(&Settings::default());
+        let mut sorted = crate::exclude::DEFAULTS.to_vec();
+        sorted.sort();
+        assert_eq!(input_text(&defaults), sorted.join(", "));
     }
 }

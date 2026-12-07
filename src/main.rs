@@ -8,6 +8,7 @@ mod commands;
 mod diff;
 mod editor;
 mod events;
+mod exclude;
 mod explorer;
 mod field;
 mod fileops;

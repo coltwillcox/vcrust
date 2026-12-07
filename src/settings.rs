@@ -69,6 +69,10 @@ pub struct Settings {
     /// `workbench.colorTheme`: a theme's name (one not known means the
     /// first).
     pub color_theme: String,
+    /// `files.exclude`: glob patterns left out of the explorer, Quick Open
+    /// and search, each `true` (in force) or not; VS Code's defaults with
+    /// settings.json's over them.
+    pub files_exclude: serde_json::Map<String, Value>,
     /// `vcrust.terminalBackground`: the terminal's own background shows
     /// where the theme's would (VCRust's own setting).
     pub terminal_background: bool,
@@ -102,6 +106,7 @@ impl Default for Settings {
             color_theme: theme::NAMES[0].into(),
             terminal_background: false,
             outer_frame: true,
+            files_exclude: crate::exclude::defaults(),
         }
     }
 }
@@ -144,6 +149,8 @@ pub enum Kind {
     Choice(&'static [&'static str]),
     /// Columns: a list of numbers, or of VS Code's `{"column": 80, ...}`.
     Columns,
+    /// Glob patterns, each on or off: `{"**/.git": true}`.
+    Patterns,
 }
 
 impl Kind {
@@ -195,6 +202,10 @@ impl Kind {
                 })
                 .map(Value::Array)
                 .ok_or_else(|| "a list of columns".into()),
+            Self::Patterns => value
+                .as_object()
+                .map(|patterns| Value::Object(patterns.clone()))
+                .ok_or_else(|| "patterns, as {\"**/.git\": true}".into()),
         }
     }
 }
@@ -370,6 +381,23 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&["off", "onFocusChange", "onWindowChange"]),
         get: |s| Value::from(s.auto_save.clone()),
         set: |s, v| s.auto_save = v.as_str().unwrap_or("off").to_string(),
+    },
+    Spec {
+        key: "files.exclude",
+        group: Group::Files,
+        title: "Exclude",
+        description: "Glob patterns of files and folders the explorer, Quick Open and search leave out, from the workspace's folder (**/ for any folder).",
+        kind: Kind::Patterns,
+        get: |s| Value::Object(s.files_exclude.clone()),
+        set: |s, v| {
+            // Over VS Code's defaults, as VS Code merges them: `false`
+            // takes one out.
+            let mut patterns = crate::exclude::defaults();
+            if let Some(map) = v.as_object() {
+                patterns.extend(map.clone());
+            }
+            s.files_exclude = patterns;
+        },
     },
     Spec {
         key: "files.trimTrailingWhitespace",
@@ -699,6 +727,11 @@ mod tests {
                 Kind::Number { max, .. } => Value::from(max),
                 Kind::Choice(names) => Value::from(names[1]),
                 Kind::Columns => serde_json::json!([7, {"column": 9}]),
+                Kind::Patterns => {
+                    let mut patterns = crate::exclude::defaults();
+                    patterns.insert("**/node_modules".into(), Value::Bool(true));
+                    Value::Object(patterns)
+                }
             };
             let value = spec.kind.check(&value).unwrap();
             (spec.set)(&mut changed, &value);
@@ -728,6 +761,7 @@ mod tests {
             color_theme,
             terminal_background,
             outer_frame,
+            files_exclude,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -750,6 +784,7 @@ mod tests {
         assert_ne!(*color_theme, defaults.color_theme);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
+        assert_ne!(*files_exclude, defaults.files_exclude);
         // And settings.json fills them as the table does.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()

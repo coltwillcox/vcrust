@@ -12,7 +12,6 @@ use ignore::WalkBuilder;
 use crate::{
     commands::{self, Command},
     editor::ViewState,
-    explorer::EXCLUDED,
     field::Field,
     git::Branch,
 };
@@ -206,12 +205,11 @@ impl QuickOpen {
     fn files(&mut self) -> &[File] {
         let root = &self.root;
         self.files.get_or_insert_with(|| {
+            let exclude = crate::exclude::Exclude::new(root);
             WalkBuilder::new(root)
                 .hidden(false)
                 .ignore(false)
-                .filter_entry(|entry| {
-                    !EXCLUDED.contains(&entry.file_name().to_string_lossy().as_ref())
-                })
+                .filter_entry(move |entry| !exclude.excludes(entry.path()))
                 .build()
                 .flatten()
                 .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))

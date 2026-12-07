@@ -17,8 +17,7 @@ use std::{
 use ignore::WalkBuilder;
 use notify::{RecursiveMode, Watcher};
 
-/// VS Code's default `files.exclude`.
-pub const EXCLUDED: &[&str] = &[".git", ".svn", ".hg", "CVS", ".DS_Store", "Thumbs.db"];
+use crate::exclude::Exclude;
 
 /// Mouse wheel step, in rows.
 const WHEEL_ROWS: usize = 3;
@@ -159,6 +158,13 @@ impl Explorer {
         self.follow_selection = true;
     }
 
+    /// Lists every loaded folder again, as `files.exclude` changed.
+    pub fn reload(&mut self) {
+        let root = self.root.clone();
+        self.unload(&root);
+        self.rebuild();
+    }
+
     /// The last listing or watching error, for the status bar.
     pub fn take_error(&mut self) -> Option<String> {
         self.error.take()
@@ -170,7 +176,8 @@ impl Explorer {
         if let Some(loaded) = self.loaded.get(dir) {
             return loaded.entries.clone();
         }
-        let entries = list_dir(dir, ignored).unwrap_or_else(|err| {
+        let exclude = Exclude::new(&self.root);
+        let entries = list_dir(dir, ignored, &exclude).unwrap_or_else(|err| {
             self.error = Some(format!("Cannot read {}: {err}", dir.display()));
             Vec::new()
         });
@@ -265,11 +272,12 @@ impl Explorer {
             return false;
         }
 
+        let exclude = Exclude::new(&self.root);
         for dir in dirs {
             let Some(loaded) = self.loaded.get(&dir) else {
                 continue; // Unloaded along with a removed parent.
             };
-            match list_dir(&dir, loaded.ignored) {
+            match list_dir(&dir, loaded.ignored, &exclude) {
                 Ok(entries) => {
                     if let Some(loaded) = self.loaded.get_mut(&dir) {
                         loaded.entries = entries;
@@ -440,9 +448,10 @@ impl Explorer {
     }
 }
 
-/// Lists a folder, sorted, without excluded entries. Entries matched by a
-/// `.gitignore` are marked, as is everything inside an ignored folder.
-fn list_dir(dir: &Path, ignored: bool) -> io::Result<Vec<Entry>> {
+/// Lists a folder, sorted, without what `files.exclude` leaves out. Entries
+/// matched by a `.gitignore` are marked, as is everything inside an ignored
+/// folder.
+fn list_dir(dir: &Path, ignored: bool, exclude: &Exclude) -> io::Result<Vec<Entry>> {
     // The `ignore` crate applies .gitignore files (from parent folders too,
     // and only inside a git repository, like git). Whatever it skips is ignored.
     let mut kept = HashSet::new();
@@ -464,10 +473,10 @@ fn list_dir(dir: &Path, ignored: bool) -> io::Result<Vec<Entry>> {
         let Ok(item) = item else { continue };
         let file_name = item.file_name();
         let name = file_name.to_string_lossy().into_owned();
-        if EXCLUDED.contains(&name.as_str()) {
+        let path = item.path();
+        if exclude.excludes(&path) {
             continue;
         }
-        let path = item.path();
         // Follow symlinks to decide whether an entry is a folder.
         let is_dir = item.file_type().is_ok_and(|t| t.is_dir()) || path.is_dir();
         entries.push(Entry {

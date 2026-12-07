@@ -663,7 +663,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("21 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("22 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -2088,4 +2088,58 @@ fn whitespace_shows_as_set() {
         assert_eq!(row(&mut fx, 0), first, "{mode}");
         assert_eq!(row(&mut fx, 1), second, "{mode}");
     }
+}
+
+#[test]
+fn files_exclude_leaves_files_out_of_the_explorer_and_quick_open() {
+    let mut fx = Fixture::new(
+        "files-exclude",
+        &[
+            ("a.txt", "a\n"),
+            ("node_modules/x.js", "x\n"),
+            (".git/HEAD", "h\n"),
+        ],
+    );
+    let names = |fx: &Fixture| -> Vec<String> {
+        fx.app
+            .explorer
+            .rows()
+            .iter()
+            .map(|row| row.entry.name.clone())
+            .collect()
+    };
+    let quick_finds = |fx: &mut Fixture, name: &str| {
+        fx.ctrl('p');
+        fx.type_text(name);
+        let found = fx
+            .app
+            .quick
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| i.label == name);
+        fx.press(KeyCode::Esc);
+        found
+    };
+    assert!(names(&fx).contains(&"node_modules".to_string()));
+    assert!(
+        !names(&fx).contains(&".git".to_string()),
+        "VS Code's default"
+    );
+    assert!(quick_finds(&mut fx, "x.js"));
+
+    // Over the defaults: `false` brings one back.
+    fx.app.set_setting(
+        "files.exclude",
+        Some(serde_json::json!({"**/node_modules": true, "**/.git": false})),
+    );
+    assert!(
+        !names(&fx).contains(&"node_modules".to_string()),
+        "{:?}",
+        names(&fx)
+    );
+    assert!(names(&fx).contains(&".git".to_string()));
+    assert!(!quick_finds(&mut fx, "x.js"));
+    assert!(quick_finds(&mut fx, "a.txt"));
 }

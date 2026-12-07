@@ -141,7 +141,7 @@ impl App {
                 let next = next_choice(names, value.as_str().unwrap_or_default(), forward);
                 self.set_setting(spec.key, Some(Value::from(next)));
             }
-            Kind::Number { .. } | Kind::Columns => editor.start_editing(&current),
+            Kind::Number { .. } | Kind::Columns | Kind::Patterns => editor.start_editing(&current),
         }
     }
 

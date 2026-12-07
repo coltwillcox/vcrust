@@ -55,7 +55,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 
 ### 🗂️ Workbench
 - 🧭 **Activity bar** - Explorer, Search, Source Control and Outline, a badge with the number of changed files; the gear at the bottom opens the Manage menu
-- 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, the open file revealed as you switch
+- 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, `files.exclude`'s left out (of Quick Open and search too), the open file revealed as you switch
 - 🗃️ **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them
 - 👀 **Live** - files created, changed or deleted by other programs show up at once
 - 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder
@@ -254,7 +254,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🗣️ **serde_json** + **std::process** - the language servers' JSON-RPC, over their stdio
 - 🌿 **gix** - reading git (status, blobs, blame, branches), in pure Rust; staging, commits and checkouts run the `git` binary
 - 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine
-- 🌲 **ignore** - `.gitignore` rules for the explorer, Quick Open and search
+- 🌲 **ignore** + **globset** - `.gitignore` rules and `files.exclude` globs for the explorer, Quick Open and search
 - 🐕 **grep-searcher** + **grep-regex** - ripgrep's engine, for search in files
 - 👁️ **notify** - watching the files
 - 🗑️ **trash** - deleting to the trash, and restoring from it

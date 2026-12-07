@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🙈 **Files exclude** - `files.exclude`, as VS Code's: glob patterns from the workspace's folder (`**/node_modules`, `*.{js,map}`) that the explorer, Quick Open and search leave out, a folder with all it holds. Over VS Code's defaults (`**/.git`, `**/.svn`, `**/.hg`, `**/CVS`, `**/.DS_Store`, `**/Thumbs.db`, which were fixed before), `false` bringing one back. In the Settings editor's Files group as patterns apart by commas; the explorer lists again as it changes
 - ⏸️ **Cursor blinking** - `editor.cursorBlinking`, as VS Code's: `solid` keeps the cursor still, applied at once; `blink` (the default), `smooth`, `phase` and `expand` blink it as the terminal blinks
 - · **Render whitespace** - `editor.renderWhitespace`, as VS Code's: spaces show as a faint `·` and tabs as `→`: nowhere (`none`, the default), in the selection (`selection`), all but single spaces between words (`boundary`), at the ends of lines (`trailing`) or everywhere (`all`)
 - 🔢 **Line numbers** - `editor.lineNumbers`, as VS Code's (in the Settings editor's Text Editor group): `on`, `off` (the gutter keeps only the git markers and the chevrons) or `relative` (each line numbered by how far it is from the cursor's, which keeps its own number)
