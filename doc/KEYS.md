@@ -339,7 +339,7 @@ pulled are hollow (`○`). More are read as the list nears its end. Folded
 | `↑` `↓`, `PageUp` / `PageDown`, `Home` / `End` | Move between commits and files |
 | `Enter` / `Space` on a commit, `→` / `←` | List the files it changed under it / fold them |
 | `Enter` on a file | What the commit did to it: a read-only diff, `name (2776ab5)`, against the commit's first parent; `Space` opens it and stays in the graph |
-| `Shift+F10` / `Menu` on a commit (or a right click) | Its menu: Checkout (Detached), Create Branch..., Cherry Pick, Revert, Copy Commit ID, Copy Commit Message |
+| `Shift+F10` / `Menu` on a commit (or a right click, or the selected commit's `⋯`) | Its menu: Checkout (Detached), Create Branch..., Cherry Pick, Revert, Copy Commit ID, Copy Commit Message |
 
 The palette has `Source Control: Focus on Graph View`, and `Git: Copy
 Commit ID` and `Git: Copy Commit Message` for the selected commit.

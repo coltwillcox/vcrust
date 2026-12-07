@@ -124,6 +124,7 @@ pub(super) fn render_graph(
     let workdir = app.git.workdir().map(std::path::Path::to_path_buf);
     let lanes = lanes();
     let items = graph.items();
+    let mut menu_button = None;
     for (y, &item) in (area.y..area.bottom()).zip(items.iter().skip(graph.scroll())) {
         let line = Rect::new(area.x, y, area.width, 1);
         let selected = graph.selected() == Some(item);
@@ -230,9 +231,29 @@ pub(super) fn render_graph(
             ));
         }
         frame.render_widget(Line::from(spans), line);
+        // The selected commit's menu button, at the row's end.
+        if selected && line.width > 4 {
+            let rect = Rect::new(line.right() - 4, y, 3, 1);
+            frame.render_widget(
+                Span::styled(
+                    " ⋯ ",
+                    Style::new().fg(theme::palette().info).bg(theme::lerp(
+                        theme::palette().bg,
+                        theme::palette().border,
+                        0.25,
+                    )),
+                ),
+                rect,
+            );
+            menu_button = Some(rect);
+        }
         if selected && active {
             underline_row(frame.buffer_mut(), line);
         }
+    }
+    if let Some(rect) = menu_button {
+        let button = ScmButton::CommitMenu(rect.x, rect.y + 1);
+        app.view.scm_hits.insert(0, (rect, button));
     }
     let end = (area.y as usize + items.len() - graph.scroll()) as u16;
     if graph.loading && end < area.bottom() {

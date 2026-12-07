@@ -2791,3 +2791,30 @@ fn the_history_has_a_button_a_key_and_the_blame_opens_its_commit() {
     fx.click(blame);
     assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::WorkingTree));
 }
+
+#[test]
+fn the_selected_commit_has_a_menu_button_and_says_so() {
+    let Some(mut fx) = Fixture::with_git("commit-button", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fx.app.refresh_git();
+    fx.wait_until("the history", |app| app.graph.commits.len() == 1);
+    fx.app.run_command(Command::FocusGraph);
+    let screen = fx.screen();
+    let button = find_on(&screen, "⋯").expect(&screen);
+    let first = find_on(&screen, "First").unwrap();
+    assert_eq!(button.y, first.y, "on the selected commit's row");
+    fx.click(button);
+    let menu = fx.app.menu.as_ref().expect("the commit's menu");
+    assert_eq!(menu.anchor, Some((button.x - 1, button.y + 1)));
+    assert!(fx.screen().contains("Cherry Pick"));
+    fx.press(KeyCode::Esc);
+
+    let lines = commit_lines(&fx.app.graph.commits[0]);
+    assert!(
+        lines
+            .last()
+            .unwrap()
+            .starts_with("Right click, ⋯ or Shift+F10")
+    );
+}

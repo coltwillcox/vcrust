@@ -296,6 +296,8 @@ fn commit_lines(commit: &crate::git::Commit) -> Vec<String> {
             lines.push("...".into());
         }
     }
+    lines.push(String::new());
+    lines.push("Right click, ⋯ or Shift+F10: checkout, branch, cherry-pick, revert".into());
     lines
 }
 

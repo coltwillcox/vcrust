@@ -44,6 +44,8 @@ pub enum ScmButton {
     StashApply(usize),
     StashPop(usize),
     StashDrop(usize),
+    /// The selected graph commit's `⋯`: its menu, under the button.
+    CommitMenu(u16, u16),
     /// The graph's heading folds it; its button reads the history again.
     GraphHeading,
     GraphRefresh,
@@ -511,6 +513,12 @@ impl App {
                 graph.active &= !graph.collapsed;
             }
             ScmButton::GraphRefresh => self.graph.reload(&self.git),
+            ScmButton::CommitMenu(x, y) => {
+                self.focus = Focus::Sidebar;
+                self.scm.in_input = false;
+                self.graph.active = true;
+                self.open_commit_menu((x, y));
+            }
             ScmButton::Commit => self.commit(),
             ScmButton::StageAll => {
                 let paths = paths(&crate::scm::unmerged_changes(snapshot));
