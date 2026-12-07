@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 📌 **Sticky scroll** - as VS Code's: the first lines of the blocks the top of the editor is in (a `fn`, an `impl`, a class, up to 5) stay at the top as it scrolls, each with its number, on a raised background, the last underlined. The blocks are those that fold: the language server's ranges, else the brackets', else the indentation's. A block goes when its last line comes up, and none covers the cursor's row. A click on one puts the cursor on it and its line at the top. `editor.stickyScroll.enabled` (in the Settings editor's Text Editor group) turns it off; on by default
 - 🖼️ **Outer frame** - a line around the whole screen, as fm84 draws it: the title bar is written on its top edge, between the corners, and the workbench sits a cell in from the sides and the bottom. The workbench's own lines that run out to the edge join it: the status bar's border with `├` and `┤`, the activity bar's, the sidebar's and a split's with `┬`, the panel's header with `┤`. Popups go over it. `vcrust.outerFrame` (in the Settings editor's Workbench group) turns it off; on by default
 
 ## [0.11.1] - 2026-12-06

@@ -57,6 +57,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.diff_hits.clear();
     app.view.diff_buttons.clear();
     app.view.peek_buttons.clear();
+    app.view.sticky.clear();
     app.view.settings = Default::default();
     app.view.peek = Rect::default();
     app.view.cursor_cell = None;
@@ -1425,6 +1426,9 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         });
         if let Some(drawn) = drawn {
             app.view.highlight_pending |= drawn.highlight_pending;
+            app.view
+                .sticky
+                .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
             app.view.groups.push(GroupHit {
                 area,
                 body: drawn.body,
@@ -1472,6 +1476,9 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         };
         let drawn = render_editor(frame, ed, body, focused, extras);
         app.view.highlight_pending |= drawn.highlight_pending;
+        app.view
+            .sticky
+            .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
         app.view.cursor_cell = lsp::cursor_cell(ed, drawn.text);
         if let Some(peek) = &app.peek {
             match render_peek(frame, app.icons, peek, ed, drawn.body, drawn.text) {
@@ -2244,6 +2251,8 @@ struct DrawnEditor {
     minimap_top: usize,
     /// Whether visible lines still await highlighting.
     highlight_pending: bool,
+    /// The sticky lines: the row each is drawn on, and the line.
+    sticky: Vec<(Rect, usize)>,
 }
 
 /// Draws a document: line numbers, text, minimap (when there is room) and
@@ -2523,6 +2532,19 @@ fn render_editor(
         }
     }
 
+    // Over the rows above the cursor's, so it is never under them.
+    let sticky = if crate::settings::current().sticky_scroll {
+        let cursor_row = cursor_cell
+            .map(|(row, _)| row)
+            .or(ed.row_of(cursor.line))
+            .unwrap_or(usize::MAX);
+        let max = STICKY_MAX.min(text.height as usize / 3).min(cursor_row);
+        let lines = ed.sticky_lines(max);
+        render_sticky(frame.buffer_mut(), ed, &lines, body, gutter_width, icons)
+    } else {
+        Vec::new()
+    };
+
     let minimap_top = if minimap_area.is_empty() {
         0
     } else {
@@ -2550,7 +2572,73 @@ fn render_editor(
         minimap: minimap_area,
         minimap_top,
         highlight_pending: !highlighted,
+        sticky,
     }
+}
+
+/// Sticky lines at most, as VS Code's `editor.stickyScroll.maxLineCount`.
+const STICKY_MAX: usize = 5;
+
+/// Draws the sticky `lines` over the top rows of `body` (line numbers and
+/// text), on a raised background, the last underlined where the text goes
+/// on under it. Returns the row each is on, with the line.
+fn render_sticky(
+    buf: &mut Buffer,
+    ed: &Editor,
+    lines: &[usize],
+    body: Rect,
+    gutter_width: u16,
+    icons: crate::icons::IconSet,
+) -> Vec<(Rect, usize)> {
+    let p = theme::palette();
+    let text_width = body.width.saturating_sub(gutter_width) as usize;
+    let mut drawn = Vec::new();
+    for (i, &line) in lines.iter().enumerate() {
+        let row = Rect::new(body.x, body.y + i as u16, body.width, 1);
+        if row.y >= body.bottom() {
+            break;
+        }
+        ratatui::widgets::Widget::render(Clear, row, buf);
+        buf.set_style(row, Style::new().bg(p.surface).fg(p.fg));
+        let runs = ed.highlighter().line(line).unwrap_or_default();
+        let styles = runs
+            .iter()
+            .flat_map(|run| std::iter::repeat_n(run.style, run.len))
+            .chain(std::iter::repeat(Style::new()));
+        let mut spans = vec![
+            Span::styled(
+                format!("{:>w$}", line + 1, w = gutter_width as usize - 3),
+                Style::new().fg(p.border),
+            ),
+            Span::raw(" "),
+            Span::styled(
+                icons.chevron(true),
+                Style::new().fg(theme::lerp(p.bg, p.border, 0.7)),
+            ),
+            Span::raw(" "),
+        ];
+        spans.extend(
+            text::visible_runs(
+                ed.buffer.line_chars(line).zip(styles),
+                ed.scroll_vcol(),
+                text_width,
+            )
+            .into_iter()
+            .map(|(content, style)| Span::styled(content, style)),
+        );
+        ratatui::widgets::Widget::render(Line::from(spans), row, buf);
+        if i + 1 == lines.len() {
+            for x in row.left()..row.right() {
+                buf[(x, row.y)].set_style(
+                    Style::new()
+                        .add_modifier(Modifier::UNDERLINED)
+                        .underline_color(p.border),
+                );
+            }
+        }
+        drawn.push((row, line));
+    }
+    drawn
 }
 
 /// Tints the text from `start` to `end` with `color` at `alpha`. A line break

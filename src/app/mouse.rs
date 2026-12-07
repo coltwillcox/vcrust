@@ -350,7 +350,7 @@ impl App {
         }
         self.focus_group_at(at);
         self.focus = Focus::Editor;
-        if self.press_marker(at) || self.press_chevron(at) {
+        if self.press_sticky(at) || self.press_marker(at) || self.press_chevron(at) {
             return true;
         }
         if self.view.minimap.contains(at) {
@@ -518,6 +518,31 @@ impl App {
         let capacity = area.height as usize * 2;
         let total = ed.buffer.len_lines();
         ed.scroll_to(minimap::scroll_for_slider(line - grab, total, capacity));
+    }
+
+    /// A press on a sticky line goes to it, as VS Code's: the cursor at its
+    /// first char that is not blank, the line at the top of the view.
+    fn press_sticky(&mut self, at: Position) -> bool {
+        let group = self.workspace.focused_group();
+        let Some(&(_, _, line)) = self
+            .view
+            .sticky
+            .iter()
+            .find(|(row, g, _)| *g == group && row.contains(at))
+        else {
+            return false;
+        };
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        let col = ed
+            .buffer
+            .line_chars(line)
+            .take_while(|c| c.is_whitespace() && *c != '\n')
+            .count();
+        ed.go_to(line, col);
+        ed.scroll_to(line);
+        true
     }
 
     /// Clicks left of the text (on line numbers) go to the first visible column.

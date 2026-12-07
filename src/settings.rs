@@ -34,6 +34,9 @@ pub struct Settings {
     /// `editor.wordWrap` (`on` or `off`): long lines go on in the rows
     /// below, at the view's edge.
     pub word_wrap: bool,
+    /// `editor.stickyScroll.enabled`: the first lines of the blocks the
+    /// top of the view is in stay at the top.
+    pub sticky_scroll: bool,
     /// `files.trimTrailingWhitespace`: on save.
     pub trim_trailing_whitespace: bool,
     /// `files.insertFinalNewline`: on save.
@@ -75,6 +78,7 @@ impl Default for Settings {
             minimap: true,
             rulers: Vec::new(),
             word_wrap: false,
+            sticky_scroll: true,
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
@@ -270,6 +274,15 @@ pub static SPECS: &[Spec] = &[
                 .filter_map(|c| c.as_u64().map(|c| c as usize))
                 .collect();
         },
+    },
+    Spec {
+        key: "editor.stickyScroll.enabled",
+        group: Group::TextEditor,
+        title: "Sticky Scroll",
+        description: "The first lines of the blocks the top of the editor is in stay at the top as it scrolls; a click goes to one.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.sticky_scroll),
+        set: |s, v| s.sticky_scroll = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "editor.wordWrap",
@@ -661,6 +674,7 @@ mod tests {
             minimap,
             rulers,
             word_wrap,
+            sticky_scroll,
             trim_trailing_whitespace,
             insert_final_newline,
             auto_save,
@@ -679,6 +693,7 @@ mod tests {
         assert_ne!(*minimap, defaults.minimap);
         assert_eq!(*rulers, [7, 9]);
         assert_ne!(*word_wrap, defaults.word_wrap);
+        assert_ne!(*sticky_scroll, defaults.sticky_scroll);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*auto_save, defaults.auto_save);

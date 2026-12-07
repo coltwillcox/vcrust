@@ -663,7 +663,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("17 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("18 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -1928,4 +1928,94 @@ fn user_snippets_suggest_expand_and_take_tab_between_stops() {
     let ed = fx.app.workspace.active().unwrap();
     assert_eq!(ed.buffer.path(), Some(dir.join("rust.json").as_path()));
     crate::snippet::TEST_DIR.with(|d| *d.borrow_mut() = None);
+}
+
+// Sticky scroll.
+
+/// An `impl` holding a `fn` of `body` lines, then the closing brackets.
+fn nested_rust(body: usize) -> String {
+    let mut text = String::from("impl A {\n    fn b() {\n");
+    for i in 0..body {
+        text.push_str(&format!("        let x{i} = {i};\n"));
+    }
+    text.push_str("    }\n}\n");
+    text
+}
+
+#[test]
+fn the_blocks_scrolled_past_stick_at_the_top() {
+    let mut fx = Fixture::new("sticky", &[("a.rs", &nested_rust(60))]);
+    fx.open("a.rs");
+    // Shown once, as opened (at the cursor), then scrolled.
+    fx.draw();
+    fx.app.workspace.active_mut().unwrap().scroll_to(20);
+    let screen = fx.screen();
+    let text = fx.app.view.editor_text;
+    let row = |y: u16| screen.lines().nth(y as usize).unwrap().to_string();
+    assert!(
+        row(text.y).contains("1 ") && row(text.y).contains("impl A {"),
+        "{screen}"
+    );
+    assert!(row(text.y + 1).contains("fn b() {"), "{screen}");
+    assert!(
+        row(text.y + 2).contains("let x20 = 20;"),
+        "under them, the view goes on\n{screen}"
+    );
+    let rows: Vec<usize> = fx
+        .app
+        .view
+        .sticky
+        .iter()
+        .map(|&(_, _, line)| line)
+        .collect();
+    assert_eq!(rows, [0, 1]);
+
+    // A click on one goes to it, the line at the top.
+    fx.click(Position::new(text.x + 6, text.y + 1));
+    assert_eq!(fx.cursor(), (1, 4));
+    assert_eq!(fx.app.workspace.active().unwrap().scroll_line(), 1);
+
+    // Its closing line coming up takes a block away (the cursor left
+    // above, out of view).
+    fx.draw();
+    fx.app.workspace.active_mut().unwrap().scroll_to(61);
+    fx.draw();
+    let rows: Vec<usize> = fx
+        .app
+        .view
+        .sticky
+        .iter()
+        .map(|&(_, _, line)| line)
+        .collect();
+    assert_eq!(rows, [0], "the fn's `}}` is on the second row");
+
+    // Off, as VS Code's setting.
+    fx.app
+        .set_setting("editor.stickyScroll.enabled", Some(false.into()));
+    fx.app.workspace.active_mut().unwrap().scroll_to(20);
+    let screen = fx.screen();
+    assert!(fx.app.view.sticky.is_empty());
+    assert!(!screen.contains("impl A {"), "{screen}");
+}
+
+#[test]
+fn the_cursor_is_never_under_a_sticky_line() {
+    let mut fx = Fixture::new("sticky-cursor", &[("a.rs", &nested_rust(60))]);
+    fx.open("a.rs");
+    fx.draw();
+    let ed = fx.app.workspace.active_mut().unwrap();
+    ed.go_to(30, 0);
+    ed.scroll_to(30);
+    fx.draw();
+    assert!(fx.app.view.sticky.is_empty(), "the cursor on the top row");
+    fx.app.workspace.active_mut().unwrap().go_to(31, 0);
+    fx.draw();
+    let rows: Vec<usize> = fx
+        .app
+        .view
+        .sticky
+        .iter()
+        .map(|&(_, _, line)| line)
+        .collect();
+    assert_eq!(rows, [0], "only the row above the cursor's");
 }

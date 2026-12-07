@@ -176,6 +176,9 @@ pub struct View {
     pub diff_buttons: Vec<(Rect, usize, DiffButton)>,
     pub peek: Rect,
     pub peek_buttons: Vec<(Rect, PeekButton)>,
+    /// The sticky lines over each editor's top rows: the row, its group
+    /// and the line it shows.
+    pub sticky: Vec<(Rect, usize, usize)>,
     /// The terminal panel, its tabs, header buttons and screen.
     pub panel: Rect,
     pub panel_tabs: Vec<(Rect, usize)>,

@@ -97,6 +97,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - ✂️ **Snippets** - VS Code's snippet syntax and files: `Tab` from stop to stop, mirrors, choices, variables; yours come among the suggestions as you type, or from `Snippets: Insert Snippet`
 - 🪗 **Folding** - by the language server's ranges, the brackets or the indentation; chevrons in the gutter, `Ctrl+Shift+[` / `Ctrl+Shift+]`, fold all with `Ctrl+K Ctrl+0`
 - 🧲 **Matching brackets** - the pair at the cursor tinted, the guide of the pair around it drawn, Ctrl+Shift+\ to jump between them
+- 📌 **Sticky scroll** - the first lines of the blocks you are scrolled into (a `fn`, an `impl`, a class) stay at the top of the editor, numbered; a click goes to one. `editor.stickyScroll.enabled` turns it off
 - 🌯 **Word wrap** - Alt+Z (or `"editor.wordWrap": "on"`): lines longer than the editor is wide go on in the rows below, broken after a space, from their own indentation; the line is numbered once, and Up / Down go a row at a time
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll; `View: Toggle Minimap` hides it
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge

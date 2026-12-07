@@ -66,6 +66,7 @@ const BRACKET_SCAN_LINES: usize = 5000;
 const WHEEL_LINES: usize = 3;
 
 mod fold;
+mod sticky;
 mod tabstops;
 mod wrap;
 
