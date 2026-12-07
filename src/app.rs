@@ -53,6 +53,7 @@ mod lsp;
 mod mouse;
 mod outline;
 mod problems;
+mod recent;
 pub mod settings_tab;
 mod snippets;
 mod source_control;
@@ -613,6 +614,13 @@ pub struct App {
     /// same tab again right away discards them.
     close_armed: Option<usize>,
     should_quit: bool,
+    /// A folder to open once this one ends (Open Recent): `main` starts
+    /// over in it.
+    pub reopen: Option<PathBuf>,
+    /// A folder asked for with unsaved changes: asked again, it opens.
+    open_armed: Option<PathBuf>,
+    /// Where the sessions are (the platform's state directory).
+    pub state_dir: Option<PathBuf>,
 }
 
 impl App {
@@ -704,6 +712,9 @@ impl App {
             quit_armed: false,
             close_armed: None,
             should_quit: false,
+            reopen: None,
+            open_armed: None,
+            state_dir: crate::paths::state_dir(),
         };
         app.reveal_active();
         app.refresh_git();
@@ -1106,6 +1117,7 @@ impl App {
                 }
             }
             Command::Quit => self.quit(false),
+            Command::OpenRecent => self.pick_recent_folder(),
             Command::QuickOpen => self.open_quick(""),
             Command::GoToLine => self.open_quick(":"),
             Command::ShowAllCommands => self.open_quick(">"),
@@ -1504,6 +1516,7 @@ impl App {
             &Target::TabSize(size) => {
                 return self.set_setting("editor.tabSize", Some(size.into()));
             }
+            Target::Folder(folder) => return self.open_folder(folder.clone()),
             Target::File(path) => path.clone(),
         };
         self.open_file(path, true);

@@ -61,6 +61,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 👀 **Live** - files created, changed or deleted by other programs show up at once
 - 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder. With `workbench.editor.enablePreview` on (it is off by default), a file opened from the explorer or search is a preview, in italics, which the next takes until you edit it, double-click it or `Ctrl+K Enter`
 - ⏏️ **Session restore** - a folder reopens as you left it: tabs, cursors, scroll, sidebar, open folders
+- 🗄️ **Open Recent** - `Ctrl+R` lists the other folders worked in, the last left first, and opens one in place of the current, as it was left
 - 🪟 **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
 - 💬 **Hovers** - full paths over tabs and breadcrumbs; the commit and author over a gutter marker
@@ -178,6 +179,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+/` | Toggle comment |
 | `Tab` / `Shift+Tab` | Indent / outdent (the selected lines) |
 | `Ctrl+Q` | Quit (twice with unsaved changes) |
+| `Ctrl+R` | Open a recent folder |
 | `Ctrl+W` | Close the tab (twice with unsaved changes) |
 | `Ctrl+B` | Show / hide the sidebar |
 | ``Ctrl+` `` / ``Ctrl+Shift+` `` | Show / hide the terminal / a new terminal |

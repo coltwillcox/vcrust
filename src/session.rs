@@ -63,6 +63,37 @@ fn file_in(dir: &Path, root: &Path) -> PathBuf {
     dir.join("sessions").join(format!("{hash:016x}.json"))
 }
 
+/// A folder worked in before: where it is, and when it was left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recent {
+    pub root: PathBuf,
+    pub left: std::time::SystemTime,
+}
+
+/// The folders with a session in the state directory `dir`, the last left
+/// first: those that are still there, but `except`.
+pub fn recent_folders(dir: &Path, except: &Path) -> Vec<Recent> {
+    let Ok(entries) = fs::read_dir(dir.join("sessions")) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<Recent> = entries
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
+        .filter_map(|entry| {
+            let left = entry.metadata().ok()?.modified().ok()?;
+            let text = fs::read_to_string(entry.path()).ok()?;
+            let session: Session = serde_json::from_str(&text).ok()?;
+            Some(Recent {
+                root: session.root,
+                left,
+            })
+        })
+        .filter(|recent| recent.root != except && recent.root.is_dir())
+        .collect();
+    folders.sort_by(|a, b| b.left.cmp(&a.left).then_with(|| a.root.cmp(&b.root)));
+    folders
+}
+
 impl Session {
     /// The session last left in `root`, if any (and readable).
     pub fn load(root: &Path) -> Option<Self> {
@@ -81,7 +112,7 @@ impl Session {
         (session.root == root).then_some(session)
     }
 
-    fn save_to(&self, dir: &Path) -> std::io::Result<()> {
+    pub fn save_to(&self, dir: &Path) -> std::io::Result<()> {
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         paths::write_atomically(&file_in(dir, &self.root), json.as_bytes())
     }
@@ -137,6 +168,41 @@ mod tests {
         // Nor is a file that is not a session.
         fs::write(&other, "not json").unwrap();
         assert_eq!(Session::load_from(&dir, Path::new("/work/b")), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn recent_folders_are_those_still_there_the_last_left_first() {
+        let dir = std::env::temp_dir().join(format!("vcrust-recent-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let folder = |name: &str| {
+            let path = dir.join(name);
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let (a, b, here) = (folder("a"), folder("b"), folder("here"));
+        for root in [&a, &b, &here, &dir.join("gone")] {
+            Session {
+                root: root.clone(),
+                ..Session::default()
+            }
+            .save_to(&dir)
+            .unwrap();
+        }
+        // `a` left last.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(file_in(&dir, &a))
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let roots: Vec<PathBuf> = recent_folders(&dir, &here)
+            .into_iter()
+            .map(|r| r.root)
+            .collect();
+        assert_eq!(roots, [a, b]);
+        assert_eq!(recent_folders(&dir.join("none"), &here), []);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

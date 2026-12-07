@@ -84,7 +84,40 @@ fn main() -> anyhow::Result<()> {
         TerminalSession::start().context("failed to set up the terminal")?;
     // The input thread starts here: after the terminal setup, which reads
     // the terminal's replies from stdin itself.
-    let (tx, rx) = events::channel();
+    let (mut tx, mut rx, input) = events::channel();
+    let (mut workspace, mut files_given) = (workspace, files_given);
+    // A folder opened from Open Recent: everything but the terminal and
+    // its input starts over there, on a new channel (what the old
+    // folder's threads still send goes nowhere).
+    loop {
+        let mut app = start_app(workspace, files_given, &session, tx);
+        let result = app.run(&mut terminal, &rx);
+        let Some(folder) = app.reopen.take().filter(|_| result.is_ok()) else {
+            drop(session);
+            // A session that cannot be written is not worth an error at
+            // exit.
+            let _ = app.session().save();
+            return result;
+        };
+        let _ = app.session().save();
+        // Its shells, language servers and watchers end with it.
+        drop(app);
+        (tx, rx) = events::reconnect(&input);
+        workspace = Workspace::new(folder);
+        files_given = false;
+        let _ = terminal.clear();
+    }
+}
+
+/// The app for `workspace`: its explorer, git and watchers sending on
+/// `tx`, its settings and keybindings read, and (unless files were named)
+/// the folder as it was left.
+fn start_app(
+    workspace: Workspace,
+    files_given: bool,
+    session: &TerminalSession,
+    tx: std::sync::mpsc::Sender<events::AppEvent>,
+) -> App {
     let explorer = Explorer::new(
         workspace.root().to_path_buf(),
         events::file_watcher(tx.clone()),
@@ -122,11 +155,7 @@ fn main() -> anyhow::Result<()> {
     if !files_given {
         app.restore_session();
     }
-    let result = app.run(&mut terminal, &rx);
-    drop(session);
-    // A session that cannot be written is not worth an error at exit.
-    let _ = app.session().save();
-    result
+    app
 }
 
 /// `vcrust [FOLDER] [FILE...]`: like `codium`, a folder argument becomes the

@@ -30,6 +30,7 @@ pub enum Command {
     CopyPath,
     RevealInExplorer,
     Quit,
+    OpenRecent,
     QuickOpen,
     GoToLine,
     NextEditor,
@@ -173,7 +174,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 150] = [
+    pub const ALL: [Self; 151] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -259,6 +260,7 @@ impl Command {
         Self::CopyPath,
         Self::RevealInExplorer,
         Self::Quit,
+        Self::OpenRecent,
         Self::NextEditor,
         Self::PreviousEditor,
         Self::ToggleSidebar,
@@ -329,6 +331,7 @@ impl Command {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewFile => "File: New Untitled Text File",
+            Self::OpenRecent => "File: Open Recent...",
             Self::QuickFix => "Quick Fix...",
             Self::ChangeLanguageMode => "Change Language Mode",
             Self::IndentUsingSpaces => "Indent Using Spaces",
@@ -485,6 +488,7 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::OpenRecent => "Ctrl+R",
             Self::QuickFix => "Ctrl+.",
             Self::ToggleMinimap => "Ctrl+K Ctrl+M",
             Self::ToggleBlame => "Ctrl+K Ctrl+B",
@@ -636,6 +640,7 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::OpenRecent => "workbench.action.openRecent",
             Self::QuickFix => "editor.action.quickFix",
             Self::ChangeLanguageMode => "workbench.action.editor.changeLanguageMode",
             Self::IndentUsingSpaces => "editor.action.indentUsingSpaces",

@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🗄️ **Open Recent** - `Ctrl+R` (`File: Open Recent...`) lists the other folders worked in, from their saved sessions, the last left first, with where they are and when they were left; `Enter` opens one in place of this one, as it was left: VCRust starts over there in the same terminal, its shells, language servers and watchers ending with the old folder. With unsaved changes, picking it again leaves them
 - 📼 **A cassette on the welcome page** - with no tab open, a VHS tape in the theme's colors: its reels turn, its tape winds from the left reel to the right over three minutes, then rewinds fast (`◀◀ VCRUST`); the keys to begin with stay under it, and a small window shows the one-line logo as before. `workbench.reduceMotion` set to `"on"` keeps it still, rewound
 
 ## [0.13.0] - 2026-12-07

@@ -6,7 +6,10 @@ use std::{
     io,
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, Sender},
+    },
     thread,
 };
 
@@ -49,10 +52,16 @@ pub enum AppEvent {
     },
 }
 
+/// Where the input thread sends: moved to a new channel when another
+/// folder opens, so what the old folder's threads still send is lost with
+/// its channel.
+pub type InputSender = Arc<Mutex<Sender<AppEvent>>>;
+
 /// Creates the event channel and starts the terminal input thread.
-pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>) {
+pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>, InputSender) {
     let (tx, rx) = mpsc::channel();
-    let input_tx = tx.clone();
+    let input_tx: InputSender = Arc::new(Mutex::new(tx.clone()));
+    let input = input_tx.clone();
     thread::Builder::new()
         .name("input".into())
         .spawn(move || {
@@ -61,24 +70,36 @@ pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>) {
             let read = panic::catch_unwind(AssertUnwindSafe(|| read_input(&input_tx)));
             if read.is_err() {
                 let err = io::Error::other("reading the terminal's input panicked");
-                let _ = input_tx.send(AppEvent::InputFailed(err));
+                let tx = input_tx.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = tx.send(AppEvent::InputFailed(err));
             }
         })
         .expect("failed to start the input thread");
+    (tx, rx, input)
+}
+
+/// A new channel, the input thread's keys going to it from now on.
+pub fn reconnect(input: &InputSender) -> (Sender<AppEvent>, Receiver<AppEvent>) {
+    let (tx, rx) = mpsc::channel();
+    *input.lock().unwrap_or_else(|e| e.into_inner()) = tx.clone();
     (tx, rx)
 }
 
 /// Sends the terminal's input on until it fails or the app has exited.
-fn read_input(tx: &Sender<AppEvent>) {
+fn read_input(tx: &InputSender) {
+    let send = |event| {
+        let tx = tx.lock().unwrap_or_else(|e| e.into_inner());
+        tx.send(event).is_ok()
+    };
     loop {
         let event = match event::read() {
             Ok(event) => AppEvent::Input(event),
             Err(err) => {
-                let _ = tx.send(AppEvent::InputFailed(err));
+                send(AppEvent::InputFailed(err));
                 return;
             }
         };
-        if tx.send(event).is_err() {
+        if !send(event) {
             return; // The app has exited.
         }
     }

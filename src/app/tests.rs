@@ -4230,3 +4230,54 @@ fn the_welcome_cassette_plays_unless_motion_is_reduced() {
     assert!(fx.app.welcome_since.is_none());
     assert!(!fx.app.view.welcome_animating);
 }
+
+#[test]
+fn open_recent_lists_the_other_folders_and_opens_one() {
+    let mut fx = Fixture::new("open-recent", &[("a.txt", "a\n")]);
+    let state = fx.root.join("state");
+    fx.app.state_dir = Some(state.clone());
+    let other = fx.root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    for root in [fx.root.clone(), other.clone()] {
+        crate::session::Session {
+            root,
+            ..Default::default()
+        }
+        .save_to(&state)
+        .unwrap();
+    }
+
+    // Ctrl+R: the other folder, not this one.
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let quick = fx.app.quick.as_ref().expect("Open Recent");
+    assert_eq!(quick.list_title(), Some("Open Recent"));
+    let screen = fx.screen();
+    assert!(screen.contains("other"), "{screen}");
+    assert!(
+        screen.contains("just now") || screen.contains("seconds ago"),
+        "{screen}"
+    );
+
+    // With unsaved changes, it takes asking twice.
+    fx.press(KeyCode::Esc);
+    fx.open("a.txt");
+    fx.type_text("x");
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit);
+    assert!(
+        fx.app
+            .message
+            .as_deref()
+            .unwrap()
+            .starts_with("Unsaved changes!")
+    );
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.should_quit, "this folder ends");
+    assert_eq!(
+        fx.app.reopen.as_deref(),
+        Some(other.as_path()),
+        "for the other"
+    );
+}

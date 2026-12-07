@@ -74,6 +74,8 @@ pub enum Target {
     Language(&'static str),
     /// A tab size, for `editor.tabSize`.
     TabSize(usize),
+    /// A folder to open in place of this one.
+    Folder(PathBuf),
     /// A place in a file (line and char column from 0).
     Location {
         path: PathBuf,

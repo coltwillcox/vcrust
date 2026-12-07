@@ -173,6 +173,10 @@ impl App {
                     Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
             }
             KeyCode::Char('q') if ctrl => self.quit(quit_armed),
+            // Not in the terminal panel, whose shell searches its history.
+            KeyCode::Char('r') if ctrl && !alt && self.focus != Focus::Terminal => {
+                self.pick_recent_folder()
+            }
             KeyCode::Char('z' | 'Z') if alt && !ctrl => {
                 self.run_command(crate::commands::Command::ToggleWordWrap)
             }
