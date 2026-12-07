@@ -675,7 +675,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("25 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("27 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -4027,4 +4027,31 @@ fn settings_turn_the_hovers_off() {
         target(&mut fx, bad),
         Some(HoverTarget::Text { .. })
     ));
+}
+
+#[test]
+fn each_kind_of_hover_waits_its_own_delay() {
+    let text = "fn main() {\n    bad();\n}\n";
+    let mut fx = Fixture::new("hover-delays", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the problems", |app| !app.lsp.diagnostics(&path).is_empty());
+    fx.app
+        .set_setting("workbench.hover.delay", Some(3000.into()));
+    fx.app.set_setting("editor.hover.delay", Some(0.into()));
+    fx.draw();
+    let split = fx.app.view.split_buttons[0].0;
+    let text_area = fx.app.view.groups[0].text;
+    let wait_at = |fx: &mut Fixture, at| {
+        fx.app.hover = None;
+        fx.draw();
+        fx.mouse(MouseEventKind::Moved, at);
+        fx.app.hover_wait().expect("a hover waiting")
+    };
+
+    let wait = wait_at(&mut fx, Position::new(split.x + 1, split.y));
+    assert!(wait > Duration::from_millis(2500), "{wait:?}");
+    let wait = wait_at(&mut fx, Position::new(text_area.x + 5, text_area.y + 1));
+    assert_eq!(wait, Duration::ZERO);
 }

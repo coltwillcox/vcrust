@@ -246,10 +246,6 @@ pub enum StatusItem {
     Progress,
 }
 
-/// How long the mouse rests on something before its hover shows
-/// (`workbench.hover.delay`).
-const HOVER_DELAY: Duration = Duration::from_millis(500);
-
 /// What the mouse rests on that has a hover.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HoverTarget {
@@ -1655,7 +1651,14 @@ impl App {
     /// How long until the waiting hover shows; `None` without one.
     fn hover_wait(&self) -> Option<Duration> {
         let hover = self.hover.as_ref().filter(|hover| !hover.shown)?;
-        Some(HOVER_DELAY.saturating_sub(hover.since.elapsed()))
+        // `editor.hover.delay` for the text, `workbench.hover.delay` for
+        // the rest.
+        let settings = settings::current();
+        let delay = match hover.target {
+            HoverTarget::Text { .. } => settings.editor_hover_delay,
+            _ => settings.workbench_hover_delay,
+        };
+        Some(Duration::from_millis(delay).saturating_sub(hover.since.elapsed()))
     }
 
     /// The mouse rested: the hover's text, a marker's commit asked of git.

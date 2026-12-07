@@ -91,6 +91,11 @@ pub struct Settings {
     /// the status bar's, the rows', the tabs', the commits'... (VCRust's
     /// own setting).
     pub workbench_hovers: bool,
+    /// `editor.hover.delay`: how long the mouse rests on the text before
+    /// its hover shows, in milliseconds.
+    pub editor_hover_delay: u64,
+    /// `workbench.hover.delay`: the same for every other hover.
+    pub workbench_hover_delay: u64,
 }
 
 impl Default for Settings {
@@ -122,6 +127,8 @@ impl Default for Settings {
             enable_preview: false,
             editor_hover: true,
             workbench_hovers: true,
+            editor_hover_delay: 500,
+            workbench_hover_delay: 500,
         }
     }
 }
@@ -319,6 +326,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.editor_hover = v.as_str() == Some("on"),
     },
     Spec {
+        key: "editor.hover.delay",
+        group: Group::TextEditor,
+        title: "Hover Delay",
+        description: "How long, in milliseconds, the mouse rests on the text before its hover shows.",
+        kind: Kind::Number { min: 0, max: 10000 },
+        get: |s| Value::from(s.editor_hover_delay),
+        set: |s, v| s.editor_hover_delay = v.as_u64().unwrap_or(500),
+    },
+    Spec {
         key: "editor.rulers",
         group: Group::TextEditor,
         title: "Rulers",
@@ -417,6 +433,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.workbench_hovers),
         set: |s, v| s.workbench_hovers = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "workbench.hover.delay",
+        group: Group::Workbench,
+        title: "Hover Delay",
+        description: "How long, in milliseconds, the mouse rests on a button, an item or a row before its hover shows.",
+        kind: Kind::Number { min: 0, max: 10000 },
+        get: |s| Value::from(s.workbench_hover_delay),
+        set: |s, v| s.workbench_hover_delay = v.as_u64().unwrap_or(500),
     },
     Spec {
         key: "files.autoSave",
@@ -810,6 +835,8 @@ mod tests {
             enable_preview,
             editor_hover,
             workbench_hovers,
+            editor_hover_delay,
+            workbench_hover_delay,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -831,6 +858,8 @@ mod tests {
         assert_ne!(*show_history_graph, defaults.show_history_graph);
         assert_ne!(*editor_hover, defaults.editor_hover);
         assert_ne!(*workbench_hovers, defaults.workbench_hovers);
+        assert_ne!(*editor_hover_delay, defaults.editor_hover_delay);
+        assert_ne!(*workbench_hover_delay, defaults.workbench_hover_delay);
         assert_ne!(*color_theme, defaults.color_theme);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
