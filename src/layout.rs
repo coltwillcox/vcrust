@@ -6,6 +6,10 @@
 //! ─────────────┴─────────┴────────  (status bar border)
 //! status bar
 //! ```
+//!
+//! With the outer frame (`vcrust.outerFrame`, as fm84's) a line runs around
+//! the whole screen: the title bar is written on its top edge, and the rest
+//! sits a cell in from the sides and the bottom.
 
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -44,6 +48,8 @@ impl LayoutState {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Areas {
+    /// The whole screen, when the outer frame is drawn around it.
+    pub frame: Option<Rect>,
     pub title: Rect,
     pub activity_bar: Rect,
     /// `None` when hidden, or when the terminal is too narrow for it.
@@ -55,14 +61,28 @@ pub struct Areas {
 }
 
 impl Areas {
-    pub fn compute(area: Rect, state: &LayoutState) -> Self {
-        let [title, middle, status_border, status] = Layout::vertical([
-            Constraint::Length(1),
+    /// The parts of `area`; with `framed`, inside the outer frame (unless
+    /// the screen is too small to spare it).
+    pub fn compute(area: Rect, state: &LayoutState, framed: bool) -> Self {
+        let framed = framed && area.width >= 3 && area.height >= 5;
+        let [title, body] =
+            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+        let body = if framed {
+            Rect::new(
+                body.x + 1,
+                body.y,
+                body.width - 2,
+                body.height.saturating_sub(1),
+            )
+        } else {
+            body
+        };
+        let [middle, status_border, status] = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Length(1),
             Constraint::Length(1),
         ])
-        .areas(area);
+        .areas(body);
         let [activity_bar, rest] =
             Layout::horizontal([Constraint::Length(ACTIVITY_BAR_WIDTH), Constraint::Fill(1)])
                 .areas(middle);
@@ -79,6 +99,7 @@ impl Areas {
         };
 
         Self {
+            frame: framed.then_some(area),
             title,
             activity_bar,
             sidebar,
@@ -127,7 +148,7 @@ mod tests {
 
     #[test]
     fn default_layout() {
-        let areas = Areas::compute(Rect::new(0, 0, 100, 30), &LayoutState::default());
+        let areas = Areas::compute(Rect::new(0, 0, 100, 30), &LayoutState::default(), false);
         assert_eq!(areas.title, Rect::new(0, 0, 100, 1));
         assert_eq!(areas.status, Rect::new(0, 29, 100, 1));
         assert_eq!(areas.status_border, Rect::new(0, 28, 100, 1));
@@ -138,12 +159,28 @@ mod tests {
     }
 
     #[test]
+    fn the_outer_frame_takes_a_cell_on_each_side_but_the_title() {
+        let area = Rect::new(0, 0, 100, 30);
+        let areas = Areas::compute(area, &LayoutState::default(), true);
+        assert_eq!(areas.frame, Some(area));
+        assert_eq!(areas.title, Rect::new(0, 0, 100, 1), "on the top edge");
+        assert_eq!(areas.status, Rect::new(1, 28, 98, 1));
+        assert_eq!(areas.status_border, Rect::new(1, 27, 98, 1));
+        assert_eq!(areas.activity_bar, Rect::new(1, 1, 4, 26));
+        assert_eq!(areas.sidebar, Some(Rect::new(5, 1, 30, 26)));
+        assert_eq!(areas.editor, Rect::new(35, 1, 64, 26));
+
+        let tiny = Areas::compute(Rect::new(0, 0, 2, 4), &LayoutState::default(), true);
+        assert_eq!(tiny.frame, None, "no room for it");
+    }
+
+    #[test]
     fn hidden_sidebar_gives_editor_the_room() {
         let state = LayoutState {
             sidebar_visible: false,
             ..LayoutState::default()
         };
-        let areas = Areas::compute(Rect::new(0, 0, 100, 30), &state);
+        let areas = Areas::compute(Rect::new(0, 0, 100, 30), &state, false);
         assert_eq!(areas.sidebar, None);
         assert_eq!(areas.editor, Rect::new(4, 1, 96, 27));
     }
@@ -151,11 +188,11 @@ mod tests {
     #[test]
     fn sidebar_shrinks_then_hides_on_narrow_terminals() {
         let state = LayoutState::default();
-        let areas = Areas::compute(Rect::new(0, 0, 44, 10), &state);
+        let areas = Areas::compute(Rect::new(0, 0, 44, 10), &state, false);
         assert_eq!(areas.sidebar.map(|s| s.width), Some(20));
         assert_eq!(areas.editor.width, MIN_EDITOR_WIDTH);
 
-        let areas = Areas::compute(Rect::new(0, 0, 30, 10), &state);
+        let areas = Areas::compute(Rect::new(0, 0, 30, 10), &state, false);
         assert_eq!(areas.sidebar, None);
     }
 

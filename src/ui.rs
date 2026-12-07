@@ -45,7 +45,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         frame.area(),
     );
 
-    let areas = Areas::compute(frame.area(), &app.layout);
+    let areas = Areas::compute(
+        frame.area(),
+        &app.layout,
+        crate::settings::current().outer_frame,
+    );
     app.view.search_hits.clear();
     app.view.scm_hits.clear();
     app.view.graph_list = Rect::default();
@@ -61,7 +65,6 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     app.view.areas = areas;
 
-    render_title(frame, app, areas.title);
     render_activity_bar(frame, app, areas.activity_bar);
     match areas.sidebar {
         Some(sidebar) => render_sidebar(frame, app, sidebar),
@@ -89,6 +92,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     render_status_border(frame, &areas);
     render_status(frame, app, areas.status);
+    // Around what it holds, joined to its lines, and under what pops up.
+    if let Some(area) = areas.frame {
+        render_outer_frame(frame.buffer_mut(), area);
+    }
+    render_title(frame, app, &areas);
     if app.focus == Focus::Editor && app.prompt.is_none() && app.quick.is_none() {
         lsp::render_signature(frame, app);
         lsp::render_completion(frame, app);
@@ -544,8 +552,17 @@ fn purple_border(borders: Borders) -> Block<'static> {
         .border_style(Style::new().fg(theme::palette().border))
 }
 
-/// VS Code's default window title: `file - folder - app`.
-fn render_title(frame: &mut Frame, app: &App, area: Rect) {
+/// VS Code's default window title: `file - folder - app`. On the outer
+/// frame, it is written on its top edge, inside the corners.
+fn render_title(frame: &mut Frame, app: &App, areas: &Areas) {
+    let area = match areas.frame {
+        Some(_) => Rect {
+            x: areas.title.x + 1,
+            width: areas.title.width.saturating_sub(2),
+            ..areas.title
+        },
+        None => areas.title,
+    };
     let mut parts = Vec::new();
     if let Some(ed) = app.workspace.active() {
         parts.push(if ed.buffer.is_deleted() {
@@ -557,8 +574,11 @@ fn render_title(frame: &mut Frame, app: &App, area: Rect) {
     parts.push(app.workspace.root_name());
     parts.push("VCRust".into());
 
-    let caption =
-        Line::styled(parts.join(" - "), Style::new().fg(theme::palette().border)).centered();
+    let caption = Line::styled(
+        format!(" {} ", parts.join(" - ")),
+        Style::new().fg(theme::palette().border),
+    )
+    .centered();
     let logo = Line::from(logo_spans(" ▶ VCRUST "));
     frame.render_widget(caption, area);
     frame.render_widget(logo, area);
@@ -2824,6 +2844,95 @@ fn render_status_border(frame: &mut Frame, areas: &Areas) {
         .map(|part| part.right() - 1);
     for x in joints {
         frame.render_widget(Span::styled("┴", style), Rect::new(x, row.y, 1, 1));
+    }
+}
+
+/// The strokes of a line-drawing `symbol`, out from its middle: up, down,
+/// left and right. `None` for anything else.
+fn strokes(symbol: &str) -> Option<[bool; 4]> {
+    Some(match symbol {
+        "─" => [false, false, true, true],
+        "│" => [true, true, false, false],
+        "┌" | "╭" => [false, true, false, true],
+        "┐" | "╮" => [false, true, true, false],
+        "└" | "╰" => [true, false, false, true],
+        "┘" | "╯" => [true, false, true, false],
+        "├" => [true, true, false, true],
+        "┤" => [true, true, true, false],
+        "┬" => [false, true, true, true],
+        "┴" => [true, false, true, true],
+        "┼" => [true, true, true, true],
+        _ => return None,
+    })
+}
+
+/// The line-drawing symbol with these strokes (up, down, left, right).
+fn stroke_symbol(strokes: [bool; 4]) -> &'static str {
+    match strokes {
+        [true, true, false, false] => "│",
+        [false, true, false, true] => "┌",
+        [false, true, true, false] => "┐",
+        [true, false, false, true] => "└",
+        [true, false, true, false] => "┘",
+        [true, true, false, true] => "├",
+        [true, true, true, false] => "┤",
+        [false, true, true, true] => "┬",
+        [true, false, true, true] => "┴",
+        [true, true, true, true] => "┼",
+        _ => "─",
+    }
+}
+
+/// `vcrust.outerFrame`: a line around `area`, as fm84 draws one. A line of
+/// the workbench's own (its borders, in the border color) that runs out to
+/// the edge joins it, as the status bar's border does with `├` and `┤`;
+/// text that happens to draw lines does not.
+fn render_outer_frame(buf: &mut Buffer, area: Rect) {
+    if area.width < 2 || area.height < 2 {
+        return;
+    }
+    let border = theme::palette().border;
+    let (left, right) = (area.left(), area.right() - 1);
+    let (top, bottom) = (area.top(), area.bottom() - 1);
+    // Whether the workbench's line at `at` has a stroke toward the frame.
+    let reaches = |buf: &Buffer, at: (u16, u16), stroke: usize| {
+        let cell = &buf[at];
+        cell.fg == border && strokes(cell.symbol()).is_some_and(|s| s[stroke])
+    };
+    let ring = (left..=right)
+        .flat_map(|x| [(x, top), (x, bottom)])
+        .chain((top + 1..bottom).flat_map(|y| [(left, y), (right, y)]));
+    let mut symbols = Vec::new();
+    for (x, y) in ring {
+        // [up, down, left, right]: along the edge, then in to a line.
+        let mut s = [false; 4];
+        if x == left || x == right {
+            s[0] = y > top;
+            s[1] = y < bottom;
+        }
+        if y == top || y == bottom {
+            s[2] = x > left;
+            s[3] = x < right;
+        }
+        let inside = (left < x && x < right) || (top < y && y < bottom);
+        if inside {
+            if y == top && top + 1 < bottom {
+                s[1] |= reaches(buf, (x, top + 1), 0);
+            }
+            if y == bottom && bottom > top + 1 {
+                s[0] |= reaches(buf, (x, bottom - 1), 1);
+            }
+            if x == left && left + 1 < right {
+                s[3] |= reaches(buf, (left + 1, y), 2);
+            }
+            if x == right && right > left + 1 {
+                s[2] |= reaches(buf, (right - 1, y), 3);
+            }
+        }
+        symbols.push(((x, y), stroke_symbol(s)));
+    }
+    for (at, symbol) in symbols {
+        buf[at].set_symbol(symbol).set_fg(border);
     }
 }
 

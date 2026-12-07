@@ -663,7 +663,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("16 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("17 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -909,9 +909,46 @@ fn the_screen_shows_the_file_its_tab_and_the_status() {
     assert!(find_on(&screen, "main.rs ×").is_some(), "the tab");
     // The number, then the chevron of the region the line starts.
     assert!(find_on(&screen, "1 ▾ fn main() {").is_some(), "{screen}");
-    let status = screen.lines().last().unwrap();
+    // Above the outer frame's bottom edge.
+    let status = screen.lines().rev().nth(1).unwrap();
     assert!(status.contains("Ln 2, Col 1"), "{status}");
     assert!(status.contains("Rust"), "{status}");
+}
+
+#[test]
+fn the_outer_frame_goes_around_the_screen_joined_to_its_lines() {
+    let mut fx = Fixture::new("outer-frame", &[("main.rs", RUST)]);
+    // Wide, so the caption leaves the sidebar's joint in sight.
+    fx.resize(200, 30);
+    fx.open("main.rs");
+    let screen = fx.screen();
+    let lines: Vec<&str> = screen.lines().collect();
+    let areas = fx.app.view.areas;
+    let (activity, sidebar) = (
+        areas.activity_bar.right() as usize - 1,
+        areas.sidebar.unwrap().right() as usize - 1,
+    );
+    let at = |row: usize, col: usize| lines[row].chars().nth(col).unwrap();
+    // The title on the top edge, between the corners.
+    let top = lines[0];
+    assert!(top.starts_with("┌ ▶ VCRUST ─"), "{top}");
+    assert!(top.contains(" main.rs - "), "{top}");
+    assert!(top.ends_with('┐'), "{top}");
+    assert_eq!(at(0, sidebar), '┬', "the sidebar's border joins it");
+    // The sides, and the status bar's border joined to them.
+    let border = areas.status_border.y as usize;
+    assert_eq!((at(1, 0), at(1, 199)), ('│', '│'));
+    assert_eq!((at(border, 0), at(border, 199)), ('├', '┤'));
+    assert_eq!((at(border, activity), at(border, sidebar)), ('┴', '┴'));
+    let bottom = lines.last().unwrap();
+    assert_eq!(*bottom, format!("└{}┘", "─".repeat(198)));
+
+    // Off: the workbench to the edges, as before.
+    fx.app.set_setting("vcrust.outerFrame", Some(false.into()));
+    let screen = fx.screen();
+    assert!(screen.starts_with(" ▶ VCRUST "), "{screen}");
+    assert!(screen.lines().last().unwrap().contains("Ln 1, Col 1"));
+    assert_eq!(fx.app.view.areas.frame, None);
 }
 
 #[test]

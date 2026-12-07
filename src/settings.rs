@@ -60,6 +60,9 @@ pub struct Settings {
     /// `vcrust.terminalBackground`: the terminal's own background shows
     /// where the theme's would (VCRust's own setting).
     pub terminal_background: bool,
+    /// `vcrust.outerFrame`: a line around the whole screen, as fm84's
+    /// (VCRust's own setting).
+    pub outer_frame: bool,
 }
 
 impl Default for Settings {
@@ -82,6 +85,7 @@ impl Default for Settings {
             show_history_graph: true,
             color_theme: theme::NAMES[0].into(),
             terminal_background: false,
+            outer_frame: true,
         }
     }
 }
@@ -296,6 +300,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.terminal_background),
         set: |s, v| s.terminal_background = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "vcrust.outerFrame",
+        group: Group::Workbench,
+        title: "Outer Frame",
+        description: "A line around the whole screen, the title written on its top edge, the lines inside joined to it.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.outer_frame),
+        set: |s, v| s.outer_frame = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "files.autoSave",
@@ -658,6 +671,7 @@ mod tests {
             show_history_graph,
             color_theme,
             terminal_background,
+            outer_frame,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -675,6 +689,7 @@ mod tests {
         assert_ne!(*show_history_graph, defaults.show_history_graph);
         assert_ne!(*color_theme, defaults.color_theme);
         assert_ne!(*terminal_background, defaults.terminal_background);
+        assert_ne!(*outer_frame, defaults.outer_frame);
         // And settings.json fills them as the table does.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()
