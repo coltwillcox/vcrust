@@ -1318,6 +1318,7 @@ fn render_row_buttons(
 
 fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.tabs.clear();
+    app.view.tab_bars.clear();
     app.view.breadcrumbs.clear();
     app.view.symbol_crumbs.clear();
     app.view.groups.clear();
@@ -1808,17 +1809,38 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         tabs.push((spans, close_offset));
     }
 
-    // Scroll the bar so the active tab is fully visible.
+    // Scroll the bar so the active tab is fully visible, unless the wheel
+    // scrolled it since that tab was activated.
     let widths: Vec<u16> = tabs
         .iter()
         .map(|(spans, _)| span_width(spans) + 1)
         .collect();
-    let mut first = 0;
-    if let Some(active) = active {
-        while first < active && widths[first..=active].iter().sum::<u16>() > area.width {
-            first += 1;
-        }
+    let mut max_first = widths.len().saturating_sub(1);
+    while max_first > 0 && widths[max_first - 1..].iter().sum::<u16>() <= area.width {
+        max_first -= 1;
     }
+    if app.tab_scroll.len() <= group {
+        app.tab_scroll.resize(group + 1, None);
+    }
+    let first = match app.tab_scroll[group] {
+        Some((first, at)) if at == active => first.min(max_first),
+        _ => {
+            app.tab_scroll[group] = None;
+            let mut first = 0;
+            if let Some(active) = active {
+                while first < active && widths[first..=active].iter().sum::<u16>() > area.width {
+                    first += 1;
+                }
+            }
+            first
+        }
+    };
+    app.view.tab_bars.push(crate::app::TabBar {
+        group,
+        area,
+        first,
+        max_first,
+    });
 
     let mut x = area.x;
     for (i, (spans, close_offset)) in tabs.into_iter().enumerate().skip(first) {

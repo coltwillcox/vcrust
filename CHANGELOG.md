@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🎡 **Scrolling the tabs** - the wheel over a group's tabs scrolls them a tab a step, as VS Code's (sideways or with `Shift` too), no further than the last tab whole; the active tab stays as it is, and the bar goes back to it when another is activated
 - 👁️ **Preview tabs** - `workbench.editor.enablePreview`, as VS Code's, but off by default: turned on, a file opened from the explorer (a click, `Enter`, `Space`) or from a search result shows in a preview tab, its name in italics, and the next file opened so takes its place, its document closing. It is kept, as a tab of its own, once edited, double-clicked (its tab or its explorer row), opened from elsewhere, or by `View: Keep Editor` (`Ctrl+K Enter`)
 - 🙈 **Files exclude** - `files.exclude`, as VS Code's: glob patterns from the workspace's folder (`**/node_modules`, `*.{js,map}`) that the explorer, Quick Open and search leave out, a folder with all it holds. Over VS Code's defaults (`**/.git`, `**/.svn`, `**/.hg`, `**/CVS`, `**/.DS_Store`, `**/Thumbs.db`, which were fixed before), `false` bringing one back. In the Settings editor's Files group as patterns apart by commas; the explorer lists again as it changes
 - ⏸️ **Cursor blinking** - `editor.cursorBlinking`, as VS Code's: `solid` keeps the cursor still, applied at once; `blink` (the default), `smooth`, `phase` and `expand` blink it as the terminal blinks

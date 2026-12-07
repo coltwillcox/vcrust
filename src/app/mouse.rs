@@ -148,6 +148,32 @@ impl App {
         }
     }
 
+    /// The wheel over a tab bar scrolls it a tab a step (down or right:
+    /// toward the last), as VS Code's, the active tab left as it is.
+    fn scroll_tabs(&mut self, at: Position, delta: isize) -> bool {
+        let Some(bar) = self
+            .view
+            .tab_bars
+            .iter()
+            .find(|b| b.area.contains(at))
+            .copied()
+        else {
+            return false;
+        };
+        let active = self.workspace.group_active(bar.group);
+        // From where the last step left it: a burst of steps comes before
+        // the next draw.
+        let from = match self.tab_scroll.get(bar.group).copied().flatten() {
+            Some((first, at)) if at == active => first,
+            _ => bar.first,
+        };
+        let first = from.saturating_add_signed(delta).min(bar.max_first);
+        if let Some(scroll) = self.tab_scroll.get_mut(bar.group) {
+            *scroll = Some((first, active));
+        }
+        true
+    }
+
     /// Whether a press at `at` is the second of a double click on it.
     fn double_press(&mut self, at: Position) -> bool {
         let now = Instant::now();
@@ -439,6 +465,9 @@ impl App {
     /// The wheel over the sidebar's list or an editor group. Returns
     /// whether to redraw.
     fn scroll_wheel(&mut self, at: Position, delta: isize) -> bool {
+        if self.scroll_tabs(at, delta) {
+            return true;
+        }
         let areas = self.view.areas;
         if areas.sidebar.is_some_and(|r| r.contains(at)) {
             match self.sidebar_view {
@@ -478,6 +507,9 @@ impl App {
     /// The sideways wheel over an editor or a diff: `delta` steps right
     /// (negative: left).
     fn scroll_sideways(&mut self, at: Position, delta: isize) -> bool {
+        if self.scroll_tabs(at, delta) {
+            return true;
+        }
         if !self.view.areas.editor.contains(at) {
             return false;
         }

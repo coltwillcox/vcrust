@@ -128,6 +128,8 @@ pub struct View {
     /// its headers.
     pub sidebar_list: Rect,
     pub tabs: Vec<TabHit>,
+    /// Each group's tab bar, as the wheel scrolls it.
+    pub tab_bars: Vec<TabBar>,
     /// Each breadcrumb and the file or folder it stands for.
     pub breadcrumbs: Vec<(Rect, PathBuf)>,
     /// The breadcrumbs' symbols: the group, and where the symbol's name is.
@@ -297,6 +299,16 @@ pub struct GroupHit {
     pub minimap_top: usize,
 }
 
+/// A group's tab bar: where it was drawn, its first tab shown, and the
+/// furthest that can be first with the last tab still whole.
+#[derive(Clone, Copy, Debug)]
+pub struct TabBar {
+    pub group: usize,
+    pub area: Rect,
+    pub first: usize,
+    pub max_first: usize,
+}
+
 /// Where a tab was drawn.
 #[derive(Clone, Copy, Debug)]
 pub struct TabHit {
@@ -411,6 +423,9 @@ pub struct App {
     pub layout: LayoutState,
     pub focus: Focus,
     pub view: View,
+    /// Each group's tab bar as the wheel left it: its first tab, and the
+    /// active tab then (another active tab brings the bar back to it).
+    pub tab_scroll: Vec<Option<(usize, Option<usize>)>>,
     /// One-shot message shown in the status bar until the next key press.
     pub message: Option<String>,
     /// The prompt box, while it is open; it takes every key.
@@ -540,6 +555,7 @@ impl App {
             layout: LayoutState::default(),
             focus: Focus::Editor,
             view: View::default(),
+            tab_scroll: Vec::new(),
             message: None,
             prompt: None,
             quick: None,

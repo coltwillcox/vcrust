@@ -2211,3 +2211,54 @@ fn the_explorer_opens_previews_that_the_next_one_takes() {
     );
     assert_eq!(fx.app.workspace.tab_count(), 3);
 }
+
+#[test]
+fn the_wheel_scrolls_the_tab_bar() {
+    let names: Vec<String> = (0..12).map(|i| format!("file-{i:02}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x\n")).collect();
+    let mut fx = Fixture::new("tab-wheel", &files);
+    for name in &names {
+        fx.open(name);
+    }
+    let bar = |fx: &mut Fixture| {
+        fx.draw();
+        fx.app.view.tab_bars[0]
+    };
+    let shown = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        fx.app
+            .view
+            .tabs
+            .iter()
+            .any(|t| fx.app.workspace.tab_doc(t.index).unwrap().buffer.name() == name)
+    };
+    let start = bar(&mut fx);
+    assert!(start.first > 0, "the last, active, is shown");
+    assert!(!shown(&mut fx, "file-00.txt"));
+    let at = Position::new(start.area.x + 2, start.area.y);
+
+    // Up goes toward the first, a tab a step; the active one stays.
+    for _ in 0..start.first {
+        fx.mouse(MouseEventKind::ScrollUp, at);
+    }
+    assert_eq!(bar(&mut fx).first, 0);
+    assert!(shown(&mut fx, "file-00.txt"));
+    assert_eq!(fx.app.workspace.active_index(), Some(11));
+    fx.mouse(MouseEventKind::ScrollUp, at);
+    assert_eq!(bar(&mut fx).first, 0, "no further");
+
+    // Down (or right), no further than the last tab whole.
+    for _ in 0..20 {
+        fx.mouse(MouseEventKind::ScrollRight, at);
+    }
+    assert_eq!(bar(&mut fx).first, start.max_first);
+    assert!(shown(&mut fx, "file-11.txt"));
+
+    // Another tab active: the bar goes to it.
+    for _ in 0..start.first {
+        fx.mouse(MouseEventKind::ScrollUp, at);
+    }
+    fx.key(KeyCode::PageUp, KeyModifiers::CONTROL);
+    assert!(shown(&mut fx, "file-10.txt"));
+    assert!(bar(&mut fx).first > 0);
+}
