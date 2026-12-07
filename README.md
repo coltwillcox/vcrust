@@ -54,6 +54,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 ## ⚡ Features
 
 ### 🗂️ Workbench
+- 📼 **Welcome tape** - with no tab open, a VHS cassette whose reels turn and whose tape plays, then rewinds; `workbench.reduceMotion` keeps it still
 - 🧭 **Activity bar** - Explorer, Search, Source Control and Outline, a badge with the number of changed files; the gear at the bottom opens the Manage menu
 - 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, `files.exclude`'s left out (of Quick Open and search too), the open file revealed as you switch
 - 🗃️ **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them

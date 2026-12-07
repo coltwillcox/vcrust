@@ -675,7 +675,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("28 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("29 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -4193,4 +4193,40 @@ fn each_kind_of_hover_waits_its_own_delay() {
     assert!(wait > Duration::from_millis(2500), "{wait:?}");
     let wait = wait_at(&mut fx, Position::new(text_area.x + 5, text_area.y + 1));
     assert_eq!(wait, Duration::ZERO);
+}
+
+#[test]
+fn the_welcome_cassette_plays_unless_motion_is_reduced() {
+    let mut fx = Fixture::new("welcome-cassette", &[]);
+    let screen = fx.screen();
+    assert!(screen.contains("BE KIND, REWIND"), "{screen}");
+    assert!(screen.contains("Ctrl+P  Go to file"));
+    assert!(fx.app.view.welcome_animating);
+    // Rewound at first: all the tape on the left reel.
+    assert!(screen.contains("╭───╮▄▄▄▄▄▄▄▄▄▄      ╭───╮"), "{screen}");
+
+    // Half way: half on each.
+    fx.app.welcome_since = Some(Instant::now() - Duration::from_secs(90));
+    let screen = fx.screen();
+    assert!(screen.contains("╭───╮▄▄▄▄▄      ▄▄▄▄▄╭───╮"), "{screen}");
+
+    // Kept still: rewound, and not drawn again.
+    fx.app
+        .set_setting("workbench.reduceMotion", Some("on".into()));
+    let screen = fx.screen();
+    assert!(screen.contains("╭───╮▄▄▄▄▄▄▄▄▄▄      ╭───╮"), "{screen}");
+    assert!(!fx.app.view.welcome_animating);
+
+    // Too small: the one-line logo.
+    fx.resize(40, 20);
+    let screen = fx.screen();
+    assert!(!screen.contains("BE KIND, REWIND"));
+    assert!(screen.contains("Ctrl+Q  Eject"));
+
+    // A file open: no cassette, its clock stopped.
+    fx.resize(100, 30);
+    fx.app.workspace.new_untitled();
+    fx.draw();
+    assert!(fx.app.welcome_since.is_none());
+    assert!(!fx.app.view.welcome_animating);
 }

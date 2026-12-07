@@ -16,6 +16,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
+pub mod cassette;
 mod diff;
 mod graph_view;
 mod lsp;
@@ -1553,9 +1554,11 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.minimap = Rect::default();
     app.view.find_hits.clear();
     // No tab open (the Settings editor is one, without a document).
+    app.view.welcome_animating = false;
     if app.workspace.active_index().is_none() {
-        return render_welcome(frame, area);
+        return render_welcome(frame, app, area);
     }
+    app.welcome_since = None;
 
     // The groups side by side (or stacked), a purple line between them.
     let count = app.workspace.group_count();
@@ -2530,7 +2533,9 @@ fn render_field(frame: &mut Frame, field: &Field, area: Rect, focused: bool) {
     }
 }
 
-fn render_welcome(frame: &mut Frame, area: Rect) {
+/// No tab open: the cassette (with room for it; else the logo) over the
+/// keys to begin with.
+fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     let key = |k: &'static str, what: &'static str| {
         Line::from(vec![
             Span::styled(
@@ -2543,23 +2548,49 @@ fn render_welcome(frame: &mut Frame, area: Rect) {
             ),
         ])
     };
-    let lines = vec![
-        Line::from(logo_spans("▶ VCRUST")),
-        Line::default(),
+    let keys = vec![
         key("vcrust FILE", "Open a file"),
         key("Ctrl+N", "New file"),
         key("Ctrl+P", "Go to file"),
         key("Ctrl+B", "Toggle sidebar"),
         key("Ctrl+Q", "Eject"),
     ];
-    let height = lines.len() as u16;
+    let since = *app.welcome_since.get_or_insert_with(Instant::now);
+    let art = if area.width >= cassette::WIDTH
+        && area.height >= cassette::HEIGHT + 1 + keys.len() as u16
+    {
+        cassette::HEIGHT
+    } else {
+        1
+    };
+    let height = art + 1 + keys.len() as u16;
     let [_, middle, _] = Layout::vertical([
         Constraint::Fill(1),
         Constraint::Length(height),
         Constraint::Fill(1),
     ])
     .areas(area);
-    frame.render_widget(Paragraph::new(lines).centered(), middle);
+    let [top, _, below] = Layout::vertical([
+        Constraint::Length(art),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(middle);
+    if art == 1 {
+        frame.render_widget(Line::from(logo_spans("▶ VCRUST")).centered(), top);
+    } else {
+        // Still: rewound, as a tape is left.
+        let still = cassette::still();
+        let tape = cassette::Tape::at(if still {
+            Duration::ZERO
+        } else {
+            since.elapsed()
+        });
+        let x = top.x + (top.width - cassette::WIDTH) / 2;
+        cassette::render(frame.buffer_mut(), (x, top.y), tape);
+        app.view.welcome_animating = !still;
+    }
+    frame.render_widget(Paragraph::new(keys).centered(), below);
 }
 
 /// Time a draw may spend highlighting; lines not reached yet are drawn plain

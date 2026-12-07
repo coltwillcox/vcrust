@@ -229,6 +229,9 @@ pub struct View {
     /// Where inlay hints were drawn, the text after each pushed right by
     /// its width.
     pub inlays: Vec<Rect>,
+    /// Whether the welcome page's cassette was drawn turning: it is drawn
+    /// again for its next frame.
+    pub welcome_animating: bool,
     /// The merge conflicts' actions over each editor: where each was
     /// drawn, its group, its conflict's first line and what it does.
     pub conflict_actions: Vec<(Rect, usize, usize, crate::editor::ConflictAction)>,
@@ -533,6 +536,9 @@ pub struct App {
     pub code_action_choices: Vec<code_actions::ActionChoice>,
     /// The open files' inlay hints.
     pub inlay_hints: HashMap<PathBuf, inlay_hints::FileHints>,
+    /// Since when the welcome page (no tab open) shows: its cassette's
+    /// tape plays from then.
+    pub welcome_since: Option<Instant>,
     /// Help: About, while it shows; it takes every key.
     pub about: Option<crate::about::About>,
     /// The Settings editor's search, selection and input (its tab is the
@@ -659,6 +665,7 @@ impl App {
             code_action_asked: None,
             code_action_choices: Vec::new(),
             inlay_hints: HashMap::new(),
+            welcome_since: None,
             about: None,
             graph: Default::default(),
             commit_texts: HashMap::new(),
@@ -737,6 +744,7 @@ impl App {
                 .into_iter()
                 .chain(self.blame_wait())
                 .chain(self.save_wait())
+                .chain(self.welcome_wait())
                 .min()
             {
                 // A hover waiting for the mouse to rest, or the line's
@@ -767,6 +775,13 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// How long until the welcome page's cassette's next frame, while it
+    /// turns.
+    fn welcome_wait(&self) -> Option<Duration> {
+        let since = self.welcome_since.filter(|_| self.view.welcome_animating)?;
+        Some(crate::ui::cassette::Tape::next_frame(since.elapsed()))
     }
 
     /// Returns whether the screen needs a redraw.

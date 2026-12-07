@@ -99,6 +99,10 @@ pub struct Settings {
     /// `editor.inlayHints.enabled` (`on` or `off`): the language server's
     /// type and parameter hints between the text.
     pub inlay_hints: bool,
+    /// `workbench.reduceMotion` (`auto`, `on` or `off`): `on` keeps the
+    /// welcome page's cassette still (a terminal cannot tell the system's
+    /// wish: `auto` moves).
+    pub reduce_motion: String,
 }
 
 impl Default for Settings {
@@ -132,6 +136,7 @@ impl Default for Settings {
             workbench_hovers: true,
             editor_hover_delay: 500,
             inlay_hints: true,
+            reduce_motion: "auto".into(),
             workbench_hover_delay: 500,
         }
     }
@@ -422,6 +427,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.enable_preview),
         set: |s, v| s.enable_preview = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "workbench.reduceMotion",
+        group: Group::Workbench,
+        title: "Reduce Motion",
+        description: "On: the welcome page's cassette stays still. Auto moves, as a terminal cannot tell what the system asks.",
+        kind: Kind::Choice(&["auto", "on", "off"]),
+        get: |s| Value::from(s.reduce_motion.clone()),
+        set: |s, v| s.reduce_motion = v.as_str().unwrap_or("auto").to_string(),
     },
     Spec {
         key: "vcrust.terminalBackground",
@@ -854,6 +868,7 @@ mod tests {
             editor_hover_delay,
             workbench_hover_delay,
             inlay_hints,
+            reduce_motion,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -878,6 +893,7 @@ mod tests {
         assert_ne!(*editor_hover_delay, defaults.editor_hover_delay);
         assert_ne!(*workbench_hover_delay, defaults.workbench_hover_delay);
         assert_ne!(*inlay_hints, defaults.inlay_hints);
+        assert_ne!(*reduce_motion, defaults.reduce_motion);
         assert_ne!(*color_theme, defaults.color_theme);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);

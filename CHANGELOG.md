@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- 📼 **A cassette on the welcome page** - with no tab open, a VHS tape in the theme's colors: its reels turn, its tape winds from the left reel to the right over three minutes, then rewinds fast (`◀◀ VCRUST`); the keys to begin with stay under it, and a small window shows the one-line logo as before. `workbench.reduceMotion` set to `"on"` keeps it still, rewound
+
 ## [0.13.0] - 2026-12-07
 
 ### ✨ Added
