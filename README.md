@@ -92,6 +92,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🧭 **Navigation** - hover for the type and docs, `F12` (or `Ctrl`+click) to the definition, `Shift+F12` for every reference
 - 🧬 **Symbols** - the breadcrumbs go on into the symbol at the cursor, the Outline view in the sidebar shows the file's tree, following the cursor, by position, name or category, `Ctrl+Shift+O` (or `@` in `Ctrl+P`) goes to one
 - ✏️ **Refactoring** - `F2` renames across files, `Shift+Alt+F` formats (on save too, with `editor.formatOnSave`)
+- 💡 **Code actions** - a lightbulb by a line the server has fixes for; `Ctrl+.` (or a click on it) lists the quick fixes and refactors, each made as one undo step, across files too
 
 ### ✍️ Editor
 - 🌈 **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
@@ -160,6 +161,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Alt+Z` | Word wrap on / off |
 | `F12` / `Shift+F12` | Go to definition / references (language server) |
 | `F2` / `Shift+Alt+F` | Rename symbol / format document |
+| `Ctrl+.` | Code actions: quick fixes and refactors |
 | `F8` / `Ctrl+Shift+M` | Next problem / the Problems view |
 | `Ctrl+Shift+O` | Go to a symbol in the file |
 | `Ctrl+K Ctrl+Alt+S` / `Ctrl+K Ctrl+R` | Stage / revert the changes the selection touches |

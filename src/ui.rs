@@ -61,6 +61,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.sticky.clear();
     app.view.conflict_actions.clear();
     app.view.blame = None;
+    app.view.lightbulb = None;
     app.view.settings = Default::default();
     app.view.peek = Rect::default();
     app.view.cursor_cell = None;
@@ -454,6 +455,12 @@ fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
         .iter()
         .map(|entry| match entry {
             menu::Entry::Item { label, command } => (label.to_string(), command.key_label()),
+            menu::Entry::Action(i) => app
+                .code_action_choices
+                .get(*i)
+                .map_or((String::new(), String::new()), |c| {
+                    (c.title.clone(), String::new())
+                }),
             menu::Entry::Separator => (String::new(), String::new()),
         })
         .collect();
@@ -1638,6 +1645,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
                 blame: None,
                 diagnostics,
                 icons,
+                lightbulb: false,
             };
             render_editor(frame, ed, body, false, extras)
         });
@@ -1669,6 +1677,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     }
 
     let blame = app.blame_text().map(str::to_owned);
+    let lightbulb = app.lightbulb_shown();
     let find = &mut app.find;
     let focused = app.focus == Focus::Editor && !(find.visible && find.focused);
     // The find widget takes rows of its own above the text (as VS Code's
@@ -1696,12 +1705,14 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             blame: blame.as_deref(),
             diagnostics,
             icons: app.icons,
+            lightbulb,
         };
         let drawn = render_editor(frame, ed, body, focused, extras);
         app.view.highlight_pending |= drawn.highlight_pending;
         app.view
             .sticky
             .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
+        app.view.lightbulb = drawn.lightbulb;
         app.view.conflict_actions.extend(
             drawn
                 .conflict_actions
@@ -2566,6 +2577,8 @@ struct DrawnEditor {
     conflict_actions: Vec<(Rect, usize, crate::editor::ConflictAction)>,
     /// Where the line's blame was drawn.
     blame: Option<Rect>,
+    /// Where the lightbulb was drawn.
+    lightbulb: Option<Rect>,
 }
 
 /// Draws a document: line numbers, text, minimap (when there is room) and
@@ -2580,6 +2593,8 @@ struct EditorExtras<'a> {
     blame: Option<&'a str>,
     diagnostics: &'a [crate::lsp::Diagnostic],
     icons: crate::icons::IconSet,
+    /// Whether the cursor's line has code actions.
+    lightbulb: bool,
 }
 
 fn render_editor(
@@ -2594,6 +2609,7 @@ fn render_editor(
         blame,
         diagnostics,
         icons,
+        lightbulb,
     } = extras;
     let inner = area;
 
@@ -2820,11 +2836,26 @@ fn render_editor(
     paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
 
     let mut blame_area = None;
+    let mut lightbulb_area = None;
     let vcol = ed.cursor_vcol();
     let cursor_cell = ed.cell_of(cursor.line, vcol);
     if let Some(row) = cursor_cell.map(|(row, _)| row).or(ed.row_of(cursor.line)) {
         let row = text.y + row as u16;
         underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
+
+        // The lightbulb, in the gutter's first column (a number's padding),
+        // as VS Code's in its glyph margin.
+        if lightbulb && gutter.width > 0 {
+            let rect = Rect::new(gutter.x, row, 1, 1);
+            frame.render_widget(
+                Span::styled(
+                    icons.lightbulb(),
+                    Style::new().fg(theme::palette().emphasis),
+                ),
+                rect,
+            );
+            lightbulb_area = Some(rect);
+        }
 
         // The line's blame, faded, three columns after its text.
         if let Some(blame) = blame {
@@ -2905,6 +2936,7 @@ fn render_editor(
         sticky,
         conflict_actions,
         blame: blame_area,
+        lightbulb: lightbulb_area,
     }
 }
 

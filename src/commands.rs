@@ -151,6 +151,7 @@ pub enum Command {
     GoToDefinition,
     FindReferences,
     RenameSymbol,
+    QuickFix,
     FormatDocument,
     TriggerSuggest,
     TriggerParameterHints,
@@ -172,7 +173,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 149] = [
+    pub const ALL: [Self; 150] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -233,6 +234,7 @@ impl Command {
         Self::GoToDefinition,
         Self::FindReferences,
         Self::RenameSymbol,
+        Self::QuickFix,
         Self::FormatDocument,
         Self::TriggerSuggest,
         Self::TriggerParameterHints,
@@ -327,6 +329,7 @@ impl Command {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewFile => "File: New Untitled Text File",
+            Self::QuickFix => "Quick Fix...",
             Self::ChangeLanguageMode => "Change Language Mode",
             Self::IndentUsingSpaces => "Indent Using Spaces",
             Self::IndentUsingTabs => "Indent Using Tabs",
@@ -482,6 +485,7 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::QuickFix => "Ctrl+.",
             Self::ToggleMinimap => "Ctrl+K Ctrl+M",
             Self::ToggleBlame => "Ctrl+K Ctrl+B",
             Self::OpenChanges => "Ctrl+K Ctrl+D",
@@ -632,6 +636,7 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::QuickFix => "editor.action.quickFix",
             Self::ChangeLanguageMode => "workbench.action.editor.changeLanguageMode",
             Self::IndentUsingSpaces => "editor.action.indentUsingSpaces",
             Self::IndentUsingTabs => "editor.action.indentUsingTabs",
@@ -871,6 +876,7 @@ impl Command {
                 | Self::GoToDefinition
                 | Self::FindReferences
                 | Self::RenameSymbol
+                | Self::QuickFix
                 | Self::FormatDocument
                 | Self::TriggerSuggest
                 | Self::TriggerParameterHints

@@ -101,7 +101,10 @@ impl App {
                 menu.selected != before
             }
             MouseEventKind::Down(MouseButton::Left) if entry.is_some() => {
-                if let Some(command) = entry.and_then(|i| menu.command(i)) {
+                if let Some(action) = entry.and_then(|i| menu.action(i)) {
+                    self.menu = None;
+                    self.run_code_action(action);
+                } else if let Some(command) = entry.and_then(|i| menu.command(i)) {
                     self.menu = None;
                     self.run_command(command);
                 }
@@ -506,7 +509,8 @@ impl App {
         }
         self.focus_group_at(at);
         self.focus = Focus::Editor;
-        if self.press_sticky(at)
+        if self.press_lightbulb(at)
+            || self.press_sticky(at)
             || self.press_blame(at)
             || self.press_conflict_action(at)
             || self.press_marker(at)
@@ -685,6 +689,15 @@ impl App {
         let capacity = area.height as usize * 2;
         let total = ed.buffer.len_lines();
         ed.scroll_to(minimap::scroll_for_slider(line - grab, total, capacity));
+    }
+
+    /// A press on the lightbulb shows the code actions at the cursor.
+    fn press_lightbulb(&mut self, at: Position) -> bool {
+        if !self.view.lightbulb.is_some_and(|r| r.contains(at)) {
+            return false;
+        }
+        self.quick_fix();
+        true
     }
 
     /// A press on the line's blame opens its commit's change to the file.

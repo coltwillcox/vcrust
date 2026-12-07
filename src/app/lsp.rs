@@ -189,6 +189,11 @@ impl App {
             match update {
                 Update::Diagnostics | Update::Progress => {}
                 Update::Message(text) => self.message = Some(text),
+                Update::ApplyEdit {
+                    edit,
+                    label,
+                    encoding,
+                } => self.server_edit(&edit, &label, encoding),
                 Update::Response {
                     request,
                     result: Err(err),
@@ -215,6 +220,8 @@ impl App {
                             | Request::References { .. }
                             | Request::Rename { .. }
                             | Request::Format { .. }
+                            | Request::CodeActions { pick: true, .. }
+                            | Request::ExecuteCommand { .. }
                     ) {
                         self.message = Some(format!("Language server: {err}"));
                     }
@@ -248,7 +255,11 @@ impl App {
                     self.pick_location("References", locations, encoding);
                 }
             }
-            Request::Rename { name, .. } => self.apply_workspace_edit(&result, encoding, &name),
+            Request::Rename { name, .. } => self.apply_rename(&result, encoding, &name),
+            Request::CodeActions { spot, pick } => {
+                self.code_actions_came(spot, pick, &result, encoding)
+            }
+            Request::ExecuteCommand { .. } => {}
             Request::Completion { path, line, col } => {
                 self.completed(path, line, col, &result, encoding)
             }
@@ -279,7 +290,7 @@ impl App {
     }
 
     /// The active document's path, with its server: the requests' subject.
-    fn lsp_target(&mut self, feature: &str, capability: &str) -> Option<PathBuf> {
+    pub(super) fn lsp_target(&mut self, feature: &str, capability: &str) -> Option<PathBuf> {
         self.sync_lsp();
         let ed = self.workspace.active()?;
         let Some(path) = ed.buffer.path().map(Path::to_path_buf) else {
@@ -455,9 +466,34 @@ impl App {
         true
     }
 
-    /// A rename's edits: open files change as one step of undo each, the
-    /// rest change on disk (as VS Code's `files.refactoring.autoSave`).
-    fn apply_workspace_edit(&mut self, edit: &Value, encoding: PosEncoding, name: &str) {
+    /// A rename's edits, and their outcome in words.
+    fn apply_rename(&mut self, edit: &Value, encoding: PosEncoding, name: &str) {
+        let outcome = self.apply_workspace_edit(edit, encoding);
+        self.message = Some(if outcome.files == 0 {
+            "Rename: nothing to change".into()
+        } else if !outcome.errors.is_empty() {
+            format!("Rename failed in {}", outcome.errors.join(", "))
+        } else if outcome.skipped > 0 {
+            format!(
+                "Renamed to '{name}'; {} file operations were left out",
+                outcome.skipped
+            )
+        } else {
+            match outcome.files {
+                1 => format!("Renamed to '{name}'"),
+                n => format!("Renamed to '{name}' in {n} files"),
+            }
+        });
+    }
+
+    /// A workspace edit (a rename's, a code action's): open files change
+    /// as one step of undo each, the rest change on disk (as VS Code's
+    /// `files.refactoring.autoSave`).
+    pub(super) fn apply_workspace_edit(
+        &mut self,
+        edit: &Value,
+        encoding: PosEncoding,
+    ) -> EditOutcome {
         let mut files: Vec<(PathBuf, Value)> = Vec::new();
         if let Some(changes) = edit["changes"].as_object() {
             for (uri, edits) in changes {
@@ -478,8 +514,11 @@ impl App {
             }
         }
         if files.is_empty() {
-            self.message = Some("Rename: nothing to change".into());
-            return;
+            return EditOutcome {
+                files: 0,
+                skipped,
+                errors: Vec::new(),
+            };
         }
         let mut errors = Vec::new();
         let count = files.len();
@@ -503,17 +542,12 @@ impl App {
                 }
             }
         }
-        self.message = Some(if !errors.is_empty() {
-            format!("Rename failed in {}", errors.join(", "))
-        } else if skipped > 0 {
-            format!("Renamed to '{name}'; {skipped} file operations were left out")
-        } else {
-            match count {
-                1 => format!("Renamed to '{name}'"),
-                n => format!("Renamed to '{name}' in {n} files"),
-            }
-        });
         self.refresh_git();
+        EditOutcome {
+            files: count,
+            skipped,
+            errors,
+        }
     }
 
     // ── Hover ───────────────────────────────────────────────────────────
@@ -1267,6 +1301,14 @@ pub fn wrap_lines(text: &str, width: usize, max: usize) -> Vec<String> {
         }
     }
     out
+}
+
+/// What a workspace edit did: the files it changed, the file operations
+/// it left out, and the files it could not change.
+pub(super) struct EditOutcome {
+    pub files: usize,
+    pub skipped: usize,
+    pub errors: Vec<String>,
 }
 
 #[cfg(test)]

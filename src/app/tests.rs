@@ -1713,6 +1713,86 @@ fn completion_signature_help_rename_and_format() {
 }
 
 #[test]
+fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
+    let text = "fn main() {\n    bad();\n}\n";
+    let mut fx = Fixture::new("code-actions", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 1
+    });
+
+    // On a line the server has fixes for: a lightbulb in the gutter,
+    // with a hover that names its key.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.app.track_code_actions();
+    fx.wait_until("the lightbulb", |app| app.lightbulb_shown());
+    fx.draw();
+    let bulb = fx.app.view.lightbulb.expect("drawn");
+    assert_eq!(
+        fx.cell_at(bulb.as_position()).symbol(),
+        fx.app.icons.lightbulb()
+    );
+    let tip = fx.hover_lines(bulb.as_position());
+    assert_eq!(tip, ["Show Code Actions (Ctrl+.)"]);
+    fx.app.hover = None;
+
+    // Ctrl+. lists them: the preferred quick fix first, then the rest
+    // (the disabled left out).
+    fx.key(KeyCode::Char('.'), KeyModifiers::CONTROL);
+    fx.wait_until("the actions", |app| app.menu.is_some());
+    let titles: Vec<&str> = fx
+        .app
+        .code_action_choices
+        .iter()
+        .map(|c| c.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Replace with good", "Mark the line"]);
+    let screen = fx.screen();
+    assert!(screen.contains("Replace with good"), "{screen}");
+    assert!(!screen.contains("Not here"));
+
+    // Enter makes the fix; one undo takes it back.
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.menu.is_none());
+    assert_eq!(fx.line(1), "    good();");
+    assert!(!fx.app.lightbulb_shown(), "the text changed");
+    fx.key(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(fx.line(1), "    bad();");
+
+    // A click on the lightbulb lists them too; a command runs on the
+    // server, which sends its edit back.
+    fx.app.sync_lsp();
+    fx.app.track_code_actions();
+    fx.wait_until("the lightbulb again", |app| app.lightbulb_shown());
+    fx.draw();
+    let bulb = fx.app.view.lightbulb.expect("drawn");
+    fx.click(bulb.as_position());
+    fx.wait_until("the actions", |app| app.menu.is_some());
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the server's edit", |app| {
+        let ed = app.workspace.active().unwrap();
+        ed.buffer.line_chars(1).collect::<String>() == "// marked"
+    });
+    assert_eq!(fx.line(2), "    bad();");
+    assert_eq!(fx.app.message.as_deref(), Some("Mark"));
+
+    // Where the server has none: no lightbulb, and Ctrl+. says so.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.app.sync_lsp();
+    fx.app.track_code_actions();
+    fx.draw();
+    assert!(fx.app.view.lightbulb.is_none());
+    fx.key(KeyCode::Char('.'), KeyModifiers::CONTROL);
+    fx.wait_until("the answer", |app| {
+        app.message.as_deref() == Some("No code actions available")
+    });
+    assert!(fx.app.menu.is_none());
+}
+
+#[test]
 fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
     let text = "struct Point {\n    x: i32,\n    y: i32,\n}\n\nfn main() {\n    let p = 1;\n}\n";
     let mut fx = Fixture::new("lsp-symbols", &[("a.rs", text)]).with_mock_lsp();

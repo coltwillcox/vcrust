@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 💡 **Code actions** - a lightbulb by the cursor's line when the language server has fixes for it; `Ctrl+.` or a click on it lists them (quick fixes first, the preferred on top, then refactors and source actions) and makes the one picked as one undo step, in every file it touches; an action's command runs on the server, whose edits are made the same way
 - ⚙️ **Hover delays** - `editor.hover.delay` for the text's hover and `workbench.hover.delay` for every other, in milliseconds (500 each, as before)
 - ⚙️ **Hovers can be turned off** - `editor.hover.enabled` (`"on"` or `"off"`, as VS Code) for the text's problems and docs (`Ctrl+K Ctrl+I` shows them anyway), `vcrust.workbenchHovers` for every other hover: tooltips, the status bar's, the rows', tabs', commits' and the blame's
 - 💬 **Smaller hovers** - Source Control's icon counts the pending changes behind its badge, a merge conflict's actions say their whole name and key, and a fold chevron says Fold or Unfold and which lines

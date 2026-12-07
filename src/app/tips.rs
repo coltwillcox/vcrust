@@ -350,6 +350,9 @@ impl App {
         if let Some(&(rect, button)) = view.peek_buttons.iter().find(|(r, _)| on(r)) {
             return Some((rect, peek_tip(button)));
         }
+        if let Some(rect) = view.lightbulb.filter(on) {
+            return Some((rect, with_key("Show Code Actions", Command::QuickFix)));
+        }
         if let Some(&(rect, .., action)) = view.conflict_actions.iter().find(|(r, ..)| on(r)) {
             use crate::editor::{ConflictAction, Resolution};
             let tip = match action {

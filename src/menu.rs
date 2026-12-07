@@ -12,6 +12,8 @@ pub enum Entry {
         label: &'static str,
         command: Command,
     },
+    /// A code action: its index among the app's choices, which say what.
+    Action(usize),
     /// A line between groups of items.
     Separator,
 }
@@ -59,6 +61,7 @@ impl Menu {
                 item("Go to References", Command::FindReferences),
                 Entry::Separator,
                 item("Rename Symbol", Command::RenameSymbol),
+                item("Quick Fix...", Command::QuickFix),
                 item("Format Document", Command::FormatDocument),
                 Entry::Separator,
                 item("Cut", Command::Cut),
@@ -224,8 +227,26 @@ impl Menu {
     pub fn command(&self, index: usize) -> Option<Command> {
         match self.entries.get(index)? {
             Entry::Item { command, .. } => Some(*command),
-            Entry::Separator => None,
+            Entry::Action(_) | Entry::Separator => None,
         }
+    }
+
+    /// The code action at `index`, if it is one.
+    pub fn action(&self, index: usize) -> Option<usize> {
+        match self.entries.get(index)? {
+            Entry::Action(i) => Some(*i),
+            _ => None,
+        }
+    }
+
+    /// The selected code action.
+    pub fn chosen_action(&self) -> Option<usize> {
+        self.action(self.selected?)
+    }
+
+    /// Whether the entry at `index` can be picked.
+    fn pickable(&self, index: usize) -> bool {
+        self.command(index).is_some() || self.action(index).is_some()
     }
 
     /// The selected item's command.
@@ -235,7 +256,7 @@ impl Menu {
 
     /// Selects the item at `index`, if it is one.
     pub fn select(&mut self, index: usize) {
-        if self.command(index).is_some() {
+        if self.pickable(index) {
             self.selected = Some(index);
         }
     }
@@ -255,7 +276,7 @@ impl Menu {
             } else {
                 (at + len - 1) % len
             };
-            if self.command(at).is_some() {
+            if self.pickable(at) {
                 self.selected = Some(at);
                 return;
             }

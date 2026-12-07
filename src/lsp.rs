@@ -282,6 +282,27 @@ pub enum Request {
         path: PathBuf,
         revision: u64,
     },
+    /// The code actions at the cursor, which was at `spot`: for the
+    /// lightbulb, or (`pick`) to choose one of now (Ctrl+.).
+    CodeActions {
+        spot: CodeActionSpot,
+        pick: bool,
+    },
+    /// A code action's command, run by the server.
+    ExecuteCommand {
+        title: String,
+    },
+}
+
+/// Where the cursor was when code actions were asked for: the file, its
+/// revision, the cursor and the selection's other end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeActionSpot {
+    pub path: PathBuf,
+    pub revision: u64,
+    pub line: usize,
+    pub col: usize,
+    pub anchor: Option<(usize, usize)>,
 }
 
 /// What a message changed, for the app.
@@ -299,6 +320,13 @@ pub enum Update {
     Message(String),
     /// Progress shown in the status bar changed.
     Progress,
+    /// The server asks for a workspace edit to be made (after a code
+    /// action's command, say).
+    ApplyEdit {
+        edit: Value,
+        label: String,
+        encoding: PosEncoding,
+    },
 }
 
 /// An open document the servers know of.
@@ -686,7 +714,19 @@ impl Lsp {
                     | "workspace/inlayHint/refresh"
                     | "workspace/semanticTokens/refresh"
                     | "workspace/codeLens/refresh" => Value::Null,
-                    "workspace/applyEdit" => json!({"applied": false}),
+                    // Made by the app, as one undo step per open file.
+                    "workspace/applyEdit" => {
+                        let params = &message["params"];
+                        let update = Update::ApplyEdit {
+                            edit: params["edit"].clone(),
+                            label: params["label"].as_str().unwrap_or_default().to_owned(),
+                            encoding: server.encoding,
+                        };
+                        server.process.send(json!({
+                            "jsonrpc": "2.0", "id": id, "result": {"applied": true},
+                        }));
+                        return vec![update];
+                    }
                     _ => {
                         server.process.send(json!({
                             "jsonrpc": "2.0",
@@ -846,6 +886,8 @@ fn client_capabilities() -> Value {
             "workspaceFolders": true,
             "configuration": true,
             "workspaceEdit": {"documentChanges": true},
+            "applyEdit": true,
+            "executeCommand": {},
         },
         "textDocument": {
             "synchronization": {"didSave": true, "dynamicRegistration": false},
@@ -873,6 +915,15 @@ fn client_capabilities() -> Value {
             "formatting": {},
             "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
             "foldingRange": {"lineFoldingOnly": true},
+            // No resolveSupport: the servers send each action's edit whole.
+            "codeAction": {
+                "codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
+                    "", "quickfix", "refactor", "refactor.extract", "refactor.inline",
+                    "refactor.rewrite", "source", "source.organizeImports",
+                ]}},
+                "isPreferredSupport": true,
+                "disabledSupport": true,
+            },
         },
     })
 }
@@ -1063,6 +1114,8 @@ pub mod mock {
                         "documentFormattingProvider": true,
                         "documentSymbolProvider": true,
                         "foldingRangeProvider": true,
+                        "codeActionProvider": true,
+                        "executeCommandProvider": {"commands": ["mock.mark"]},
                     }})
                 }
                 "textDocument/didOpen" => {
@@ -1081,6 +1134,45 @@ pub mod mock {
                     continue;
                 }
                 "exit" => return,
+                // The client's answer to the server's own request.
+                "" => continue,
+                // On a line with `bad`: a quick fix's edit, and a
+                // refactor's command, which asks for its edit back.
+                "textDocument/codeAction" => {
+                    let line = params["range"]["start"]["line"].as_u64().unwrap() as usize;
+                    let text = texts.get(&uri).cloned().unwrap_or_default();
+                    let content = text.lines().nth(line).unwrap_or_default();
+                    match content.find("bad") {
+                        Some(at) => {
+                            let col = content[..at].chars().count();
+                            json!([
+                                {"title": "Mark the line", "kind": "refactor.rewrite",
+                                 "command": {"title": "Mark the line", "command": "mock.mark",
+                                             "arguments": [uri, line]}},
+                                {"title": "Replace with good", "kind": "quickfix",
+                                 "isPreferred": true,
+                                 "edit": {"changes": {uri.clone(): [
+                                     {"range": range(line, col, line, col + 3), "newText": "good"},
+                                 ]}}},
+                                {"title": "Not here", "kind": "refactor",
+                                 "disabled": {"reason": "no"}},
+                            ])
+                        }
+                        None => json!([]),
+                    }
+                }
+                "workspace/executeCommand" => {
+                    let args = &params["arguments"];
+                    let target = args[0].as_str().unwrap_or_default();
+                    let line = args[1].as_u64().unwrap_or_default() as usize;
+                    send(
+                        json!({"jsonrpc": "2.0", "id": 900, "method": "workspace/applyEdit",
+                        "params": {"label": "Mark", "edit": {"changes": {target: [
+                            {"range": range(line, 0, line, 0), "newText": "// marked\n"},
+                        ]}}}}),
+                    );
+                    Value::Null
+                }
                 "textDocument/hover" => json!({"contents": {
                     "kind": "markdown",
                     "value": "```rust\nfn main()\n```\n\nThe entry point.",

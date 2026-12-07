@@ -203,6 +203,14 @@ impl IconSet {
         }
     }
 
+    /// By a line with code actions.
+    pub fn lightbulb(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{ea61}", // cod-lightbulb
+            Self::Plain => "*",
+        }
+    }
+
     /// A view's `⋯`: more actions, in a menu.
     pub fn more(self) -> &'static str {
         match self {

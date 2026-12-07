@@ -75,7 +75,10 @@ impl App {
             KeyCode::Home | KeyCode::PageUp => menu.select_end(true),
             KeyCode::End | KeyCode::PageDown => menu.select_end(false),
             KeyCode::Enter | KeyCode::Char(' ') => {
-                if let Some(command) = menu.chosen() {
+                if let Some(action) = menu.chosen_action() {
+                    self.menu = None;
+                    self.run_code_action(action);
+                } else if let Some(command) = menu.chosen() {
                     self.menu = None;
                     self.run_command(command);
                 }
@@ -119,8 +122,8 @@ impl App {
     }
 
     /// The language features' keys in the editor: F12 to the definition,
-    /// Shift+F12 to the references, F2 renames, Shift+Alt+F formats, F8 /
-    /// Shift+F8 go through the problems.
+    /// Shift+F12 to the references, F2 renames, Ctrl+. shows the code
+    /// actions, Shift+Alt+F formats, F8 / Shift+F8 go through the problems.
     fn on_language_key(&mut self, key: KeyEvent) -> bool {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -129,6 +132,8 @@ impl App {
             KeyCode::F(12) if shift => self.find_references(),
             KeyCode::F(12) => self.go_to_definition(),
             KeyCode::F(2) if !shift && !alt && !ctrl => self.rename_symbol(),
+            // Ctrl+. (kitty's keyboard protocol tells it from a plain `.`).
+            KeyCode::Char('.') if ctrl && !alt => self.quick_fix(),
             // Alt+F8 / Shift+Alt+F8: the next / previous merge conflict.
             KeyCode::F(8) if alt => self.go_to_conflict(!shift),
             KeyCode::F(8) => self.go_to_problem(!shift),

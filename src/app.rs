@@ -45,6 +45,7 @@ use crate::{
 };
 
 mod blame;
+mod code_actions;
 mod conflicts;
 mod keys;
 mod lsp;
@@ -203,6 +204,8 @@ pub struct View {
     /// Where the focused editor's line blame was drawn: a click opens its
     /// commit.
     pub blame: Option<Rect>,
+    /// Where the lightbulb was drawn: a click shows the code actions.
+    pub lightbulb: Option<Rect>,
     /// The merge conflicts' actions over each editor: where each was
     /// drawn, its group, its conflict's first line and what it does.
     pub conflict_actions: Vec<(Rect, usize, usize, crate::editor::ConflictAction)>,
@@ -499,6 +502,12 @@ pub struct App {
     pub commit_texts: HashMap<(PathBuf, gix::ObjectId), (String, String)>,
     /// The gear's menu, while it is open; it takes every key.
     pub menu: Option<crate::menu::Menu>,
+    /// The code actions the lightbulb stands for.
+    line_actions: Option<code_actions::LineActions>,
+    /// Where the lightbulb's actions were last asked for.
+    code_action_asked: Option<crate::lsp::CodeActionSpot>,
+    /// The code actions offered in the menu.
+    pub code_action_choices: Vec<code_actions::ActionChoice>,
     /// Help: About, while it shows; it takes every key.
     pub about: Option<crate::about::About>,
     /// The Settings editor's search, selection and input (its tab is the
@@ -621,6 +630,9 @@ impl App {
             quick: None,
             theme_preview: None,
             menu: None,
+            line_actions: None,
+            code_action_asked: None,
+            code_action_choices: Vec::new(),
             about: None,
             graph: Default::default(),
             commit_texts: HashMap::new(),
@@ -677,6 +689,7 @@ impl App {
         while !self.should_quit {
             self.track_blame();
             self.sync_lsp();
+            self.track_code_actions();
             if redraw {
                 terminal.draw(|frame| ui::render(frame, self))?;
                 crate::terminal::set_cursor_blinking(&settings::current().cursor_blinking);
@@ -1197,6 +1210,7 @@ impl App {
             Command::GoToDefinition => self.go_to_definition(),
             Command::FindReferences => self.find_references(),
             Command::RenameSymbol => self.rename_symbol(),
+            Command::QuickFix => self.quick_fix(),
             Command::FormatDocument => {
                 self.format_document(false);
             }
