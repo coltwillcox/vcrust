@@ -50,6 +50,10 @@ pub enum ScmButton {
     StashDrop(usize),
     /// The selected graph commit's `⋯`: its menu, under the button.
     CommitMenu(u16, u16),
+    /// The view's title: reads the repository again; its menu, under the
+    /// button.
+    Refresh,
+    More(u16, u16),
     /// The graph's heading folds it; its button reads the history again.
     GraphHeading,
     GraphRefresh,
@@ -545,6 +549,8 @@ impl App {
                 graph.active &= !graph.collapsed;
             }
             ScmButton::GraphRefresh => self.graph.reload(&self.git),
+            ScmButton::Refresh => self.run_command(crate::commands::Command::GitRefresh),
+            ScmButton::More(x, y) => self.menu = Some(crate::menu::Menu::source_control((x, y))),
             ScmButton::Stash => self.ask_stash(),
             ScmButton::PopLatestStash => self.stash_action(0, StashAction::Pop),
             ScmButton::CommitMenu(x, y) => {

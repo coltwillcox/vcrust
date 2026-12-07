@@ -176,6 +176,31 @@ impl Menu {
         }
     }
 
+    /// Source Control's `⋯`, as VS Code's view menu: pull, push, branches,
+    /// stashes.
+    pub fn source_control(at: (u16, u16)) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        Self {
+            entries: vec![
+                item("Pull", Command::GitPull),
+                item("Push", Command::GitPush),
+                item("Fetch", Command::GitFetch),
+                item("Sync", Command::GitSync),
+                Entry::Separator,
+                item("Checkout to...", Command::GitCheckout),
+                item("Create Branch...", Command::GitCreateBranch),
+                item("Publish Branch", Command::GitPublish),
+                Entry::Separator,
+                item("Stash", Command::GitStash),
+                item("Pop Stash...", Command::GitStashPop),
+                item("Apply Stash...", Command::GitStashApply),
+                item("Drop Stash...", Command::GitStashDrop),
+            ],
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// A graph commit's, as VS Code's context menu on a commit.
     pub fn commit(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };

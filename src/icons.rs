@@ -172,6 +172,14 @@ impl IconSet {
         }
     }
 
+    /// A view's `⋯`: more actions, in a menu.
+    pub fn more(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{ea7c}", // cod-ellipsis
+            Self::Plain => "⋯",
+        }
+    }
+
     /// Before a label in the graph: a branch, a remote one or a tag.
     pub fn git_ref(self, kind: crate::git::RefKind) -> &'static str {
         use crate::git::RefKind;

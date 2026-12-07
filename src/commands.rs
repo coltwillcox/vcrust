@@ -115,6 +115,7 @@ pub enum Command {
     GitPush,
     GitPull,
     GitFetch,
+    GitRefresh,
     GitSync,
     GitPublish,
     FocusGraph,
@@ -162,7 +163,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 139] = [
+    pub const ALL: [Self; 140] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -196,6 +197,7 @@ impl Command {
         Self::GitPush,
         Self::GitPull,
         Self::GitFetch,
+        Self::GitRefresh,
         Self::GitSync,
         Self::GitPublish,
         Self::FocusGraph,
@@ -307,6 +309,7 @@ impl Command {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewFile => "File: New Untitled Text File",
+            Self::GitRefresh => "Git: Refresh",
             Self::ProblemsGoTo => "Problems: Go to Problem",
             Self::ProblemsCopyMessage => "Problems: Copy Message",
             Self::ExplorerCut => "Explorer: Cut",
@@ -452,6 +455,7 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::GitRefresh => "",
             Self::ProblemsGoTo => "Enter",
             Self::ProblemsCopyMessage => "Ctrl+C",
             Self::ExplorerCut => "Ctrl+X",
@@ -593,6 +597,7 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::GitRefresh => "git.refresh",
             Self::ProblemsGoTo => "problems.action.open",
             Self::ProblemsCopyMessage => "problems.action.copyMessage",
             Self::ExplorerCut => "filesExplorer.cut",

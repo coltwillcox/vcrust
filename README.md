@@ -69,7 +69,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll (sideways too, or with Shift), the wheel over the tabs to scroll them (or the `‹` `›` at the ends of a full tab bar), middle-click a tab to close it
 
 ### 🌿 Git
-- 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter; stage, unstage and discard a file or all of them, and commit with the message box (nothing staged: stage everything and commit it)
+- 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter; stage, unstage and discard a file or all of them, and commit with the message box (nothing staged: stage everything and commit it); the title's buttons commit, refresh, and open a menu of pull, push, fetch, sync, branches and stashes
 - 🕸️ **Source Control Graph** - the history under the changes, as VS Code's graph: each commit with its lanes, its branches and tags, its summary, author and age, incoming ones (on the upstream, not pulled) hollow; rest on one for its whole message. Expand a commit for the files it changed, and open one to see what the commit did to it; `scm.showHistoryGraph` turns it off
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
 - ▎ **Gutter markers** - added, modified and removed lines against the index, as VS Code's quick diff shows them; hover one for the commit before, click it to peek at the old lines and stage or revert that change alone

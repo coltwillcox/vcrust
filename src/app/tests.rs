@@ -2801,8 +2801,11 @@ fn the_selected_commit_has_a_menu_button_and_says_so() {
     fx.wait_until("the history", |app| app.graph.commits.len() == 1);
     fx.app.run_command(Command::FocusGraph);
     let screen = fx.screen();
-    let button = find_on(&screen, "⋯").expect(&screen);
     let first = find_on(&screen, "First").unwrap();
+    // The commit's, not the title's.
+    let row: String = screen.lines().nth(first.y as usize).unwrap().into();
+    let x = row.chars().position(|c| c == '⋯').expect(&row) as u16;
+    let button = Position::new(x, first.y);
     assert_eq!(button.y, first.y, "on the selected commit's row");
     fx.click(button);
     let menu = fx.app.menu.as_ref().expect("the commit's menu");
@@ -3211,4 +3214,57 @@ fn a_problems_menu_goes_to_it_and_copies_its_message() {
     });
     fx.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
     assert_eq!(fx.app.clipboard.paste().unwrap().text, "meh value");
+}
+
+#[test]
+fn source_controls_title_commits_refreshes_and_opens_its_menu() {
+    let Some(mut fx) = Fixture::with_git("scm-title", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fx.app.run_command(Command::ShowSourceControl);
+    fx.draw();
+    let button = |fx: &Fixture, which: fn(&ScmButton) -> bool| {
+        let (rect, _) = *fx
+            .app
+            .view
+            .scm_hits
+            .iter()
+            .find(|(_, b)| which(b))
+            .expect("button");
+        Position::new(rect.x + 1, rect.y)
+    };
+    let title_y = fx.app.view.areas.sidebar.unwrap().y;
+    for which in [
+        (|b: &ScmButton| *b == ScmButton::Commit) as fn(&ScmButton) -> bool,
+        |b| *b == ScmButton::Refresh,
+        |b| matches!(b, ScmButton::More(..)),
+    ] {
+        assert_eq!(button(&fx, which).y, title_y, "on the title row");
+    }
+
+    // ↻ reads the repository again.
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    let refresh = button(&fx, |b| *b == ScmButton::Refresh);
+    fx.click(refresh);
+    fx.wait_until("the change", |app| app.git.snapshot.unstaged.len() == 1);
+
+    // ⋯: the view's menu, under it.
+    let more = button(&fx, |b| matches!(b, ScmButton::More(..)));
+    fx.click(more);
+    let menu = fx.app.menu.as_ref().expect("the menu");
+    assert_eq!(menu.anchor, Some((more.x, more.y + 1)));
+    let screen = fx.screen();
+    for item in [
+        "Pull",
+        "Push",
+        "Fetch",
+        "Checkout to...",
+        "Create Branch...",
+        "Pop Stash...",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    let stash = find_on(&screen, "Stash ").unwrap();
+    fx.click(stash);
+    assert!(fx.app.prompt.is_some(), "the stash's message is asked");
 }

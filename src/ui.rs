@@ -1199,6 +1199,31 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
         );
         return;
     };
+    // Commit, Refresh and more, at the right of the title, as VS Code's.
+    let buttons = [
+        (app.icons.git(GitAction::Commit), ScmButton::Commit),
+        (app.icons.refresh(), ScmButton::Refresh),
+        (app.icons.more(), ScmButton::More(0, 0)),
+    ];
+    let mut x = title.right().saturating_sub(1);
+    for (label, button) in buttons.into_iter().rev() {
+        let width = label.width() as u16 + 1;
+        x = x.saturating_sub(width);
+        if x <= title.x + 15 {
+            break;
+        }
+        let area = Rect::new(x, title.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {label}"), Style::new().fg(theme::palette().fg)),
+            area,
+        );
+        let button = match button {
+            ScmButton::More(..) => ScmButton::More(area.x + 1, area.y + 1),
+            other => other,
+        };
+        app.view.scm_hits.push((area, button));
+    }
+
     // The changes, then the graph under its heading.
     let (changes, graph) = graph_view::split(app, list.height);
     let heading = Rect::new(list.x, list.y + changes, list.width, graph.min(1));
