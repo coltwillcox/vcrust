@@ -59,6 +59,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.diff_buttons.clear();
     app.view.peek_buttons.clear();
     app.view.sticky.clear();
+    app.view.conflict_actions.clear();
     app.view.settings = Default::default();
     app.view.peek = Rect::default();
     app.view.cursor_cell = None;
@@ -1282,8 +1283,10 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                     )),
                     badge,
                 );
-                let buttons: &[(GitAction, ScmButton)] = if *title == "Staged Changes" {
+                let buttons: &[(GitAction, ScmButton)] = if *title == crate::scm::STAGED_CHANGES {
                     &[(GitAction::Unstage, ScmButton::UnstageAll)]
+                } else if *title == crate::scm::MERGE_CHANGES {
+                    &[(GitAction::Stage, ScmButton::StageAllMerge)]
                 } else {
                     &[
                         (GitAction::Discard, ScmButton::DiscardAll),
@@ -1329,6 +1332,10 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                 if is_selected {
                     let buttons: &[(GitAction, ScmButton)] = if *staged {
                         &[(GitAction::Unstage, ScmButton::Unstage(i))]
+                    } else if change.kind == ChangeKind::Conflict {
+                        // Discarding is git's checkout, which refuses an
+                        // unmerged file.
+                        &[(GitAction::Stage, ScmButton::Stage(i))]
                     } else {
                         &[
                             (GitAction::Discard, ScmButton::Discard(i)),
@@ -1495,6 +1502,12 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             app.view
                 .sticky
                 .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
+            app.view.conflict_actions.extend(
+                drawn
+                    .conflict_actions
+                    .iter()
+                    .map(|&(rect, line, action)| (rect, group, line, action)),
+            );
             app.view.groups.push(GroupHit {
                 area,
                 body: drawn.body,
@@ -1545,6 +1558,12 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         app.view
             .sticky
             .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
+        app.view.conflict_actions.extend(
+            drawn
+                .conflict_actions
+                .iter()
+                .map(|&(rect, line, action)| (rect, group, line, action)),
+        );
         app.view.cursor_cell = lsp::cursor_cell(ed, drawn.text);
         if let Some(peek) = &app.peek {
             match render_peek(frame, app.icons, peek, ed, drawn.body, drawn.text) {
@@ -2344,6 +2363,9 @@ struct DrawnEditor {
     highlight_pending: bool,
     /// The sticky lines: the row each is drawn on, and the line.
     sticky: Vec<(Rect, usize)>,
+    /// The merge conflicts' actions: where each was drawn, the line of
+    /// its conflict's `<<<<<<<`, and what it does.
+    conflict_actions: Vec<(Rect, usize, crate::editor::ConflictAction)>,
 }
 
 /// Draws a document: line numbers, text, minimap (when there is room) and
@@ -2525,6 +2547,8 @@ fn render_editor(
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
+    let conflicts = ed.conflicts();
+    paint_conflicts(frame.buffer_mut(), ed, &conflicts, text);
     // A folded region's first line ends with `⋯`, as VS Code's.
     for row in rows.iter().filter(|row| row.last) {
         let line = row.line;
@@ -2630,6 +2654,9 @@ fn render_editor(
         }
     }
 
+    // Over the blame, which a marker line does not need.
+    let conflict_actions = render_conflict_actions(frame.buffer_mut(), ed, &conflicts, text);
+
     // Over the rows above the cursor's, so it is never under them.
     let sticky = if crate::settings::current().sticky_scroll {
         let cursor_row = cursor_cell
@@ -2671,7 +2698,156 @@ fn render_editor(
         minimap_top,
         highlight_pending: !highlighted,
         sticky,
+        conflict_actions,
     }
+}
+
+/// VS Code's merge conflict colors (`merge.currentHeaderBackground` and
+/// the rest): the current change teal, the incoming blue, the base grey.
+const CONFLICT_CURRENT: Color = Color::Rgb(0x40, 0xc8, 0xae);
+const CONFLICT_INCOMING: Color = Color::Rgb(0x40, 0xa6, 0xff);
+const CONFLICT_BASE: Color = Color::Rgb(0x60, 0x60, 0x60);
+
+/// Tints each conflict's rows: its marker lines strongly (VS Code's
+/// headers, at half), its sides faintly (a fifth).
+fn paint_conflicts(
+    buf: &mut Buffer,
+    ed: &Editor,
+    conflicts: &[crate::editor::Conflict],
+    text: Rect,
+) {
+    let tint_of = |line: usize| {
+        let c = conflicts.iter().find(|c| c.contains(line))?;
+        Some(if line == c.start {
+            (CONFLICT_CURRENT, 0.5)
+        } else if line == c.end {
+            (CONFLICT_INCOMING, 0.5)
+        } else if Some(line) == c.base {
+            (CONFLICT_BASE, 0.5)
+        } else if c.current().contains(&line) {
+            (CONFLICT_CURRENT, 0.2)
+        } else if c.incoming().contains(&line) {
+            (CONFLICT_INCOMING, 0.2)
+        } else if c.base_lines().contains(&line) {
+            (CONFLICT_BASE, 0.2)
+        } else {
+            // The `=======` line, between them.
+            return None;
+        })
+    };
+    if conflicts.is_empty() {
+        return;
+    }
+    for (i, row) in ed.view_rows().iter().enumerate() {
+        let Some((color, alpha)) = tint_of(row.line) else {
+            continue;
+        };
+        let y = text.y + i as u16;
+        if y >= text.bottom() {
+            break;
+        }
+        let palette = theme::palette();
+        let marks = [
+            palette.selection,
+            palette.find_match,
+            palette.word_highlight,
+        ];
+        for x in text.left()..text.right() {
+            let cell = &mut buf[(x, y)];
+            // The selection and the matches show through.
+            if marks.contains(&cell.bg) {
+                continue;
+            }
+            let background = match cell.bg {
+                Color::Rgb(..) => cell.bg,
+                _ => palette.bg,
+            };
+            cell.set_bg(theme::lerp(background, color, alpha));
+        }
+    }
+}
+
+/// After each conflict's markers, what they are, faint; after its
+/// `<<<<<<<` line's, its actions as VS Code's CodeLens has them. Returns
+/// where each action was drawn.
+fn render_conflict_actions(
+    buf: &mut Buffer,
+    ed: &Editor,
+    conflicts: &[crate::editor::Conflict],
+    text: Rect,
+) -> Vec<(Rect, usize, crate::editor::ConflictAction)> {
+    use crate::editor::{ConflictAction, Resolution};
+    let faint = Style::new().fg(theme::lerp(theme::palette().bg, theme::palette().fg, 0.6));
+    let link = Style::new().fg(theme::palette().info);
+    let mut hits = Vec::new();
+    // Writes `text` after `line`'s end and `gap` cells; where it was.
+    let mut put = |line: usize, offset: usize, label: &str, style: Style| -> Option<Rect> {
+        let end = text::vcol_of(ed.buffer.line_chars(line), ed.buffer.line_len(line));
+        let (row, x) = ed.cell_of(line, end + offset)?;
+        let x = text.x + x as u16;
+        let y = text.y + row as u16;
+        if y >= text.bottom() || x >= text.right() {
+            return None;
+        }
+        let width = (label.width() as u16).min(text.right() - x);
+        let rect = Rect::new(x, y, width, 1);
+        buf.set_stringn(x, y, label, width as usize, style);
+        Some(rect)
+    };
+    let full = [
+        "Accept Current Change",
+        "Accept Incoming Change",
+        "Accept Both Changes",
+        "Compare Changes",
+    ];
+    let short = [
+        "Accept Current",
+        "Accept Incoming",
+        "Accept Both",
+        "Compare",
+    ];
+    let actions = [
+        ConflictAction::Accept(Resolution::Current),
+        ConflictAction::Accept(Resolution::Incoming),
+        ConflictAction::Accept(Resolution::Both),
+        ConflictAction::Compare,
+    ];
+    // The actions' width, ` | ` between them.
+    let width = |labels: &[&str]| labels.iter().map(|l| l.width() + 3).sum::<usize>() - 3;
+    let tag = "(Current Change)";
+    for conflict in conflicts {
+        put(conflict.end, 1, "(Incoming Change)", faint);
+        // As much as fits after the marker: VS Code's labels, else short
+        // ones, else without the tag.
+        let end = text::vcol_of(
+            ed.buffer.line_chars(conflict.start),
+            ed.buffer.line_len(conflict.start),
+        );
+        let room = (text.width as usize).saturating_sub(end.saturating_sub(ed.scroll_vcol()) + 1);
+        let (labels, tagged) = if tag.width() + 3 + width(&full) <= room {
+            (full, true)
+        } else if tag.width() + 3 + width(&short) <= room {
+            (short, true)
+        } else {
+            (short, false)
+        };
+        let mut offset = 1;
+        if tagged {
+            put(conflict.start, offset, tag, faint);
+            offset += tag.width() + 3;
+        }
+        for (i, (label, action)) in labels.into_iter().zip(actions).enumerate() {
+            if i > 0 {
+                put(conflict.start, offset, "|", faint);
+                offset += 2;
+            }
+            if let Some(rect) = put(conflict.start, offset, label, link) {
+                hits.push((rect, conflict.start, action));
+            }
+            offset += label.width() + 1;
+        }
+    }
+    hits
 }
 
 /// `editor.lineNumbers`: how the gutter numbers the lines.

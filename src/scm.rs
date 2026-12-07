@@ -1,13 +1,31 @@
 //! The Source Control view: the commit message input, then the list,
-//! "Staged Changes" (when there are any) and "Changes", each file under its
+//! "Merge Changes" (the files in conflict, when there are any), "Staged
+//! Changes" (when there are any) and "Changes", each file under its
 //! section, as in VS Code.
 
 use std::path::PathBuf;
 
 use crate::{
     field::Field,
-    git::{Change, Snapshot},
+    git::{Change, ChangeKind, Snapshot},
 };
+
+/// The section of the files in conflict.
+pub const MERGE_CHANGES: &str = "Merge Changes";
+/// The section of the staged files.
+pub const STAGED_CHANGES: &str = "Staged Changes";
+
+/// The files in conflict.
+pub fn merge_changes(snapshot: &Snapshot) -> Vec<Change> {
+    let conflict = |c: &&Change| c.kind == ChangeKind::Conflict;
+    snapshot.unstaged.iter().filter(conflict).cloned().collect()
+}
+
+/// The working tree's changes but the files in conflict.
+pub fn unmerged_changes(snapshot: &Snapshot) -> Vec<Change> {
+    let other = |c: &&Change| c.kind != ChangeKind::Conflict;
+    snapshot.unstaged.iter().filter(other).cloned().collect()
+}
 
 /// Mouse wheel step, in rows.
 const WHEEL_ROWS: usize = 3;
@@ -53,12 +71,22 @@ impl ScmList {
         });
 
         let mut rows = Vec::new();
+        let merge = merge_changes(snapshot);
+        // A file in conflict is only a merge change, whatever its stages.
+        let staged: Vec<Change> = snapshot
+            .staged
+            .iter()
+            .filter(|c| !merge.iter().any(|m| m.path == c.path))
+            .cloned()
+            .collect();
+        let unstaged = unmerged_changes(snapshot);
         let sections = [
-            ("Staged Changes", &snapshot.staged, true),
-            ("Changes", &snapshot.unstaged, false),
+            (MERGE_CHANGES, &merge, false),
+            (STAGED_CHANGES, &staged, true),
+            ("Changes", &unstaged, false),
         ];
         for (title, changes, staged) in sections {
-            if staged && changes.is_empty() {
+            if title != "Changes" && changes.is_empty() {
                 continue;
             }
             rows.push(ScmRow::Header {

@@ -111,6 +111,15 @@ pub enum Command {
     FocusGraph,
     GitCopyCommitId,
     GitCopyCommitMessage,
+    MergeAcceptCurrent,
+    MergeAcceptIncoming,
+    MergeAcceptBoth,
+    MergeAcceptAllCurrent,
+    MergeAcceptAllIncoming,
+    MergeAcceptAllBoth,
+    MergeNext,
+    MergePrevious,
+    MergeCompare,
     GoToDefinition,
     FindReferences,
     RenameSymbol,
@@ -133,7 +142,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 110] = [
+    pub const ALL: [Self; 119] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -172,6 +181,15 @@ impl Command {
         Self::FocusGraph,
         Self::GitCopyCommitId,
         Self::GitCopyCommitMessage,
+        Self::MergeAcceptCurrent,
+        Self::MergeAcceptIncoming,
+        Self::MergeAcceptBoth,
+        Self::MergeAcceptAllCurrent,
+        Self::MergeAcceptAllIncoming,
+        Self::MergeAcceptAllBoth,
+        Self::MergeNext,
+        Self::MergePrevious,
+        Self::MergeCompare,
         Self::GoToDefinition,
         Self::FindReferences,
         Self::RenameSymbol,
@@ -344,6 +362,15 @@ impl Command {
             Self::FocusGraph => "Source Control: Focus on Graph View",
             Self::GitCopyCommitId => "Git: Copy Commit ID",
             Self::GitCopyCommitMessage => "Git: Copy Commit Message",
+            Self::MergeAcceptCurrent => "Merge Conflict: Accept Current",
+            Self::MergeAcceptIncoming => "Merge Conflict: Accept Incoming",
+            Self::MergeAcceptBoth => "Merge Conflict: Accept Both",
+            Self::MergeAcceptAllCurrent => "Merge Conflict: Accept All Current",
+            Self::MergeAcceptAllIncoming => "Merge Conflict: Accept All Incoming",
+            Self::MergeAcceptAllBoth => "Merge Conflict: Accept All Both",
+            Self::MergeNext => "Merge Conflict: Next Conflict",
+            Self::MergePrevious => "Merge Conflict: Previous Conflict",
+            Self::MergeCompare => "Merge Conflict: Compare Current Conflict",
             Self::GoToDefinition => "Go to Definition",
             Self::FindReferences => "Go to References",
             Self::RenameSymbol => "Rename Symbol",
@@ -459,7 +486,16 @@ impl Command {
             | Self::GitPublish
             | Self::FocusGraph
             | Self::GitCopyCommitId
-            | Self::GitCopyCommitMessage => "",
+            | Self::GitCopyCommitMessage
+            | Self::MergeAcceptCurrent
+            | Self::MergeAcceptIncoming
+            | Self::MergeAcceptBoth
+            | Self::MergeAcceptAllCurrent
+            | Self::MergeAcceptAllIncoming
+            | Self::MergeAcceptAllBoth
+            | Self::MergeNext
+            | Self::MergePrevious
+            | Self::MergeCompare => "",
             Self::GoToDefinition => "F12",
             Self::FindReferences => "Shift+F12",
             Self::RenameSymbol => "F2",
@@ -572,6 +608,15 @@ impl Command {
             Self::FocusGraph => "workbench.scm.history.focus",
             Self::GitCopyCommitId => "git.copyCommitId",
             Self::GitCopyCommitMessage => "git.copyCommitMessage",
+            Self::MergeAcceptCurrent => "merge-conflict.accept.current",
+            Self::MergeAcceptIncoming => "merge-conflict.accept.incoming",
+            Self::MergeAcceptBoth => "merge-conflict.accept.both",
+            Self::MergeAcceptAllCurrent => "merge-conflict.accept.all-current",
+            Self::MergeAcceptAllIncoming => "merge-conflict.accept.all-incoming",
+            Self::MergeAcceptAllBoth => "merge-conflict.accept.all-both",
+            Self::MergeNext => "merge-conflict.next",
+            Self::MergePrevious => "merge-conflict.previous",
+            Self::MergeCompare => "merge-conflict.compare",
             Self::GoToDefinition => "editor.action.revealDefinition",
             Self::FindReferences => "editor.action.goToReferences",
             Self::RenameSymbol => "editor.action.rename",

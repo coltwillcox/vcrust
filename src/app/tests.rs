@@ -2379,3 +2379,81 @@ fn the_outline_sorts_and_follows_the_cursor_or_not() {
     assert_eq!(session.outline_follow_cursor, Some(false));
     assert_eq!(session.outline_sort, "name");
 }
+
+#[test]
+fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
+    let Some(mut fx) = Fixture::with_git("merge", &[("a.txt", "a\nx\nb\n")]) else {
+        return;
+    };
+    fx.resize(200, 30);
+    let git = |args: &[&str]| assert!(Fixture::git(&fx.root, args), "git {args:?}");
+    git(&["checkout", "-q", "-b", "feature"]);
+    fs::write(fx.path("a.txt"), "a\ntheirs\nb\n").unwrap();
+    git(&["commit", "-q", "-am", "Theirs"]);
+    git(&["checkout", "-q", "main"]);
+    fs::write(fx.path("a.txt"), "a\nours\nb\n").unwrap();
+    git(&["commit", "-q", "-am", "Ours"]);
+    assert!(
+        !Fixture::git(&fx.root, &["merge", "-q", "feature"]),
+        "a conflict"
+    );
+    fx.app.refresh_git();
+    fx.wait_until("the conflict", |app| {
+        app.git
+            .snapshot
+            .unstaged
+            .iter()
+            .any(|c| c.kind == ChangeKind::Conflict)
+    });
+
+    // Its own section in Source Control; Enter opens the file itself.
+    fx.app.run_command(Command::ShowSourceControl);
+    let screen = fx.screen();
+    assert!(screen.contains("Merge Changes"), "{screen}");
+    assert!(!screen.contains("Staged Changes"), "{screen}");
+    fx.app.scm.in_input = false;
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.workspace.active_diff(), None);
+    let ed = fx.app.workspace.active().unwrap();
+    assert!(ed.buffer.path().unwrap().ends_with("a.txt"));
+
+    // The actions over the conflict, its sides told apart.
+    let screen = fx.screen();
+    assert!(
+        screen.contains("(Current Change)   Accept Current Change | Accept Incoming Change"),
+        "{screen}"
+    );
+    assert!(screen.contains("(Incoming Change)"), "{screen}");
+    let ours = find_on(&screen, "ours").unwrap();
+    let theirs = find_on(&screen, "theirs").unwrap();
+    assert_ne!(fx.cell_at(ours).bg, fx.cell_at(theirs).bg);
+
+    // A click accepts a side; undo brings the conflict back.
+    let accept = find_on(&screen, "Accept Incoming Change").unwrap();
+    fx.click(accept);
+    assert_eq!(fx.line(1), "theirs");
+    assert!(fx.app.workspace.active().unwrap().conflicts().is_empty());
+    fx.key(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(fx.app.workspace.active().unwrap().conflicts().len(), 1);
+
+    // The commands: Compare Changes, then Accept Both from inside it.
+    fx.app.run_command(Command::MergeCompare);
+    assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::Conflicts));
+    let screen = fx.screen();
+    assert!(screen.contains("Current ↔ Incoming"), "{screen}");
+    fx.app.run_command(Command::CloseEditor);
+    fx.app.run_command(Command::MergeAcceptBoth);
+    assert!(fx.app.message.as_deref().unwrap().contains("not within"));
+    fx.app.run_command(Command::MergeNext);
+    fx.app.run_command(Command::MergeAcceptBoth);
+    assert_eq!(fx.line(1), "ours");
+    assert_eq!(fx.line(2), "theirs");
+
+    // Staging the file resolves it.
+    fx.app.run_command(Command::Save);
+    fx.app.run_command(Command::GitStage);
+    fx.wait_until("resolved", |app| {
+        app.git.snapshot.unstaged.is_empty() && app.git.snapshot.staged.len() == 1
+    });
+    assert!(!fx.screen().contains("Merge Changes"));
+}

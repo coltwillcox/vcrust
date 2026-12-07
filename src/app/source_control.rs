@@ -23,6 +23,8 @@ pub enum ScmButton {
     Input,
     Commit,
     StageAll,
+    /// The Merge Changes section's: stages (resolves) its files.
+    StageAllMerge,
     UnstageAll,
     DiscardAll,
     /// A file's buttons, by its row in the list.
@@ -94,7 +96,9 @@ impl App {
                 }
             }
             KeyCode::Delete => {
-                if let Some((change, false)) = scm.selected_file() {
+                if let Some((change, false)) = scm.selected_file()
+                    && change.kind != ChangeKind::Conflict
+                {
                     self.ask_discard(vec![change]);
                 }
             }
@@ -285,14 +289,18 @@ impl App {
             ScmButton::GraphRefresh => self.graph.reload(&self.git),
             ScmButton::Commit => self.commit(),
             ScmButton::StageAll => {
-                let paths = paths(&snapshot.unstaged);
+                let paths = paths(&crate::scm::unmerged_changes(snapshot));
+                self.run_git(Op::Stage(paths));
+            }
+            ScmButton::StageAllMerge => {
+                let paths = paths(&crate::scm::merge_changes(snapshot));
                 self.run_git(Op::Stage(paths));
             }
             ScmButton::UnstageAll => {
                 let paths = paths(&snapshot.staged);
                 self.run_git(Op::Unstage(paths));
             }
-            ScmButton::DiscardAll => self.ask_discard(snapshot.unstaged.clone()),
+            ScmButton::DiscardAll => self.ask_discard(crate::scm::unmerged_changes(snapshot)),
             ScmButton::Stage(row) | ScmButton::Unstage(row) | ScmButton::Discard(row) => {
                 let Some((change, _)) = self.scm.file_at(row) else {
                     return;

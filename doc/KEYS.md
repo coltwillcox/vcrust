@@ -284,6 +284,22 @@ respected) as you type; a selection within a line becomes the query.
 | `Ctrl+Enter` | Commit |
 | `Esc` | Back to the editor |
 
+### 🔀 Merge conflicts
+
+A file in conflict is listed under **Merge Changes**, at the top; it opens
+as itself (not a diff), and `+` (or the section's `+`) stages it, which
+marks it resolved, as `git add` does. In the editor, each conflict's
+current change is tinted teal and its incoming change blue, and its
+`<<<<<<<` line ends with VS Code's actions: **Accept Current Change**,
+**Accept Incoming Change**, **Accept Both Changes** and **Compare
+Changes** (shorter where there is no room). A click on one resolves the
+conflict, as one step of `Ctrl+Z`. Compare Changes opens a read-only diff
+of the file with every conflict as its current change against every one
+as its incoming change. The palette has them too, under `Merge Conflict:`
+(`Accept Current`, `Accept Incoming`, `Accept Both`, the `Accept All`
+ones for the whole file, `Next Conflict`, `Previous Conflict`, `Compare
+Current Conflict`), with VS Code's command ids for keybindings.json.
+
 ### 🕸️ Graph
 
 Under the changes, the history: each commit with its lanes, its branches

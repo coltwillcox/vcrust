@@ -19,6 +19,10 @@ pub enum DiffKind {
     /// What a commit changed in a file, against its first parent:
     /// read-only, the file need not be open (nor still be there).
     Commit(gix::ObjectId),
+    /// A file's merge conflicts: every one resolved as the current change
+    /// against every one as the incoming (VS Code's Compare Changes),
+    /// read-only, as the file is now.
+    Conflicts,
 }
 
 impl DiffKind {
@@ -29,6 +33,7 @@ impl DiffKind {
             Self::WorkingTree => "Working Tree".into(),
             Self::Staged => "Index".into(),
             Self::Commit(id) => id.to_hex_with_len(7).to_string(),
+            Self::Conflicts => "Current ↔ Incoming".into(),
         }
     }
 

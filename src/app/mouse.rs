@@ -399,7 +399,11 @@ impl App {
         }
         self.focus_group_at(at);
         self.focus = Focus::Editor;
-        if self.press_sticky(at) || self.press_marker(at) || self.press_chevron(at) {
+        if self.press_sticky(at)
+            || self.press_conflict_action(at)
+            || self.press_marker(at)
+            || self.press_chevron(at)
+        {
             return true;
         }
         if self.view.minimap.contains(at) {

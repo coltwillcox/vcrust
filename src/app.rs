@@ -22,7 +22,7 @@ use crate::{
     clipboard::{Clip, Clipboard},
     commands::Command,
     diff::{DiffDoc, DiffKind},
-    editor::{Editor, ViewState},
+    editor::{Editor, Resolution, ViewState},
     events::AppEvent,
     explorer::{self, Explorer},
     field::Field,
@@ -45,6 +45,7 @@ use crate::{
 };
 
 mod blame;
+mod conflicts;
 mod keys;
 mod lsp;
 mod mouse;
@@ -189,6 +190,9 @@ pub struct View {
     /// The sticky lines over each editor's top rows: the row, its group
     /// and the line it shows.
     pub sticky: Vec<(Rect, usize, usize)>,
+    /// The merge conflicts' actions over each editor: where each was
+    /// drawn, its group, its conflict's first line and what it does.
+    pub conflict_actions: Vec<(Rect, usize, usize, crate::editor::ConflictAction)>,
     /// The terminal panel, its tabs, header buttons and screen.
     pub panel: Rect,
     pub panel_tabs: Vec<(Rect, usize)>,
@@ -1109,6 +1113,15 @@ impl App {
             Command::FocusGraph => self.focus_graph(),
             Command::GitCopyCommitId => self.copy_commit(false),
             Command::GitCopyCommitMessage => self.copy_commit(true),
+            Command::MergeAcceptCurrent => self.accept_conflict(Resolution::Current, false),
+            Command::MergeAcceptIncoming => self.accept_conflict(Resolution::Incoming, false),
+            Command::MergeAcceptBoth => self.accept_conflict(Resolution::Both, false),
+            Command::MergeAcceptAllCurrent => self.accept_conflict(Resolution::Current, true),
+            Command::MergeAcceptAllIncoming => self.accept_conflict(Resolution::Incoming, true),
+            Command::MergeAcceptAllBoth => self.accept_conflict(Resolution::Both, true),
+            Command::MergeNext => self.go_to_conflict(true),
+            Command::MergePrevious => self.go_to_conflict(false),
+            Command::MergeCompare => self.compare_conflicts(),
             Command::GitStage => self.stage_target(),
             Command::GitUnstage => self.unstage_target(),
             Command::GitDiscard => self.discard_target(),
@@ -2226,6 +2239,9 @@ impl App {
             return;
         }
         let kind = match change.kind {
+            // A file in conflict is resolved in itself, its markers' actions
+            // over each conflict.
+            ChangeKind::Conflict if !staged => None,
             ChangeKind::Modified | ChangeKind::Renamed | ChangeKind::Conflict => Some(if staged {
                 DiffKind::Staged
             } else {
@@ -2284,12 +2300,14 @@ impl App {
         };
         let line = match key.1 {
             DiffKind::WorkingTree => self.workspace.active().map(|ed| ed.cursor().line),
-            DiffKind::Staged | DiffKind::Commit(_) => self.diffs.get(&key).and_then(|doc| {
-                let row = doc.current.unwrap_or(doc.scroll);
-                doc.rows[row.min(doc.rows.len().saturating_sub(1))..]
-                    .iter()
-                    .find_map(|row| row.new)
-            }),
+            DiffKind::Staged | DiffKind::Commit(_) | DiffKind::Conflicts => {
+                self.diffs.get(&key).and_then(|doc| {
+                    let row = doc.current.unwrap_or(doc.scroll);
+                    doc.rows[row.min(doc.rows.len().saturating_sub(1))..]
+                        .iter()
+                        .find_map(|row| row.new)
+                })
+            }
         };
         self.open_file(key.0, true);
         if let (Some(line), Some(ed)) = (line, self.workspace.active_mut()) {

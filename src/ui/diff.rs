@@ -73,6 +73,14 @@ pub(super) fn render_diff(
                 let (old, new) = commit.map_or(("", ""), |(old, new)| (old, new));
                 doc.update(old, Some(new), ed, &path, inline);
             }
+            DiffKind::Conflicts => {
+                use crate::editor::Resolution;
+                let (old, new) = (
+                    ed.text_resolved(Resolution::Current),
+                    ed.text_resolved(Resolution::Incoming),
+                );
+                doc.update(&old, Some(&new), ed, &path, inline);
+            }
         }
         let [body, scrollbar] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(area);

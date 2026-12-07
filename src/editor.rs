@@ -65,11 +65,13 @@ const BRACKET_SCAN_LINES: usize = 5000;
 /// Mouse wheel step, in lines (VS Code's default).
 const WHEEL_LINES: usize = 3;
 
+mod conflict;
 mod fold;
 mod sticky;
 mod tabstops;
 mod wrap;
 
+pub use conflict::{Conflict, ConflictAction, Resolution};
 pub use wrap::Row;
 
 pub struct Editor {
