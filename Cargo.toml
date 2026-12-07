@@ -15,7 +15,7 @@ exclude = [".github/", "images/"]
 
 [dependencies]
 anyhow = "1.0.105"
-arboard = { version = "3.7.0", default-features = false }
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 encoding_rs = "0.8.44"
 globset = "0.4.22"
 gix = { version = "0.91.0", default-features = false, features = ["status", "blob-diff", "blame", "sha1"] }

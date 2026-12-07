@@ -251,7 +251,7 @@ tar -xzf vcrust-v*.tar.gz
 - 🖥️ **ratatui** + **crossterm** - TUI framework and terminal magic
 - 🧵 **ropey** - the text, as a rope
 - 🔍 **regex** - find, with regular expressions
-- 📋 **arboard** - the system clipboard
+- 📋 **arboard** - the system clipboard (Wayland's too, by its data-control protocol)
 - 🗣️ **serde_json** + **std::process** - the language servers' JSON-RPC, over their stdio
 - 🌿 **gix** - reading git (status, blobs, blame, branches), in pure Rust; staging, commits and checkouts run the `git` binary
 - 🎨 **syntect** + **two-face** - syntax highlighting, with a pure-Rust regex engine
