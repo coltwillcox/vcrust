@@ -163,6 +163,19 @@ impl Menu {
         }
     }
 
+    /// A problem's, in the Problems view.
+    pub fn problem(at: (u16, u16)) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        Self {
+            entries: vec![
+                item("Go to Problem", Command::ProblemsGoTo),
+                item("Copy Message", Command::ProblemsCopyMessage),
+            ],
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// A graph commit's, as VS Code's context menu on a commit.
     pub fn commit(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };

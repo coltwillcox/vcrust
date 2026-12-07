@@ -161,6 +161,18 @@ impl App {
                 panel.problem_filtering = true;
                 return;
             }
+            KeyCode::Char('c' | 'C') if ctrl => return self.copy_problem_message(),
+            // Shift+F10 / the Menu key: the selected problem's menu.
+            KeyCode::F(10) | KeyCode::Menu
+                if key.modifiers.contains(KeyModifiers::SHIFT) || key.code == KeyCode::Menu =>
+            {
+                let selected = panel.problem_selected;
+                let row = self.view.problem_rows.iter().find(|(_, i)| *i == selected);
+                if let Some(&(rect, _)) = row {
+                    self.open_problem_menu((rect.x + 4, rect.y + 1));
+                }
+                return;
+            }
             // Typing starts the filter (Space opens, as before).
             KeyCode::Char(c) if !ctrl && !alt && c != ' ' => {
                 panel.problem_filtering = true;
@@ -198,6 +210,34 @@ impl App {
             KeyCode::Esc => self.focus = Focus::Editor,
             _ => {}
         }
+    }
+
+    /// Problems: Copy Message: the selected problem's, as VS Code copies
+    /// it.
+    pub(super) fn copy_problem_message(&mut self) {
+        let Some((_, diagnostic)) = self.problem(self.panel.problem_selected) else {
+            return;
+        };
+        self.clipboard.copy(crate::clipboard::Clip {
+            text: diagnostic.message,
+            linewise: false,
+        });
+        self.message = Some("Copied the problem's message".into());
+    }
+
+    /// The selected problem's menu, at `at`; none without problems.
+    pub(super) fn open_problem_menu(&mut self, at: (u16, u16)) {
+        if self.problem(self.panel.problem_selected).is_some() {
+            self.menu = Some(crate::menu::Menu::problem(at));
+        }
+    }
+
+    /// A right click on a problem's row: selected, its menu open.
+    pub(super) fn right_click_problem(&mut self, index: usize, at: (u16, u16)) {
+        self.focus = Focus::Terminal;
+        self.panel.problem_filtering = false;
+        self.panel.problem_selected = index;
+        self.open_problem_menu(at);
     }
 
     /// A click on a problem's row: selected and opened.

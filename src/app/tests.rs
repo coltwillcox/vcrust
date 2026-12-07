@@ -3156,3 +3156,59 @@ fn an_explorer_entrys_menu_copies_pastes_and_opens_to_the_side() {
     assert_eq!(fx.app.workspace.group_count(), 2, "the next group, reused");
     assert_eq!(fx.app.workspace.tab_count(), 2);
 }
+
+#[test]
+fn a_problems_menu_goes_to_it_and_copies_its_message() {
+    let text = "fn main() {\n    bad();\n    meh(1);\n}\n";
+    let mut fx = Fixture::new("problem-menu", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 2
+    });
+    fx.app.run_command(Command::ToggleProblems);
+    fx.draw();
+    let row = |fx: &Fixture, index: usize| {
+        let (rect, _) = *fx
+            .app
+            .view
+            .problem_rows
+            .iter()
+            .find(|(_, i)| *i == index)
+            .unwrap();
+        Position::new(rect.x + 4, rect.y)
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    // A right click selects the row, opening nothing.
+    let meh = row(&fx, 1);
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), meh);
+    assert_eq!(fx.app.panel.problem_selected, 1);
+    assert_eq!(fx.app.focus, Focus::Terminal);
+    choose(&mut fx, "Copy Message");
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "meh value");
+
+    let bad = row(&fx, 0);
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), bad);
+    choose(&mut fx, "Go to Problem");
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(fx.cursor().0, 1);
+
+    // Shift+F10 in the view; Ctrl+C copies too.
+    fx.app.run_command(Command::ToggleProblems);
+    fx.press(KeyCode::Down);
+    fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
+    assert!(fx.app.menu.is_some());
+    fx.press(KeyCode::Esc);
+    fx.app.clipboard.copy(crate::clipboard::Clip {
+        text: String::new(),
+        linewise: false,
+    });
+    fx.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "meh value");
+}

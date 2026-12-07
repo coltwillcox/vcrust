@@ -315,6 +315,10 @@ impl App {
     /// A right click: on a graph commit, its menu. Elsewhere nothing.
     fn right_press(&mut self, at: Position) -> bool {
         let menu_at = (at.x, at.y + 1);
+        if let Some(&(_, index)) = self.view.problem_rows.iter().find(|(r, _)| r.contains(at)) {
+            self.right_click_problem(index, menu_at);
+            return true;
+        }
         if let Some(tab) = self.tab_at(at) {
             if tab.group != self.workspace.focused_group() {
                 self.focus_group(tab.group);

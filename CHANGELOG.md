@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🖱️ **A problem's menu** - a right click on a problem (or `Shift+F10`, the Menu key) opens its menu: Go to Problem and Copy Message; `Ctrl+C` in the Problems view copies the selected one's message
 - 🖱️ **An explorer entry's menu** - a right click on a file or folder (or `Shift+F10`, the Menu key) opens its menu: New File, New Folder, Open to the Side, Cut, Copy, Paste, Copy Path, Rename, Delete and View File History; `Ctrl+Enter` opens a file to the side, and the explorer's cut, copy and paste are in the palette
 - 🖱️ **A tab's menu** - a right click on a tab opens its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Reveal in Explorer View and View File History; the new commands are in the palette too, Close All on `Ctrl+K W` and Copy Path on `Ctrl+K P`; closing several keeps any tab with unsaved changes
 - 🖱️ **A changed file's menu** - a right click on a file in Source Control (or `Shift+F10`, the Menu key) opens its menu: Open Changes, Open File, Stage or Unstage Changes, Discard Changes and View File History; `Git: Open Changes` and `Git: Open File` act on the file selected there

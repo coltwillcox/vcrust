@@ -426,7 +426,9 @@ bar, and listed in the Problems view: `↑` `↓` choose, `Enter` opens one
 (`Ctrl+F` goes into the filter box in its header): problems with each
 word in their message, source, code or file, `!word` those without it;
 `Esc` clears the filter. `Alt+E`, `Alt+W` and `Alt+I` (or a click on the
-counts beside the box) show or hide the errors, warnings and infos. Settings:
+counts beside the box) show or hide the errors, warnings and infos. `Ctrl+C`
+copies the selected problem's message; `Shift+F10`, the Menu key or a right
+click opens its menu (Go to Problem, Copy Message). Settings:
 `editor.formatOnSave` (off) formats on `Ctrl+S`, `editor.quickSuggestions`
 (on) suggests as you type.
 
@@ -478,7 +480,7 @@ panel.
 | Source Control | The message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it, its `↻` reads it again |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |
-| Problems view | Click a problem to open it |
+| Problems view | Click a problem to open it; right click for its menu: Go to Problem, Copy Message |
 | Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |
 | Minimap | Click to jump there, drag the slider to scroll (`View: Toggle Minimap` in the palette hides or shows it) |
 | Quick Open | Click a file to open it, wheel to scroll |

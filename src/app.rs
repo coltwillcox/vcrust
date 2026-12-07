@@ -1192,6 +1192,8 @@ impl App {
             Command::CloseEditorsToRight => self.close_tabs(TabsToClose::ToTheRight),
             Command::CloseAllEditors => self.close_tabs(TabsToClose::All),
             Command::CopyPath => self.copy_active_path(),
+            Command::ProblemsGoTo => self.click_problem(self.panel.problem_selected),
+            Command::ProblemsCopyMessage => self.copy_problem_message(),
             Command::ExplorerCut => self.copy_entry(true),
             Command::ExplorerCopy => self.copy_entry(false),
             Command::ExplorerPaste => self.paste_entry(),
