@@ -20,11 +20,61 @@ pub struct DocSymbols {
     pub list: Vec<Symbol>,
 }
 
-/// The Outline view's selection and scroll.
-#[derive(Default)]
+/// The Outline view's selection and scroll, and its two choices, as VS
+/// Code's: whether it follows the cursor, and how it sorts.
 pub struct Outline {
     pub selected: usize,
     pub scroll: usize,
+    pub follow_cursor: bool,
+    pub sort: OutlineSort,
+}
+
+impl Default for Outline {
+    fn default() -> Self {
+        Self {
+            selected: 0,
+            scroll: 0,
+            follow_cursor: true,
+            sort: OutlineSort::Position,
+        }
+    }
+}
+
+/// How the Outline sorts each level of the tree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OutlineSort {
+    /// As the file has them.
+    #[default]
+    Position,
+    /// By name, case aside.
+    Name,
+    /// By kind (VS Code's "Category"), then name.
+    Category,
+}
+
+impl OutlineSort {
+    pub const ALL: [Self; 3] = [Self::Position, Self::Name, Self::Category];
+
+    /// As the session keeps it, and VS Code names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Position => "position",
+            Self::Name => "name",
+            Self::Category => "category",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|sort| sort.name() == name)
+            .unwrap_or_default()
+    }
+
+    /// The next, as the header's button goes through them.
+    pub fn next(self) -> Self {
+        Self::ALL[(Self::ALL.iter().position(|&s| s == self).unwrap_or(0) + 1) % 3]
+    }
 }
 
 impl App {
@@ -182,12 +232,33 @@ impl App {
         self.open_quick("@");
     }
 
-    /// The Outline view's rows: the active file's symbols, depth first.
+    /// The Outline view's rows: the active file's symbols, depth first,
+    /// each level sorted as chosen.
     pub fn outline_rows(&self) -> Vec<(usize, &Symbol)> {
+        let sort = self.outline.sort;
         self.active_path()
             .and_then(|path| self.doc_symbols(&path))
-            .map(symbols::flatten)
+            .map(|symbols| symbols::flatten_sorted(symbols, |a, b| compare_symbols(sort, a, b)))
             .unwrap_or_default()
+    }
+
+    /// Outline: Follow Cursor, on or off.
+    pub(super) fn toggle_outline_follow(&mut self) {
+        self.outline.follow_cursor = !self.outline.follow_cursor;
+    }
+
+    /// Outline: Sort By, the selection kept on its symbol.
+    pub(super) fn sort_outline(&mut self, sort: OutlineSort) {
+        let at = self
+            .outline_rows()
+            .get(self.outline.selected)
+            .map(|(_, symbol)| symbol.at);
+        self.outline.sort = sort;
+        if let Some(row) =
+            at.and_then(|at| self.outline_rows().iter().position(|(_, s)| s.at == at))
+        {
+            self.outline.selected = row;
+        }
     }
 
     /// The row of the innermost symbol at the active cursor, which the
@@ -255,6 +326,16 @@ impl App {
         if let Some(ed) = self.workspace.active_mut() {
             ed.go_to(at.0, at.1);
         }
+    }
+}
+
+/// Two symbols of a level, in `sort`'s order.
+fn compare_symbols(sort: OutlineSort, a: &Symbol, b: &Symbol) -> std::cmp::Ordering {
+    let by_name = || a.name.to_lowercase().cmp(&b.name.to_lowercase());
+    match sort {
+        OutlineSort::Position => a.start.cmp(&b.start),
+        OutlineSort::Name => by_name().then(a.start.cmp(&b.start)),
+        OutlineSort::Category => a.kind.cmp(&b.kind).then_with(by_name),
     }
 }
 

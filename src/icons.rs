@@ -139,6 +139,15 @@ impl IconSet {
             (Self::Plain, PanelButton::New) => "+",
             (Self::Plain, PanelButton::Kill) => "kill",
             (Self::Plain, PanelButton::Close) => "×",
+            // The Problems view's: their severity's icons, as its rows
+            // show them; the filter is a box.
+            (Self::Nerd, PanelButton::Severity(0)) => "\u{ea87}", // cod-error
+            (Self::Nerd, PanelButton::Severity(1)) => "\u{ea6c}", // cod-warning
+            (Self::Nerd, PanelButton::Severity(_)) => "\u{ea74}", // cod-info
+            (Self::Plain, PanelButton::Severity(0)) => "⊗",
+            (Self::Plain, PanelButton::Severity(1)) => "⚠",
+            (Self::Plain, PanelButton::Severity(_)) => "ⓘ",
+            (_, PanelButton::Filter) => "",
         }
     }
 

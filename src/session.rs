@@ -27,6 +27,10 @@ pub struct Session {
     pub expanded: Vec<PathBuf>,
     /// Files opened, the most recent first, for Quick Open.
     pub recent: Vec<PathBuf>,
+    /// Whether the Outline follows the cursor (none: it does).
+    pub outline_follow_cursor: Option<bool>,
+    /// How the Outline sorts: `position` (none too), `name` or `category`.
+    pub outline_sort: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

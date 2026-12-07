@@ -127,6 +127,29 @@ pub fn flatten(symbols: &[Symbol]) -> Vec<(usize, &Symbol)> {
     out
 }
 
+/// The same, each level in the order `compare` gives.
+pub fn flatten_sorted(
+    symbols: &[Symbol],
+    compare: impl Fn(&Symbol, &Symbol) -> std::cmp::Ordering + Copy,
+) -> Vec<(usize, &Symbol)> {
+    fn walk<'a>(
+        symbols: &'a [Symbol],
+        depth: usize,
+        compare: impl Fn(&Symbol, &Symbol) -> std::cmp::Ordering + Copy,
+        out: &mut Vec<(usize, &'a Symbol)>,
+    ) {
+        let mut level: Vec<&Symbol> = symbols.iter().collect();
+        level.sort_by(|a, b| compare(a, b));
+        for symbol in level {
+            out.push((depth, symbol));
+            walk(&symbol.children, depth + 1, compare, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(symbols, 0, compare, &mut out);
+    out
+}
+
 /// A `SymbolKind`'s name, as VS Code's Go to Symbol groups them.
 pub fn kind_name(kind: u64) -> &'static str {
     match kind {

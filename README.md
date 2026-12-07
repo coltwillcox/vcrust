@@ -83,10 +83,10 @@ the way down: no C libraries, so it builds anywhere cargo does.
 
 ### 🧠 Language servers
 - 🦀 **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, each started when its language's first file opens, if it is on the `PATH`
-- 〰️ **Diagnostics** - squiggles in each severity's color, marks in the minimap and the scrollbar, counts in the status bar, and the Problems view (`Ctrl+Shift+M`); `F8` goes from one to the next
+- 〰️ **Diagnostics** - squiggles in each severity's color, marks in the minimap and the scrollbar, counts in the status bar, and the Problems view (`Ctrl+Shift+M`), filtered as you type and by severity; `F8` goes from one to the next
 - 💡 **Completion** - suggestions as you type, filtered as you go; `Enter` takes one, its placeholders selected; the call's signature over it, its parameter underlined
 - 🧭 **Navigation** - hover for the type and docs, `F12` (or `Ctrl`+click) to the definition, `Shift+F12` for every reference
-- 🧬 **Symbols** - the breadcrumbs go on into the symbol at the cursor, the Outline view in the sidebar shows the file's tree, `Ctrl+Shift+O` (or `@` in `Ctrl+P`) goes to one
+- 🧬 **Symbols** - the breadcrumbs go on into the symbol at the cursor, the Outline view in the sidebar shows the file's tree, following the cursor, by position, name or category, `Ctrl+Shift+O` (or `@` in `Ctrl+P`) goes to one
 - ✏️ **Refactoring** - `F2` renames across files, `Shift+Alt+F` formats (on save too, with `editor.formatOnSave`)
 
 ### ✍️ Editor

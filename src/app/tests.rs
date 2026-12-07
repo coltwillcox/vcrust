@@ -2262,3 +2262,120 @@ fn the_wheel_scrolls_the_tab_bar() {
     assert!(shown(&mut fx, "file-10.txt"));
     assert!(bar(&mut fx).first > 0);
 }
+
+#[test]
+fn the_problems_view_filters_by_typing_and_by_severity() {
+    let text = "fn main() {\n    bad();\n    meh(1);\n    meh(2);\n}\n";
+    let mut fx = Fixture::new("problems-filter", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 3
+    });
+    fx.app.run_command(Command::ToggleProblems);
+    let shown = |fx: &mut Fixture| -> Vec<String> {
+        fx.draw();
+        fx.app
+            .problem_rows()
+            .iter()
+            .filter_map(|row| match row {
+                crate::app::ProblemRow::Problem { diagnostic, .. } => {
+                    Some(diagnostic.message.clone())
+                }
+                crate::app::ProblemRow::File { .. } => None,
+            })
+            .collect()
+    };
+    assert_eq!(shown(&mut fx), ["bad call", "meh value", "meh value"]);
+    assert!(fx.screen().contains("Filter (Ctrl+F)"));
+
+    // Typing filters, the file's count with it.
+    fx.type_text("meh");
+    assert_eq!(shown(&mut fx), ["meh value", "meh value"]);
+    let screen = fx.screen();
+    assert!(screen.contains(" 2 "), "{screen}");
+    // `!word`: those without it; by source and file too.
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.panel.problem_filter.text.is_empty(), "Esc clears it");
+    fx.type_text("!meh");
+    assert_eq!(shown(&mut fx), ["bad call"]);
+    fx.press(KeyCode::Esc);
+    fx.key(KeyCode::Char('f'), KeyModifiers::CONTROL);
+    fx.type_text("a.rs mock");
+    assert_eq!(shown(&mut fx).len(), 3, "the file and the source");
+    fx.type_text(" none");
+    assert!(shown(&mut fx).is_empty());
+    assert!(
+        fx.screen()
+            .contains("No results found with provided filter criteria.")
+    );
+    fx.press(KeyCode::Esc);
+    assert_eq!(fx.app.focus, Focus::Terminal, "Esc in the filter stays");
+
+    // Alt+W hides the warnings; a click on the errors' toggle hides those.
+    fx.key(KeyCode::Char('w'), KeyModifiers::ALT);
+    assert_eq!(shown(&mut fx), ["bad call"]);
+    let toggle = fx
+        .app
+        .view
+        .panel_buttons
+        .iter()
+        .find(|(_, b)| *b == crate::app::PanelButton::Severity(0))
+        .unwrap()
+        .0;
+    fx.click(Position::new(toggle.x + 1, toggle.y));
+    assert!(shown(&mut fx).is_empty());
+    fx.key(KeyCode::Char('e'), KeyModifiers::ALT);
+    fx.key(KeyCode::Char('w'), KeyModifiers::ALT);
+    assert_eq!(shown(&mut fx).len(), 3);
+}
+
+#[test]
+fn the_outline_sorts_and_follows_the_cursor_or_not() {
+    let text = "struct Point {\n    x: i32,\n    y: i32,\n}\n\nfn main() {\n    let p = 1;\n}\n";
+    let mut fx = Fixture::new("outline-sort", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the symbols", |app| app.doc_symbols(&path).is_some());
+    fx.app.run_command(Command::ShowOutline);
+    let names = |fx: &mut Fixture| -> Vec<String> {
+        fx.draw();
+        fx.app
+            .outline_rows()
+            .iter()
+            .map(|(_, s)| s.name.clone())
+            .collect()
+    };
+    assert_eq!(names(&mut fx), ["Point", "x", "y", "main"]);
+    assert!(fx.screen().contains("⇅ Position"));
+
+    // By name, case aside; by kind (a function before a struct).
+    fx.app.run_command(Command::OutlineSortByName);
+    assert_eq!(names(&mut fx), ["main", "Point", "x", "y"]);
+    fx.app.run_command(Command::OutlineSortByCategory);
+    assert_eq!(names(&mut fx), ["main", "Point", "x", "y"]);
+    // The header's button goes through them.
+    let screen = fx.screen();
+    let button = find_on(&screen, "⇅ Category").expect(&screen);
+    fx.click(button);
+    assert_eq!(fx.app.outline.sort, crate::app::OutlineSort::Position);
+    assert_eq!(names(&mut fx), ["Point", "x", "y", "main"]);
+
+    // Following the cursor, or not.
+    fx.app.focus = Focus::Editor;
+    fx.app.workspace.active_mut().unwrap().go_to(6, 4);
+    fx.draw();
+    assert_eq!(fx.app.outline.selected, 3, "main");
+    fx.app.run_command(Command::OutlineFollowCursor);
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.draw();
+    assert_eq!(fx.app.outline.selected, 3, "left where it was");
+
+    // Kept in the session.
+    fx.app.run_command(Command::OutlineSortByName);
+    let session = fx.app.session();
+    assert_eq!(session.outline_follow_cursor, Some(false));
+    assert_eq!(session.outline_sort, "name");
+}

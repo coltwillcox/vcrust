@@ -125,11 +125,15 @@ pub enum Command {
     ToggleWordWrap,
     ToggleBlame,
     KeepEditor,
+    OutlineFollowCursor,
+    OutlineSortByPosition,
+    OutlineSortByName,
+    OutlineSortByCategory,
 }
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 106] = [
+    pub const ALL: [Self; 110] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -199,6 +203,10 @@ impl Command {
         Self::ExplorerCollapse,
         Self::ShowSourceControl,
         Self::ShowOutline,
+        Self::OutlineFollowCursor,
+        Self::OutlineSortByPosition,
+        Self::OutlineSortByName,
+        Self::OutlineSortByCategory,
         Self::GoToSymbol,
         Self::Fold,
         Self::Unfold,
@@ -259,6 +267,10 @@ impl Command {
             Self::ExplorerCollapse => "Explorer: Collapse Folders in Explorer",
             Self::ShowSourceControl => "View: Show Source Control",
             Self::ShowOutline => "View: Show Outline",
+            Self::OutlineFollowCursor => "Outline: Follow Cursor",
+            Self::OutlineSortByPosition => "Outline: Sort By: Position",
+            Self::OutlineSortByName => "Outline: Sort By: Name",
+            Self::OutlineSortByCategory => "Outline: Sort By: Category",
             Self::GoToSymbol => "Go to Symbol in Editor...",
             Self::Fold => "Fold",
             Self::Unfold => "Unfold",
@@ -406,6 +418,10 @@ impl Command {
             Self::ChangeLineEnding
             | Self::ChangeEncoding
             | Self::ShowOutline
+            | Self::OutlineFollowCursor
+            | Self::OutlineSortByPosition
+            | Self::OutlineSortByName
+            | Self::OutlineSortByCategory
             | Self::InsertSnippet
             | Self::ConfigureSnippets => "",
             Self::ShowAllCommands => "Ctrl+Shift+P",
@@ -481,6 +497,10 @@ impl Command {
             Self::ExplorerCollapse => "workbench.files.action.collapseExplorerFolders",
             Self::ShowSourceControl => "workbench.view.scm",
             Self::ShowOutline => "outline.focus",
+            Self::OutlineFollowCursor => "outline.followCursor",
+            Self::OutlineSortByPosition => "outline.sortByPosition",
+            Self::OutlineSortByName => "outline.sortByName",
+            Self::OutlineSortByCategory => "outline.sortByKind",
             Self::GoToSymbol => "workbench.action.gotoSymbol",
             Self::Fold => "editor.fold",
             Self::Unfold => "editor.unfold",

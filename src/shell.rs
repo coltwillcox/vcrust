@@ -199,6 +199,13 @@ pub struct Panel {
     /// The problem selected, among every file's, and the first row shown.
     pub problem_selected: usize,
     pub problem_scroll: usize,
+    /// The Problems view's filter: words each problem's message, source,
+    /// code or file holds (`!word`: does not), typed while `filtering`.
+    pub problem_filter: crate::field::Field,
+    pub problem_filtering: bool,
+    /// Which severities the Problems view shows: errors, warnings, and
+    /// infos (hints with them).
+    pub problem_severities: [bool; 3],
     next_id: usize,
     tx: Sender<AppEvent>,
 }
@@ -212,6 +219,9 @@ impl Panel {
             problems: false,
             problem_selected: 0,
             problem_scroll: 0,
+            problem_filter: crate::field::Field::new(""),
+            problem_filtering: false,
+            problem_severities: [true; 3],
             next_id: 1,
             tx,
         }

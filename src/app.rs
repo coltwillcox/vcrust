@@ -56,7 +56,8 @@ mod source_control;
 mod themes;
 
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
-pub use problems::ProblemRow;
+pub use outline::OutlineSort;
+pub use problems::{ProblemRow, severity_index};
 pub use source_control::ScmButton;
 
 /// Presses this close together, on the same cell, make a double or triple
@@ -114,6 +115,11 @@ pub enum PanelButton {
     New,
     Kill,
     Close,
+    /// The Problems view's filter box.
+    Filter,
+    /// Shows or hides a severity in the Problems view: errors, warnings,
+    /// infos.
+    Severity(usize),
 }
 
 /// Screen geometry from the last render, for mouse hit-testing.
@@ -157,6 +163,8 @@ pub struct View {
     pub find_hits: Vec<(Rect, Button)>,
     /// The explorer header's buttons.
     pub explorer_hits: Vec<(Rect, explorer::Action)>,
+    /// The Outline header's buttons: Follow Cursor (`true`), Sort By.
+    pub outline_hits: Vec<(Rect, bool)>,
     /// The Search view's input and toggles.
     pub search_hits: Vec<(Rect, Button)>,
     /// The Source Control view's input and buttons.
@@ -1010,6 +1018,10 @@ impl App {
             Command::ShowExplorer => self.show_explorer(),
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
             Command::ShowOutline => self.show_view(Activity::Outline),
+            Command::OutlineFollowCursor => self.toggle_outline_follow(),
+            Command::OutlineSortByPosition => self.sort_outline(OutlineSort::Position),
+            Command::OutlineSortByName => self.sort_outline(OutlineSort::Name),
+            Command::OutlineSortByCategory => self.sort_outline(OutlineSort::Category),
             Command::GoToSymbol => self.go_to_symbol(),
             Command::InsertSnippet => self.pick_snippet(),
             Command::ConfigureSnippets => self.configure_snippets(),
@@ -1730,6 +1742,8 @@ impl App {
             sidebar_view: sidebar_view.into(),
             expanded: self.explorer.expanded(),
             recent: self.recent.clone(),
+            outline_follow_cursor: Some(self.outline.follow_cursor),
+            outline_sort: self.outline.sort.name().into(),
         }
     }
 
@@ -1771,6 +1785,8 @@ impl App {
             _ => Activity::Explorer,
         };
         self.explorer.restore_expanded(session.expanded);
+        self.outline.follow_cursor = session.outline_follow_cursor.unwrap_or(true);
+        self.outline.sort = OutlineSort::from_name(&session.outline_sort);
         self.recent = session.recent.into_iter().filter(|p| p.is_file()).collect();
         self.reveal_active();
         self.refresh_git();
@@ -2884,6 +2900,14 @@ impl App {
                     (Some(PanelButton::Close), _) => {
                         self.panel.visible = false;
                         self.focus = Focus::Editor;
+                    }
+                    (Some(PanelButton::Filter), _) => {
+                        self.panel.problem_filtering = true;
+                        self.focus = Focus::Terminal;
+                    }
+                    (Some(PanelButton::Severity(severity)), _) => {
+                        self.toggle_problem_severity(severity);
+                        self.focus = Focus::Terminal;
                     }
                     (None, Some(tab)) => {
                         self.panel.active = tab;

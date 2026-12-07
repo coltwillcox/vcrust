@@ -310,11 +310,13 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.problem_rows.clear();
     let rows = app.problem_rows();
     if rows.is_empty() {
+        let text = if app.problems_filtered_out() {
+            " No results found with provided filter criteria."
+        } else {
+            " No problems have been detected in the workspace."
+        };
         frame.render_widget(
-            Span::styled(
-                " No problems have been detected in the workspace.",
-                Style::new().fg(theme::palette().border),
-            ),
+            Span::styled(text, Style::new().fg(theme::palette().border)),
             area,
         );
         return;
@@ -457,6 +459,36 @@ pub fn symbol_icon(icons: crate::icons::IconSet, kind: u64) -> (&'static str, Co
 
 /// The Outline view: the active file's symbols as a tree, the one the
 /// cursor is in selected while the editor has the focus.
+/// The Outline header's buttons, at its right: how it sorts (a click: the
+/// next way), and Follow Cursor, bright while on.
+fn render_outline_buttons(frame: &mut Frame, app: &mut App, title: Rect) {
+    let sort = match app.outline.sort {
+        crate::app::OutlineSort::Position => "Position",
+        crate::app::OutlineSort::Name => "Name",
+        crate::app::OutlineSort::Category => "Category",
+    };
+    let follow_color = if app.outline.follow_cursor {
+        theme::palette().info
+    } else {
+        theme::lerp(theme::palette().bg, theme::palette().border, 0.5)
+    };
+    let mut x = title.right();
+    for (text, color, follow) in [
+        (" ◎ ".to_string(), follow_color, true),
+        (format!(" ⇅ {sort}"), theme::palette().fg, false),
+    ] {
+        let width = text.width() as u16;
+        // Room for the title first.
+        if x < title.x + 9 + width {
+            return;
+        }
+        x -= width;
+        let rect = Rect::new(x, title.y, width, 1);
+        frame.render_widget(Span::styled(text, Style::new().fg(color)), rect);
+        app.view.outline_hits.push((rect, follow));
+    }
+}
+
 pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
     let [title, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
     let focused = app.focus == Focus::Sidebar;
@@ -468,6 +500,7 @@ pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
         Style::new().fg(theme::palette().accent)
     };
     frame.render_widget(Line::styled(" OUTLINE", title_style), title);
+    render_outline_buttons(frame, app, title);
     app.view.sidebar_list = list;
 
     let empty = match app.workspace.active() {
@@ -498,7 +531,10 @@ pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
     }
 
     let total = app.outline_rows().len();
-    if !focused && let Some(row) = app.outline_cursor_row() {
+    if !focused
+        && app.outline.follow_cursor
+        && let Some(row) = app.outline_cursor_row()
+    {
         app.outline.selected = row;
     }
     let outline = &mut app.outline;

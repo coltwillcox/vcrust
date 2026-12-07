@@ -257,6 +257,12 @@ impl App {
         } else if let Some(&(_, action)) = view.explorer_hits.iter().find(|(r, _)| on(r)) {
             self.focus = Focus::Sidebar;
             self.explorer_action(action);
+        } else if let Some(&(_, follow)) = view.outline_hits.iter().find(|(r, _)| on(r)) {
+            if follow {
+                self.toggle_outline_follow();
+            } else {
+                self.sort_outline(self.outline.sort.next());
+            }
         } else if let Some(&(_, button)) = view.find_hits.iter().find(|(r, _)| on(r)) {
             self.click_find(button);
         } else if let Some(&(_, item)) = view.status_items.iter().find(|(r, _)| on(r)) {

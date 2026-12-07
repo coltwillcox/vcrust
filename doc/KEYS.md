@@ -351,7 +351,11 @@ cursor on the first, selected. The signature of a call shows over it, its
 current parameter underlined. Errors and warnings are underlined in red and
 yellow, marked in the minimap and the scrollbar, counted in the status
 bar, and listed in the Problems view: `↑` `↓` choose, `Enter` opens one
-(`Space`: and stays), `Esc` goes back to the editor. Settings:
+(`Space`: and stays), `Esc` goes back to the editor. Typing filters it
+(`Ctrl+F` goes into the filter box in its header): problems with each
+word in their message, source, code or file, `!word` those without it;
+`Esc` clears the filter. `Alt+E`, `Alt+W` and `Alt+I` (or a click on the
+counts beside the box) show or hide the errors, warnings and infos. Settings:
 `editor.formatOnSave` (off) formats on `Ctrl+S`, `editor.quickSuggestions`
 (on) suggests as you type.
 
@@ -359,7 +363,10 @@ The server's symbols carry the breadcrumbs on past the file, into the
 symbols the cursor is in; a click on one goes there. The Outline view (its
 icon in the activity bar, or `View: Show Outline`) lists them as a tree,
 the one the cursor is in selected: `↑` `↓` choose, `Enter` goes to one
-(`Space`: and stays), `Esc` goes back to the editor.
+(`Space`: and stays), `Esc` goes back to the editor. Its header's `◎`
+turns following the cursor off and on (`Outline: Follow Cursor`), and
+`⇅` sorts each level by position, name or category (`Outline: Sort By:
+Position`, `Name`, `Category`); both are kept with the session.
 
 ## 🖥️ Terminal
 

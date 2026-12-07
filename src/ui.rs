@@ -54,6 +54,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.scm_hits.clear();
     app.view.graph_list = Rect::default();
     app.view.explorer_hits.clear();
+    app.view.outline_hits.clear();
     app.view.diff_hits.clear();
     app.view.diff_buttons.clear();
     app.view.peek_buttons.clear();
@@ -204,6 +205,7 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
             rect,
         );
         app.view.panel_buttons.push((rect, PanelButton::Close));
+        render_problem_controls(frame, app, header, x, rect.x);
         frame.render_widget(Clear, screen);
         lsp::render_problems(frame, app, screen);
         return;
@@ -551,6 +553,69 @@ fn purple_border(borders: Borders) -> Block<'static> {
     Block::new()
         .borders(borders)
         .border_style(Style::new().fg(theme::palette().border))
+}
+
+/// The Problems view's controls in the panel's header, between `left` and
+/// `right`: its filter box, then a toggle per severity with its count, dim
+/// while hidden, as VS Code's filter menu has them.
+fn render_problem_controls(frame: &mut Frame, app: &mut App, header: Rect, left: u16, right: u16) {
+    let mut counts = [0usize; 3];
+    for diagnostics in app.lsp.all_diagnostics().values() {
+        for d in diagnostics {
+            counts[crate::app::severity_index(d.severity)] += 1;
+        }
+    }
+    let mut x = right;
+    for severity in (0..3).rev() {
+        let icon = app.icons.panel_button(PanelButton::Severity(severity));
+        let text = format!(" {icon} {} ", counts[severity]);
+        let width = text.width() as u16;
+        if x < left + width + 2 {
+            return;
+        }
+        x -= width;
+        let color = if app.panel.problem_severities[severity] {
+            lsp::severity_color(match severity {
+                0 => crate::lsp::Severity::Error,
+                1 => crate::lsp::Severity::Warning,
+                _ => crate::lsp::Severity::Information,
+            })
+        } else {
+            theme::lerp(theme::palette().bg, theme::palette().border, 0.5)
+        };
+        let rect = Rect::new(x, header.y, width, 1);
+        frame.render_widget(Span::styled(text, Style::new().fg(color)), rect);
+        app.view
+            .panel_buttons
+            .push((rect, PanelButton::Severity(severity)));
+    }
+    // The filter box, as wide as there is room for, up to 30.
+    let width = x.saturating_sub(left + 2).min(30);
+    if width < 10 {
+        return;
+    }
+    let rect = Rect::new(x - width - 1, header.y, width, 1);
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Block::new().style(
+            Style::new()
+                .bg(theme::palette().surface)
+                .fg(theme::palette().fg),
+        ),
+        rect,
+    );
+    let inner = Rect::new(rect.x + 1, rect.y, rect.width - 2, 1);
+    let filtering = app.panel.problem_filtering && app.focus == Focus::Terminal;
+    let field = &app.panel.problem_filter;
+    if field.text.is_empty() && !filtering {
+        frame.render_widget(
+            Span::styled("Filter (Ctrl+F)", Style::new().fg(theme::palette().border)),
+            inner,
+        );
+    } else {
+        render_field(frame, field, inner, filtering);
+    }
+    app.view.panel_buttons.push((rect, PanelButton::Filter));
 }
 
 /// VS Code's default window title: `file - folder - app`. On the outer
