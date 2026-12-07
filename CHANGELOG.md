@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🔀 **Change arrows on a diff** - `↑` and `↓` right of a diff's tabs go to the previous and next change, as `Shift+Alt+F5` and `Alt+F5`
 - 🔎 **Search's title buttons** - Refresh, Clear Search Results and Collapse All (Expand All once all are), each in the palette too
 - 🕸️ **Fetch, pull and push on the graph** - beside the graph heading's refresh, as in VS Code, when the sidebar is wide enough
 - 🧑‍🔧 **Source Control's title buttons** - commit, refresh (`Git: Refresh`, in the palette too) and `⋯`, a menu of Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch, Stash, Pop Stash, Apply Stash and Drop Stash

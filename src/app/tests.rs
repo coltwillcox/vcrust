@@ -3371,3 +3371,49 @@ fn the_search_titles_buttons_refresh_clear_and_collapse() {
     assert!(fx.app.search.query.text.is_empty());
     assert!(fx.app.search.results().is_empty());
 }
+
+#[test]
+fn a_diffs_arrows_go_from_change_to_change() {
+    let text: String = (1..=20).map(|i| format!("line {i}\n")).collect();
+    let Some(mut fx) = Fixture::with_git("diff-arrows", &[("a.txt", &text)]) else {
+        return;
+    };
+    let changed = text
+        .replace("line 3\n", "three\n")
+        .replace("line 15\n", "fifteen\n");
+    fs::write(fx.path("a.txt"), changed).unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the change", |app| app.git.snapshot.unstaged.len() == 1);
+    fx.open("a.txt");
+    fx.wait_until("the base", |app| {
+        app.workspace
+            .active()
+            .is_some_and(|ed| ed.git_base().is_some())
+    });
+    fx.app.run_command(Command::OpenChanges);
+    assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::WorkingTree));
+    fx.draw();
+    let at = |fx: &Fixture, button: DiffButton| {
+        let &(rect, ..) = fx
+            .app
+            .view
+            .diff_buttons
+            .iter()
+            .find(|(_, _, b)| *b == button)
+            .unwrap();
+        Position::new(rect.x + 1, rect.y)
+    };
+    let (next, previous) = (
+        at(&fx, DiffButton::NextChange),
+        at(&fx, DiffButton::PreviousChange),
+    );
+    assert!(previous.x < next.x, "↑ then ↓");
+    assert!(next.x < at(&fx, DiffButton::OpenFile).x);
+
+    fx.click(next);
+    assert_eq!(fx.cursor().0, 2);
+    fx.click(next);
+    assert_eq!(fx.cursor().0, 14);
+    fx.click(previous);
+    assert_eq!(fx.cursor().0, 2);
+}

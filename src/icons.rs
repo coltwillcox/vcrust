@@ -161,6 +161,10 @@ impl IconSet {
             (Self::Plain, DiffButton::ToggleInline) => "+-",
             (Self::Nerd, DiffButton::History) => "\u{ea82}", // cod-history
             (Self::Plain, DiffButton::History) => "⟲",
+            (Self::Nerd, DiffButton::NextChange) => "\u{ea9a}", // cod-arrow_down
+            (Self::Nerd, DiffButton::PreviousChange) => "\u{eaa1}", // cod-arrow_up
+            (Self::Plain, DiffButton::NextChange) => "↓",
+            (Self::Plain, DiffButton::PreviousChange) => "↑",
         }
     }
 

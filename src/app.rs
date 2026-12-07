@@ -102,6 +102,9 @@ pub enum DiffButton {
     OpenFile,
     ToggleInline,
     History,
+    /// Alt+F5 / Shift+Alt+F5.
+    NextChange,
+    PreviousChange,
 }
 
 /// Where a diff was drawn: its new side's text, and the new line on each

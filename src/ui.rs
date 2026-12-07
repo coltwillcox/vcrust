@@ -1964,11 +1964,16 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             button,
         );
         app.view.split_buttons.push((button, group));
-        // A diff's own buttons, left of it: open the file, inline; a
-        // tracked file's history.
+        // A diff's own buttons, left of it (right to left): inline, open
+        // the file, the next and previous change; a tracked file's history.
         let mut right = button.x;
         let kinds: &[DiffButton] = if app.workspace.group_diff(group).is_some() {
-            &[DiffButton::ToggleInline, DiffButton::OpenFile]
+            &[
+                DiffButton::ToggleInline,
+                DiffButton::OpenFile,
+                DiffButton::NextChange,
+                DiffButton::PreviousChange,
+            ]
         } else if app.git.has_repo()
             && app
                 .workspace

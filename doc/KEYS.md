@@ -391,7 +391,8 @@ terminal for the rest.
 
 A diff shows the old text left and the new right, a changed line facing
 what it became, or inline: the removed lines over the added ones. The
-buttons right of its tabs open the file and switch to inline (or
+buttons right of its tabs go to the previous and next change (`↑` `↓`, as
+`Shift+Alt+F5` and `Alt+F5`), open the file and switch to inline (or
 `Git: Open File` and `Toggle Inline View` in the palette); `Git: Open
 Changes` diffs the active file. In `name (Working Tree)` the right side is
 the file: keys edit it as anywhere. `name (Index)` shows staged changes and

@@ -499,6 +499,8 @@ impl App {
                 DiffButton::OpenFile => self.open_file_of_diff(),
                 DiffButton::ToggleInline => self.diff_inline = !self.diff_inline,
                 DiffButton::History => self.view_file_history(),
+                DiffButton::NextChange => self.go_to_change(true),
+                DiffButton::PreviousChange => self.go_to_change(false),
             }
             return true;
         }
