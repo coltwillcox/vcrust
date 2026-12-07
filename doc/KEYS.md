@@ -316,7 +316,14 @@ of the file with every conflict as its current change against every one
 as its incoming change. The palette has them too, under `Merge Conflict:`
 (`Accept Current`, `Accept Incoming`, `Accept Both`, the `Accept All`
 ones for the whole file, `Next Conflict`, `Previous Conflict`, `Compare
-Current Conflict`), with VS Code's command ids for keybindings.json.
+Current Conflict`), with VS Code's command ids for keybindings.json. The
+sides are marked in the minimap and the scrollbar, and the status bar
+counts the file's conflicts (`⇄ 2 conflicts`): a click goes to the next.
+
+| Key | Action |
+|-----|--------|
+| `Alt+F8` / `Shift+Alt+F8` | The next / previous conflict, round the file's end |
+| `Ctrl+K C` / `Ctrl+K I` / `Ctrl+K B` | Accept the current / incoming / both changes of the conflict at the cursor |
 
 ### 🕸️ Graph
 

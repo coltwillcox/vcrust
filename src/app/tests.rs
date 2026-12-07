@@ -2689,3 +2689,48 @@ fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
     fx.app.run_command(Command::GitStashDrop);
     assert!(fx.app.message.as_deref().unwrap().contains("no stashes"));
 }
+
+#[test]
+fn conflicts_have_keys_a_status_item_and_marks() {
+    let one = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> b\n";
+    let text = format!("top\n{one}mid\n{one}end\n");
+    let mut fx = Fixture::new("conflict-keys", &[("a.txt", &text)]);
+    fx.open("a.txt");
+
+    // The status bar counts them; a click goes to the next one.
+    let screen = fx.screen();
+    let item = find_on(&screen, "⇄ 2 conflicts").expect(&screen);
+    fx.click(item);
+    assert_eq!(fx.cursor(), (1, 0));
+    // Alt+F8 / Shift+Alt+F8: the next and previous, round the end.
+    fx.key(KeyCode::F(8), KeyModifiers::ALT);
+    assert_eq!(fx.cursor(), (7, 0));
+    fx.key(KeyCode::F(8), KeyModifiers::ALT);
+    assert_eq!(fx.cursor(), (1, 0));
+    fx.key(KeyCode::F(8), KeyModifiers::ALT | KeyModifiers::SHIFT);
+    assert_eq!(fx.cursor(), (7, 0));
+
+    // The sides in the scrollbar and the minimap.
+    fx.draw();
+    let buf = fx.terminal.backend().buffer().clone();
+    use ratatui::style::Color;
+    let colors: Vec<Color> = (0..buf.area.height)
+        .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+        .map(|(x, y)| buf[(x, y)].fg)
+        .collect();
+    assert!(colors.contains(&Color::Rgb(0x40, 0xc8, 0xae)), "teal marks");
+    assert!(colors.contains(&Color::Rgb(0x40, 0xa6, 0xff)), "blue marks");
+
+    // Ctrl+K I: the incoming change; Ctrl+K C, Ctrl+K B the others.
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('i'));
+    assert_eq!(fx.line(7), "theirs");
+    assert!(fx.screen().contains("⇄ 1 conflict "));
+    fx.app.workspace.active_mut().unwrap().go_to(1, 0);
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('b'));
+    assert_eq!(fx.text(), "top\nours\ntheirs\nmid\ntheirs\nend\n");
+    assert!(!fx.screen().contains("⇄"));
+    let shortcut = Command::MergeAcceptCurrent.key_label();
+    assert_eq!(shortcut, "Ctrl+K C");
+}

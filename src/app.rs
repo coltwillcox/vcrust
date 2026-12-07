@@ -215,6 +215,8 @@ pub enum StatusItem {
     Publish,
     /// The errors and warnings: the Problems view.
     Problems,
+    /// The active file's merge conflicts: the next one.
+    Conflicts,
     /// `LF` / `CRLF`: converts the document to the other one.
     LineEnding,
     /// `UTF-8`: reopen or save in another encoding.
@@ -1862,6 +1864,10 @@ impl App {
         if item == StatusItem::Problems {
             return self.toggle_problems();
         }
+        if item == StatusItem::Conflicts {
+            self.focus = Focus::Editor;
+            return self.go_to_conflict(true);
+        }
         if item == StatusItem::LineEnding && self.refuse_read_only() {
             return;
         }
@@ -1869,7 +1875,11 @@ impl App {
             return;
         };
         match item {
-            StatusItem::Branch | StatusItem::Sync | StatusItem::Publish | StatusItem::Problems => {}
+            StatusItem::Branch
+            | StatusItem::Sync
+            | StatusItem::Publish
+            | StatusItem::Problems
+            | StatusItem::Conflicts => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(
                     "Select Action",
@@ -2654,6 +2664,17 @@ impl App {
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
+            // Ctrl+K C / I / B: accept the current, incoming or both
+            // changes of the conflict at the cursor.
+            KeyCode::Char('c' | 'C') if plain && self.focus == Focus::Editor => {
+                self.run_command(Command::MergeAcceptCurrent)
+            }
+            KeyCode::Char('i' | 'I') if plain && self.focus == Focus::Editor => {
+                self.run_command(Command::MergeAcceptIncoming)
+            }
+            KeyCode::Char('b' | 'B') if plain && self.focus == Focus::Editor => {
+                self.run_command(Command::MergeAcceptBoth)
+            }
             KeyCode::Enter if plain => self.run_command(Command::KeepEditor),
             // Ctrl+K Ctrl+\ splits down; legacy terminals send Ctrl+\ as
             // Ctrl+4.

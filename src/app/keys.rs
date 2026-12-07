@@ -129,6 +129,8 @@ impl App {
             KeyCode::F(12) if shift => self.find_references(),
             KeyCode::F(12) => self.go_to_definition(),
             KeyCode::F(2) if !shift && !alt && !ctrl => self.rename_symbol(),
+            // Alt+F8 / Shift+Alt+F8: the next / previous merge conflict.
+            KeyCode::F(8) if alt => self.go_to_conflict(!shift),
             KeyCode::F(8) => self.go_to_problem(!shift),
             // Ctrl+Shift+[ and Ctrl+Shift+] (kitty: legacy terminals send
             // Ctrl+[ as Esc).

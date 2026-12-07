@@ -523,14 +523,9 @@ impl Command {
             | Self::GitStashPop
             | Self::GitStashApply
             | Self::GitStashDrop
-            | Self::MergeAcceptCurrent
-            | Self::MergeAcceptIncoming
-            | Self::MergeAcceptBoth
             | Self::MergeAcceptAllCurrent
             | Self::MergeAcceptAllIncoming
             | Self::MergeAcceptAllBoth
-            | Self::MergeNext
-            | Self::MergePrevious
             | Self::MergeCompare => "",
             Self::GoToDefinition => "F12",
             Self::FindReferences => "Shift+F12",
@@ -540,6 +535,11 @@ impl Command {
             Self::TriggerParameterHints => "Ctrl+Shift+Space",
             Self::ShowHover => "Ctrl+K Ctrl+I",
             Self::NextProblem => "F8",
+            Self::MergeAcceptCurrent => "Ctrl+K C",
+            Self::MergeAcceptIncoming => "Ctrl+K I",
+            Self::MergeAcceptBoth => "Ctrl+K B",
+            Self::MergeNext => "Alt+F8",
+            Self::MergePrevious => "Shift+Alt+F8",
             Self::PreviousProblem => "Shift+F8",
             Self::ToggleProblems => "Ctrl+Shift+M",
         }

@@ -2706,6 +2706,7 @@ fn render_editor(
         frame.render_stateful_widget(bar, scrollbar, &mut state);
     }
     lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
+    paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
 
     let vcol = ed.cursor_vcol();
     let cursor_cell = ed.cell_of(cursor.line, vcol);
@@ -2775,7 +2776,8 @@ fn render_editor(
                 theme::palette().minimap_occurrence,
             ),
         };
-        marks.extend(lsp::minimap_marks(ed, diagnostics, lines));
+        marks.extend(lsp::minimap_marks(ed, diagnostics, lines.clone()));
+        marks.extend(conflict_minimap_marks(&conflicts, lines));
         marks.sort_by_key(|mark| mark.line);
         minimap::render(frame.buffer_mut(), minimap_area, ed, &marks)
     };
@@ -2796,6 +2798,64 @@ fn render_editor(
 const CONFLICT_CURRENT: Color = Color::Rgb(0x40, 0xc8, 0xae);
 const CONFLICT_INCOMING: Color = Color::Rgb(0x40, 0xa6, 0xff);
 const CONFLICT_BASE: Color = Color::Rgb(0x60, 0x60, 0x60);
+
+/// The color of a conflict's line: its current change's (and the
+/// `<<<<<<<` line's), its incoming change's (and the `>>>>>>>` line's).
+fn conflict_side_color(conflict: &crate::editor::Conflict, line: usize) -> Option<Color> {
+    if line == conflict.start || conflict.current().contains(&line) {
+        Some(CONFLICT_CURRENT)
+    } else if line == conflict.end || conflict.incoming().contains(&line) {
+        Some(CONFLICT_INCOMING)
+    } else {
+        None
+    }
+}
+
+/// The conflicts' sides in the minimap, whole lines in their colors.
+fn conflict_minimap_marks(
+    conflicts: &[crate::editor::Conflict],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    let mut marks = Vec::new();
+    for conflict in conflicts {
+        for line in conflict.start.max(lines.start)..=conflict.end.min(lines.end.saturating_sub(1))
+        {
+            if let Some(color) = conflict_side_color(conflict, line) {
+                marks.push(minimap::Mark {
+                    line,
+                    from: 0,
+                    to: usize::from(minimap::WIDTH) * 8,
+                    color,
+                });
+            }
+        }
+    }
+    marks
+}
+
+/// Each conflict in the scrollbar: its current change's rows teal, its
+/// incoming change's blue, as VS Code's overview ruler.
+fn paint_conflict_scrollbar(
+    buf: &mut Buffer,
+    bar: Rect,
+    total: usize,
+    conflicts: &[crate::editor::Conflict],
+) {
+    if bar.is_empty() || total == 0 {
+        return;
+    }
+    let row_of = |line: usize| (line * bar.height as usize / total).min(bar.height as usize - 1);
+    for conflict in conflicts {
+        for line in conflict.start..=conflict.end {
+            let Some(color) = conflict_side_color(conflict, line) else {
+                continue;
+            };
+            let cell = &mut buf[(bar.x, bar.y + row_of(line) as u16)];
+            cell.set_symbol("▐");
+            cell.fg = color;
+        }
+    }
+}
 
 /// Tints each conflict's rows: its marker lines strongly (VS Code's
 /// headers, at half), its sides faintly (a fifth).
@@ -3556,6 +3616,26 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             .status_items
             .push((Rect::new(x, area.y, width, 1), StatusItem::Problems));
         left.extend(spans);
+        left.push(Span::raw("  "));
+    }
+    // The active file's merge conflicts: a click goes to the next one.
+    let conflicts = active.map_or(0, |ed| ed.conflicts().len());
+    if conflicts > 0 {
+        let noun = if conflicts == 1 {
+            "conflict"
+        } else {
+            "conflicts"
+        };
+        let label = format!("⇄ {conflicts} {noun}");
+        let x = area.x + span_width(&left);
+        let width = (label.width() as u16).min(area.right().saturating_sub(x));
+        app.view
+            .status_items
+            .push((Rect::new(x, area.y, width, 1), StatusItem::Conflicts));
+        left.push(Span::styled(
+            label,
+            Style::new().fg(theme::palette().git_conflict),
+        ));
         left.push(Span::raw("  "));
     }
     left.push(match &app.message {
