@@ -172,6 +172,18 @@ impl IconSet {
         }
     }
 
+    /// The graph heading's remote actions, as VS Code's codicons.
+    pub fn remote(self, action: Remote) -> &'static str {
+        match (self, action) {
+            (Self::Nerd, Remote::Fetch) => "\u{ec1d}", // cod-repo-fetch
+            (Self::Nerd, Remote::Pull) => "\u{eb40}",  // cod-repo-pull
+            (Self::Nerd, Remote::Push) => "\u{eb41}",  // cod-repo-push
+            (Self::Plain, Remote::Fetch) => "⇩",
+            (Self::Plain, Remote::Pull) => "↓",
+            (Self::Plain, Remote::Push) => "↑",
+        }
+    }
+
     /// A view's `⋯`: more actions, in a menu.
     pub fn more(self) -> &'static str {
         match self {
@@ -284,6 +296,14 @@ pub enum GitAction {
     Drop,
     /// The changes into a new stash.
     Stash,
+}
+
+/// What the graph's heading does with the remote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remote {
+    Fetch,
+    Pull,
+    Push,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

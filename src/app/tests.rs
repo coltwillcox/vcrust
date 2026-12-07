@@ -3268,3 +3268,58 @@ fn source_controls_title_commits_refreshes_and_opens_its_menu() {
     fx.click(stash);
     assert!(fx.app.prompt.is_some(), "the stash's message is asked");
 }
+
+#[test]
+fn the_graph_headings_buttons_fetch_pull_and_push() {
+    let Some(mut fx) = Fixture::with_git("graph-remote", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    let bare = root.with_extension("bare");
+    let _ = fs::remove_dir_all(&bare);
+    let bare_path = bare.to_str().unwrap();
+    assert!(Fixture::git(
+        &root,
+        &["clone", "-q", "--bare", ".", bare_path]
+    ));
+    assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
+    assert!(Fixture::git(&root, &["push", "-q", "-u", "origin", "HEAD"]));
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    assert!(Fixture::git(&root, &["commit", "-qam", "Second"]));
+    fx.app.refresh_git();
+    fx.wait_until("the history", |app| app.graph.commits.len() == 2);
+    fx.app.run_command(Command::ShowSourceControl);
+    fx.draw();
+    let at = |fx: &Fixture, button: ScmButton| {
+        let (rect, _) = *fx
+            .app
+            .view
+            .scm_hits
+            .iter()
+            .find(|(_, b)| *b == button)
+            .expect("shown");
+        Position::new(rect.x + 1, rect.y)
+    };
+    let refresh = at(&fx, ScmButton::GraphRefresh);
+    for button in [
+        ScmButton::GraphFetch,
+        ScmButton::GraphPull,
+        ScmButton::GraphPush,
+    ] {
+        assert_eq!(at(&fx, button).y, refresh.y, "on the heading");
+    }
+
+    // ↑ pushes the new commit.
+    let push = at(&fx, ScmButton::GraphPush);
+    fx.click(push);
+    let count = |dir: &Path| {
+        let out = Process::new("git")
+            .args(["rev-list", "--count", "HEAD"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    fx.wait_until("the push", |_| count(&bare) == "2");
+    let _ = fs::remove_dir_all(&bare);
+}

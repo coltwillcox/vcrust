@@ -14,6 +14,7 @@ use super::{label_style, render_list_row, underline_row};
 use crate::{
     app::{App, ScmButton},
     git::RefKind,
+    icons::Remote,
     scm_graph::Item,
     theme,
 };
@@ -79,19 +80,26 @@ pub(super) fn render_graph(
         heading,
     );
     app.view.scm_hits.push((heading, ScmButton::GraphHeading));
-    if heading.width > 12 {
-        let refresh = Rect::new(heading.right() - 3, heading.y, 3, 1);
+    // Its buttons, right to left as VS Code's: refresh, then (with room)
+    // push, pull and fetch. Ahead of the heading: found first.
+    let buttons = [
+        (icons.refresh(), ScmButton::GraphRefresh, 12),
+        (icons.remote(Remote::Push), ScmButton::GraphPush, 24),
+        (icons.remote(Remote::Pull), ScmButton::GraphPull, 24),
+        (icons.remote(Remote::Fetch), ScmButton::GraphFetch, 24),
+    ];
+    let mut x = heading.right();
+    for (label, button, room) in buttons {
+        if heading.width <= room {
+            break;
+        }
+        x -= 3;
+        let rect = Rect::new(x, heading.y, 3, 1);
         frame.render_widget(
-            Span::styled(
-                format!(" {} ", icons.refresh()),
-                Style::new().fg(theme::palette().fg),
-            ),
-            refresh,
+            Span::styled(format!(" {label} "), Style::new().fg(theme::palette().fg)),
+            rect,
         );
-        // Ahead of the heading: found first.
-        app.view
-            .scm_hits
-            .insert(0, (refresh, ScmButton::GraphRefresh));
+        app.view.scm_hits.insert(0, (rect, button));
     }
     app.view.graph_list = area;
     if !open || area.height == 0 {

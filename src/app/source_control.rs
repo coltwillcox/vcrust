@@ -57,6 +57,9 @@ pub enum ScmButton {
     /// The graph's heading folds it; its button reads the history again.
     GraphHeading,
     GraphRefresh,
+    GraphFetch,
+    GraphPull,
+    GraphPush,
 }
 
 impl App {
@@ -549,6 +552,9 @@ impl App {
                 graph.active &= !graph.collapsed;
             }
             ScmButton::GraphRefresh => self.graph.reload(&self.git),
+            ScmButton::GraphFetch => self.run_command(crate::commands::Command::GitFetch),
+            ScmButton::GraphPull => self.run_command(crate::commands::Command::GitPull),
+            ScmButton::GraphPush => self.run_command(crate::commands::Command::GitPush),
             ScmButton::Refresh => self.run_command(crate::commands::Command::GitRefresh),
             ScmButton::More(x, y) => self.menu = Some(crate::menu::Menu::source_control((x, y))),
             ScmButton::Stash => self.ask_stash(),
