@@ -28,6 +28,8 @@ opens the file.
 | `Ctrl+,` | The Settings editor (*kitty*; or the gear's `Settings`, or `Preferences: Open Settings`); `Preferences: Open User Settings (JSON)` opens settings.json, made the first time with every setting commented out |
 | `Ctrl+K Ctrl+T` | Color theme: the 18 themes, each shown as it is chosen; `Enter` keeps it (as `workbench.colorTheme` in settings.json), `Esc` goes back to the one before (or the gear's `Themes`, or `Preferences: Color Theme`) |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
+| `Ctrl+K W` | Close all the group's tabs; one with unsaved changes stays |
+| `Ctrl+K P` | Copy the active file's path |
 | `Ctrl+K Enter` | Keep the preview tab (in italics) open: the next file opened from the explorer or search no longer takes its place |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
@@ -464,7 +466,7 @@ panel.
 | Explorer | Drag an entry onto a folder to move it there; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it |
 | Sidebar's right edge | Drag to resize |
-| Tab | Click to switch, `×` or middle-click to close; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click |
+| Tab | Click to switch, `×` or middle-click to close; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click; right click for its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Reveal in Explorer View, View File History |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer, a symbol to go to it; rest on a folder or file for its full path |

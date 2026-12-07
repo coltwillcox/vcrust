@@ -3005,3 +3005,78 @@ fn a_changed_files_menu_opens_stages_and_unstages_it() {
             .ends_with("a.txt")
     );
 }
+
+#[test]
+fn a_tabs_menu_closes_others_copies_and_reveals() {
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (*n, "x\n")).collect();
+    let mut fx = Fixture::new("tab-menu", &files);
+    for name in names {
+        fx.open(name);
+    }
+    let tabs = |fx: &Fixture| -> Vec<String> {
+        (0..fx.app.workspace.tab_count())
+            .map(|i| fx.app.workspace.tab_doc(i).unwrap().buffer.name())
+            .collect()
+    };
+    let right_click_tab = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        let tab = fx
+            .app
+            .view
+            .tabs
+            .iter()
+            .find(|t| fx.app.workspace.tab_doc(t.index).unwrap().buffer.name() == name)
+            .expect(name)
+            .area;
+        fx.mouse(
+            MouseEventKind::Down(MouseButton::Right),
+            Position::new(tab.x + 1, tab.y),
+        );
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    // A right click activates the tab and opens its menu.
+    right_click_tab(&mut fx, "b.txt");
+    assert_eq!(fx.app.workspace.active_index(), Some(1));
+    let screen = fx.screen();
+    for item in [
+        "Close Others",
+        "Close to the Right",
+        "Close All",
+        "Keep Open",
+        "Copy Path",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    choose(&mut fx, "Close to the Right");
+    assert_eq!(tabs(&fx), ["a.txt", "b.txt"]);
+
+    // Close Others keeps a tab with unsaved changes.
+    fx.open("c.txt");
+    fx.type_text("y");
+    fx.open("a.txt");
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Close Others");
+    assert_eq!(tabs(&fx), ["a.txt", "c.txt"]);
+    assert!(fx.app.message.as_deref().unwrap().contains("Kept 1 tab"));
+
+    // Copy Path, Reveal in Explorer View.
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Copy Path");
+    let path = fx.path("a.txt").display().to_string();
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, path);
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Reveal in Explorer View");
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    assert_eq!(fx.app.sidebar_view, Activity::Explorer);
+
+    // Ctrl+K W: Close All (the unsaved one stays).
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('w'));
+    assert_eq!(tabs(&fx), ["c.txt"]);
+}

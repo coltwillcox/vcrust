@@ -98,6 +98,33 @@ impl Menu {
         }
     }
 
+    /// A tab's, as VS Code's (`file`: one of a file, which can be copied,
+    /// revealed and looked back through).
+    pub fn tab(at: (u16, u16), file: bool) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        let mut entries = vec![
+            item("Close", Command::CloseEditor),
+            item("Close Others", Command::CloseOtherEditors),
+            item("Close to the Right", Command::CloseEditorsToRight),
+            item("Close All", Command::CloseAllEditors),
+            Entry::Separator,
+            item("Keep Open", Command::KeepEditor),
+        ];
+        if file {
+            entries.extend([
+                Entry::Separator,
+                item("Copy Path", Command::CopyPath),
+                item("Reveal in Explorer View", Command::RevealInExplorer),
+                item("View File History", Command::GitViewFileHistory),
+            ]);
+        }
+        Self {
+            entries,
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// A graph commit's, as VS Code's context menu on a commit.
     pub fn commit(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };

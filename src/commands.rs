@@ -24,6 +24,11 @@ pub enum Command {
     SaveAs,
     SaveAll,
     CloseEditor,
+    CloseOtherEditors,
+    CloseEditorsToRight,
+    CloseAllEditors,
+    CopyPath,
+    RevealInExplorer,
     Quit,
     QuickOpen,
     GoToLine,
@@ -151,7 +156,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 128] = [
+    pub const ALL: [Self; 133] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -227,6 +232,11 @@ impl Command {
         Self::SaveAs,
         Self::SaveAll,
         Self::CloseEditor,
+        Self::CloseOtherEditors,
+        Self::CloseEditorsToRight,
+        Self::CloseAllEditors,
+        Self::CopyPath,
+        Self::RevealInExplorer,
         Self::Quit,
         Self::NextEditor,
         Self::PreviousEditor,
@@ -285,6 +295,11 @@ impl Command {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewFile => "File: New Untitled Text File",
+            Self::CloseOtherEditors => "View: Close Other Editors in Group",
+            Self::CloseEditorsToRight => "View: Close Editors to the Right in Group",
+            Self::CloseAllEditors => "View: Close All Editors in Group",
+            Self::CopyPath => "File: Copy Path of Active File",
+            Self::RevealInExplorer => "File: Reveal Active File in Explorer View",
             Self::Save => "File: Save",
             Self::SaveAs => "File: Save As...",
             Self::SaveAll => "File: Save All Files",
@@ -419,6 +434,11 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::CloseOtherEditors => "",
+            Self::CloseEditorsToRight => "",
+            Self::CloseAllEditors => "Ctrl+K W",
+            Self::CopyPath => "Ctrl+K P",
+            Self::RevealInExplorer => "",
             Self::Save => "Ctrl+S",
             Self::SaveAs => "Ctrl+Shift+S",
             Self::SaveAll => "Ctrl+K S",
@@ -549,6 +569,11 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::CloseOtherEditors => "workbench.action.closeOtherEditors",
+            Self::CloseEditorsToRight => "workbench.action.closeEditorsToTheRight",
+            Self::CloseAllEditors => "workbench.action.closeEditorsInGroup",
+            Self::CopyPath => "copyFilePath",
+            Self::RevealInExplorer => "workbench.files.action.showActiveFileInExplorer",
             Self::Save => "workbench.action.files.save",
             Self::SaveAs => "workbench.action.files.saveAs",
             Self::SaveAll => "workbench.action.files.saveAll",

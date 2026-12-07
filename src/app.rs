@@ -374,6 +374,14 @@ impl AutoSave {
     }
 }
 
+/// Which of a group's tabs to close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabsToClose {
+    Others,
+    ToTheRight,
+    All,
+}
+
 /// What the prompt box asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PromptAction {
@@ -1180,6 +1188,11 @@ impl App {
             Command::PreviousProblem => self.go_to_problem(false),
             Command::ToggleProblems => self.toggle_problems(),
             Command::GitRevertRanges => self.revert_hunks(None),
+            Command::CloseOtherEditors => self.close_tabs(TabsToClose::Others),
+            Command::CloseEditorsToRight => self.close_tabs(TabsToClose::ToTheRight),
+            Command::CloseAllEditors => self.close_tabs(TabsToClose::All),
+            Command::CopyPath => self.copy_active_path(),
+            Command::RevealInExplorer => self.reveal_in_explorer(),
             _ => self.run_edit_command(command),
         }
     }
@@ -2578,6 +2591,67 @@ impl App {
         self.reveal_active();
     }
 
+    /// Closes some of the focused group's tabs, as VS Code's tab menu: a
+    /// tab with unsaved changes (and no other tab of its file) stays.
+    fn close_tabs(&mut self, which: TabsToClose) {
+        let active = self.workspace.active_index();
+        let count = self.workspace.tab_count();
+        let mut kept = 0;
+        for index in (0..count).rev() {
+            let close = match which {
+                TabsToClose::All => true,
+                TabsToClose::Others => Some(index) != active,
+                TabsToClose::ToTheRight => active.is_some_and(|a| index > a),
+            };
+            if !close {
+                continue;
+            }
+            let dirty = self
+                .workspace
+                .tab_doc(index)
+                .is_some_and(|d| d.buffer.is_dirty());
+            if dirty && !self.workspace.tab_shared(index) {
+                kept += 1;
+                continue;
+            }
+            self.workspace.close(index);
+        }
+        self.reveal_active();
+        if kept > 0 {
+            let tabs = if kept == 1 { "tab" } else { "tabs" };
+            self.message = Some(format!("Kept {kept} {tabs} with unsaved changes"));
+        }
+    }
+
+    /// File: Copy Path of Active File.
+    fn copy_active_path(&mut self) {
+        let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) else {
+            self.message = Some("The active editor has no file".into());
+            return;
+        };
+        let text = path.display().to_string();
+        self.clipboard.copy(crate::clipboard::Clip {
+            text: text.clone(),
+            linewise: false,
+        });
+        self.message = Some(format!("Copied {text}"));
+    }
+
+    /// File: Reveal Active File in Explorer View.
+    fn reveal_in_explorer(&mut self) {
+        let Some(path) = self
+            .workspace
+            .active()
+            .and_then(|ed| ed.buffer.path().map(std::path::Path::to_path_buf))
+        else {
+            self.message = Some("The active editor has no file".into());
+            return;
+        };
+        self.show_view(Activity::Explorer);
+        self.explorer.reveal(&path);
+        self.focus = Focus::Sidebar;
+    }
+
     fn open_file(&mut self, path: PathBuf, focus_editor: bool) {
         self.open_file_as(path, focus_editor, false);
     }
@@ -2693,6 +2767,8 @@ impl App {
             // Ctrl+K Ctrl+H: the active file's history.
             KeyCode::Char('h' | 'H') if ctrl => self.run_command(Command::GitViewFileHistory),
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
+            KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
+            KeyCode::Char('p' | 'P') if plain => self.run_command(Command::CopyPath),
             // Ctrl+K C / I / B: accept the current, incoming or both
             // changes of the conflict at the cursor.
             KeyCode::Char('c' | 'C') if plain && self.focus == Focus::Editor => {

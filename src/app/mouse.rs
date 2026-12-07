@@ -315,6 +315,20 @@ impl App {
     /// A right click: on a graph commit, its menu. Elsewhere nothing.
     fn right_press(&mut self, at: Position) -> bool {
         let menu_at = (at.x, at.y + 1);
+        if let Some(tab) = self.tab_at(at) {
+            if tab.group != self.workspace.focused_group() {
+                self.focus_group(tab.group);
+            }
+            self.workspace.activate(tab.index);
+            self.focus = Focus::Editor;
+            self.reveal_active();
+            let file = self
+                .workspace
+                .active()
+                .is_some_and(|ed| ed.buffer.path().is_some());
+            self.menu = Some(crate::menu::Menu::tab(menu_at, file));
+            return true;
+        }
         if self.view.groups.iter().any(|g| g.text.contains(at)) {
             return self.right_press_text(at, menu_at);
         }
