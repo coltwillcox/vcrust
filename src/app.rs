@@ -59,6 +59,7 @@ mod themes;
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
 pub use outline::OutlineSort;
 pub use problems::{ProblemRow, severity_index};
+use source_control::CommitAction;
 pub use source_control::ScmButton;
 
 /// Presses this close together, on the same cell, make a double or triple
@@ -385,6 +386,8 @@ enum PromptAction {
     CommitAll,
     /// Pull and push, or cancel.
     ConfirmSync,
+    /// A graph commit's action (checkout, cherry-pick, revert), or cancel.
+    ConfirmGit(git::Op),
     /// The new name of the symbol at `line`, `col` of `path`.
     RenameSymbol {
         path: PathBuf,
@@ -464,6 +467,8 @@ pub struct App {
     recent_commands: Vec<Command>,
     /// What the prompt is asking for.
     prompt_action: PromptAction,
+    /// Where the branch the picker names goes: a graph commit, or `HEAD`.
+    branch_start: Option<gix::ObjectId>,
     /// Files changed on disk under unsaved changes, still to ask about.
     conflicts: Vec<PathBuf>,
     auto_save: AutoSave,
@@ -580,6 +585,7 @@ impl App {
             recent: Vec::new(),
             recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
+            branch_start: None,
             conflicts: Vec::new(),
             doc_watcher,
             watched: HashSet::new(),
@@ -1114,6 +1120,10 @@ impl App {
             Command::GitCopyCommitId => self.copy_commit(false),
             Command::GitCopyCommitMessage => self.copy_commit(true),
             Command::GitViewFileHistory => self.view_file_history(),
+            Command::GitCheckoutDetached => self.commit_action(CommitAction::CheckoutDetached),
+            Command::GitCreateBranchFrom => self.commit_action(CommitAction::CreateBranch),
+            Command::GitCherryPick => self.commit_action(CommitAction::CherryPick),
+            Command::GitRevertCommit => self.commit_action(CommitAction::Revert),
             Command::MergeAcceptCurrent => self.accept_conflict(Resolution::Current, false),
             Command::MergeAcceptIncoming => self.accept_conflict(Resolution::Incoming, false),
             Command::MergeAcceptBoth => self.accept_conflict(Resolution::Both, false),
@@ -1307,7 +1317,11 @@ impl App {
                 return;
             }
             Target::NewBranch(name) => {
-                return self.run_git(Op::CreateBranch(name.clone()));
+                let at = self.branch_start.take().map(|id| id.to_string());
+                return self.run_git(Op::CreateBranch {
+                    name: name.clone(),
+                    at,
+                });
             }
             Target::Location { path, line, col } => {
                 let (path, line, col) = (path.clone(), *line, *col);
@@ -3210,6 +3224,7 @@ impl App {
             PromptAction::Discard(changes) => return self.on_discard_key(key, changes),
             PromptAction::CommitAll => return self.on_commit_all_key(key),
             PromptAction::ConfirmSync => return self.on_confirm_sync_key(key),
+            PromptAction::ConfirmGit(op) => return self.on_confirm_git_key(key, op),
             PromptAction::RenameSymbol { path, line, col } => {
                 if self.on_rename_symbol_key(key, path, line, col) {
                     return;

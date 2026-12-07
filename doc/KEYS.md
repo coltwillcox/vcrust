@@ -314,9 +314,20 @@ pulled are hollow (`○`). More are read as the list nears its end. Folded
 | `↑` `↓`, `PageUp` / `PageDown`, `Home` / `End` | Move between commits and files |
 | `Enter` / `Space` on a commit, `→` / `←` | List the files it changed under it / fold them |
 | `Enter` on a file | What the commit did to it: a read-only diff, `name (2776ab5)`, against the commit's first parent; `Space` opens it and stays in the graph |
+| `Shift+F10` / `Menu` on a commit (or a right click) | Its menu: Checkout (Detached), Create Branch..., Cherry Pick, Revert, Copy Commit ID, Copy Commit Message |
 
 The palette has `Source Control: Focus on Graph View`, and `Git: Copy
 Commit ID` and `Git: Copy Commit Message` for the selected commit.
+
+A commit's menu acts on it, each asked first: **Checkout (Detached)**
+puts `HEAD` on it, on no branch; **Create Branch...** asks the name of a
+new branch there and checks it out; **Cherry Pick** applies its changes
+as a new commit on the branch; **Revert** makes a new commit undoing them
+(a merge commit's, against its first parent). The palette has them too:
+`Git: Checkout Commit (Detached)`, `Git: Create Branch from Commit...`,
+`Git: Cherry Pick Commit` and `Git: Revert Commit`. A cherry-pick or a
+revert that stops on conflicts leaves them under Merge Changes: resolve
+them, stage them and commit.
 
 ### 📜 File history
 

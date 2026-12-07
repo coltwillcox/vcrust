@@ -58,7 +58,7 @@ impl App {
                 match button {
                     MouseButton::Left => self.press(at, mouse.modifiers, close_armed),
                     MouseButton::Middle => self.middle_press(at, close_armed),
-                    MouseButton::Right => false,
+                    MouseButton::Right => self.right_press(at),
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
@@ -290,6 +290,21 @@ impl App {
             self.focus_group(tab.group);
         }
         self.close_tab(tab.index, close_armed);
+        true
+    }
+
+    /// A right click: on a graph commit, its menu. Elsewhere nothing.
+    fn right_press(&mut self, at: Position) -> bool {
+        let graph = self.view.graph_list;
+        if self.sidebar_view != Activity::SourceControl || !graph.contains(at) {
+            return false;
+        }
+        self.focus = Focus::Sidebar;
+        self.scm.in_input = false;
+        if let Some(crate::scm_graph::Item::Commit(_)) = self.graph.click((at.y - graph.y) as usize)
+        {
+            self.open_commit_menu((at.x, at.y + 1));
+        }
         true
     }
 

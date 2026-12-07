@@ -2512,3 +2512,84 @@ fn a_files_history_follows_its_renames_and_opens_each_change() {
     assert!(fx.app.quick.is_none());
     assert!(fx.app.message.as_deref().unwrap().contains("no history"));
 }
+
+#[test]
+fn a_graph_commits_menu_asks_then_reverts_branches_and_checks_out() {
+    let Some(mut fx) = Fixture::with_git("commit-menu", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let git = |args: &[&str]| assert!(Fixture::git(&fx.root, args), "git {args:?}");
+    fs::write(fx.path("b.txt"), "b\n").unwrap();
+    git(&["add", "b.txt"]);
+    git(&["commit", "-q", "-m", "Add b"]);
+    fs::write(fx.path("a.txt"), "a\nmore\n").unwrap();
+    git(&["commit", "-q", "-am", "More a"]);
+    fx.app.refresh_git();
+    fx.wait_until("the history", |app| app.graph.commits.len() == 3);
+    fx.app.run_command(Command::FocusGraph);
+
+    // A right click on a commit: its menu, there.
+    let screen = fx.screen();
+    let add_b = find_on(&screen, "Add b").expect(&screen);
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), add_b);
+    assert_eq!(fx.app.graph.selected_commit().unwrap().summary, "Add b");
+    let screen = fx.screen();
+    for item in [
+        "Checkout (Detached)",
+        "Create Branch...",
+        "Cherry Pick",
+        "Revert",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    let revert = find_on(&screen, " Revert ").expect(&screen);
+    assert_eq!(revert.y, add_b.y + 1 + 5, "under the click");
+
+    // Each is asked first: Esc leaves it, the first choice runs it.
+    fx.click(Position::new(revert.x + 1, revert.y));
+    assert!(fx.app.menu.is_none());
+    let screen = fx.screen();
+    assert!(
+        screen.contains("\"Add b\" with a new commit on main?"),
+        "{screen}"
+    );
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.prompt.is_none());
+    fx.app.run_command(Command::GitRevertCommit);
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the revert", |app| app.graph.commits.len() == 4);
+    assert!(fx.app.message.as_deref().unwrap().starts_with("Reverted "));
+    assert_eq!(fx.app.graph.commits[0].summary, "Revert \"Add b\"");
+    assert!(!fx.path("b.txt").exists());
+
+    // Shift+F10 on the first commit; Create Branch... asks the name.
+    fx.app.graph.active = true;
+    while fx.app.graph.selected_commit().unwrap().summary != "First" {
+        fx.press(KeyCode::Down);
+    }
+    fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
+    assert!(fx.app.menu.is_some());
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.quick.as_ref().unwrap().create_only());
+    fx.type_text("old");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the new branch", |app| {
+        app.git.snapshot.branch.as_deref() == Some("old")
+    });
+    assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "a\n");
+
+    // Checkout (Detached), from the palette: on no branch.
+    fx.wait_until("the branch's history", |app| app.graph.commits.len() == 1);
+    fx.app.run_command(Command::FocusGraph);
+    fx.app.run_command(Command::GitCheckoutDetached);
+    assert!(fx.screen().contains("HEAD will be on no branch"));
+    fx.press(KeyCode::Enter);
+    fx.wait_until("detached", |app| {
+        app.message
+            .as_deref()
+            .is_some_and(|m| m.contains("on no branch"))
+    });
+    assert!(!Fixture::git(&fx.root, &["symbolic-ref", "-q", "HEAD"]));
+}

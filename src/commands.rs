@@ -112,6 +112,10 @@ pub enum Command {
     GitCopyCommitId,
     GitCopyCommitMessage,
     GitViewFileHistory,
+    GitCheckoutDetached,
+    GitCreateBranchFrom,
+    GitCherryPick,
+    GitRevertCommit,
     MergeAcceptCurrent,
     MergeAcceptIncoming,
     MergeAcceptBoth,
@@ -143,7 +147,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 120] = [
+    pub const ALL: [Self; 124] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -183,6 +187,10 @@ impl Command {
         Self::GitCopyCommitId,
         Self::GitCopyCommitMessage,
         Self::GitViewFileHistory,
+        Self::GitCheckoutDetached,
+        Self::GitCreateBranchFrom,
+        Self::GitCherryPick,
+        Self::GitRevertCommit,
         Self::MergeAcceptCurrent,
         Self::MergeAcceptIncoming,
         Self::MergeAcceptBoth,
@@ -365,6 +373,10 @@ impl Command {
             Self::GitCopyCommitId => "Git: Copy Commit ID",
             Self::GitCopyCommitMessage => "Git: Copy Commit Message",
             Self::GitViewFileHistory => "Git: View File History",
+            Self::GitCheckoutDetached => "Git: Checkout Commit (Detached)",
+            Self::GitCreateBranchFrom => "Git: Create Branch from Commit...",
+            Self::GitCherryPick => "Git: Cherry Pick Commit",
+            Self::GitRevertCommit => "Git: Revert Commit",
             Self::MergeAcceptCurrent => "Merge Conflict: Accept Current",
             Self::MergeAcceptIncoming => "Merge Conflict: Accept Incoming",
             Self::MergeAcceptBoth => "Merge Conflict: Accept Both",
@@ -491,6 +503,10 @@ impl Command {
             | Self::GitCopyCommitId
             | Self::GitCopyCommitMessage
             | Self::GitViewFileHistory
+            | Self::GitCheckoutDetached
+            | Self::GitCreateBranchFrom
+            | Self::GitCherryPick
+            | Self::GitRevertCommit
             | Self::MergeAcceptCurrent
             | Self::MergeAcceptIncoming
             | Self::MergeAcceptBoth
@@ -613,6 +629,10 @@ impl Command {
             Self::GitCopyCommitId => "git.copyCommitId",
             Self::GitCopyCommitMessage => "git.copyCommitMessage",
             Self::GitViewFileHistory => "git.viewFileHistory",
+            Self::GitCheckoutDetached => "git.graph.checkoutDetached",
+            Self::GitCreateBranchFrom => "git.graph.branch",
+            Self::GitCherryPick => "git.graph.cherryPick",
+            Self::GitRevertCommit => "git.graph.revert",
             Self::MergeAcceptCurrent => "merge-conflict.accept.current",
             Self::MergeAcceptIncoming => "merge-conflict.accept.incoming",
             Self::MergeAcceptBoth => "merge-conflict.accept.both",

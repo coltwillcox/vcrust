@@ -18,6 +18,15 @@ use crate::{
 };
 
 /// The Source Control view's buttons, and its message input.
+/// What can be done with a commit of the graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitAction {
+    CheckoutDetached,
+    CreateBranch,
+    CherryPick,
+    Revert,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScmButton {
     Input,
@@ -117,6 +126,21 @@ impl App {
     fn on_graph_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        // The context menu's keys: under the selected commit.
+        if (key.code == KeyCode::F(10) && shift) || key.code == KeyCode::Menu {
+            if let Some(Item::Commit(c)) = self.graph.selected() {
+                let list = self.view.graph_list;
+                let row = self
+                    .graph
+                    .items()
+                    .iter()
+                    .position(|i| *i == Item::Commit(c));
+                let row = row.unwrap_or(0).saturating_sub(self.graph.scroll()) as u16;
+                self.open_commit_menu((list.x + 2, list.y + row + 1));
+            }
+            return;
+        }
         let graph = &mut self.graph;
         match key.code {
             KeyCode::Esc => self.focus = Focus::Editor,
@@ -318,6 +342,83 @@ impl App {
         }
     }
 
+    /// A graph commit's action, on the selected commit: each asked first
+    /// (a new branch, by its name), then run by git.
+    pub(super) fn commit_action(&mut self, action: CommitAction) {
+        let Some(commit) = self.graph.selected_commit() else {
+            self.message = Some("Select a commit in the Source Control Graph first".into());
+            return;
+        };
+        let id = commit.id;
+        let short = id.to_hex_with_len(7).to_string();
+        let summary = commit.summary.clone();
+        let merge = commit.parents.len() > 1;
+        let branch = self
+            .git
+            .snapshot
+            .branch
+            .clone()
+            .unwrap_or_else(|| "HEAD".into());
+        let (title, choice, op) = match action {
+            CommitAction::CreateBranch => {
+                self.pick_branch(true);
+                if self.quick.is_some() {
+                    self.branch_start = Some(id);
+                }
+                return;
+            }
+            CommitAction::CheckoutDetached => (
+                format!("Checkout {short} \"{summary}\"? HEAD will be on no branch"),
+                "Checkout (Detached)",
+                Op::CheckoutDetached(id.to_string()),
+            ),
+            CommitAction::CherryPick => (
+                format!("Cherry-pick {short} \"{summary}\" onto {branch}?"),
+                "Cherry Pick",
+                Op::CherryPick {
+                    id: id.to_string(),
+                    merge,
+                },
+            ),
+            CommitAction::Revert => (
+                format!("Revert {short} \"{summary}\" with a new commit on {branch}?"),
+                "Revert",
+                Op::Revert {
+                    id: id.to_string(),
+                    merge,
+                },
+            ),
+        };
+        self.prompt = Some(Prompt::choice(title, &[choice, "Cancel"]));
+        self.prompt_action = PromptAction::ConfirmGit(op);
+    }
+
+    pub(super) fn on_confirm_git_key(&mut self, key: KeyEvent, op: Op) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let run = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = PromptAction::SaveAs;
+        if run {
+            self.run_git(op);
+        }
+    }
+
+    /// The menu of a graph commit's actions (a right click, `Shift+F10`),
+    /// at `at`.
+    pub(super) fn open_commit_menu(&mut self, at: (u16, u16)) {
+        if self.graph.selected_commit().is_some() {
+            self.menu = Some(crate::menu::Menu::commit(at));
+        }
+    }
+
     /// `Source Control: Focus on Graph View`: the graph, open, its
     /// selected commit (or its first) taking the keys.
     pub(super) fn focus_graph(&mut self) {
@@ -408,6 +509,7 @@ impl App {
     /// or with `create_only` just the new branch's name (`Git: Create
     /// Branch...`).
     pub(super) fn pick_branch(&mut self, create_only: bool) {
+        self.branch_start = None;
         match self.git.branches() {
             Ok(branches) => {
                 let root = self.workspace.root();

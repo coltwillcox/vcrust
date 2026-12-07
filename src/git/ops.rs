@@ -39,8 +39,15 @@ pub enum Op {
     /// The branch `name` checked out; a remote one (`origin/main`) through
     /// a new local branch that tracks it.
     Checkout { name: String, remote: bool },
-    /// A new branch at `HEAD`, checked out.
-    CreateBranch(String),
+    /// A new branch at `HEAD` (or at the commit `at`), checked out.
+    CreateBranch { name: String, at: Option<String> },
+    /// A commit checked out, on no branch.
+    CheckoutDetached(String),
+    /// A commit's changes applied as a new commit on the branch (`merge`:
+    /// a merge commit's, against its first parent).
+    CherryPick { id: String, merge: bool },
+    /// A new commit undoing a commit's changes.
+    Revert { id: String, merge: bool },
     /// The branch's commits pushed to its upstream; without one, published.
     Push,
     /// The upstream's commits pulled into the branch.
@@ -72,7 +79,11 @@ impl Op {
             Self::Unstage(_) => OpKind::Unstage,
             Self::Discard { .. } => OpKind::Discard,
             Self::Commit { .. } => OpKind::Commit,
-            Self::Checkout { .. } | Self::CreateBranch(_) => OpKind::Checkout,
+            Self::Checkout { .. }
+            | Self::CreateBranch { .. }
+            | Self::CheckoutDetached(_)
+            | Self::CherryPick { .. }
+            | Self::Revert { .. } => OpKind::Checkout,
             Self::Push | Self::Pull | Self::Fetch | Self::Sync | Self::Publish => OpKind::Remote,
         }
     }
@@ -203,9 +214,34 @@ pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
             let local = name.split_once('/').map_or(name.as_str(), |(_, rest)| rest);
             Ok(format!("Switched to branch '{local}', tracking '{name}'"))
         }
-        Op::CreateBranch(name) => {
-            git(repo, &["checkout", "-q", "-b", &name, "--"], &[], None)?;
+        Op::CreateBranch { name, at } => {
+            let mut args = vec!["checkout", "-q", "-b", &name];
+            args.extend(at.as_deref());
+            args.push("--");
+            git(repo, &args, &[], None)?;
             Ok(format!("Switched to a new branch '{name}'"))
+        }
+        Op::CheckoutDetached(id) => {
+            git(repo, &["checkout", "-q", "--detach", &id, "--"], &[], None)?;
+            Ok(format!("HEAD is now at {}, on no branch", short(&id)))
+        }
+        Op::CherryPick { id, merge } => {
+            let mut args = vec!["cherry-pick"];
+            if merge {
+                args.extend(["-m", "1"]);
+            }
+            args.push(&id);
+            git(repo, &args, &[], None).map_err(|err| conflicted(err, "cherry-pick"))?;
+            Ok(format!("Cherry-picked {}", short(&id)))
+        }
+        Op::Revert { id, merge } => {
+            let mut args = vec!["revert", "--no-edit"];
+            if merge {
+                args.extend(["-m", "1"]);
+            }
+            args.push(&id);
+            git(repo, &args, &[], None).map_err(|err| conflicted(err, "revert"))?;
+            Ok(format!("Reverted {}", short(&id)))
         }
         Op::Push => match upstream_of(repo) {
             Some(upstream) => {
@@ -289,6 +325,22 @@ fn remote_git(repo: &Repo, args: &[&str]) -> Result<String, String> {
         .unwrap_or_else(|| "ssh".into());
     let ssh = format!("{ssh} -o BatchMode=yes");
     git_env(repo, args, &[], None, &[("GIT_SSH_COMMAND", &ssh)])
+}
+
+/// A commit's short ID, as git shows it.
+fn short(id: &str) -> &str {
+    &id[..id.len().min(7)]
+}
+
+/// A cherry-pick or revert that stopped on conflicts says where they are.
+fn conflicted(err: String, what: &str) -> String {
+    if err.contains("conflict") {
+        format!(
+            "{what} stopped on conflicts: resolve them under Merge Changes, stage them and commit"
+        )
+    } else {
+        err
+    }
 }
 
 /// Runs `git args... paths...` in the working tree, with `input` on its
@@ -511,7 +563,13 @@ pub(crate) mod tests {
         };
         assert_eq!(names(&repo), [("main".into(), true)]);
         assert_eq!(
-            run(&repo, Op::CreateBranch("feature".into())),
+            run(
+                &repo,
+                Op::CreateBranch {
+                    name: "feature".into(),
+                    at: None
+                }
+            ),
             Ok("Switched to a new branch 'feature'".into())
         );
         assert_eq!(
@@ -529,8 +587,94 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(repo.snapshot(&[]).unwrap().branch.as_deref(), Some("main"));
-        let taken = run(&repo, Op::CreateBranch("feature".into()));
+        let taken = run(
+            &repo,
+            Op::CreateBranch {
+                name: "feature".into(),
+                at: None,
+            },
+        );
         assert!(taken.unwrap_err().contains("already exists"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn commits_are_checked_out_branched_from_cherry_picked_and_reverted() {
+        let Some((repo, dir)) = repo("commit-actions") else {
+            return;
+        };
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        let first = git(&["rev-parse", "HEAD"]);
+        // On a branch of its own, a commit to pick onto main.
+        git(&["checkout", "-q", "-b", "feature"]);
+        fs::write(dir.join("b.txt"), "b\n").unwrap();
+        git(&["add", "b.txt"]);
+        git(&["commit", "-q", "-m", "Add b"]);
+        let picked = git(&["rev-parse", "HEAD"]);
+        git(&["checkout", "-q", "main"]);
+
+        let short = &picked[..7];
+        assert_eq!(
+            run(
+                &repo,
+                Op::CherryPick {
+                    id: picked.clone(),
+                    merge: false
+                }
+            ),
+            Ok(format!("Cherry-picked {short}"))
+        );
+        assert_eq!(git(&["log", "-1", "--format=%s"]), "Add b");
+        assert!(dir.join("b.txt").exists());
+
+        let head = git(&["rev-parse", "HEAD"]);
+        let reverted = run(
+            &repo,
+            Op::Revert {
+                id: head.clone(),
+                merge: false,
+            },
+        );
+        assert_eq!(reverted, Ok(format!("Reverted {}", &head[..7])));
+        assert_eq!(git(&["log", "-1", "--format=%s"]), "Revert \"Add b\"");
+        assert!(!dir.join("b.txt").exists());
+
+        // A branch at a commit, then the commit itself, on no branch.
+        let branch = Op::CreateBranch {
+            name: "old".into(),
+            at: Some(first.clone()),
+        };
+        run(&repo, branch).unwrap();
+        assert_eq!(git(&["rev-parse", "HEAD"]), first);
+        assert_eq!(git(&["branch", "--show-current"]), "old");
+        let detached = run(&repo, Op::CheckoutDetached(picked.clone()));
+        assert_eq!(
+            detached,
+            Ok(format!("HEAD is now at {short}, on no branch"))
+        );
+        assert_eq!(git(&["branch", "--show-current"]), "");
+
+        // A pick that conflicts stops, saying where to resolve it.
+        git(&["checkout", "-q", "main"]);
+        fs::write(dir.join("b.txt"), "other\n").unwrap();
+        git(&["add", "b.txt"]);
+        git(&["commit", "-q", "-m", "Other b"]);
+        let err = run(
+            &repo,
+            Op::CherryPick {
+                id: picked,
+                merge: false,
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("Merge Changes"), "{err}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

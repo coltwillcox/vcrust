@@ -22,6 +22,9 @@ pub struct Menu {
     /// The item the arrows are on: `None` until they or the mouse go to
     /// one, as in VS Code.
     pub selected: Option<usize>,
+    /// Where a context menu opens (its top left corner); `None`: the
+    /// gear's, over it.
+    pub anchor: Option<(u16, u16)>,
 }
 
 impl Menu {
@@ -43,6 +46,26 @@ impl Menu {
                 item("About", Command::ShowAbout),
             ],
             selected: None,
+            anchor: None,
+        }
+    }
+
+    /// A graph commit's, as VS Code's context menu on a commit.
+    pub fn commit(at: (u16, u16)) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        Self {
+            entries: vec![
+                item("Checkout (Detached)", Command::GitCheckoutDetached),
+                item("Create Branch...", Command::GitCreateBranchFrom),
+                Entry::Separator,
+                item("Cherry Pick", Command::GitCherryPick),
+                item("Revert", Command::GitRevertCommit),
+                Entry::Separator,
+                item("Copy Commit ID", Command::GitCopyCommitId),
+                item("Copy Commit Message", Command::GitCopyCommitMessage),
+            ],
+            selected: None,
+            anchor: Some(at),
         }
     }
 

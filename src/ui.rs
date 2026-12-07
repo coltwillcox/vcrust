@@ -121,11 +121,12 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         render_about(frame, app);
     }
     app.view.menu = Rect::default();
-    if app.menu.is_some() {
-        match manage_row(areas.activity_bar) {
-            Some(row) => render_menu(frame, app, areas.activity_bar, row),
+    if let Some(menu) = &app.menu {
+        match (menu.anchor, manage_row(areas.activity_bar)) {
+            (Some(at), _) => render_menu(frame, app, MenuPlace::At(at)),
+            (None, Some(row)) => render_menu(frame, app, MenuPlace::Gear(areas.activity_bar, row)),
             // The gear went: so does its menu.
-            None => app.menu = None,
+            (None, None) => app.menu = None,
         }
     }
     render_hover(frame, app);
@@ -436,7 +437,14 @@ fn render_about(frame: &mut Frame, app: &mut App) {
     }
 }
 
-fn render_menu(frame: &mut Frame, app: &mut App, bar: Rect, row: u16) {
+/// Where a menu goes: right of the activity bar, its bottom on the gear's
+/// row; or a context menu's top left corner, kept on the screen.
+enum MenuPlace {
+    Gear(Rect, u16),
+    At((u16, u16)),
+}
+
+fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
     let Some(menu) = &app.menu else {
         return;
     };
@@ -454,12 +462,23 @@ fn render_menu(frame: &mut Frame, app: &mut App, bar: Rect, row: u16) {
         .max()
         .unwrap_or(0) as u16;
     let screen = frame.area();
-    let width = (widest + 4).min(screen.width.saturating_sub(bar.right()));
-    let height = (rows.len() as u16 + 2).min(row + 1);
-    if width < 8 || height < 3 {
+    let rect = match place {
+        MenuPlace::Gear(bar, row) => {
+            let width = (widest + 4).min(screen.width.saturating_sub(bar.right()));
+            let height = (rows.len() as u16 + 2).min(row + 1);
+            Rect::new(bar.right(), row + 1 - height, width, height)
+        }
+        MenuPlace::At((x, y)) => {
+            let width = (widest + 4).min(screen.width);
+            let height = (rows.len() as u16 + 2).min(screen.height);
+            let x = x.min(screen.width - width);
+            let y = y.min(screen.height - height);
+            Rect::new(x, y, width, height)
+        }
+    };
+    if rect.width < 8 || rect.height < 3 {
         return;
     }
-    let rect = Rect::new(bar.right(), row + 1 - height, width, height);
     app.view.menu = rect;
     frame.render_widget(Clear, rect);
     let block = purple_border(Borders::ALL)

@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🍒 **Commit actions in the graph** - a right click on a commit (or `Shift+F10` / the Menu key on the selected one) opens its menu, as VS Code's: Checkout (Detached), Create Branch... (there, asking its name), Cherry Pick and Revert, each asked first and run by git, a merge commit's against its first parent, and Copy Commit ID / Message. In the palette as `Git: Checkout Commit (Detached)`, `Git: Create Branch from Commit...`, `Git: Cherry Pick Commit` and `Git: Revert Commit`; one stopped on conflicts leaves them under Merge Changes
 - 📜 **File history** - `Git: View File History`, as VS Code's Timeline: the commits that changed the active file (or the one selected in Source Control), newest first, with their authors, ages and short IDs, followed across renames (`git log --follow`); typing filters them, and one opens what the commit did to the file as a read-only diff, under the name the file had then
 
 ## [0.12.0] - 2026-12-07
