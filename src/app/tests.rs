@@ -3744,3 +3744,57 @@ fn status_bar_items_say_what_they_show_and_do() {
     assert_eq!(lines, ["a.txt has unsaved changes", "Save (Ctrl+S)"]);
     let _ = fs::remove_dir_all(&bare);
 }
+
+#[test]
+fn changed_and_explorer_rows_say_their_path_and_change() {
+    let Some(mut fx) = Fixture::with_git(
+        "row-tips",
+        &[
+            ("dir/a.txt", "a\n"),
+            ("dir/b.txt", "b\n"),
+            (".gitignore", "out/\n"),
+            ("out/x.txt", "x\n"),
+        ],
+    ) else {
+        return;
+    };
+    fs::write(fx.path("dir/a.txt"), "x\n").unwrap();
+    fs::write(fx.path("dir/c.txt"), "c\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the changes", |app| app.git.snapshot.unstaged.len() == 2);
+    let row_of = |fx: &mut Fixture, text: &str| {
+        fx.app.hover = None;
+        let screen = fx.screen();
+        find_on(&screen, text).expect(&screen)
+    };
+
+    fx.app.run_command(Command::ShowSourceControl);
+    let a = row_of(&mut fx, "    a.txt");
+    assert_eq!(
+        fx.hover_lines(Position::new(a.x + 5, a.y)),
+        ["dir/a.txt", "Modified"]
+    );
+    let c = row_of(&mut fx, "    c.txt");
+    assert_eq!(
+        fx.hover_lines(Position::new(c.x + 5, c.y)),
+        ["dir/c.txt", "Untracked"]
+    );
+
+    fx.app.run_command(Command::ShowExplorer);
+    fx.app.explorer.reveal(&fx.path("dir/a.txt"));
+    let dir = row_of(&mut fx, " dir");
+    assert_eq!(
+        fx.hover_lines(Position::new(dir.x + 2, dir.y)),
+        ["dir", "2 changed files inside"]
+    );
+    let a = row_of(&mut fx, " a.txt");
+    assert_eq!(
+        fx.hover_lines(Position::new(a.x + 2, a.y)),
+        ["dir/a.txt", "Modified"]
+    );
+    let out = row_of(&mut fx, " out");
+    assert_eq!(
+        fx.hover_lines(Position::new(out.x + 2, out.y)),
+        ["out", "Ignored by git"]
+    );
+}

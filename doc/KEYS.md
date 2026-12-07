@@ -476,7 +476,7 @@ panel.
 | Any button | Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)` |
 | Status bar item | Rest on it for what it shows in full and what a click does: the branch and its upstream, the commits to pull and push, the problems counted, the unsaved changes behind `● REC`, a language server's whole progress |
 | Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
-| Explorer / Source Control | Click a file to open it, a folder to open or close it |
+| Explorer / Source Control | Click a file to open it, a folder to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it |
 | Explorer | Drag an entry onto a folder to move it there; right click one for its menu; the header's buttons: new file, new folder, collapse |
 | Search | Click the input or a toggle; a match to open it, a file to fold it; the title's buttons search again, clear the results and collapse (or expand) every file |
 | Sidebar's right edge | Drag to resize |

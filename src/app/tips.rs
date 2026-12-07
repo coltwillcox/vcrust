@@ -3,8 +3,22 @@
 
 use ratatui::layout::{Position, Rect};
 
+use std::path::Path;
+
 use super::{App, DiffButton, PanelButton, PeekButton, ScmButton};
-use crate::{commands::Command, find::Button};
+use crate::{commands::Command, find::Button, git::ChangeKind, icons::Activity, scm::ScmRow};
+
+/// A change in words, as VS Code's hovers on a decoration.
+fn kind_words(kind: ChangeKind) -> &'static str {
+    match kind {
+        ChangeKind::Modified => "Modified",
+        ChangeKind::Added => "Added",
+        ChangeKind::Deleted => "Deleted",
+        ChangeKind::Untracked => "Untracked",
+        ChangeKind::Renamed => "Renamed",
+        ChangeKind::Conflict => "Conflict: not resolved yet",
+    }
+}
 
 /// `title`, with `command`'s key after it when it has one.
 fn with_key(title: &str, command: Command) -> String {
@@ -177,6 +191,68 @@ impl App {
             StatusItem::Run(command) => vec![with_key(command.title(), command)],
             StatusItem::Progress => self.lsp.progress().into_iter().collect(),
         }
+    }
+
+    /// `path` from the workspace's folder.
+    fn relative(&self, path: &Path) -> String {
+        path.strip_prefix(self.workspace.root())
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    }
+
+    /// The hover of the sidebar's row at `at`: a changed file's path and
+    /// change in words; an explorer entry's path, git status, or that git
+    /// ignores it.
+    pub(super) fn row_tip(&self, at: Position) -> Option<(Rect, Vec<String>)> {
+        let list = self.view.sidebar_list;
+        let shown = self.view.areas.sidebar.is_some_and(|s| s.contains(at));
+        if !shown || !list.contains(at) {
+            return None;
+        }
+        let row = (at.y - list.y) as usize;
+        let area = Rect::new(list.x, at.y, list.width, 1);
+        let lines = match self.sidebar_view {
+            Activity::SourceControl => match self.scm.row(self.scm.scroll() + row)? {
+                ScmRow::File { change, staged } => {
+                    let mut status = kind_words(change.kind).to_string();
+                    if *staged {
+                        status.push_str(", staged");
+                    }
+                    vec![self.relative(&change.path), status]
+                }
+                _ => return None,
+            },
+            Activity::Explorer => {
+                let entry = &self.explorer.row_at(row)?.entry;
+                let mut lines = vec![self.relative(&entry.path)];
+                let snapshot = &self.git.snapshot;
+                if entry.is_dir {
+                    let mut inside: Vec<&Path> = snapshot
+                        .staged
+                        .iter()
+                        .chain(&snapshot.unstaged)
+                        .map(|c| c.path.as_path())
+                        .filter(|p| p.starts_with(&entry.path))
+                        .collect();
+                    inside.sort();
+                    inside.dedup();
+                    match inside.len() {
+                        0 => {}
+                        1 => lines.push("1 changed file inside".into()),
+                        n => lines.push(format!("{n} changed files inside")),
+                    }
+                } else if let Some(&kind) = snapshot.decorations.get(&entry.path) {
+                    lines.push(kind_words(kind).into());
+                }
+                if entry.ignored {
+                    lines.push("Ignored by git".into());
+                }
+                lines
+            }
+            _ => return None,
+        };
+        Some((area, lines))
     }
 
     /// The button at `at` and its tooltip.

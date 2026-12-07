@@ -1578,6 +1578,9 @@ impl App {
                 lines: vec![text],
             });
         }
+        if let Some((area, lines)) = self.row_tip(at) {
+            return Some(HoverTarget::Tip { area, lines });
+        }
         if let Some(&(area, item)) = self.view.status_items.iter().find(|(r, _)| r.contains(at)) {
             let lines = self.status_tip(item);
             if !lines.is_empty() {
