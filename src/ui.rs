@@ -62,6 +62,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.conflict_actions.clear();
     app.view.blame = None;
     app.view.lightbulb = None;
+    app.view.inlays.clear();
     app.view.settings = Default::default();
     app.view.peek = Rect::default();
     app.view.cursor_cell = None;
@@ -1638,6 +1639,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     if group != app.workspace.focused_group() {
         let lsp = &app.lsp;
         let icons = app.icons;
+        let inlay_hints = &app.inlay_hints;
         let drawn = app.workspace.with_group(group, |ed| {
             let diagnostics = ed.buffer.path().map_or(&[][..], |p| lsp.diagnostics(p));
             let extras = EditorExtras {
@@ -1646,6 +1648,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
                 diagnostics,
                 icons,
                 lightbulb: false,
+                hints: crate::app::hints_for(inlay_hints, ed),
             };
             render_editor(frame, ed, body, false, extras)
         });
@@ -1706,6 +1709,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             diagnostics,
             icons: app.icons,
             lightbulb,
+            hints: crate::app::hints_for(&app.inlay_hints, ed),
         };
         let drawn = render_editor(frame, ed, body, focused, extras);
         app.view.highlight_pending |= drawn.highlight_pending;
@@ -1713,6 +1717,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             .sticky
             .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
         app.view.lightbulb = drawn.lightbulb;
+        app.view.inlays.extend(&drawn.inlays);
         app.view.conflict_actions.extend(
             drawn
                 .conflict_actions
@@ -2579,6 +2584,8 @@ struct DrawnEditor {
     blame: Option<Rect>,
     /// Where the lightbulb was drawn.
     lightbulb: Option<Rect>,
+    /// Where inlay hints were drawn.
+    inlays: Vec<Rect>,
 }
 
 /// Draws a document: line numbers, text, minimap (when there is room) and
@@ -2595,6 +2602,8 @@ struct EditorExtras<'a> {
     icons: crate::icons::IconSet,
     /// Whether the cursor's line has code actions.
     lightbulb: bool,
+    /// The inlay hints, and a line to leave out.
+    hints: Option<(&'a [crate::lsp::InlayHint], Option<usize>)>,
 }
 
 fn render_editor(
@@ -2610,6 +2619,7 @@ fn render_editor(
         diagnostics,
         icons,
         lightbulb,
+        hints,
     } = extras;
     let inner = area;
 
@@ -2815,10 +2825,27 @@ fn render_editor(
         );
     }
     lsp::paint_diagnostics(frame.buffer_mut(), ed, visible.clone(), text, diagnostics);
-    paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
     paint_whitespace(frame.buffer_mut(), ed, visible.clone(), text);
     paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
+    // Over all the text's own marks, which move along with it; the rulers
+    // stay at their columns.
+    let inlays = match hints {
+        Some((list, skip)) => paint_inlay_hints(frame.buffer_mut(), ed, text, list, skip),
+        None => Vec::new(),
+    };
+    // A cell `x` of `row` once the hints before it pushed it right (one
+    // at `x` itself goes after it: the cursor is never in its way).
+    let shifted = |row: usize, x: usize| {
+        let y = text.y + row as u16;
+        let before: u16 = inlays
+            .iter()
+            .filter(|(r, at)| r.y == y && *at < x)
+            .map(|(r, _)| r.width)
+            .sum();
+        x + before as usize
+    };
+    paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
 
     if buffer_lines > text.height as usize {
         let mut state = ScrollbarState::new(buffer_lines.saturating_sub(text.height as usize))
@@ -2838,7 +2865,10 @@ fn render_editor(
     let mut blame_area = None;
     let mut lightbulb_area = None;
     let vcol = ed.cursor_vcol();
-    let cursor_cell = ed.cell_of(cursor.line, vcol);
+    let cursor_cell = ed
+        .cell_of(cursor.line, vcol)
+        .map(|(row, x)| (row, shifted(row, x)))
+        .filter(|&(_, x)| x < text.width as usize);
     if let Some(row) = cursor_cell.map(|(row, _)| row).or(ed.row_of(cursor.line)) {
         let row = text.y + row as u16;
         underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
@@ -2863,7 +2893,11 @@ fn render_editor(
                 ed.buffer.line_chars(cursor.line),
                 ed.buffer.line_len(cursor.line),
             );
-            if let Some((row, x)) = ed.cell_of(cursor.line, end + 3) {
+            if let Some((row, x)) = ed
+                .cell_of(cursor.line, end + 3)
+                .map(|(row, x)| (row, shifted(row, x)))
+                .filter(|&(_, x)| x < text.width as usize)
+            {
                 let row = text.y + row as u16;
                 let area = Rect::new(text.x + x as u16, row, text.width - x as u16, 1);
                 let width = (blame.width() as u16).min(area.width);
@@ -2937,6 +2971,7 @@ fn render_editor(
         conflict_actions,
         blame: blame_area,
         lightbulb: lightbulb_area,
+        inlays: inlays.into_iter().map(|(rect, _)| rect).collect(),
     }
 }
 
@@ -3276,6 +3311,90 @@ fn tint_range(
 
 /// `editor.rulers`: a faint line down each ruler's column, in the blank
 /// cells (VS Code's default `editorRuler.foreground`).
+/// Inlay hints, faded, between the text: each row's cells from a hint's
+/// char on pushed right by its width. A row whose text would then go past
+/// the edge keeps none (nor does line `skip`). Where they were drawn, and
+/// the cell of the row each was put before.
+fn paint_inlay_hints(
+    buf: &mut Buffer,
+    ed: &Editor,
+    text: Rect,
+    hints: &[crate::lsp::InlayHint],
+    skip: Option<usize>,
+) -> Vec<(Rect, usize)> {
+    let rows = ed.view_rows();
+    let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+        return Vec::new();
+    };
+    let (first, last) = (first.line, last.line);
+    let from = hints.partition_point(|h| h.line < first);
+    let lines = ed.buffer.len_lines();
+    // Each row's hints: the cell they go at, their label.
+    let mut by_row: std::collections::BTreeMap<usize, Vec<(usize, &str)>> = Default::default();
+    for hint in hints[from..].iter().take_while(|h| h.line <= last) {
+        if Some(hint.line) == skip || hint.line >= lines {
+            continue;
+        }
+        let col = hint.col.min(ed.buffer.line_len(hint.line));
+        let vcol = text::vcol_of(ed.buffer.line_chars(hint.line), col);
+        if let Some((row, x)) = ed.cell_of(hint.line, vcol) {
+            by_row.entry(row).or_default().push((x, &hint.label));
+        }
+    }
+    let style = Style::new()
+        .fg(theme::lerp(theme::palette().bg, theme::palette().fg, 0.5))
+        .bg(theme::lerp(
+            theme::palette().bg,
+            theme::palette().border,
+            0.2,
+        ));
+    let width = text.width as usize;
+    let mut drawn = Vec::new();
+    for (row, mut list) in by_row {
+        let r = &rows[row];
+        // A line's last row ends with it (its `end_vcol` is open).
+        let end_vcol = if r.last {
+            text::vcol_of(ed.buffer.line_chars(r.line), ed.buffer.line_len(r.line))
+        } else {
+            r.end_vcol
+        };
+        let end = (r.x + end_vcol.saturating_sub(r.vcol)).saturating_sub(ed.scroll_vcol());
+        let total: usize = list.iter().map(|(_, label)| label.width()).sum();
+        // Room after the text for the cursor too.
+        if end + 1 + total > width {
+            continue;
+        }
+        list.sort_by_key(|&(x, _)| x);
+        let y = text.y + row as u16;
+        let cells: Vec<ratatui::buffer::Cell> = (0..text.width)
+            .map(|x| buf[(text.x + x, y)].clone())
+            .collect();
+        let mut out = 0;
+        let mut next = list.iter().peekable();
+        let mut labels = Vec::new();
+        for (x, cell) in cells.into_iter().enumerate() {
+            while let Some(&&(at, label)) = next.peek()
+                && at == x
+            {
+                labels.push((out, x, label));
+                out += label.width();
+                next.next();
+            }
+            if out >= width {
+                break;
+            }
+            buf[(text.x + out as u16, y)] = cell;
+            out += 1;
+        }
+        for (at, x, label) in labels {
+            let rect = Rect::new(text.x + at as u16, y, label.width() as u16, 1);
+            buf.set_stringn(rect.x, y, label, label.width(), style);
+            drawn.push((rect, x));
+        }
+    }
+    drawn
+}
+
 fn paint_rulers(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
     let rulers = crate::settings::current().rulers.clone();
     let scroll_vcol = ed.scroll_vcol();

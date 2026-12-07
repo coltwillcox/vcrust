@@ -782,6 +782,7 @@ impl App {
         if text.is_empty() {
             return;
         }
+        let at = self.view.unshift(at);
         let row = at.y.clamp(text.y, text.bottom() - 1) - text.y;
         let cell = at.x.saturating_sub(text.x).min(text.width - 1);
         if let Some(ed) = self.workspace.active_mut() {

@@ -47,6 +47,7 @@ use crate::{
 mod blame;
 mod code_actions;
 mod conflicts;
+mod inlay_hints;
 mod keys;
 mod lsp;
 mod mouse;
@@ -59,6 +60,7 @@ mod stash;
 mod themes;
 mod tips;
 
+pub use inlay_hints::hints_for;
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
 pub use outline::OutlineSort;
 pub use problems::{ProblemRow, severity_index};
@@ -130,6 +132,24 @@ pub enum PanelButton {
     /// Shows or hides a severity in the Problems view: errors, warnings,
     /// infos.
     Severity(usize),
+}
+
+impl View {
+    /// Where `at` would be without the inlay hints left of it on its row:
+    /// on a hint, at the char it goes before.
+    pub fn unshift(&self, at: Position) -> Position {
+        let row = self.inlays.iter().filter(|r| r.y == at.y);
+        let before: u16 = row
+            .clone()
+            .filter(|r| r.right() <= at.x)
+            .map(|r| r.width)
+            .sum();
+        let x = match row.clone().find(|r| r.contains(at)) {
+            Some(hint) => hint.x - before,
+            None => at.x - before,
+        };
+        Position { x, y: at.y }
+    }
 }
 
 /// Screen geometry from the last render, for mouse hit-testing.
@@ -206,6 +226,9 @@ pub struct View {
     pub blame: Option<Rect>,
     /// Where the lightbulb was drawn: a click shows the code actions.
     pub lightbulb: Option<Rect>,
+    /// Where inlay hints were drawn, the text after each pushed right by
+    /// its width.
+    pub inlays: Vec<Rect>,
     /// The merge conflicts' actions over each editor: where each was
     /// drawn, its group, its conflict's first line and what it does.
     pub conflict_actions: Vec<(Rect, usize, usize, crate::editor::ConflictAction)>,
@@ -508,6 +531,8 @@ pub struct App {
     code_action_asked: Option<crate::lsp::CodeActionSpot>,
     /// The code actions offered in the menu.
     pub code_action_choices: Vec<code_actions::ActionChoice>,
+    /// The open files' inlay hints.
+    pub inlay_hints: HashMap<PathBuf, inlay_hints::FileHints>,
     /// Help: About, while it shows; it takes every key.
     pub about: Option<crate::about::About>,
     /// The Settings editor's search, selection and input (its tab is the
@@ -633,6 +658,7 @@ impl App {
             line_actions: None,
             code_action_asked: None,
             code_action_choices: Vec::new(),
+            inlay_hints: HashMap::new(),
             about: None,
             graph: Default::default(),
             commit_texts: HashMap::new(),

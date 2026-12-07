@@ -292,6 +292,54 @@ pub enum Request {
     ExecuteCommand {
         title: String,
     },
+    /// The inlay hints of `path` at `revision`.
+    InlayHints {
+        path: PathBuf,
+        revision: u64,
+    },
+}
+
+/// A hint the server shows between the text: a type, a parameter's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlayHint {
+    /// The char it goes before.
+    pub line: usize,
+    pub col: usize,
+    /// Its text, with the padding the server asks for.
+    pub label: String,
+}
+
+/// The hints of a `textDocument/inlayHint` answer, in the text's order.
+pub fn inlay_hints_of(ed: &Editor, result: &Value, encoding: PosEncoding) -> Vec<InlayHint> {
+    let mut hints: Vec<InlayHint> = result
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|hint| {
+            let (line, col) = char_position(ed, &hint["position"], encoding);
+            let text: String = match &hint["label"] {
+                Value::String(text) => text.clone(),
+                Value::Array(parts) => parts.iter().filter_map(|p| p["value"].as_str()).collect(),
+                _ => return None,
+            };
+            // One line of it, as VS Code shows.
+            let text = text.lines().next().unwrap_or_default().trim().to_owned();
+            if text.is_empty() {
+                return None;
+            }
+            let pad = |key: &str| {
+                if hint[key].as_bool() == Some(true) {
+                    " "
+                } else {
+                    ""
+                }
+            };
+            let label = format!("{}{text}{}", pad("paddingLeft"), pad("paddingRight"));
+            Some(InlayHint { line, col, label })
+        })
+        .collect();
+    hints.sort_by_key(|h| (h.line, h.col));
+    hints
 }
 
 /// Where the cursor was when code actions were asked for: the file, its
@@ -915,6 +963,7 @@ fn client_capabilities() -> Value {
             "formatting": {},
             "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
             "foldingRange": {"lineFoldingOnly": true},
+            "inlayHint": {},
             // No resolveSupport: the servers send each action's edit whole.
             "codeAction": {
                 "codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
@@ -1115,6 +1164,7 @@ pub mod mock {
                         "documentSymbolProvider": true,
                         "foldingRangeProvider": true,
                         "codeActionProvider": true,
+                        "inlayHintProvider": true,
                         "executeCommandProvider": {"commands": ["mock.mark"]},
                     }})
                 }
@@ -1160,6 +1210,32 @@ pub mod mock {
                         }
                         None => json!([]),
                     }
+                }
+                // A type after each `let`'s name, a parameter's name in
+                // `add(`.
+                "textDocument/inlayHint" => {
+                    let text = texts.get(&uri).cloned().unwrap_or_default();
+                    let mut hints = Vec::new();
+                    for (line, content) in text.lines().enumerate() {
+                        if let Some(at) = content.find("let ") {
+                            let name = content[at + 4..]
+                                .chars()
+                                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                                .count();
+                            hints.push(json!({
+                                "position": {"line": line, "character": at + 4 + name},
+                                "label": ": i32", "kind": 1,
+                            }));
+                        }
+                        if let Some(at) = content.find("add(") {
+                            hints.push(json!({
+                                "position": {"line": line, "character": at + 4},
+                                "label": [{"value": "a"}, {"value": ":"}], "kind": 2,
+                                "paddingRight": true,
+                            }));
+                        }
+                    }
+                    Value::Array(hints)
                 }
                 "workspace/executeCommand" => {
                     let args = &params["arguments"];

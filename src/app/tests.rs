@@ -675,7 +675,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("27 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("28 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -1790,6 +1790,65 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
         app.message.as_deref() == Some("No code actions available")
     });
     assert!(fx.app.menu.is_none());
+}
+
+#[test]
+fn inlay_hints_go_between_the_text_out_of_the_cursors_way() {
+    let text = "fn main() {\n    let x = add(1, 2);\n    let y = 3;\n}\n";
+    let mut fx = Fixture::new("inlay-hints", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the hints", |app| app.inlay_hints.contains_key(&path));
+
+    // Faded, between the text: a type, a parameter's name (padded).
+    let screen = fx.screen();
+    assert!(screen.contains("   let x: i32 = add(a: 1, 2);"), "{screen}");
+    assert!(screen.contains("   let y: i32 = 3;"));
+    let text_area = fx.app.view.editor_text;
+    let y = text_area.y + 1;
+    let hint = Position::new(text_area.x + 9, y);
+    assert_eq!(fx.cell_at(hint).symbol(), ":");
+    assert_ne!(
+        fx.cell_at(hint).bg,
+        fx.cell_at(Position::new(text_area.x + 8, y)).bg
+    );
+
+    // The cursor at a hint's char is before it; past it, after it.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 9);
+    fx.draw();
+    assert_eq!(fx.terminal.get_cursor_position().unwrap(), hint);
+    fx.app.workspace.active_mut().unwrap().go_to(1, 10);
+    fx.draw();
+    let after = Position::new(text_area.x + 15, y);
+    assert_eq!(fx.terminal.get_cursor_position().unwrap(), after);
+
+    // A click on a hint goes to its char; one after it, to the text there.
+    fx.click(Position::new(text_area.x + 12, y));
+    assert_eq!(fx.cursor(), (1, 9));
+    fx.click(Position::new(text_area.x + 17, y));
+    assert_eq!(fx.cursor(), (1, 12), "the `a` of `add`");
+
+    // Typing: the line being edited drops its hints till new ones come,
+    // the others stay.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 9);
+    fx.type_text("z");
+    let screen = fx.screen();
+    assert!(screen.contains("   let xz = add(1, 2);"), "{screen}");
+    assert!(screen.contains("   let y: i32 = 3;"));
+    fx.app.sync_lsp();
+    fx.wait_until("the new hints", |app| {
+        let ed = app.workspace.active().unwrap();
+        crate::app::hints_for(&app.inlay_hints, ed).is_some_and(|(_, skip)| skip.is_none())
+    });
+    assert!(fx.screen().contains("   let xz: i32 = add(a: 1, 2);"));
+
+    // Off: none.
+    fx.app
+        .set_setting("editor.inlayHints.enabled", Some("off".into()));
+    let screen = fx.screen();
+    assert!(screen.contains("   let xz = add(1, 2);"), "{screen}");
+    assert!(screen.contains("   let y = 3;"));
 }
 
 #[test]

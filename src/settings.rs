@@ -96,6 +96,9 @@ pub struct Settings {
     pub editor_hover_delay: u64,
     /// `workbench.hover.delay`: the same for every other hover.
     pub workbench_hover_delay: u64,
+    /// `editor.inlayHints.enabled` (`on` or `off`): the language server's
+    /// type and parameter hints between the text.
+    pub inlay_hints: bool,
 }
 
 impl Default for Settings {
@@ -128,6 +131,7 @@ impl Default for Settings {
             editor_hover: true,
             workbench_hovers: true,
             editor_hover_delay: 500,
+            inlay_hints: true,
             workbench_hover_delay: 500,
         }
     }
@@ -324,6 +328,18 @@ pub static SPECS: &[Spec] = &[
         },
         get: |s| Value::from(if s.editor_hover { "on" } else { "off" }),
         set: |s, v| s.editor_hover = v.as_str() == Some("on"),
+    },
+    Spec {
+        key: "editor.inlayHints.enabled",
+        group: Group::TextEditor,
+        title: "Inlay Hints",
+        description: "The language server's hints between the text: the types it infers, the names of a call's parameters.",
+        kind: Kind::Switch {
+            off: "off",
+            on: "on",
+        },
+        get: |s| Value::from(if s.inlay_hints { "on" } else { "off" }),
+        set: |s, v| s.inlay_hints = v.as_str() == Some("on"),
     },
     Spec {
         key: "editor.hover.delay",
@@ -837,6 +853,7 @@ mod tests {
             workbench_hovers,
             editor_hover_delay,
             workbench_hover_delay,
+            inlay_hints,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -860,6 +877,7 @@ mod tests {
         assert_ne!(*workbench_hovers, defaults.workbench_hovers);
         assert_ne!(*editor_hover_delay, defaults.editor_hover_delay);
         assert_ne!(*workbench_hover_delay, defaults.workbench_hover_delay);
+        assert_ne!(*inlay_hints, defaults.inlay_hints);
         assert_ne!(*color_theme, defaults.color_theme);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);

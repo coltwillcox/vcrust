@@ -91,8 +91,15 @@ impl App {
                 .iter()
                 .any(|ed| ed.buffer.path() == Some(path))
         });
+        self.inlay_hints.retain(|path, _| {
+            self.workspace
+                .docs()
+                .iter()
+                .any(|ed| ed.buffer.path() == Some(path))
+        });
         for (path, revision) in &shown {
             self.refresh_folding(path, *revision);
+            self.refresh_inlay_hints(path, *revision);
         }
         for (path, revision) in shown {
             if self

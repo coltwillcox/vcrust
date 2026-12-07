@@ -205,6 +205,14 @@ impl App {
                     if let Request::Folding { path, revision } = &request {
                         self.folding_came(path, *revision, None);
                     }
+                    if let Request::InlayHints { path, revision } = &request {
+                        self.inlay_hints_came(
+                            path.clone(),
+                            *revision,
+                            None,
+                            PosEncoding::default(),
+                        );
+                    }
                     // A format before a save still saves.
                     if let Request::Format {
                         path, save: true, ..
@@ -260,6 +268,9 @@ impl App {
                 self.code_actions_came(spot, pick, &result, encoding)
             }
             Request::ExecuteCommand { .. } => {}
+            Request::InlayHints { path, revision } => {
+                self.inlay_hints_came(path, revision, Some(&result), encoding)
+            }
             Request::Completion { path, line, col } => {
                 self.completed(path, line, col, &result, encoding)
             }
@@ -554,6 +565,7 @@ impl App {
 
     /// Where in which document the screen cell `at` is, in the text.
     pub(super) fn text_at(&mut self, at: Position) -> Option<(PathBuf, usize, usize)> {
+        let at = self.view.unshift(at);
         let (group, hit) = self
             .view
             .groups

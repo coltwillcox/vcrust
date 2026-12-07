@@ -426,6 +426,12 @@ get what VS Code gives them:
 | `Ctrl+Space` | Suggestions for the word at the cursor (*kitty*: legacy terminals send ``Ctrl+` `` as `Ctrl+Space`, so there it toggles the terminal; suggestions come as you type anyway) |
 | `Ctrl+Shift+Space` | The signature of the call at the cursor (*kitty*; it comes with `(` and `,` too) |
 
+The server's inlay hints (the types it infers, the names of a call's
+parameters) show faded between the text, unless `editor.inlayHints.enabled`
+is `"off"`. They take no place of the cursor's: at a hint's spot it sits
+before the hint, the arrows step over it, and a click on one goes there.
+The line being edited drops its own until the server sends new ones.
+
 Suggestions show as a word is typed, and after a `.` or the server's other
 trigger characters: `↑` `↓` choose, `Enter` or `Tab` take one, `Esc` closes
 them. A suggestion with placeholders (a function's arguments) puts the
