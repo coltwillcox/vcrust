@@ -1578,6 +1578,11 @@ impl App {
                 lines: vec![text],
             });
         }
+        if let Some(area) = self.view.blame.filter(|r| r.contains(at))
+            && let Some(lines) = self.blame_tip()
+        {
+            return Some(HoverTarget::Tip { area, lines });
+        }
         if let Some((area, lines)) = self.row_tip(at) {
             return Some(HoverTarget::Tip { area, lines });
         }

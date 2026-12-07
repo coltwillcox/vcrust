@@ -3798,3 +3798,45 @@ fn changed_and_explorer_rows_say_their_path_and_change() {
         ["out", "Ignored by git"]
     );
 }
+
+#[test]
+fn the_blame_says_its_commit_in_full() {
+    let Some(mut fx) = Fixture::with_git("blame-tip", &[("a.txt", "one\ntwo\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "one\nTWO\n").unwrap();
+    fx.open("a.txt");
+    fx.wait_until("the base", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+    fx.app.refresh_git();
+    fx.wait_until("the history", |app| app.graph.commits.len() == 1);
+    let blame_at = |fx: &mut Fixture| {
+        fx.app.track_blame();
+        fx.app.look_up_blame();
+        fx.wait_until("the commit", |app| app.blame_text().is_some());
+        fx.draw();
+        let rect = fx.app.view.blame.expect("drawn");
+        Position::new(rect.x + 2, rect.y)
+    };
+
+    // A committed line: the graph's whole commit, then what a click does.
+    let at = blame_at(&mut fx);
+    let lines = fx.hover_lines(at);
+    let commit = &fx.app.graph.commits[0];
+    assert_eq!(lines[0], commit.summary);
+    assert!(lines.contains(&commit.id.to_string()), "{lines:?}");
+    assert_eq!(
+        lines.last().unwrap(),
+        "Click to open what it did to the file"
+    );
+
+    // A changed line.
+    fx.app.hover = None;
+    fx.press(KeyCode::Down);
+    let at = blame_at(&mut fx);
+    assert_eq!(
+        fx.hover_lines(at),
+        ["Not committed yet", "Click to open the file's changes"]
+    );
+}

@@ -378,7 +378,9 @@ renames (`git log --follow`): a commit that renamed it says from what.
 Typing filters them; `Enter` opens what the commit did to the file, a
 read-only diff `name (2776ab5)`, under the name it had then. A click on
 the current line's blame opens what its commit did to the file (on a
-changed line, `You, Uncommitted changes`: the file's changes).
+changed line, `You, Uncommitted changes`: the file's changes); resting
+the mouse on it shows the commit in full: its summary, author and age, ID,
+the rest of its message and the branches and tags at it.
 
 At the top are the commit message and the Commit button. In the message,
 `Enter` commits what is staged (`↓` goes back to the list). With nothing

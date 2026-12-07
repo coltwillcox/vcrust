@@ -133,6 +133,33 @@ impl App {
         }
     }
 
+    /// The blame's hover: its commit in full (as the graph's hover, when
+    /// the graph has it), and what a click opens.
+    pub(super) fn blame_tip(&self) -> Option<Vec<String>> {
+        self.blame.text.as_ref()?;
+        let Some(commit) = &self.blame.commit else {
+            return Some(vec![
+                "Not committed yet".into(),
+                "Click to open the file's changes".into(),
+            ]);
+        };
+        let mut lines = match self.graph.commits.iter().find(|c| c.id == commit.full_id) {
+            Some(full) => super::commit_lines(full),
+            None => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() as i64);
+                vec![
+                    commit.summary.clone(),
+                    format!("{}, {}", commit.author, git::ago(commit.seconds, now)),
+                    commit.full_id.to_string(),
+                ]
+            }
+        };
+        lines.push("Click to open what it did to the file".into());
+        Some(lines)
+    }
+
     /// What to show at the end of the cursor's line, if it is known.
     pub fn blame_text(&self) -> Option<&str> {
         self.blame.text.as_deref()
