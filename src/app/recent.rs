@@ -13,8 +13,10 @@ use crate::{
     session::{self, Recent},
 };
 
-/// `path`, with the home folder as `~`.
+/// `path`, with the home folder as `~` (and on Windows without the
+/// verbatim `\\?\` the folders were canonicalized with).
 pub fn tilde(path: &Path) -> String {
+    let path = &crate::fileops::without_verbatim(path);
     match crate::paths::home().and_then(|home| path.strip_prefix(&home).ok().map(Path::to_path_buf))
     {
         Some(rest) if rest.as_os_str().is_empty() => "~".into(),
@@ -69,7 +71,9 @@ impl App {
         match action {
             TapeAction::Open => self.open_folder(root),
             TapeAction::CopyPath => {
-                let text = root.display().to_string();
+                let text = crate::fileops::without_verbatim(&root)
+                    .display()
+                    .to_string();
                 self.clipboard.copy(crate::clipboard::Clip {
                     text: text.clone(),
                     linewise: false,

@@ -287,19 +287,7 @@ fn restore(path: &Path) -> io::Result<()> {
 
 /// `path` without Windows' verbatim prefix: `\\?\C:\x` as `C:\x`,
 /// `\\?\UNC\server\share` as `\\server\share`.
-#[cfg_attr(
-    not(any(
-        target_os = "windows",
-        all(
-            unix,
-            not(target_os = "macos"),
-            not(target_os = "ios"),
-            not(target_os = "android")
-        )
-    )),
-    allow(dead_code)
-)]
-fn without_verbatim(path: &Path) -> PathBuf {
+pub fn without_verbatim(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
         Some(rest) => match rest.strip_prefix(r"UNC\") {

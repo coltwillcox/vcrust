@@ -4409,7 +4409,9 @@ fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Enter);
-    let copied = roots[1].display().to_string();
+    let copied = crate::fileops::without_verbatim(&roots[1])
+        .display()
+        .to_string();
     assert_eq!(fx.app.message, Some(format!("Copied {copied}")));
     assert_eq!(fx.app.clipboard.paste().map(|c| c.text), Some(copied));
 
