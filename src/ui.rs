@@ -2289,7 +2289,11 @@ fn render_editor(
     let buffer_lines = ed.buffer.len_lines();
     // Line numbers plus one space of padding on each side, then the
     // folding chevrons and a space.
-    let gutter_width = buffer_lines.to_string().len() as u16 + 4;
+    let line_numbers = LineNumbers::current();
+    let gutter_width = match line_numbers {
+        LineNumbers::Off => 4,
+        _ => buffer_lines.to_string().len() as u16 + 4,
+    };
     let [body, scrollbar] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
     let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
@@ -2386,11 +2390,13 @@ fn render_editor(
                 ),
                 None => Span::raw(" "),
             };
-            // A wrapped line is numbered on its first row.
-            let number = if row.start == 0 {
-                (i + 1).to_string()
-            } else {
-                String::new()
+            // A wrapped line is numbered on its first row; relative
+            // numbers count from the cursor's line, which keeps its own.
+            let number = match line_numbers {
+                _ if row.start > 0 => String::new(),
+                LineNumbers::Off => String::new(),
+                LineNumbers::Relative if i != cursor.line => i.abs_diff(cursor.line).to_string(),
+                _ => (i + 1).to_string(),
             };
             Line::from(vec![
                 Span::styled(
@@ -2576,6 +2582,25 @@ fn render_editor(
     }
 }
 
+/// `editor.lineNumbers`: how the gutter numbers the lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LineNumbers {
+    On,
+    Off,
+    Relative,
+}
+
+impl LineNumbers {
+    /// As set; a name not known means on.
+    fn current() -> Self {
+        match crate::settings::current().line_numbers.as_str() {
+            "off" => Self::Off,
+            "relative" => Self::Relative,
+            _ => Self::On,
+        }
+    }
+}
+
 /// Sticky lines at most, as VS Code's `editor.stickyScroll.maxLineCount`.
 const STICKY_MAX: usize = 5;
 
@@ -2593,7 +2618,13 @@ fn render_sticky(
     let p = theme::palette();
     let text_width = body.width.saturating_sub(gutter_width) as usize;
     let mut drawn = Vec::new();
+    let numbered = LineNumbers::current() != LineNumbers::Off;
     for (i, &line) in lines.iter().enumerate() {
+        let number = if numbered {
+            (line + 1).to_string()
+        } else {
+            String::new()
+        };
         let row = Rect::new(body.x, body.y + i as u16, body.width, 1);
         if row.y >= body.bottom() {
             break;
@@ -2607,7 +2638,7 @@ fn render_sticky(
             .chain(std::iter::repeat(Style::new()));
         let mut spans = vec![
             Span::styled(
-                format!("{:>w$}", line + 1, w = gutter_width as usize - 3),
+                format!("{number:>w$}", w = gutter_width as usize - 3),
                 Style::new().fg(p.border),
             ),
             Span::raw(" "),

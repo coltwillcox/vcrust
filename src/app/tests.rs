@@ -663,7 +663,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("18 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("19 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -2018,4 +2018,33 @@ fn the_cursor_is_never_under_a_sticky_line() {
         .map(|&(_, _, line)| line)
         .collect();
     assert_eq!(rows, [0], "only the row above the cursor's");
+}
+
+#[test]
+fn line_numbers_can_be_relative_or_off() {
+    let mut fx = Fixture::new("line-numbers", &[("main.rs", RUST)]);
+    fx.open("main.rs");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    let screen = fx.screen();
+    assert!(find_on(&screen, "4   │   println!").is_some(), "{screen}");
+
+    fx.app
+        .set_setting("editor.lineNumbers", Some("relative".into()));
+    let screen = fx.screen();
+    // The cursor's line keeps its number, the others count from it.
+    assert!(find_on(&screen, "2 ▾ fn main() {").is_some(), "{screen}");
+    assert!(find_on(&screen, "3   │   let b = 2;").is_some(), "{screen}");
+    assert!(find_on(&screen, "1   │   println!").is_some(), "{screen}");
+
+    fx.app.set_setting("editor.lineNumbers", Some("off".into()));
+    let screen = fx.screen();
+    let row = find_on(&screen, "fn main() {").unwrap();
+    let text = fx.app.view.editor_text;
+    assert_eq!(row.x, text.x, "{screen}");
+    assert_eq!(
+        text.x - fx.app.view.editor_body.x,
+        4,
+        "no numbers, but the markers and chevrons"
+    );
 }

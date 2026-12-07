@@ -29,6 +29,9 @@ pub struct Settings {
     pub detect_indentation: bool,
     /// `editor.minimap.enabled`.
     pub minimap: bool,
+    /// `editor.lineNumbers`: `on`, `off` or `relative` (to the cursor's
+    /// line, which keeps its own number).
+    pub line_numbers: String,
     /// `editor.rulers`: columns to draw a line at.
     pub rulers: Vec<usize>,
     /// `editor.wordWrap` (`on` or `off`): long lines go on in the rows
@@ -76,6 +79,7 @@ impl Default for Settings {
             insert_spaces: false,
             detect_indentation: true,
             minimap: true,
+            line_numbers: "on".into(),
             rulers: Vec::new(),
             word_wrap: false,
             sticky_scroll: true,
@@ -249,6 +253,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.quick_suggestions),
         set: |s, v| s.quick_suggestions = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "editor.lineNumbers",
+        group: Group::TextEditor,
+        title: "Line Numbers",
+        description: "The numbers left of the lines: each line's, none, or how far each is from the cursor's line.",
+        kind: Kind::Choice(&["on", "off", "relative"]),
+        get: |s| Value::from(s.line_numbers.clone()),
+        set: |s, v| s.line_numbers = v.as_str().unwrap_or("on").to_string(),
     },
     Spec {
         key: "editor.minimap.enabled",
@@ -672,6 +685,7 @@ mod tests {
             insert_spaces,
             detect_indentation,
             minimap,
+            line_numbers,
             rulers,
             word_wrap,
             sticky_scroll,
@@ -691,6 +705,7 @@ mod tests {
         assert_ne!(*insert_spaces, defaults.insert_spaces);
         assert_ne!(*detect_indentation, defaults.detect_indentation);
         assert_ne!(*minimap, defaults.minimap);
+        assert_ne!(*line_numbers, defaults.line_numbers);
         assert_eq!(*rulers, [7, 9]);
         assert_ne!(*word_wrap, defaults.word_wrap);
         assert_ne!(*sticky_scroll, defaults.sticky_scroll);
