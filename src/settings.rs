@@ -73,6 +73,10 @@ pub struct Settings {
     /// and search, each `true` (in force) or not; VS Code's defaults with
     /// settings.json's over them.
     pub files_exclude: serde_json::Map<String, Value>,
+    /// `workbench.editor.enablePreview`: files opened from the explorer
+    /// and search show in a preview tab (in italics), which the next one
+    /// takes, until it is kept. Off by default, unlike VS Code.
+    pub enable_preview: bool,
     /// `vcrust.terminalBackground`: the terminal's own background shows
     /// where the theme's would (VCRust's own setting).
     pub terminal_background: bool,
@@ -107,6 +111,7 @@ impl Default for Settings {
             terminal_background: false,
             outer_frame: true,
             files_exclude: crate::exclude::defaults(),
+            enable_preview: false,
         }
     }
 }
@@ -354,6 +359,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&theme::NAMES),
         get: |s| Value::from(s.color_theme.clone()),
         set: |s, v| s.color_theme = v.as_str().unwrap_or(theme::NAMES[0]).to_string(),
+    },
+    Spec {
+        key: "workbench.editor.enablePreview",
+        group: Group::Workbench,
+        title: "Enable Preview",
+        description: "A file opened from the explorer or search shows in a preview tab, in italics, which the next one takes until it is edited, double-clicked or kept (Ctrl+K Enter).",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.enable_preview),
+        set: |s, v| s.enable_preview = v.as_bool().unwrap_or_default(),
     },
     Spec {
         key: "vcrust.terminalBackground",
@@ -762,6 +776,7 @@ mod tests {
             terminal_background,
             outer_frame,
             files_exclude,
+            enable_preview,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -785,6 +800,7 @@ mod tests {
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
         assert_ne!(*files_exclude, defaults.files_exclude);
+        assert_ne!(*enable_preview, defaults.enable_preview);
         // And settings.json fills them as the table does.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()

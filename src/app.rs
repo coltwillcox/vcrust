@@ -490,6 +490,8 @@ pub struct App {
     selecting_text: bool,
     /// The last press in the text, to count double and triple clicks.
     last_click: Option<(Instant, Position, u8)>,
+    /// The last press on a tab or an explorer row, to tell a double click.
+    last_press: Option<(Instant, Position)>,
     /// Set after Ctrl+Q with unsaved changes; a second Ctrl+Q quits.
     quit_armed: bool,
     /// Set after trying to close a tab with unsaved changes; closing the
@@ -576,6 +578,7 @@ impl App {
             minimap_grab: None,
             selecting_text: false,
             last_click: None,
+            last_press: None,
             quit_armed: false,
             close_armed: None,
             should_quit: false,
@@ -775,6 +778,7 @@ impl App {
                 true
             }
         };
+        self.workspace.keep_edited();
         self.track_recent();
         self.check_settings();
         self.preview_theme();
@@ -1039,6 +1043,11 @@ impl App {
                 let on = settings::current().word_wrap;
                 let value = if on { "off" } else { "on" };
                 self.set_setting("editor.wordWrap", Some(value.into()));
+            }
+            Command::KeepEditor => {
+                if let Some(tab) = self.workspace.active_index() {
+                    self.workspace.keep(tab);
+                }
             }
             Command::ToggleBlame => {
                 let on = settings::current().blame;
@@ -2116,7 +2125,7 @@ impl App {
             return;
         };
         let (path, line, range) = (file.path.clone(), found.line, found.range.clone());
-        self.open_file(path, focus_editor);
+        self.open_file_preview(path, focus_editor);
         if let Some(ed) = self.workspace.active_mut()
             && line < ed.buffer.len_lines()
         {
@@ -2458,7 +2467,23 @@ impl App {
     }
 
     fn open_file(&mut self, path: PathBuf, focus_editor: bool) {
-        match self.workspace.open(&path) {
+        self.open_file_as(path, focus_editor, false);
+    }
+
+    /// Opens a file as a preview (`workbench.editor.enablePreview`), as the
+    /// explorer and search do; a plain tab when previews are off.
+    fn open_file_preview(&mut self, path: PathBuf, focus_editor: bool) {
+        let preview = settings::current().enable_preview;
+        self.open_file_as(path, focus_editor, preview);
+    }
+
+    fn open_file_as(&mut self, path: PathBuf, focus_editor: bool, preview: bool) {
+        let opened = if preview {
+            self.workspace.open_preview(&path)
+        } else {
+            self.workspace.open(&path)
+        };
+        match opened {
             Ok(()) => {
                 self.reveal_active();
                 self.refresh_git();
@@ -2544,6 +2569,7 @@ impl App {
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
+            KeyCode::Enter if plain => self.run_command(Command::KeepEditor),
             // Ctrl+K Ctrl+\ splits down; legacy terminals send Ctrl+\ as
             // Ctrl+4.
             KeyCode::Char('\\' | '4') if key.modifiers.contains(KeyModifiers::CONTROL) => {

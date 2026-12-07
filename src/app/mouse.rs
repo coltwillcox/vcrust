@@ -148,6 +148,16 @@ impl App {
         }
     }
 
+    /// Whether a press at `at` is the second of a double click on it.
+    fn double_press(&mut self, at: Position) -> bool {
+        let now = Instant::now();
+        let double = self
+            .last_press
+            .is_some_and(|(time, place)| place == at && now - time < DOUBLE_CLICK);
+        self.last_press = (!double).then_some((now, at));
+        double
+    }
+
     fn tab_at(&self, at: Position) -> Option<TabHit> {
         self.view
             .tabs
@@ -207,6 +217,10 @@ impl App {
                 self.close_tab(tab.index, close_armed);
             } else {
                 self.workspace.activate(tab.index);
+                // A double click keeps a preview, as in VS Code.
+                if self.double_press(at) {
+                    self.workspace.keep(tab.index);
+                }
                 self.focus = Focus::Editor;
                 self.reveal_active();
             }
@@ -285,8 +299,11 @@ impl App {
                     .explorer
                     .selected_entry()
                     .map(|entry| entry.path.clone());
-                if let Some(path) = opened {
-                    self.open_file(path, false);
+                // A click opens a preview, a double click keeps it.
+                match opened {
+                    Some(path) if self.double_press(at) => self.open_file(path, false),
+                    Some(path) => self.open_file_preview(path, false),
+                    None => {}
                 }
             }
         }

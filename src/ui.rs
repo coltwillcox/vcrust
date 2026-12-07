@@ -1781,6 +1781,10 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         } else {
             Style::new().fg(theme::palette().fg)
         };
+        // A preview, in italics, as VS Code shows it.
+        if app.workspace.tab_preview(group, i) {
+            name_style = name_style.add_modifier(Modifier::ITALIC);
+        }
         // Deleted from disk: struck through, as VS Code shows it.
         if doc.is_some_and(|doc| doc.buffer.is_deleted()) {
             name_style = name_style.add_modifier(Modifier::CROSSED_OUT);

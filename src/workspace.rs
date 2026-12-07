@@ -46,6 +46,9 @@ struct Tab {
     /// active tab activates the most recently used one (VS Code's
     /// `workbench.editor.focusRecentEditorAfterClose`).
     activated: u64,
+    /// A preview tab (`workbench.editor.enablePreview`): the next file
+    /// opened as a preview takes its place, until it is kept.
+    preview: bool,
 }
 
 impl Tab {
@@ -54,6 +57,7 @@ impl Tab {
             content,
             view: None,
             activated: 0,
+            preview: false,
         }
     }
 
@@ -528,10 +532,10 @@ impl Workspace {
         self.enter();
     }
 
-    /// Opens `path` in the focused group, or switches to its tab there. A
-    /// file open in another group gets a tab here too, the same document.
-    /// Paths are stored absolute, so the explorer can find them in its
-    /// tree.
+    /// Opens `path` in the focused group, or switches to its tab there
+    /// (kept, if it was a preview). A file open in another group gets a tab
+    /// here too, the same document. Paths are stored absolute, so the
+    /// explorer can find them in its tree.
     pub fn open(&mut self, path: &Path) -> io::Result<()> {
         let doc = self.doc_for(path)?;
         match self.groups[self.focused]
@@ -539,10 +543,75 @@ impl Workspace {
             .iter()
             .position(|t| t.is_doc(doc))
         {
-            Some(tab) => self.activate(tab),
+            Some(tab) => {
+                self.groups[self.focused].tabs[tab].preview = false;
+                self.activate(tab);
+            }
             None => self.add_tab(Content::Doc { doc, diff: None }),
         }
         Ok(())
+    }
+
+    /// Opens `path` as a preview, as VS Code's explorer does: in the place
+    /// of the focused group's preview tab (its document closing if no
+    /// other tab shows it), else in a new preview tab. A tab it has
+    /// already is only switched to.
+    pub fn open_preview(&mut self, path: &Path) -> io::Result<()> {
+        // Edits keep a preview: its document is never closed under them.
+        self.keep_edited();
+        let doc = self.doc_for(path)?;
+        let g = &self.groups[self.focused];
+        if let Some(tab) = g.tabs.iter().position(|t| t.is_doc(doc)) {
+            self.activate(tab);
+            return Ok(());
+        }
+        let Some(tab) = g.tabs.iter().position(|t| t.preview) else {
+            self.add_tab(Content::Doc { doc, diff: None });
+            let g = &mut self.groups[self.focused];
+            if let Some(active) = g.active {
+                g.tabs[active].preview = true;
+            }
+            return Ok(());
+        };
+        self.leave();
+        let g = &mut self.groups[self.focused];
+        let old = g.tabs[tab].doc();
+        g.tabs[tab] = Tab {
+            preview: true,
+            ..Tab::new(Content::Doc { doc, diff: None })
+        };
+        g.active = Some(tab);
+        if let Some(old) = old {
+            self.close_doc_if_unshown(old);
+        }
+        self.enter();
+        Ok(())
+    }
+
+    /// Whether a tab of `group` is a preview.
+    pub fn tab_preview(&self, group: usize, tab: usize) -> bool {
+        self.groups
+            .get(group)
+            .and_then(|g| g.tabs.get(tab))
+            .is_some_and(|t| t.preview)
+    }
+
+    /// Keeps a tab of the focused group: no longer a preview.
+    pub fn keep(&mut self, tab: usize) {
+        if let Some(t) = self.groups[self.focused].tabs.get_mut(tab) {
+            t.preview = false;
+        }
+    }
+
+    /// Keeps the preview tabs whose documents were edited, as VS Code
+    /// does.
+    pub fn keep_edited(&mut self) {
+        let docs = &self.docs;
+        for t in self.groups.iter_mut().flat_map(|g| &mut g.tabs) {
+            if t.preview && t.doc().is_some_and(|doc| docs[doc].buffer.is_dirty()) {
+                t.preview = false;
+            }
+        }
     }
 
     /// Opens a new untitled document, numbered with the lowest number no
@@ -607,25 +676,30 @@ impl Workspace {
             self.groups.remove(focused);
             self.focused = focused.saturating_sub(1).min(self.groups.len() - 1);
         }
-        let still_shown = |doc| {
-            self.groups
-                .iter()
-                .flat_map(|g| &g.tabs)
-                .any(|t| t.doc() == Some(doc))
-        };
-        if let Some(doc) = closed
-            && !still_shown(doc)
-        {
-            self.docs.remove(doc);
-            for t in self.groups.iter_mut().flat_map(|g| &mut g.tabs) {
-                if let Content::Doc { doc: other, .. } = &mut t.content
-                    && *other > doc
-                {
-                    *other -= 1;
-                }
-            }
+        if let Some(doc) = closed {
+            self.close_doc_if_unshown(doc);
         }
         self.enter();
+    }
+
+    /// Closes document `doc` when no tab shows it any more.
+    fn close_doc_if_unshown(&mut self, doc: usize) {
+        let shown = self
+            .groups
+            .iter()
+            .flat_map(|g| &g.tabs)
+            .any(|t| t.doc() == Some(doc));
+        if shown {
+            return;
+        }
+        self.docs.remove(doc);
+        for t in self.groups.iter_mut().flat_map(|g| &mut g.tabs) {
+            if let Content::Doc { doc: other, .. } = &mut t.content
+                && *other > doc
+            {
+                *other -= 1;
+            }
+        }
     }
 
     fn active_doc(&self) -> Option<usize> {

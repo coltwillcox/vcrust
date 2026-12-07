@@ -663,7 +663,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("22 Settings Found"));
+    assert!(screen.contains("Search settings") && screen.contains("23 Settings Found"));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -2142,4 +2142,72 @@ fn files_exclude_leaves_files_out_of_the_explorer_and_quick_open() {
     assert!(names(&fx).contains(&".git".to_string()));
     assert!(!quick_finds(&mut fx, "x.js"));
     assert!(quick_finds(&mut fx, "a.txt"));
+}
+
+#[test]
+fn the_explorer_opens_previews_that_the_next_one_takes() {
+    let files = [("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")];
+    let mut fx = Fixture::new("preview", &files);
+    // Off by default: on, for the previews.
+    fx.app
+        .set_setting("workbench.editor.enablePreview", Some(true.into()));
+    let click = |fx: &mut Fixture, name: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, name).unwrap();
+        fx.click(at);
+    };
+    let tabs = |fx: &mut Fixture| -> Vec<(String, bool)> {
+        let group = fx.app.workspace.focused_group();
+        (0..fx.app.workspace.tab_count())
+            .map(|i| {
+                let name = fx.app.workspace.tab_doc(i).unwrap().buffer.name();
+                (name, fx.app.workspace.tab_preview(group, i))
+            })
+            .collect()
+    };
+    click(&mut fx, "a.txt");
+    assert_eq!(tabs(&mut fx), [("a.txt".into(), true)]);
+    // In italics.
+    let screen = fx.screen();
+    let at = find_on(&screen, "a.txt ×").unwrap();
+    let cell = fx.terminal.backend().buffer()[(at.x, at.y)].clone();
+    assert!(cell.modifier.contains(ratatui::style::Modifier::ITALIC));
+
+    // The next takes its place, and the document goes.
+    click(&mut fx, "b.txt");
+    assert_eq!(tabs(&mut fx), [("b.txt".into(), true)]);
+    assert_eq!(fx.app.workspace.docs().len(), 1);
+
+    // Edited, it is kept: the next opens beside it.
+    fx.app.focus = Focus::Editor;
+    fx.type_text("x");
+    click(&mut fx, "c.txt");
+    assert_eq!(
+        tabs(&mut fx),
+        [("b.txt".into(), false), ("c.txt".into(), true)]
+    );
+
+    // Kept by Ctrl+K Enter, or a double click in the explorer.
+    fx.ctrl('k');
+    fx.press(KeyCode::Enter);
+    assert_eq!(tabs(&mut fx)[1], ("c.txt".into(), false));
+    let screen = fx.screen();
+    let row = find_on(&screen, "a.txt").unwrap();
+    fx.click(row);
+    fx.click(row);
+    assert_eq!(tabs(&mut fx)[2], ("a.txt".into(), false), "double-clicked");
+
+    // Off, the default: each file a tab of its own.
+    fx.app.set_setting("workbench.editor.enablePreview", None);
+    assert!(!crate::settings::current().enable_preview);
+    fx.app.workspace.close(2);
+    click(&mut fx, "a.txt");
+    fx.app.workspace.close(1);
+    click(&mut fx, "c.txt");
+    assert!(
+        tabs(&mut fx).iter().all(|(_, preview)| !preview),
+        "{:?}",
+        tabs(&mut fx)
+    );
+    assert_eq!(fx.app.workspace.tab_count(), 3);
 }

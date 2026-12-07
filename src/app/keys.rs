@@ -265,7 +265,7 @@ impl App {
             // the tree.
             KeyCode::Enter | KeyCode::Char(' ') => {
                 if let Some(path) = ex.activate() {
-                    self.open_file(path, key.code == KeyCode::Enter);
+                    self.open_file_preview(path, key.code == KeyCode::Enter);
                 }
             }
             _ => {}

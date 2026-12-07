@@ -28,6 +28,7 @@ opens the file.
 | `Ctrl+,` | The Settings editor (*kitty*; or the gear's `Settings`, or `Preferences: Open Settings`); `Preferences: Open User Settings (JSON)` opens settings.json, made the first time with every setting commented out |
 | `Ctrl+K Ctrl+T` | Color theme: the 18 themes, each shown as it is chosen; `Enter` keeps it (as `workbench.colorTheme` in settings.json), `Esc` goes back to the one before (or the gear's `Themes`, or `Preferences: Color Theme`) |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
+| `Ctrl+K Enter` | Keep the preview tab (in italics) open: the next file opened from the explorer or search no longer takes its place |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
 | `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |

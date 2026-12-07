@@ -58,7 +58,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, `files.exclude`'s left out (of Quick Open and search too), the open file revealed as you switch
 - 🗃️ **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them
 - 👀 **Live** - files created, changed or deleted by other programs show up at once
-- 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder
+- 📑 **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder. With `workbench.editor.enablePreview` on (it is off by default), a file opened from the explorer or search is a preview, in italics, which the next takes until you edit it, double-click it or `Ctrl+K Enter`
 - ⏏️ **Session restore** - a folder reopens as you left it: tabs, cursors, scroll, sidebar, open folders
 - 🪟 **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step
 - 🍞 **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
