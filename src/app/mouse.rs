@@ -216,7 +216,7 @@ impl App {
 
     /// A left press. Returns whether to redraw.
     fn press(&mut self, at: Position, modifiers: KeyModifiers, close_armed: Option<usize>) -> bool {
-        if self.press_tab_arrow(at) || self.press_button(at, close_armed) {
+        if self.press_tab_arrow(at) || self.press_button(at, close_armed) || self.press_tape(at) {
             return true;
         }
         let areas = self.view.areas;

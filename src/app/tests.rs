@@ -4281,3 +4281,79 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
         "for the other"
     );
 }
+
+#[test]
+fn the_welcome_shelf_has_a_tape_per_recent_folder() {
+    let mut fx = Fixture::new("welcome-shelf", &[]);
+    let state = fx.root.join("state");
+    fx.app.state_dir = Some(state.clone());
+    let roots: Vec<PathBuf> = ["alpha", "notes"]
+        .iter()
+        .map(|name| fx.root.join("work").join(name))
+        .collect();
+    for root in &roots {
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        crate::session::Session {
+            root: root.clone(),
+            groups: vec![crate::session::GroupState {
+                tabs: vec![Default::default(), Default::default()],
+                active: Some(0),
+            }],
+            ..Default::default()
+        }
+        .save_to(&state)
+        .unwrap();
+    }
+    std::fs::write(roots[0].join(".git/HEAD"), "ref: refs/heads/topic\n").unwrap();
+    fx.resize(100, 34);
+
+    // Under the cassette, a tape each.
+    let screen = fx.screen();
+    assert!(screen.contains("BE KIND, REWIND"));
+    assert_eq!(fx.app.view.tapes.len(), 2, "{screen}");
+    let (alpha, _) = fx
+        .app
+        .view
+        .tapes
+        .iter()
+        .find(|(_, root)| *root == roots[0])
+        .cloned()
+        .unwrap();
+    let row: String = (alpha.x..alpha.right())
+        .map(|x| fx.cell_at(Position::new(x, alpha.y)).symbol().to_owned())
+        .collect();
+    assert!(row.starts_with("▐█ alpha  "), "{row}");
+    assert!(row.ends_with(" █▌"), "{row}");
+
+    // Its hover: where, when, with what.
+    let tip = fx.hover_lines(Position::new(alpha.x + 4, alpha.y));
+    assert_eq!(tip[0], crate::app::tilde(&roots[0]));
+    assert!(tip[1].starts_with("Left "), "{tip:?}");
+    assert_eq!(tip[2..4], ["2 tabs open", "On topic"]);
+    fx.app.hover = None;
+
+    // Wide but short: beside the cassette.
+    fx.resize(140, 24);
+    fx.screen();
+    let tape = fx.app.view.tapes[0].0;
+    assert!(tape.x > fx.app.view.editor_body.x + 44, "{tape:?}");
+
+    // Too short for both: the logo over the shelf.
+    fx.resize(80, 20);
+    let screen = fx.screen();
+    assert!(!screen.contains("BE KIND, REWIND"));
+    assert_eq!(fx.app.view.tapes.len(), 2, "{screen}");
+
+    // A click opens its folder.
+    let (alpha, _) = fx
+        .app
+        .view
+        .tapes
+        .iter()
+        .find(|(_, r)| *r == roots[0])
+        .cloned()
+        .unwrap();
+    fx.click(Position::new(alpha.x + 4, alpha.y));
+    assert!(fx.app.should_quit);
+    assert_eq!(fx.app.reopen.as_deref(), Some(roots[0].as_path()));
+}

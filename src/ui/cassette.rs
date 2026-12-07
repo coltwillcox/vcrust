@@ -155,6 +155,94 @@ pub fn render(buf: &mut Buffer, at: (u16, u16), tape: Tape) {
     put(6, 9, &format!("╲{}╱", "▁".repeat(30)), shell);
 }
 
+/// The most tapes on the shelf.
+pub const SHELF_MAX: usize = 5;
+
+/// A tape's color: one of the theme's, the same for a folder each time.
+fn tape_color(root: &std::path::Path) -> ratatui::style::Color {
+    let p = theme::palette();
+    let colors = [
+        p.accent,
+        p.info,
+        p.emphasis,
+        p.highlight,
+        p.git_added,
+        p.git_modified,
+    ];
+    let hash = root
+        .as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0u32, |h, &b| h.wrapping_mul(31).wrapping_add(b as u32));
+    colors[hash as usize % colors.len()]
+}
+
+/// `text` in `width` cells at most, `…` ending it when cut.
+fn fit(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if out.width() + 1 + unicode_width::UnicodeWidthChar::width(c).unwrap_or(0) > width {
+            break;
+        }
+        out.push(c);
+    }
+    out + "…"
+}
+
+/// The shelf: a tape lying flat for each folder, on a board, from `at`
+/// down, as wide as the cassette. Where each tape was drawn.
+pub fn render_shelf(
+    buf: &mut Buffer,
+    at: (u16, u16),
+    tapes: &[crate::session::Recent],
+) -> Vec<(Rect, std::path::PathBuf)> {
+    let p = theme::palette();
+    let (x, mut y) = at;
+    let inner = WIDTH as usize - 4;
+    let mut drawn = Vec::new();
+    for recent in tapes {
+        let color = tape_color(&recent.root);
+        let body = Style::new().bg(theme::lerp(p.bg, color, 0.2));
+        let caps = Style::new().fg(color);
+        let name = recent.root.file_name().map_or_else(
+            || crate::app::tilde(&recent.root),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let name = fit(&name, 16);
+        let ago = crate::app::left_ago(recent);
+        // A space between the parent and the time, however cut.
+        let room = inner.saturating_sub(name.width() + ago.width() + 5);
+        let parent = recent
+            .root
+            .parent()
+            .map_or_else(String::new, crate::app::tilde);
+        let parent = fit(&parent, room);
+        buf.set_string(x, y, "▐█", caps);
+        buf.set_style(Rect::new(x + 2, y, inner as u16, 1), body);
+        buf.set_string(x + 3, y, &name, body.fg(p.fg).add_modifier(Modifier::BOLD));
+        buf.set_string(
+            x + 3 + name.width() as u16 + 2,
+            y,
+            &parent,
+            body.fg(p.border),
+        );
+        buf.set_string(
+            x + 2 + (inner - 1 - ago.width()) as u16,
+            y,
+            &ago,
+            body.fg(p.border),
+        );
+        buf.set_string(x + WIDTH - 2, y, "█▌", caps);
+        drawn.push((Rect::new(x, y, WIDTH, 1), recent.root.clone()));
+        y += 1;
+    }
+    buf.set_string(x, y, "━".repeat(WIDTH as usize), Style::new().fg(p.border));
+    drawn
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

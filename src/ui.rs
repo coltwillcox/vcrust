@@ -1555,6 +1555,7 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.find_hits.clear();
     // No tab open (the Settings editor is one, without a document).
     app.view.welcome_animating = false;
+    app.view.tapes.clear();
     if app.workspace.active_index().is_none() {
         return render_welcome(frame, app, area);
     }
@@ -2555,27 +2556,62 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         key("Ctrl+B", "Toggle sidebar"),
         key("Ctrl+Q", "Eject"),
     ];
+    // The shelf's folders are read as the page shows.
+    if app.welcome_since.is_none() {
+        app.welcome_recent = app.recent_folders();
+        app.welcome_recent.truncate(cassette::SHELF_MAX);
+    }
     let since = *app.welcome_since.get_or_insert_with(Instant::now);
-    let art = if area.width >= cassette::WIDTH
-        && area.height >= cassette::HEIGHT + 1 + keys.len() as u16
-    {
-        cassette::HEIGHT
-    } else {
-        1
+    // As room allows: the cassette over the shelf, beside it, the logo over
+    // it, the cassette alone, the logo alone.
+    let keys_h = keys.len() as u16;
+    let (w, h) = (area.width, area.height);
+    let (cw, ch) = (cassette::WIDTH, cassette::HEIGHT);
+    let shelf_h = match app.welcome_recent.len() {
+        0 => 0,
+        n => n as u16 + 1,
     };
-    let height = art + 1 + keys.len() as u16;
+    let shelf = shelf_h > 0;
+    let (art, shelf, side) = if shelf && w >= cw && h >= ch + 1 + shelf_h + 1 + keys_h {
+        (ch, true, false)
+    } else if shelf && w >= 2 * cw + 4 && h >= ch.max(shelf_h) + 1 + keys_h {
+        (ch, true, true)
+    } else if shelf && w >= cw && h >= 1 + 1 + shelf_h + 1 + keys_h {
+        (1, true, false)
+    } else if w >= cw && h >= ch + 1 + keys_h {
+        (ch, false, false)
+    } else {
+        (1, false, false)
+    };
+    let top_h = match (shelf, side) {
+        (true, true) => ch.max(shelf_h),
+        (true, false) => art + 1 + shelf_h,
+        _ => art,
+    };
     let [_, middle, _] = Layout::vertical([
         Constraint::Fill(1),
-        Constraint::Length(height),
+        Constraint::Length(top_h + 1 + keys_h),
         Constraint::Fill(1),
     ])
     .areas(area);
     let [top, _, below] = Layout::vertical([
-        Constraint::Length(art),
+        Constraint::Length(top_h),
         Constraint::Length(1),
         Constraint::Fill(1),
     ])
     .areas(middle);
+    // Where the cassette (or logo) and the shelf go.
+    let (art_x, shelf_at) = if side {
+        let x = top.x + (top.width - 2 * cw - 4) / 2;
+        (x, (x + cw + 4, top.y + (ch - shelf_h.min(ch)) / 2))
+    } else {
+        let x = top.x + top.width.saturating_sub(cw) / 2;
+        (x, (x, top.y + art + 1))
+    };
+    if shelf {
+        app.view.tapes = cassette::render_shelf(frame.buffer_mut(), shelf_at, &app.welcome_recent);
+    }
+    let top = Rect::new(top.x, top.y, top.width, art);
     if art == 1 {
         frame.render_widget(Line::from(logo_spans("▶ VCRUST")).centered(), top);
     } else {
@@ -2586,8 +2622,7 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             since.elapsed()
         });
-        let x = top.x + (top.width - cassette::WIDTH) / 2;
-        cassette::render(frame.buffer_mut(), (x, top.y), tape);
+        cassette::render(frame.buffer_mut(), (art_x, top.y), tape);
         app.view.welcome_animating = !still;
     }
     frame.render_widget(Paragraph::new(keys).centered(), below);

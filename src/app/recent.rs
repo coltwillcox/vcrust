@@ -32,7 +32,43 @@ pub fn left_ago(recent: &Recent) -> String {
     crate::git::ago(secs(recent.left), secs(std::time::SystemTime::now()))
 }
 
+/// The branch checked out in `root`'s repository, if it is one's top.
+fn branch_of(root: &Path) -> Option<String> {
+    let head = std::fs::read_to_string(root.join(".git").join("HEAD")).ok()?;
+    let branch = head.trim().strip_prefix("ref: refs/heads/")?;
+    Some(branch.to_owned())
+}
+
 impl App {
+    /// A tape's hover: where its folder is, when it was left, with what.
+    pub(super) fn tape_tip(
+        &self,
+        at: ratatui::layout::Position,
+    ) -> Option<(ratatui::layout::Rect, Vec<String>)> {
+        let (area, root) = self.view.tapes.iter().find(|(r, _)| r.contains(at))?;
+        let recent = self.welcome_recent.iter().find(|r| &r.root == root)?;
+        let mut lines = vec![tilde(root), format!("Left {}", left_ago(recent))];
+        match recent.tabs {
+            0 => {}
+            1 => lines.push("1 tab open".into()),
+            n => lines.push(format!("{n} tabs open")),
+        }
+        if let Some(branch) = branch_of(root) {
+            lines.push(format!("On {branch}"));
+        }
+        lines.push("Click to open it here (Ctrl+R: all of them)".into());
+        Some((*area, lines))
+    }
+
+    /// A press on a tape opens its folder.
+    pub(super) fn press_tape(&mut self, at: ratatui::layout::Position) -> bool {
+        let Some((_, root)) = self.view.tapes.iter().find(|(r, _)| r.contains(at)) else {
+            return false;
+        };
+        self.open_folder(root.clone());
+        true
+    }
+
     /// The other folders with a session, the last left first.
     pub fn recent_folders(&self) -> Vec<Recent> {
         self.state_dir

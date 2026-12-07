@@ -68,6 +68,8 @@ fn file_in(dir: &Path, root: &Path) -> PathBuf {
 pub struct Recent {
     pub root: PathBuf,
     pub left: std::time::SystemTime,
+    /// The tabs it was left with.
+    pub tabs: usize,
 }
 
 /// The folders with a session in the state directory `dir`, the last left
@@ -84,6 +86,7 @@ pub fn recent_folders(dir: &Path, except: &Path) -> Vec<Recent> {
             let text = fs::read_to_string(entry.path()).ok()?;
             let session: Session = serde_json::from_str(&text).ok()?;
             Some(Recent {
+                tabs: session.groups.iter().map(|g| g.tabs.len()).sum(),
                 root: session.root,
                 left,
             })

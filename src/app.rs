@@ -65,6 +65,7 @@ pub use inlay_hints::hints_for;
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
 pub use outline::OutlineSort;
 pub use problems::{ProblemRow, severity_index};
+pub use recent::{left_ago, tilde};
 use source_control::CommitAction;
 pub use source_control::ScmButton;
 
@@ -233,6 +234,8 @@ pub struct View {
     /// Whether the welcome page's cassette was drawn turning: it is drawn
     /// again for its next frame.
     pub welcome_animating: bool,
+    /// The welcome page's tapes: where each was drawn, its folder.
+    pub tapes: Vec<(Rect, PathBuf)>,
     /// The merge conflicts' actions over each editor: where each was
     /// drawn, its group, its conflict's first line and what it does.
     pub conflict_actions: Vec<(Rect, usize, usize, crate::editor::ConflictAction)>,
@@ -540,6 +543,8 @@ pub struct App {
     /// Since when the welcome page (no tab open) shows: its cassette's
     /// tape plays from then.
     pub welcome_since: Option<Instant>,
+    /// The folders on the welcome page's shelf, read as it showed.
+    pub welcome_recent: Vec<crate::session::Recent>,
     /// Help: About, while it shows; it takes every key.
     pub about: Option<crate::about::About>,
     /// The Settings editor's search, selection and input (its tab is the
@@ -674,6 +679,7 @@ impl App {
             code_action_choices: Vec::new(),
             inlay_hints: HashMap::new(),
             welcome_since: None,
+            welcome_recent: Vec::new(),
             about: None,
             graph: Default::default(),
             commit_texts: HashMap::new(),
@@ -1653,6 +1659,9 @@ impl App {
                 area,
                 lines: vec![text],
             });
+        }
+        if let Some((area, lines)) = self.tape_tip(at) {
+            return Some(HoverTarget::Tip { area, lines });
         }
         if let Some(area) = self.view.blame.filter(|r| r.contains(at))
             && let Some(lines) = self.blame_tip()
