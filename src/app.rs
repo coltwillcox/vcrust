@@ -330,6 +330,9 @@ pub struct TabBar {
     pub area: Rect,
     pub first: usize,
     pub max_first: usize,
+    /// With more tabs than fit: the `‹` and `›` at its ends, each a click
+    /// scrolling a tab.
+    pub arrows: Option<(Rect, Rect)>,
 }
 
 /// Where a tab was drawn.

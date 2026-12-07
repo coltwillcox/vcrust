@@ -2005,6 +2005,14 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         .iter()
         .map(|(spans, _)| span_width(spans) + 1)
         .collect();
+    // More than fit (the last needs no separator): an arrow at each end.
+    let bar = area;
+    let overflow = widths.iter().sum::<u16>() > area.width + 1 && area.width > 6;
+    let area = if overflow {
+        Rect::new(area.x + 1, area.y, area.width - 2, 1)
+    } else {
+        area
+    };
     let mut max_first = widths.len().saturating_sub(1);
     while max_first > 0 && widths[max_first - 1..].iter().sum::<u16>() <= area.width {
         max_first -= 1;
@@ -2025,19 +2033,32 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             first
         }
     };
+    let arrows = overflow.then(|| {
+        (
+            Rect::new(bar.x, bar.y, 1, 1),
+            Rect::new(bar.right() - 1, bar.y, 1, 1),
+        )
+    });
     app.view.tab_bars.push(crate::app::TabBar {
         group,
-        area,
+        area: bar,
         first,
         max_first,
+        arrows,
     });
+    let tab_count = tabs.len();
+    let mut last_whole = None;
 
     let mut x = area.x;
     for (i, (spans, close_offset)) in tabs.into_iter().enumerate().skip(first) {
         if x >= area.right() {
             break;
         }
-        let width = span_width(&spans).min(area.right() - x);
+        let whole = span_width(&spans);
+        let width = whole.min(area.right() - x);
+        if width == whole {
+            last_whole = Some(i);
+        }
         let tab_area = Rect::new(x, area.y, width, 1);
         frame.render_widget(Line::from(spans), tab_area);
         // The focused group's active tab is underlined; another group's
@@ -2064,6 +2085,19 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             );
             x += 1;
         }
+    }
+    // Bright where tabs are out of sight that way, faint where not.
+    if let Some((left, right)) = arrows {
+        let style = |more: bool| {
+            Style::new().fg(if more {
+                theme::palette().info
+            } else {
+                theme::palette().border
+            })
+        };
+        let more_right = last_whole.is_none_or(|last| last + 1 < tab_count);
+        frame.render_widget(Span::styled("‹", style(first > 0)), left);
+        frame.render_widget(Span::styled("›", style(more_right)), right);
     }
 }
 

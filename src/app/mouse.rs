@@ -174,6 +174,25 @@ impl App {
         true
     }
 
+    /// A press on a tab bar's `‹` or `›` scrolls it a tab.
+    fn press_tab_arrow(&mut self, at: Position) -> bool {
+        let hit = self.view.tab_bars.iter().find_map(|bar| {
+            let (left, right) = bar.arrows?;
+            let delta = if left.contains(at) {
+                -1
+            } else if right.contains(at) {
+                1
+            } else {
+                return None;
+            };
+            Some((Position::new(bar.area.x, bar.area.y), delta))
+        });
+        match hit {
+            Some((on, delta)) => self.scroll_tabs(on, delta),
+            None => false,
+        }
+    }
+
     /// Whether a press at `at` is the second of a double click on it.
     fn double_press(&mut self, at: Position) -> bool {
         let now = Instant::now();
@@ -194,7 +213,7 @@ impl App {
 
     /// A left press. Returns whether to redraw.
     fn press(&mut self, at: Position, modifiers: KeyModifiers, close_armed: Option<usize>) -> bool {
-        if self.press_button(at, close_armed) {
+        if self.press_tab_arrow(at) || self.press_button(at, close_armed) {
             return true;
         }
         let areas = self.view.areas;

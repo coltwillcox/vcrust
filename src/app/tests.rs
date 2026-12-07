@@ -2871,3 +2871,37 @@ fn the_sections_buttons_and_keys_stash_and_pop() {
         Some("Pick a stash to pop")
     );
 }
+
+#[test]
+fn arrows_show_and_scroll_the_tabs_out_of_sight() {
+    let names: Vec<String> = (0..12).map(|i| format!("file-{i:02}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x\n")).collect();
+    let mut fx = Fixture::new("tab-arrows", &files);
+    fx.open(&names[0]);
+    fx.draw();
+    assert!(fx.app.view.tab_bars[0].arrows.is_none(), "one tab: none");
+    for name in &names[1..] {
+        fx.open(name);
+    }
+    let bar = |fx: &mut Fixture| {
+        fx.draw();
+        fx.app.view.tab_bars[0]
+    };
+    let start = bar(&mut fx);
+    let (left, right) = start.arrows.expect("arrows past the tabs");
+    let cell = |fx: &Fixture, at: Rect| fx.terminal.backend().buffer()[(at.x, at.y)].clone();
+    assert_eq!(cell(&fx, left).symbol(), "‹");
+    assert_eq!(cell(&fx, right).symbol(), "›");
+    // At the end: tabs out of sight to the left only.
+    assert_eq!(cell(&fx, left).fg, crate::theme::palette().info);
+    assert_eq!(cell(&fx, right).fg, crate::theme::palette().border);
+
+    // ‹ scrolls a tab back, › a tab on.
+    fx.click(Position::new(left.x, left.y));
+    assert_eq!(bar(&mut fx).first, start.first - 1);
+    assert_eq!(cell(&fx, right).fg, crate::theme::palette().info);
+    fx.click(Position::new(right.x, right.y));
+    assert_eq!(bar(&mut fx).first, start.first);
+    // Not onto a tab: the active one stays.
+    assert_eq!(fx.app.workspace.active_index(), Some(11));
+}
