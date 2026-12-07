@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-07
+
 ### ✨ Added
 - 🤝 **Merge conflicts** - as VS Code's: each conflict's current change tinted teal and its incoming change blue, its `<<<<<<<` line ending with `Accept Current Change | Accept Incoming Change | Accept Both Changes | Compare Changes` (shorter where there is no room), a click resolving it as one undo step; Compare Changes opens a read-only diff of every current change against every incoming one. The palette has the `Merge Conflict:` commands, Accept All and Next/Previous Conflict included. Source Control lists the files in conflict under Merge Changes, opening them as themselves; staging one marks it resolved
 - 🔎 **Problems filter** - the Problems view filters as you type, as VS Code's: the problems holding each word in their message, source, code or file, `!word` those without it, the files' counts following; `Ctrl+F` goes into the filter box in the panel's header, `Esc` clears it. The errors, warnings and infos can be hidden and shown again by their counts beside the box, or `Alt+E`, `Alt+W` and `Alt+I`

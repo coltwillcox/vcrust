@@ -1,5 +1,5 @@
 .\" Manual page for vcrust. View with: man ./doc/vcrust.1
-.TH VCRUST 1 "2026-12-06" "vcrust 0.11.1" "User Commands"
+.TH VCRUST 1 "2026-12-07" "vcrust 0.12.0" "User Commands"
 .SH NAME
 vcrust \- a synthwave terminal code editor in the image of VS Code
 .SH SYNOPSIS
@@ -12,16 +12,17 @@ vcrust \- a synthwave terminal code editor in the image of VS Code
 is a code editor for the terminal laid out as VS Code is: an activity bar,
 a sidebar with the Explorer, Search or Source Control, tabs with
 breadcrumbs over the editor, a minimap, a status bar, and a terminal panel
-with the user's shell.
-The editor splits into groups side by side or stacked, and a folder reopens
-with the tabs it had.
+with the user's shell, all within a frame.
+The editor splits into groups side by side or stacked, the wheel scrolls a
+group's tabs, and a folder reopens with the tabs it had.
 Quick Open goes to any file, the command palette runs any action, and the
 Search view searches every file of the folder.
 The explorer creates, renames, moves, copies and deletes files, to the
 trash, and undoes that.
 .PP
 It highlights 221 languages, colors bracket pairs by depth, draws indent
-guides, tints the matching bracket and the word under the cursor, and shows
+guides, keeps the first lines of the blocks the view is in at its top
+(sticky scroll), tints the matching bracket and the word under the cursor, and shows
 git:
 changed files in the explorer and in the Source Control view, changed
 lines in the gutter, and a changed file against the index, or a staged one
@@ -63,11 +64,13 @@ A file whose language has a language server on the
 .BR pyright\-langserver ,
 .BR typescript\-language\-server )
 starts it: its diagnostics are underlined, marked in the minimap and the
-scrollbar and listed in the Problems view; resting the mouse on text shows
+scrollbar and listed in the Problems view, filtered by typing and by
+severity; resting the mouse on text shows
 its hover; suggestions come as a word is typed, and a call's signature
 over it.
 The breadcrumbs go on into the symbols the cursor is in, and the Outline
-view lists the file's symbols.
+view lists the file's symbols, following the cursor, by position, name or
+category.
 .PP
 Files are read as UTF\-8 (with or without a byte order mark), UTF\-16 LE or BE,
 ISO 8859\-1 or Windows 1252, told from a byte order mark or the bytes; each is
