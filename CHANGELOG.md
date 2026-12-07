@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- 🔎 **Search's title buttons** - Refresh, Clear Search Results and Collapse All (Expand All once all are), each in the palette too
 - 🕸️ **Fetch, pull and push on the graph** - beside the graph heading's refresh, as in VS Code, when the sidebar is wide enough
 - 🧑‍🔧 **Source Control's title buttons** - commit, refresh (`Git: Refresh`, in the palette too) and `⋯`, a menu of Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch, Stash, Pop Stash, Apply Stash and Drop Stash
 - 🖱️ **A problem's menu** - a right click on a problem (or `Shift+F10`, the Menu key) opens its menu: Go to Problem and Copy Message; `Ctrl+C` in the Problems view copies the selected one's message

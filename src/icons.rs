@@ -184,6 +184,21 @@ impl IconSet {
         }
     }
 
+    /// The Search view's title buttons (`expand`: Collapse All's when
+    /// everything is collapsed).
+    pub fn search_action(self, action: crate::search::Action, expand: bool) -> &'static str {
+        use crate::search::Action;
+        match (self, action) {
+            (_, Action::Refresh) => self.refresh(),
+            (Self::Nerd, Action::Clear) => "\u{eabf}", // cod-clear_all
+            (Self::Nerd, Action::CollapseAll) if expand => "\u{eb95}", // cod-expand_all
+            (Self::Nerd, Action::CollapseAll) => "\u{eac5}", // cod-collapse_all
+            (Self::Plain, Action::Clear) => "×",
+            (Self::Plain, Action::CollapseAll) if expand => "++",
+            (Self::Plain, Action::CollapseAll) => "--",
+        }
+    }
+
     /// A view's `⋯`: more actions, in a menu.
     pub fn more(self) -> &'static str {
         match self {

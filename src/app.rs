@@ -172,6 +172,8 @@ pub struct View {
     pub outline_hits: Vec<(Rect, bool)>,
     /// The Search view's input and toggles.
     pub search_hits: Vec<(Rect, Button)>,
+    /// The Search view's title buttons.
+    pub search_actions: Vec<(Rect, crate::search::Action)>,
     /// The Source Control view's input and buttons.
     pub scm_hits: Vec<(Rect, ScmButton)>,
     /// The Source Control Graph's commits.
@@ -1192,6 +1194,12 @@ impl App {
             Command::CloseEditorsToRight => self.close_tabs(TabsToClose::ToTheRight),
             Command::CloseAllEditors => self.close_tabs(TabsToClose::All),
             Command::CopyPath => self.copy_active_path(),
+            Command::SearchRefresh => self.search.start(self.workspace.root(), &self.tx),
+            Command::SearchClear => {
+                self.search.query = crate::field::Field::new("");
+                self.search.start(self.workspace.root(), &self.tx);
+            }
+            Command::SearchCollapseAll => self.search.toggle_all(),
             Command::GitRefresh => {
                 self.refresh_git();
                 self.graph.reload(&self.git);

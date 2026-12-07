@@ -51,6 +51,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         crate::settings::current().outer_frame,
     );
     app.view.search_hits.clear();
+    app.view.search_actions.clear();
     app.view.scm_hits.clear();
     app.view.graph_list = Rect::default();
     app.view.explorer_hits.clear();
@@ -946,6 +947,34 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         ),
         title,
     );
+
+    // Refresh, Clear and Collapse All, at the right of the title; faint
+    // with nothing to act on.
+    let has_results = !search.results().is_empty();
+    let mut x = title.right().saturating_sub(1);
+    for action in crate::search::Action::ALL.into_iter().rev() {
+        let label = icons.search_action(action, search.all_collapsed());
+        let width = label.width() as u16 + 1;
+        x = x.saturating_sub(width);
+        if x <= title.x + 7 {
+            break;
+        }
+        let live = match action {
+            crate::search::Action::Refresh => !search.query.text.is_empty(),
+            _ => has_results,
+        };
+        let color = if live {
+            theme::palette().fg
+        } else {
+            theme::palette().border
+        };
+        let area = Rect::new(x, title.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {label}"), Style::new().fg(color)),
+            area,
+        );
+        app.view.search_actions.push((area, action));
+    }
 
     // The input, with the toggles at its right end, as VS Code's.
     let toggles = [

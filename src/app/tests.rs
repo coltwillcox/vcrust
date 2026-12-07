@@ -3323,3 +3323,51 @@ fn the_graph_headings_buttons_fetch_pull_and_push() {
     fx.wait_until("the push", |_| count(&bare) == "2");
     let _ = fs::remove_dir_all(&bare);
 }
+
+#[test]
+fn the_search_titles_buttons_refresh_clear_and_collapse() {
+    let mut fx = Fixture::new(
+        "search-title",
+        &[("a.txt", "needle\nneedle\n"), ("b.txt", "needle\n")],
+    );
+    fx.app.run_command(Command::FindInFiles);
+    fx.type_text("needle");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the results", |app| {
+        !app.search.running && app.search.counts() == (3, 2)
+    });
+    fx.draw();
+    let at = |fx: &Fixture, action: crate::search::Action| {
+        let (rect, _) = *fx
+            .app
+            .view
+            .search_actions
+            .iter()
+            .find(|(_, a)| *a == action)
+            .unwrap();
+        Position::new(rect.x + 1, rect.y)
+    };
+    use crate::search::Action;
+
+    // Collapse All: the files only; again, everything.
+    let collapse = at(&fx, Action::CollapseAll);
+    fx.click(collapse);
+    assert_eq!(fx.app.search.rows().len(), 2);
+    assert!(fx.app.search.all_collapsed());
+    fx.click(collapse);
+    assert_eq!(fx.app.search.rows().len(), 5);
+
+    // Refresh: the files read again.
+    fs::write(fx.path("b.txt"), "needle\nneedle\n").unwrap();
+    let refresh = at(&fx, Action::Refresh);
+    fx.click(refresh);
+    fx.wait_until("the new results", |app| {
+        !app.search.running && app.search.counts() == (4, 2)
+    });
+
+    // Clear: no query, no results.
+    let clear = at(&fx, Action::Clear);
+    fx.click(clear);
+    assert!(fx.app.search.query.text.is_empty());
+    assert!(fx.app.search.results().is_empty());
+}

@@ -116,7 +116,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🎯 **Go to line** - Ctrl+G, `line` or `line:column`, shown as you type, Esc to come back
 - 📼 **About** - `Help: About` in the palette, or the gear's `About`: the version, the commit and the Rust it was built from, the OS, the terminal (its colors, the kitty keyboard protocol), the theme and the config folder; `Copy` puts it all on the clipboard for a bug report
 - 🎛️ **Command palette** - Ctrl+Shift+P or F1: every action with its key, narrowed by words, the last used first; Ctrl+K Ctrl+S lists the keys
-- 🔎 **Search in files** - the Search view, Ctrl+Shift+F: ripgrep's engine over the workspace, results grouped by file, a click away from the line
+- 🔎 **Search in files** - the Search view, Ctrl+Shift+F: ripgrep's engine over the workspace, results grouped by file, a click away from the line; the title's buttons refresh, clear and collapse them
 - 🔍 **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step
 - 💾 **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
 - ⏱️ **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `"files.autoSave": "onFocusChange"` (or `onWindowChange`, or `VCRUST_AUTOSAVE`) turns it on

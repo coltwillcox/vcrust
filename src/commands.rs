@@ -56,6 +56,9 @@ pub enum Command {
     InsertSnippet,
     ConfigureSnippets,
     FindInFiles,
+    SearchRefresh,
+    SearchClear,
+    SearchCollapseAll,
     GoBack,
     GoForward,
     FocusEditor,
@@ -163,7 +166,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order the keyboard shortcuts list shows them.
-    pub const ALL: [Self; 140] = [
+    pub const ALL: [Self; 143] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -276,6 +279,9 @@ impl Command {
         Self::InsertSnippet,
         Self::ConfigureSnippets,
         Self::FindInFiles,
+        Self::SearchRefresh,
+        Self::SearchClear,
+        Self::SearchCollapseAll,
         Self::FocusEditor,
         Self::FocusSecondGroup,
         Self::FocusThirdGroup,
@@ -309,6 +315,9 @@ impl Command {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewFile => "File: New Untitled Text File",
+            Self::SearchRefresh => "Search: Refresh",
+            Self::SearchClear => "Search: Clear Search Results",
+            Self::SearchCollapseAll => "Search: Collapse All",
             Self::GitRefresh => "Git: Refresh",
             Self::ProblemsGoTo => "Problems: Go to Problem",
             Self::ProblemsCopyMessage => "Problems: Copy Message",
@@ -455,6 +464,9 @@ impl Command {
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
+            Self::SearchRefresh => "",
+            Self::SearchClear => "",
+            Self::SearchCollapseAll => "",
             Self::GitRefresh => "",
             Self::ProblemsGoTo => "Enter",
             Self::ProblemsCopyMessage => "Ctrl+C",
@@ -597,6 +609,9 @@ impl Command {
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
+            Self::SearchRefresh => "search.action.refreshSearchResults",
+            Self::SearchClear => "search.action.clearSearchResults",
+            Self::SearchCollapseAll => "search.action.collapseSearchResults",
             Self::GitRefresh => "git.refresh",
             Self::ProblemsGoTo => "problems.action.open",
             Self::ProblemsCopyMessage => "problems.action.copyMessage",

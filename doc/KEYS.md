@@ -468,7 +468,7 @@ panel.
 | Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it |
 | Explorer | Drag an entry onto a folder to move it there; right click one for its menu; the header's buttons: new file, new folder, collapse |
-| Search | Click the input or a toggle; a match to open it, a file to fold it |
+| Search | Click the input or a toggle; a match to open it, a file to fold it; the title's buttons search again, clear the results and collapse (or expand) every file |
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click; right click for its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Reveal in Explorer View, View File History |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |

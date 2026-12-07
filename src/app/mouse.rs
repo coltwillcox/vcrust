@@ -269,6 +269,13 @@ impl App {
                 self.focus = Focus::Editor;
                 self.reveal_active();
             }
+        } else if let Some(&(_, action)) = view.search_actions.iter().find(|(r, _)| on(r)) {
+            self.focus = Focus::Sidebar;
+            self.run_command(match action {
+                crate::search::Action::Refresh => crate::commands::Command::SearchRefresh,
+                crate::search::Action::Clear => crate::commands::Command::SearchClear,
+                crate::search::Action::CollapseAll => crate::commands::Command::SearchCollapseAll,
+            });
         } else if let Some(&(_, button)) = view.search_hits.iter().find(|(r, _)| on(r)) {
             self.click_search(button);
         } else if let Some(&(_, button)) = view.scm_hits.iter().find(|(r, _)| on(r)) {

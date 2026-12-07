@@ -57,6 +57,19 @@ pub enum SearchEvent {
     Done(u64, bool),
 }
 
+/// The Search view's title buttons, as VS Code's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Refresh,
+    Clear,
+    /// Collapse All; Expand All when all are.
+    CollapseAll,
+}
+
+impl Action {
+    pub const ALL: [Self; 3] = [Self::Refresh, Self::Clear, Self::CollapseAll];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     /// A file, by index into the results.
@@ -236,6 +249,31 @@ impl SearchView {
         }
         self.rebuild();
         self.selected = self.rows.iter().position(|&r| r == Row::File(file));
+        self.follow_selection = true;
+    }
+
+    /// Whether every file's matches are hidden (and there are files).
+    pub fn all_collapsed(&self) -> bool {
+        !self.results.is_empty()
+            && self
+                .results
+                .iter()
+                .all(|f| self.collapsed.contains(&f.path))
+    }
+
+    /// Collapse All: every file's matches hidden; when they are, shown.
+    pub fn toggle_all(&mut self) {
+        if self.all_collapsed() {
+            self.collapsed.clear();
+        } else {
+            self.collapsed = self.results.iter().map(|f| f.path.clone()).collect();
+        }
+        // The selection stays on its file.
+        let file = self.selected_row().map(|row| match row {
+            Row::File(file) | Row::Match(file, _) => file,
+        });
+        self.rebuild();
+        self.selected = file.and_then(|file| self.rows.iter().position(|&r| r == Row::File(file)));
         self.follow_selection = true;
     }
 
