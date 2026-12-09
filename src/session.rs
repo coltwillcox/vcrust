@@ -32,6 +32,8 @@ pub struct Session {
     pub outline_sort: String,
     /// The Source Control Graph is folded to its heading.
     pub graph_collapsed: bool,
+    /// Problems view severities shown: errors, warnings, infos (`None`: all).
+    pub problem_severities: Option<[bool; 3]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
