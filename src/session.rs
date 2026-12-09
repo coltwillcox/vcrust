@@ -36,6 +36,10 @@ pub struct Session {
     pub problem_severities: Option<[bool; 3]>,
     /// Diffs show inline rather than side by side.
     pub diff_inline: bool,
+    /// The find widget's case, whole word and regex toggles.
+    pub find_options: crate::find::Options,
+    /// The Search view's.
+    pub search_options: crate::find::Options,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

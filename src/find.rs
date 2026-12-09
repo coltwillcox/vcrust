@@ -10,7 +10,8 @@ use crate::{editor::Editor, field::Field};
 /// Match count and highlight cap, as VS Code.
 pub const LIMIT: usize = 19_999;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Options {
     /// Alt+C.
     pub case: bool,
