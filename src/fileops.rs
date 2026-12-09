@@ -127,19 +127,19 @@ impl FileOps {
         !self.undo.is_empty()
     }
 
-    /// Takes the last operation back. `Ok(None)` when there is none.
+    /// Takes the last operation back. `Ok(None)` when there is none; on
+    /// failure it stays, to try again.
     pub fn undo(&mut self) -> io::Result<Option<Done>> {
-        let Some(undo) = self.undo.pop() else {
+        let Some(undo) = self.undo.last() else {
             return Ok(None);
         };
-        let done = match &undo {
+        let done = match undo {
             Undo::Remove(path) => {
                 trash::delete(path).map_err(io::Error::other)?;
                 Done::Removed(path.clone())
             }
             Undo::Rename { from, to } => {
                 if is_taken(from, to) {
-                    self.undo.push(undo.clone());
                     return Err(already_exists(from));
                 }
                 fs::rename(to, from)?;
@@ -153,6 +153,7 @@ impl FileOps {
                 Done::Created(path.clone())
             }
         };
+        self.undo.pop();
         Ok(Some(done))
     }
 }
@@ -339,6 +340,24 @@ mod tests {
         ops.undo().unwrap();
         assert!(file.is_file() && !moved.exists(), "renamed back");
         assert!(ops.rename(&dir.join("a"), &dir.join("a/inner")).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_undo_that_fails_can_be_tried_again() {
+        let dir = scratch("undo-again");
+        let mut ops = FileOps::default();
+        let (file, moved) = (dir.join("a.txt"), dir.join("b.txt"));
+        fs::write(&file, "a").unwrap();
+        ops.rename(&file, &moved).unwrap();
+        // Moved on by another program: the rename back fails.
+        let away = dir.join("away.txt");
+        fs::rename(&moved, &away).unwrap();
+        assert!(ops.undo().is_err());
+        assert!(ops.can_undo(), "kept");
+        fs::rename(&away, &moved).unwrap();
+        assert!(ops.undo().unwrap().is_some());
+        assert!(file.is_file() && !ops.can_undo());
         fs::remove_dir_all(&dir).unwrap();
     }
 
