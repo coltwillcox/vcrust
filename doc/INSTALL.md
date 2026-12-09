@@ -37,7 +37,7 @@ vcrust --help              # usage
 vcrust --version           # vcrust 0.16.0 (a6881e7 2026-12-06), its commit when built from git
 ```
 
-`man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`, and these documents in `doc/`.
+`man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`, and these documents in `doc/`, with a copy of `vcrust.1` for the README's links.
 
 
 ## 📀 Releases
