@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- 🖍️ **Multiple cursors** - `Ctrl+D` selects the word, then adds its next match as another cursor; `Ctrl+Shift+L` puts one at every match; `Ctrl+Alt+↑` / `↓` (or `Ctrl+Shift+↑` / `↓`) add one above or below, and `Alt`+click one anywhere. Typing, `Enter`, `Tab`, deleting and every move go at each, as one undo step that brings the cursors back; `Ctrl+C` / `Ctrl+X` take a line per cursor, and `Ctrl+V` gives each its line back. The status bar counts the selections; `Esc` goes back to one cursor. In the palette and `keybindings.json` as VS Code's `editor.action.addSelectionToNextFindMatch`, `selectHighlights`, `insertCursorAbove` and `insertCursorBelow`
+
 ## [0.15.0] - 2026-12-09
 
 ### 🐛 Fixed

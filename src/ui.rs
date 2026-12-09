@@ -2847,7 +2847,12 @@ fn render_editor(
             );
         }
     }
-    if let Some((start, end)) = ed.selection() {
+    let carets = ed.carets().to_vec();
+    let selections = ed
+        .selection()
+        .into_iter()
+        .chain(carets.iter().filter_map(|caret| caret.selection()));
+    for (start, end) in selections.collect::<Vec<_>>() {
         let tint = (theme::palette().selection, theme::SELECTION_ALPHA);
         tint_range(
             frame.buffer_mut(),
@@ -2967,6 +2972,22 @@ fn render_editor(
 
         if focused && let Some((_, x)) = cursor_cell {
             frame.set_cursor_position((text.x + x as u16, row));
+        }
+    }
+
+    // The other carets, as reversed cells.
+    for caret in &carets {
+        let line = caret.cursor.line;
+        let vcol = text::vcol_of(ed.buffer.line_chars(line), caret.cursor.col);
+        if let Some((row, x)) = ed
+            .cell_of(line, vcol)
+            .map(|(row, x)| (row, shifted(row, x)))
+            .filter(|&(_, x)| x < text.width as usize)
+            && let Some(cell) = frame
+                .buffer_mut()
+                .cell_mut((text.x + x as u16, text.y + row as u16))
+        {
+            cell.modifier.insert(Modifier::REVERSED);
         }
     }
 
@@ -3973,8 +3994,19 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             items.push(("Large File: Read-only".into(), None));
         }
         let cursor = ed.cursor();
-        let mut position = format!("Ln {}, Col {}", cursor.line + 1, ed.cursor_vcol() + 1);
-        let selected = ed.selected_chars();
+        let carets = ed.carets();
+        // As VS Code: with several carets, their count.
+        let mut position = match carets.len() {
+            0 => format!("Ln {}, Col {}", cursor.line + 1, ed.cursor_vcol() + 1),
+            n => format!("{} selections", n + 1),
+        };
+        let idx = |p: crate::editor::Position| ed.buffer.char_idx(p.line, p.col);
+        let selected = ed.selected_chars()
+            + carets
+                .iter()
+                .filter_map(|caret| caret.selection())
+                .map(|(start, end)| idx(end) - idx(start))
+                .sum::<usize>();
         if selected > 0 {
             position.push_str(&format!(" ({selected} selected)"));
         }

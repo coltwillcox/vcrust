@@ -232,6 +232,11 @@ impl App {
         } else if areas.sidebar.is_some_and(|r| r.contains(at)) {
             self.press_sidebar(at);
             true
+        } else if areas.editor.contains(at)
+            && modifiers == KeyModifiers::ALT
+            && self.alt_click_editor(at)
+        {
+            true
         } else if areas.editor.contains(at) {
             let ctrl = modifiers.contains(KeyModifiers::CONTROL);
             let pressed = self.press_editor_area(at, modifiers.contains(KeyModifiers::SHIFT));
@@ -751,6 +756,28 @@ impl App {
             3 => ed.select_line(),
             _ => {}
         }
+    }
+
+    /// Alt+click in text: a caret there, or none if one was. Not in diffs.
+    fn alt_click_editor(&mut self, at: Position) -> bool {
+        let text = self.view.editor_text;
+        let group = self.workspace.focused_group();
+        if !self.view.editor_body.contains(at)
+            || text.is_empty()
+            || self.view.diff_hits.iter().any(|h| h.group == group)
+        {
+            return false;
+        }
+        let at = self.view.unshift(at);
+        let row = at.y.clamp(text.y, text.bottom() - 1) - text.y;
+        let cell = at.x.saturating_sub(text.x).min(text.width - 1);
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        ed.toggle_caret_at(row as usize, cell as usize);
+        self.find.focused = false;
+        self.focus = super::Focus::Editor;
+        true
     }
 
     /// Places the cursor at the nearest text cell (left of the text: first

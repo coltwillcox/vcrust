@@ -65,12 +65,14 @@ const BRACKET_SCAN_LINES: usize = 5000;
 /// Lines per wheel step.
 const WHEEL_LINES: usize = 3;
 
+mod carets;
 mod conflict;
 mod fold;
 mod sticky;
 mod tabstops;
 mod wrap;
 
+pub use carets::Caret;
 pub use conflict::{Conflict, ConflictAction, Resolution};
 pub use wrap::Row;
 
@@ -123,6 +125,11 @@ pub struct Editor {
     language: Option<&'static str>,
     /// Indentation override (Indent Using...).
     indent_spaces: Option<bool>,
+    /// Other carets (multiple cursors), valid at `carets_revision`.
+    carets: Vec<Caret>,
+    carets_revision: u64,
+    /// The word Ctrl+D started from, matched whole.
+    carets_word: Option<String>,
 }
 
 impl Editor {
@@ -158,6 +165,9 @@ impl Editor {
             snippet: None,
             language: None,
             indent_spaces: None,
+            carets: Vec::new(),
+            carets_revision: 0,
+            carets_word: None,
         }
     }
 
@@ -457,6 +467,7 @@ impl Editor {
 
     /// Ctrl+A.
     pub fn select_all(&mut self) {
+        self.carets.clear();
         self.anchor = Some(Position::default());
         self.move_doc_end();
     }
@@ -582,6 +593,7 @@ impl Editor {
                 col: p.col.min(ed.buffer.line_len(line)),
             }
         };
+        self.carets.clear();
         self.cursor = clamp(state.cursor, self);
         self.anchor = state.anchor.map(|a| clamp(a, self));
         self.desired_vcol = self.cursor_vcol();
@@ -594,6 +606,7 @@ impl Editor {
     /// Moves the cursor to 0-based `line`, `col` (clamped), centering if off
     /// screen.
     pub fn go_to(&mut self, line: usize, col: usize) {
+        self.carets.clear();
         self.anchor = None;
         self.cursor.line = line.min(self.last_line());
         self.set_col(col.min(self.current_line_len()));
@@ -602,6 +615,7 @@ impl Editor {
 
     /// Selects a char range, cursor at its end, centering if off screen.
     pub fn select_range(&mut self, range: std::ops::Range<usize>) {
+        self.carets.clear();
         self.anchor = Some(self.position_of(range.start));
         self.cursor = self.position_of(range.end);
         self.set_col(self.cursor.col);
@@ -1267,6 +1281,7 @@ impl Editor {
 
     /// Places the cursor at a viewport cell; `extend` (drag or Shift) selects.
     pub fn click(&mut self, row: usize, cell: usize, extend: bool) {
+        self.carets.clear();
         if extend {
             self.anchor.get_or_insert(self.cursor);
         } else {
@@ -1732,8 +1747,8 @@ impl Editor {
             return false;
         };
         apply(&mut self.buffer, step, true);
-        let cursor = step.cursor_before;
-        self.after_history(cursor);
+        let (cursor, carets) = (step.cursor_before, step.carets_before.clone());
+        self.after_history(cursor, carets);
         true
     }
 
@@ -1743,16 +1758,17 @@ impl Editor {
             return false;
         };
         apply(&mut self.buffer, step, false);
-        let cursor = step.cursor_after;
-        self.after_history(cursor);
+        let (cursor, carets) = (step.cursor_after, step.carets_after.clone());
+        self.after_history(cursor, carets);
         true
     }
 
-    fn after_history(&mut self, cursor: Position) {
+    fn after_history(&mut self, cursor: Position, carets: Vec<Position>) {
         self.buffer.set_dirty(!self.history.is_saved());
         self.anchor = None;
         self.cursor.line = cursor.line.min(self.last_line());
         self.set_col(cursor.col.min(self.current_line_len()));
+        self.restore_carets(carets);
     }
 
     // ── Indent guides ───────────────────────────────────────────────────

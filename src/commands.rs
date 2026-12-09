@@ -78,6 +78,10 @@ pub enum Command {
     FindPrevious,
     ToggleComment,
     GoToBracket,
+    AddSelectionToNextFindMatch,
+    SelectHighlights,
+    InsertCursorAbove,
+    InsertCursorBelow,
     DeleteLine,
     MoveLineUp,
     MoveLineDown,
@@ -173,7 +177,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 151] = [
+    pub const ALL: [Self; 155] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -308,6 +312,10 @@ impl Command {
         Self::FindPrevious,
         Self::ToggleComment,
         Self::GoToBracket,
+        Self::AddSelectionToNextFindMatch,
+        Self::SelectHighlights,
+        Self::InsertCursorAbove,
+        Self::InsertCursorBelow,
         Self::DeleteLine,
         Self::MoveLineUp,
         Self::MoveLineDown,
@@ -403,6 +411,10 @@ impl Command {
             Self::FindPrevious => "Find Previous",
             Self::ToggleComment => "Toggle Line Comment",
             Self::GoToBracket => "Go to Bracket",
+            Self::AddSelectionToNextFindMatch => "Add Selection to Next Find Match",
+            Self::SelectHighlights => "Select All Occurrences of Find Match",
+            Self::InsertCursorAbove => "Add Cursor Above",
+            Self::InsertCursorBelow => "Add Cursor Below",
             Self::DeleteLine => "Delete Line",
             Self::MoveLineUp => "Move Line Up",
             Self::MoveLineDown => "Move Line Down",
@@ -558,6 +570,10 @@ impl Command {
             Self::FindPrevious => "Shift+F3",
             Self::ToggleComment => "Ctrl+/",
             Self::GoToBracket => "Ctrl+Shift+\\",
+            Self::AddSelectionToNextFindMatch => "Ctrl+D",
+            Self::SelectHighlights => "Ctrl+Shift+L",
+            Self::InsertCursorAbove => "Ctrl+Alt+Up",
+            Self::InsertCursorBelow => "Ctrl+Alt+Down",
             Self::DeleteLine => "Ctrl+Shift+K",
             Self::MoveLineUp => "Alt+Up",
             Self::MoveLineDown => "Alt+Down",
@@ -712,6 +728,10 @@ impl Command {
             Self::FindPrevious => "editor.action.previousMatchFindAction",
             Self::ToggleComment => "editor.action.commentLine",
             Self::GoToBracket => "editor.action.jumpToBracket",
+            Self::AddSelectionToNextFindMatch => "editor.action.addSelectionToNextFindMatch",
+            Self::SelectHighlights => "editor.action.selectHighlights",
+            Self::InsertCursorAbove => "editor.action.insertCursorAbove",
+            Self::InsertCursorBelow => "editor.action.insertCursorBelow",
             Self::DeleteLine => "editor.action.deleteLines",
             Self::MoveLineUp => "editor.action.moveLinesUpAction",
             Self::MoveLineDown => "editor.action.moveLinesDownAction",
@@ -817,6 +837,10 @@ impl Command {
                     | Self::FindNext
                     | Self::FindPrevious
                     | Self::GoToBracket
+                    | Self::AddSelectionToNextFindMatch
+                    | Self::SelectHighlights
+                    | Self::InsertCursorAbove
+                    | Self::InsertCursorBelow
                     | Self::ChangeEncoding
                     | Self::ChangeLanguageMode
                     | Self::IndentUsingSpaces
@@ -854,6 +878,10 @@ impl Command {
                 | Self::FindPrevious
                 | Self::ToggleComment
                 | Self::GoToBracket
+                | Self::AddSelectionToNextFindMatch
+                | Self::SelectHighlights
+                | Self::InsertCursorAbove
+                | Self::InsertCursorBelow
                 | Self::DeleteLine
                 | Self::MoveLineUp
                 | Self::MoveLineDown

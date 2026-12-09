@@ -1059,6 +1059,57 @@ fn clicks_in_a_diff_place_the_cursor_on_the_new_side() {
     assert_eq!(fx.cursor(), (2, 0));
 }
 
+// Multiple cursors.
+
+#[test]
+fn multiple_cursors_from_keys_and_alt_click() {
+    let mut fx = Fixture::new("carets", &[("a.txt", "let x = x + 1;\nfoo\nbar\n")]);
+    fx.open("a.txt");
+
+    // Ctrl+D: the word, then its next match; typing goes to both.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 4);
+    fx.ctrl('d');
+    fx.ctrl('d');
+    fx.ctrl('d');
+    let screen = fx.screen();
+    assert!(screen.contains("2 selections (2 selected)"), "{screen}");
+    fx.type_text("y");
+    assert_eq!(fx.line(0), "let y = y + 1;");
+    fx.ctrl('z');
+    assert_eq!(fx.line(0), "let x = x + 1;");
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.workspace.active().unwrap().carets().is_empty());
+
+    // Ctrl+Alt+Down and Alt+click add carets, drawn as reversed cells.
+    fx.key(KeyCode::Home, KeyModifiers::CONTROL);
+    fx.press(KeyCode::Down);
+    fx.key(KeyCode::Down, KeyModifiers::CONTROL | KeyModifiers::ALT);
+    fx.draw();
+    let text = fx.app.view.editor_text;
+    let cell = fx.cell_at(Position::new(text.x, text.y + 1));
+    assert!(
+        cell.modifier.contains(ratatui::style::Modifier::REVERSED),
+        "{cell:?}"
+    );
+    fx.event(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: text.x + 4,
+        row: text.y,
+        modifiers: KeyModifiers::ALT,
+    }));
+    fx.type_text("-");
+    assert_eq!(fx.text(), "let -x = x + 1;\n-foo\n-bar\n");
+
+    // Ctrl+X takes a line from each; Ctrl+V gives each its line back.
+    fx.key(KeyCode::Left, KeyModifiers::SHIFT);
+    fx.ctrl('x');
+    assert_eq!(fx.text(), "let x = x + 1;\nfoo\nbar\n");
+    fx.press(KeyCode::End);
+    fx.ctrl('v');
+    assert_eq!(fx.text(), "let x = x + 1;-\nfoo-\nbar-\n");
+}
+
 // Session.
 
 #[test]

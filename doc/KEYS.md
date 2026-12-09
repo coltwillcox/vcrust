@@ -71,9 +71,21 @@ opens the file.
 | `←` `→` `↑` `↓` | Move; up and down keep the column; left and right collapse a selection to its start or end |
 | `Shift` + any move | Select as the cursor moves: arrows, `Ctrl+←`/`Ctrl+→`, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End` |
 | `Ctrl+A` | Select all |
+| `Ctrl+D` | Select the word at the cursor; again, add the next match of the selection as another cursor (whole words when it began from a word), wrapping |
+| `Ctrl+Shift+L` | A cursor at every match of the selection, or of the word at the cursor (*kitty*; legacy terminals send it as `Ctrl+L`) |
+| `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor on the line above the top one, or below the bottom one (`Ctrl+Shift+↑` / `↓` too, where the desktop takes `Ctrl+Alt`) |
+| `Esc` | With several cursors, back to one; else drop the selection |
 | `Ctrl+C` | Copy the selection; without one, the whole line |
 | `Ctrl+X` | Cut the selection; without one, the whole line |
 | `Ctrl+V` | Paste; a whole line copied without a selection goes in above the cursor's line. Line breaks become the file's own |
+
+With several cursors, typing, `Enter`, `Tab`, `Backspace`, `Delete`, the
+word deletes and every move go at each, as one undo step that brings the
+cursors back; cursors that meet become one. `Ctrl+C` and `Ctrl+X` take
+each selection (or, with none, each line) as a line; `Ctrl+V` with as many
+lines as cursors gives each its line. The status bar counts the
+selections. Other commands (line moves, comments, completions) act at the
+newest cursor, the one the view follows, and drop the rest.
 | *terminal paste* | Pasted whole (bracketed paste), as one undo step |
 | `Esc` | Drop the selection |
 | `Alt+↑` / `Alt+↓` | Move the selected lines, or the cursor's, up / down |
@@ -502,7 +514,7 @@ panel.
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it (kept with the session), its `↻` reads it again, and (in a sidebar wide enough) its `⇩` `↓` `↑` fetch, pull and push |
-| Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Quick Fix, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |
+| Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Alt`+click to add a cursor (again on one: remove it); `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Quick Fix, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |
 | Problems view | Click a problem to open it; rest on one for its whole message, source, code and place; right click for its menu: Go to Problem, Copy Message |
 | Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |
 | Minimap | Click to jump there, drag the slider to scroll (`View: Toggle Minimap` in the palette hides or shows it) |

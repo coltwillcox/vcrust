@@ -20,6 +20,12 @@ pub enum EditKind {
     Other,
 }
 
+/// The primary cursor and the other carets, before and after an edit.
+pub struct Carets {
+    pub before: (Position, Vec<Position>),
+    pub after: (Position, Vec<Position>),
+}
+
 /// `removed` replaced by `inserted` at char `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
@@ -62,6 +68,9 @@ pub struct Step {
     pub cursor_after: Position,
     /// Line endings before and after a conversion.
     pub line_endings: Option<(LineEnding, LineEnding)>,
+    /// The other carets before and after (multiple cursors).
+    pub carets_before: Vec<Position>,
+    pub carets_after: Vec<Position>,
 }
 
 #[derive(Default)]
@@ -92,6 +101,7 @@ impl History {
             && top.kind == kind
             && top.id != self.saved
             && top.cursor_after == cursor_before
+            && top.carets_after.is_empty()
             && now.duration_since(top.last_edit) < PAUSE
         {
             if !top
@@ -113,6 +123,8 @@ impl History {
             cursor_before,
             cursor_after,
             line_endings: None,
+            carets_before: Vec::new(),
+            carets_after: Vec::new(),
         });
     }
 
@@ -132,6 +144,8 @@ impl History {
             cursor_before: cursor,
             cursor_after: cursor,
             line_endings: Some(endings),
+            carets_before: Vec::new(),
+            carets_after: Vec::new(),
         });
     }
 
@@ -162,12 +176,68 @@ impl History {
             cursor_before,
             cursor_after,
             line_endings: None,
+            carets_before: Vec::new(),
+            carets_after: Vec::new(),
         });
     }
 
     /// Makes the next edit start a new step.
     pub fn seal(&mut self) {
         self.sealed = true;
+    }
+
+    pub fn is_sealed(&self) -> bool {
+        self.sealed
+    }
+
+    /// The top step's ID (0: none).
+    pub fn top_id(&self) -> u64 {
+        self.current()
+    }
+
+    /// Joins the steps after `since` into one, made at every caret, and that
+    /// into the step before if it is a run of the same kind at the same
+    /// carets. `joinable`: the history was not sealed before.
+    pub fn join_carets(&mut self, since: u64, kind: EditKind, joinable: bool, carets: Carets) {
+        let Some(first) = self.undo.iter().position(|step| step.id > since) else {
+            return;
+        };
+        let steps: Vec<Step> = self.undo.drain(first..).collect();
+        let id = steps.last().map_or(0, |step| step.id);
+        let changes: Vec<Change> = steps.into_iter().flat_map(|step| step.changes).collect();
+        let now = Instant::now();
+        let (cursor_before, carets_before) = carets.before;
+        let (cursor_after, carets_after) = carets.after;
+        if joinable
+            && kind != EditKind::Other
+            && let Some(top) = self.undo.last_mut()
+            && top.kind == kind
+            && top.id != self.saved
+            && !top.carets_after.is_empty()
+            && top.cursor_after == cursor_before
+            && top.carets_after == carets_before
+            && now.duration_since(top.last_edit) < PAUSE
+        {
+            top.changes.extend(changes);
+            top.cursor_after = cursor_after;
+            top.carets_after = carets_after;
+            top.last_edit = now;
+            top.id = id;
+            self.sealed = false;
+            return;
+        }
+        self.undo.push(Step {
+            id,
+            kind,
+            last_edit: now,
+            changes,
+            cursor_before,
+            cursor_after,
+            line_endings: None,
+            carets_before,
+            carets_after,
+        });
+        self.sealed = false;
     }
 
     fn push(&mut self, mut step: Step) {

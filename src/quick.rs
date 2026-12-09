@@ -723,10 +723,7 @@ mod tests {
         assert_eq!(quick.mode(), Mode::Commands);
         assert_eq!(quick.items.len(), Command::ALL.len());
         assert_eq!(quick.items[0].target, Target::Command(Command::Save));
-        assert_eq!(
-            quick.items[1].label, "Change End of Line Sequence",
-            "then by title"
-        );
+        assert_eq!(quick.items[1].label, "Add Cursor Above", "then by title");
         let quick = QuickOpen::new(root, ">line del", Vec::new(), Vec::new());
         let labels: Vec<&str> = quick.items.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["Delete Line"]);

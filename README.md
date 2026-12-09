@@ -131,6 +131,7 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🗺️ **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll; `View: Toggle Minimap` hides it
 - ↩️ **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - 🖍️ **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
+- 🖍️ **Multiple cursors** - `Ctrl+D` adds the next match, `Ctrl+Shift+L` every match, `Ctrl+Alt+↑` / `↓` a cursor above or below, `Alt`+click one anywhere; typing, deleting, moves and the clipboard go at each, undone as one step; `Esc` goes back to one
 - 🔤 **Word by word** - Ctrl+Left / Ctrl+Right move, Ctrl+Backspace / Ctrl+Delete delete, Shift selects, stopping where VS Code stops
 - 📋 **Clipboard** - Ctrl+C / Ctrl+X / Ctrl+V with the system clipboard, or the terminal's (OSC 52) over SSH; without a selection, the whole line, as VS Code does. The terminal's own paste arrives whole, as one undo step
 - 📏 **Line editing** - Alt+Up / Alt+Down move lines, Shift+Alt+Up / Down copy them, Ctrl+Shift+K deletes them, Ctrl+Enter / Ctrl+Shift+Enter open a line below / above, Ctrl+/ toggles comments with the language's own marker
@@ -195,6 +196,8 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action.
 | `Ctrl+←` / `Ctrl+→` | Word left / right (with `Shift`: select) |
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete a word left / right |
 | `Shift` + move / `Ctrl+A` | Select / select all |
+| `Ctrl+D` / `Ctrl+Shift+L` | Add the next match / every match as cursors (`Alt`+click: one there) |
+| `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor above / below |
 | `Alt+↑` / `Alt+↓` | Move lines up / down (with `Shift`: copy them) |
 | `Ctrl+Shift+K` / `Ctrl+K K` | Delete lines |
 | `Ctrl+/` | Toggle comment |

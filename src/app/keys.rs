@@ -4,7 +4,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Focus, key_changes_text};
-use crate::{diff::DiffKind, editor::Editor, icons::Activity};
+use crate::{diff::DiffKind, editor::Editor, history::EditKind, icons::Activity};
 
 impl App {
     pub(super) fn on_key(&mut self, key: KeyEvent) {
@@ -307,6 +307,8 @@ impl App {
         if key_changes_text(key) && self.refuse_read_only() {
             return;
         }
+        // Diffs draw no other carets.
+        let carets = self.workspace.active_diff().is_none();
         let Some(ed) = self.workspace.active_mut() else {
             return;
         };
@@ -325,6 +327,18 @@ impl App {
                 ed.redo();
             }
             KeyCode::Char('a') if ctrl => ed.select_all(),
+            // Multiple cursors. Ctrl+Shift+Up / Down as VS Code on Linux, where
+            // the desktop often takes Ctrl+Alt+arrows.
+            KeyCode::Up if carets && ctrl && (alt || shift) => ed.add_caret_vertical(true),
+            KeyCode::Down if carets && ctrl && (alt || shift) => ed.add_caret_vertical(false),
+            KeyCode::Char('d') if carets && ctrl && !alt && !shift => {
+                ed.add_next_match();
+            }
+            KeyCode::Char('l' | 'L')
+                if carets && ctrl && !alt && (shift || key.code == KeyCode::Char('L')) =>
+            {
+                ed.select_all_matches();
+            }
             KeyCode::Up if alt && shift => ed.copy_lines(false),
             KeyCode::Down if alt && shift => ed.copy_lines(true),
             KeyCode::Up if alt => ed.move_lines(true),
@@ -338,36 +352,50 @@ impl App {
             // Needs kitty.
             KeyCode::Enter if ctrl => ed.insert_line(!shift),
             // Legacy sends Ctrl+Backspace as Ctrl+H; Alt+Backspace for macOS.
-            KeyCode::Backspace if ctrl || alt => ed.delete_word_left(),
-            KeyCode::Char('h') if ctrl => ed.delete_word_left(),
-            KeyCode::Delete if ctrl => ed.delete_word_right(),
-            KeyCode::Left if ctrl => ed.motion(shift, Editor::move_word_left),
-            KeyCode::Right if ctrl => ed.motion(shift, Editor::move_word_right),
-            KeyCode::Char('c') if ctrl => self.clipboard.copy(ed.copy()),
-            KeyCode::Char('x') if ctrl => self.clipboard.copy(ed.cut()),
+            // Edits and moves below run at every caret.
+            KeyCode::Backspace if ctrl || alt => {
+                ed.each_edit(EditKind::Backspace, |ed, _| ed.delete_word_left())
+            }
+            KeyCode::Char('h') if ctrl => {
+                ed.each_edit(EditKind::Backspace, |ed, _| ed.delete_word_left())
+            }
+            KeyCode::Delete if ctrl => {
+                ed.each_edit(EditKind::Delete, |ed, _| ed.delete_word_right())
+            }
+            KeyCode::Left if ctrl => ed.each_move(|ed| ed.motion(shift, Editor::move_word_left)),
+            KeyCode::Right if ctrl => ed.each_move(|ed| ed.motion(shift, Editor::move_word_right)),
+            KeyCode::Char('c') if ctrl => self.clipboard.copy(ed.copy_carets()),
+            KeyCode::Char('x') if ctrl => self.clipboard.copy(ed.cut_carets()),
             KeyCode::Char('v') if ctrl => {
                 if let Some(clip) = self.clipboard.paste() {
-                    ed.paste(&clip);
+                    ed.paste_carets(&clip);
                 }
             }
-            KeyCode::Char(c) if !ctrl && !alt => ed.insert_char(c),
-            KeyCode::Enter => ed.insert_newline(),
-            KeyCode::Tab => ed.indent(),
-            KeyCode::BackTab => ed.outdent(),
-            KeyCode::Backspace => ed.backspace(),
-            KeyCode::Delete => ed.delete(),
-            KeyCode::Esc => ed.clear_selection(),
+            KeyCode::Char(c) if !ctrl && !alt => {
+                ed.each_edit(EditKind::Typing, |ed, _| ed.insert_char(c))
+            }
+            KeyCode::Enter => ed.each_edit(EditKind::Other, |ed, _| ed.insert_newline()),
+            KeyCode::Tab => ed.each_edit(EditKind::Other, |ed, _| ed.indent()),
+            KeyCode::BackTab => ed.each_edit(EditKind::Other, |ed, _| ed.outdent()),
+            KeyCode::Backspace => ed.each_edit(EditKind::Backspace, |ed, _| ed.backspace()),
+            KeyCode::Delete => ed.each_edit(EditKind::Delete, |ed, _| ed.delete()),
+            // The other carets go first, then the selection.
+            KeyCode::Esc => {
+                if !ed.collapse_carets() {
+                    ed.clear_selection();
+                }
+            }
             // Shift extends the selection.
-            KeyCode::Left => ed.left(shift),
-            KeyCode::Right => ed.right(shift),
-            KeyCode::Up => ed.motion(shift, Editor::move_up),
-            KeyCode::Down => ed.motion(shift, Editor::move_down),
-            KeyCode::Home if ctrl => ed.motion(shift, Editor::move_doc_start),
-            KeyCode::End if ctrl => ed.motion(shift, Editor::move_doc_end),
-            KeyCode::Home => ed.motion(shift, Editor::move_home),
-            KeyCode::End => ed.motion(shift, Editor::move_end),
-            KeyCode::PageUp => ed.motion(shift, Editor::page_up),
-            KeyCode::PageDown => ed.motion(shift, Editor::page_down),
+            KeyCode::Left => ed.each_move(|ed| ed.left(shift)),
+            KeyCode::Right => ed.each_move(|ed| ed.right(shift)),
+            KeyCode::Up => ed.each_move(|ed| ed.motion(shift, Editor::move_up)),
+            KeyCode::Down => ed.each_move(|ed| ed.motion(shift, Editor::move_down)),
+            KeyCode::Home if ctrl => ed.each_move(|ed| ed.motion(shift, Editor::move_doc_start)),
+            KeyCode::End if ctrl => ed.each_move(|ed| ed.motion(shift, Editor::move_doc_end)),
+            KeyCode::Home => ed.each_move(|ed| ed.motion(shift, Editor::move_home)),
+            KeyCode::End => ed.each_move(|ed| ed.motion(shift, Editor::move_end)),
+            KeyCode::PageUp => ed.each_move(|ed| ed.motion(shift, Editor::page_up)),
+            KeyCode::PageDown => ed.each_move(|ed| ed.motion(shift, Editor::page_down)),
             _ => {}
         }
     }

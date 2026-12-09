@@ -528,6 +528,24 @@ impl Buffer {
         found
     }
 
+    /// Char ranges where `needle` appears, case and all, at most `limit`.
+    pub fn find_all(&self, needle: &str, limit: usize) -> Vec<Range<usize>> {
+        let len = needle.chars().count();
+        if len == 0 {
+            return Vec::new();
+        }
+        let text = self.text.to_string();
+        let (mut chars, mut from) = (0, 0);
+        text.match_indices(needle)
+            .take(limit)
+            .map(|(byte, _)| {
+                chars += text[from..byte].chars().count();
+                from = byte;
+                chars..chars + len
+            })
+            .collect()
+    }
+
     pub fn len_chars(&self) -> usize {
         self.text.len_chars()
     }

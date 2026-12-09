@@ -1286,6 +1286,8 @@ impl App {
 
     /// Commands on the active file's text.
     fn run_edit_command(&mut self, command: Command) {
+        // Diffs draw no other carets.
+        let carets = self.workspace.active_diff().is_none();
         let Some(ed) = self.workspace.active_mut() else {
             return;
         };
@@ -1296,11 +1298,11 @@ impl App {
             Command::Redo => {
                 ed.redo();
             }
-            Command::Cut => self.clipboard.copy(ed.cut()),
-            Command::Copy => self.clipboard.copy(ed.copy()),
+            Command::Cut => self.clipboard.copy(ed.cut_carets()),
+            Command::Copy => self.clipboard.copy(ed.copy_carets()),
             Command::Paste => {
                 if let Some(clip) = self.clipboard.paste() {
-                    ed.paste(&clip);
+                    ed.paste_carets(&clip);
                 }
             }
             Command::SelectAll => ed.select_all(),
@@ -1314,6 +1316,14 @@ impl App {
             }
             Command::ToggleComment => ed.toggle_comment(),
             Command::GoToBracket => ed.go_to_bracket(),
+            Command::AddSelectionToNextFindMatch if carets => {
+                ed.add_next_match();
+            }
+            Command::SelectHighlights if carets => {
+                ed.select_all_matches();
+            }
+            Command::InsertCursorAbove if carets => ed.add_caret_vertical(true),
+            Command::InsertCursorBelow if carets => ed.add_caret_vertical(false),
             Command::DeleteLine => ed.delete_lines(),
             Command::MoveLineUp => ed.move_lines(true),
             Command::MoveLineDown => ed.move_lines(false),
@@ -3752,7 +3762,7 @@ fn key_changes_text(key: KeyEvent) -> bool {
     match key.code {
         KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => false,
         KeyCode::PageUp | KeyCode::PageDown | KeyCode::Esc => false,
-        KeyCode::Up | KeyCode::Down => alt,
+        KeyCode::Up | KeyCode::Down => alt && !ctrl,
         KeyCode::Char('a' | 'c' | '4' | '\\' | '|') if ctrl => false,
         KeyCode::Char(_) if ctrl || alt => {
             matches!(

@@ -308,6 +308,19 @@ Move a word left or right.
 Delete a word left or right (in legacy terminals Ctrl+Backspace arrives as
 Ctrl+H, which does the same).
 .TP
+.B Ctrl+D
+Select the word at the cursor; again, add the next match of the selection
+as another cursor.
+.TP
+.B Ctrl+Shift+L
+A cursor at every match of the selection, or of the word at the cursor.
+.TP
+.BR Ctrl+Alt+Up ", " Ctrl+Alt+Down
+Add a cursor above the top one, or below the bottom one (also
+Ctrl+Shift+Up and Ctrl+Shift+Down). Alt+click adds one where clicked.
+Typing, deleting, moves and the clipboard go at every cursor, undone as
+one step; Esc goes back to one.
+.TP
 .BR Alt+Up ", " Alt+Down
 Move the selected lines, or the cursor's, up or down; with Shift, copy them.
 .TP
