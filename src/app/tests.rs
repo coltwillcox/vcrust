@@ -1757,6 +1757,19 @@ fn completion_signature_help_rename_and_format() {
 }
 
 #[test]
+fn a_signature_with_its_parameter_backwards_still_shows() {
+    let mut fx = Fixture::new("signature-backwards", &[("a.rs", "add(1, 2)\n")]);
+    fx.open("a.rs");
+    fx.app.signature = Some(super::lsp::SignatureHelp {
+        path: fx.path("a.rs"),
+        label: "fn add(a: i32, b: i32)".into(),
+        active: Some(std::ops::Range { start: 15, end: 7 }),
+        documentation: String::new(),
+    });
+    assert!(fx.screen().contains("fn add(a: i32, b: i32)"));
+}
+
+#[test]
 fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     let text = "fn main() {\n    bad();\n}\n";
     let mut fx = Fixture::new("code-actions", &[("a.rs", text)]).with_mock_lsp();

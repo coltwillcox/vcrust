@@ -281,7 +281,12 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let label: Vec<char> = signature.label.chars().collect();
-    let active = signature.active.clone().unwrap_or(0..0);
+    // A range backwards (a server's slip) marks no parameter.
+    let active = signature
+        .active
+        .clone()
+        .filter(|range| range.start <= range.end)
+        .unwrap_or(0..0);
     let part = |range: std::ops::Range<usize>| -> String {
         label[range.start.min(label.len())..range.end.min(label.len())]
             .iter()
