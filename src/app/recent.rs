@@ -157,12 +157,20 @@ impl App {
             self.message = Some(format!("{} is not there anymore", tilde(&folder)));
             return;
         }
-        if self.workspace.any_dirty() && self.open_armed.as_ref() != Some(&folder) {
+        let revisions: Vec<u64> = self
+            .workspace
+            .docs()
+            .iter()
+            .map(|ed| ed.buffer.revision())
+            .collect();
+        let armed = (folder, revisions);
+        if self.workspace.any_dirty() && self.open_armed.as_ref() != Some(&armed) {
             self.message =
                 Some("Unsaved changes! Open the folder again to leave them anyway".into());
-            self.open_armed = Some(folder);
+            self.open_armed = Some(armed);
             return;
         }
+        let (folder, _) = armed;
         self.reopen = Some(folder);
         self.should_quit = true;
     }

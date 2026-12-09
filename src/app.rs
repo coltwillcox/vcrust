@@ -624,8 +624,9 @@ pub struct App {
     /// A folder to open once this one ends (Open Recent): `main` starts
     /// over in it.
     pub reopen: Option<PathBuf>,
-    /// A folder asked for with unsaved changes: asked again, it opens.
-    open_armed: Option<PathBuf>,
+    /// A folder asked for with unsaved changes, and the documents'
+    /// revisions then: asked again without an edit since, it opens.
+    open_armed: Option<(PathBuf, Vec<u64>)>,
     /// Where the sessions are (the platform's state directory).
     pub state_dir: Option<PathBuf>,
 }

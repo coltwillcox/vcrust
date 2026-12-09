@@ -4329,6 +4329,11 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
             .unwrap()
             .starts_with("Unsaved changes!")
     );
+    // Edited since: asked again.
+    fx.type_text("y");
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit, "edits made after the warning");
     fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Enter);
     assert!(fx.app.should_quit, "this folder ends");
