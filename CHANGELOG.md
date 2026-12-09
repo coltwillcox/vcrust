@@ -8,6 +8,12 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- 🗄️ **Open Recent** - switching folders stalled for two seconds; it is immediate now
+
+### 🔧 Changed
+- ⏏️ **Session restore** - a folder also reopens with the Source Control Graph folded or unfolded as left, the Problems view's severity filters, the diff layout (inline or side by side), and the Find and Search toggles (case, whole word, regex)
+
 ## [0.14.1] - 2026-12-09
 
 ### 🐛 Fixed
