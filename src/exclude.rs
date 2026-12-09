@@ -1,7 +1,6 @@
-//! `files.exclude`, as VS Code's: glob patterns, from the workspace's
-//! folder, of files and folders the explorer, Quick Open and search leave
-//! out (a folder left out takes what is in it along). `*` stays within a
-//! name, `**` goes through folders, `{a,b}` is either.
+//! `files.exclude`: globs, relative to the workspace, of what the explorer,
+//! Quick Open and search hide. `*` stays in a name, `**` crosses folders,
+//! `{a,b}` is either.
 
 use std::path::{Path, PathBuf};
 
@@ -26,8 +25,7 @@ pub fn defaults() -> Map<String, Value> {
         .collect()
 }
 
-/// The patterns of `files.exclude` that are on: `true` (VS Code's `when`
-/// conditions on siblings are not followed: they stay out of force).
+/// The enabled patterns (`when` conditions are ignored).
 pub fn patterns(map: &Map<String, Value>) -> Vec<&str> {
     map.iter()
         .filter(|(_, on)| on.as_bool() == Some(true))
@@ -35,7 +33,7 @@ pub fn patterns(map: &Map<String, Value>) -> Vec<&str> {
         .collect()
 }
 
-/// What is left out under a folder.
+/// What is excluded under a folder.
 #[derive(Clone, Debug)]
 pub struct Exclude {
     root: PathBuf,
@@ -43,12 +41,12 @@ pub struct Exclude {
 }
 
 impl Exclude {
-    /// The patterns in force, from `root`.
+    /// The configured patterns, from `root`.
     pub fn new(root: &Path) -> Self {
         Self::of(root, &patterns(&crate::settings::current().files_exclude))
     }
 
-    /// `patterns` from `root`; one that is not a glob is passed over.
+    /// `patterns` from `root`; invalid globs are skipped.
     pub fn of(root: &Path, patterns: &[&str]) -> Self {
         let mut set = GlobSetBuilder::new();
         for pattern in patterns {
@@ -63,7 +61,7 @@ impl Exclude {
         }
     }
 
-    /// Whether `path`, under the root, is left out.
+    /// Whether `path` is excluded.
     pub fn excludes(&self, path: &Path) -> bool {
         let Ok(relative) = path.strip_prefix(&self.root) else {
             return false;

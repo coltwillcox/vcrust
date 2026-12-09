@@ -1,5 +1,5 @@
-//! The current line's blame, as GitLens shows it: who last changed the line
-//! and when, faded at the end of the line, once the cursor rests on it.
+//! Current-line blame: author and age, faded after the line once the cursor
+//! rests.
 
 use std::{
     collections::HashMap,
@@ -10,31 +10,31 @@ use std::{
 use super::App;
 use crate::git::{self, LineCommit};
 
-/// How long the cursor rests on a line before its blame is looked up.
+/// Rest time before looking up blame.
 const BLAME_DELAY: Duration = Duration::from_millis(300);
 
-/// Where the cursor rests: the file, the line, the buffer's revision.
+/// File, line, buffer revision.
 type Spot = (PathBuf, usize, u64);
 
 #[derive(Default)]
 pub struct LineBlame {
-    /// Where the cursor rests, and since when.
+    /// Resting spot and since when.
     at: Option<(Spot, Instant)>,
-    /// Whether the line there was looked up.
+    /// Whether it was looked up.
     looked: bool,
-    /// The line there as committed, while its commit is asked of git.
+    /// The committed line being asked of git.
     asked: Option<(PathBuf, usize)>,
-    /// What to show at the end of the line there.
+    /// Text shown after the line.
     text: Option<String>,
-    /// The commit shown, for a click on it (`None` with a changed line).
+    /// For clicks; `None` on a changed line.
     commit: Option<LineCommit>,
-    /// Commits found, by file and committed line; emptied when git changes.
+    /// Cache by file and committed line; cleared when git changes.
     found: HashMap<(PathBuf, usize), Option<LineCommit>>,
 }
 
 impl App {
-    /// Follows the cursor: a new line, or an edit, waits for its blame
-    /// again. Nothing without the setting, a repository, or a file in it.
+    /// Follows the cursor; a move or edit restarts the wait. Off without the
+    /// setting or a tracked file.
     pub(super) fn track_blame(&mut self) {
         let spot = self.blame_spot();
         let blame = &mut self.blame;
@@ -56,14 +56,13 @@ impl App {
         Some((path, ed.cursor().line, ed.buffer.revision()))
     }
 
-    /// How long until the line's blame is looked up; `None` when it was.
+    /// Time until lookup; `None` once done.
     pub(super) fn blame_wait(&self) -> Option<Duration> {
         let (_, since) = self.blame.at.as_ref().filter(|_| !self.blame.looked)?;
         Some(BLAME_DELAY.saturating_sub(since.elapsed()))
     }
 
-    /// The cursor rested: a changed line is the user's own, uncommitted;
-    /// another one's commit is asked of git, unless already known.
+    /// Changed lines are uncommitted; others are asked of git unless cached.
     pub(super) fn look_up_blame(&mut self) {
         self.blame.looked = true;
         let Some(((path, line, _), _)) = self.blame.at.clone() else {
@@ -92,8 +91,8 @@ impl App {
         }
     }
 
-    /// A line's commit came: kept, and shown if it is the line asked for.
-    /// Whether to draw again.
+    /// Stores a line's commit and shows it if still current. Returns whether to
+    /// redraw.
     pub(super) fn blamed_line(
         &mut self,
         file: &Path,
@@ -111,14 +110,13 @@ impl App {
         shown
     }
 
-    /// Git changed (a commit, a checkout): lines are looked up again.
+    /// Git changed: clear the cache.
     pub(super) fn forget_blame(&mut self) {
         self.blame.found.clear();
         self.blame.looked = false;
     }
 
-    /// A click on the blame: what its commit did to the file; on the
-    /// user's own changes, the file's changes.
+    /// Click: opens the commit's diff for the file, or the working changes.
     pub(super) fn open_blame(&mut self) {
         let Some(path) = self
             .workspace
@@ -133,8 +131,7 @@ impl App {
         }
     }
 
-    /// The blame's hover: its commit in full (as the graph's hover, when
-    /// the graph has it), and what a click opens.
+    /// Tooltip: the full commit and what a click opens.
     pub(super) fn blame_tip(&self) -> Option<Vec<String>> {
         self.blame.text.as_ref()?;
         let Some(commit) = &self.blame.commit else {
@@ -160,7 +157,7 @@ impl App {
         Some(lines)
     }
 
-    /// What to show at the end of the cursor's line, if it is known.
+    /// The text after the cursor line, if known.
     pub fn blame_text(&self) -> Option<&str> {
         self.blame.text.as_deref()
     }

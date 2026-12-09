@@ -1,6 +1,5 @@
-//! The welcome page's VHS cassette: its reels turn and its tape winds
-//! from the left reel to the right one while the page shows, then rewinds
-//! fast (be kind). `workbench.reduceMotion` keeps it still, rewound.
+//! The welcome page cassette: reels turn and tape winds left to right, then
+//! rewinds fast. Still and rewound with `workbench.reduceMotion`.
 
 use std::time::Duration;
 
@@ -14,21 +13,19 @@ use unicode_width::UnicodeWidthStr;
 use super::{gradient_spans, logo_spans};
 use crate::theme;
 
-/// The cassette's size, its shell included.
+/// Size, shell included.
 pub const WIDTH: u16 = 44;
 pub const HEIGHT: u16 = 11;
 
-/// How long the tape plays, and how long it takes to rewind.
+/// Play time; rewinding takes as long.
 const PLAY: Duration = Duration::from_secs(180);
 const REWIND: Duration = Duration::from_secs(6);
-/// The time between two frames: playing, and rewinding (the reels go
-/// twice as fast then).
+/// Frame intervals; reels turn twice as fast rewinding.
 const PLAY_FRAME: Duration = Duration::from_millis(200);
 const REWIND_FRAME: Duration = Duration::from_millis(100);
 
-/// The tape `elapsed` after the page showed: how much of it is on the
-/// right reel (0 to 1), whether it is rewinding, and how far round the
-/// reels have turned (an eighth of a turn a step).
+/// Tape state at `elapsed`: share on the right reel (0 to 1), rewinding, and
+/// reel turn (eighths).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tape {
     pub wound: f32,
@@ -51,13 +48,12 @@ impl Tape {
             Self {
                 wound: 1.0 - back.as_secs_f32() / REWIND.as_secs_f32(),
                 rewinding: true,
-                // Back the other way.
                 turn: usize::MAX - (back.as_millis() / REWIND_FRAME.as_millis()) as usize,
             }
         }
     }
 
-    /// How long from `elapsed` until the next frame.
+    /// Time from `elapsed` to the next frame.
     pub fn next_frame(elapsed: Duration) -> Duration {
         let frame = if Self::at(elapsed).rewinding {
             REWIND_FRAME
@@ -69,12 +65,12 @@ impl Tape {
     }
 }
 
-/// Whether the cassette is kept still (`workbench.reduceMotion` on).
+/// `workbench.reduceMotion` is on.
 pub fn still() -> bool {
     crate::settings::current().reduce_motion == "on"
 }
 
-/// Draws the cassette with its top left corner at `at`.
+/// Draws with the top left at `at`.
 pub fn render(buf: &mut Buffer, at: (u16, u16), tape: Tape) {
     let p = theme::palette();
     let shell = Style::new().fg(p.border);
@@ -83,8 +79,7 @@ pub fn render(buf: &mut Buffer, at: (u16, u16), tape: Tape) {
     let hub = Style::new().fg(p.highlight).add_modifier(Modifier::BOLD);
     let pack = Style::new().fg(theme::lerp(p.bg, p.highlight, 0.55));
     let (x0, y0) = at;
-    // The shell, filled, as a raised surface (not over the terminal's own
-    // background).
+    // Fill the shell, unless using the terminal background.
     if !crate::settings::current().terminal_background {
         buf.set_style(Rect::new(x0, y0, WIDTH, HEIGHT), Style::new().bg(p.surface));
     }
@@ -100,7 +95,7 @@ pub fn render(buf: &mut Buffer, at: (u16, u16), tape: Tape) {
         put(WIDTH as usize - 1, y, "│", shell);
     }
 
-    // The label: the logo (rewinding: `◀◀`), stripes, the motto.
+    // Label: logo (`◀◀` when rewinding), stripes, motto.
     let logo = if tape.rewinding {
         "◀◀ VCRUST"
     } else {
@@ -122,10 +117,10 @@ pub fn render(buf: &mut Buffer, at: (u16, u16), tape: Tape) {
         Style::new().fg(p.emphasis).add_modifier(Modifier::BOLD),
     );
 
-    // The window, the reels in it, each with its pack of tape.
+    // Window and reels.
     put(6, 3, &format!("╭{}╮", "─".repeat(30)), window);
     put(6, 7, &format!("╰{}╯", "─".repeat(30)), window);
-    // Four spokes, an eighth of a turn a step.
+    // Spokes, an eighth turn per step.
     let hub_char = ["┼", "╳"][tape.turn % 2];
     let right = (tape.wound.clamp(0.0, 1.0) * 10.0).round() as usize;
     let left = 10 - right;
@@ -149,13 +144,13 @@ pub fn render(buf: &mut Buffer, at: (u16, u16), tape: Tape) {
         put(30 - right, y, &pack_char.repeat(right), pack);
     }
 
-    // Its screws and the flap over the tape.
+    // Screws and flap.
     put(4, 8, "◦", shell);
     put(39, 8, "◦", shell);
     put(6, 9, &format!("╲{}╱", "▁".repeat(30)), shell);
 }
 
-/// A tape's color: one of the theme's, the same for a folder each time.
+/// A stable theme color per folder.
 fn tape_color(root: &std::path::Path) -> ratatui::style::Color {
     let p = theme::palette();
     let colors = [
@@ -174,7 +169,7 @@ fn tape_color(root: &std::path::Path) -> ratatui::style::Color {
     colors[hash as usize % colors.len()]
 }
 
-/// `text` in `width` cells at most, `…` ending it when cut.
+/// Truncates `text` to `width` cells with `…`.
 fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_owned();
@@ -189,8 +184,7 @@ fn fit(text: &str, width: usize) -> String {
     out + "…"
 }
 
-/// The shelf: a tape lying flat for each folder, on a board, from `at`
-/// down, as wide as the cassette. Where each tape was drawn.
+/// The shelf of recent folders, from `at` down. Returns each tape's area.
 pub fn render_shelf(
     buf: &mut Buffer,
     at: (u16, u16),
@@ -210,7 +204,7 @@ pub fn render_shelf(
         );
         let name = fit(&name, 16);
         let ago = crate::app::left_ago(recent);
-        // A space between the parent and the time, however cut.
+        // Keep a space before the time.
         let room = inner.saturating_sub(name.width() + ago.width() + 5);
         let parent = recent
             .root

@@ -1,4 +1,4 @@
-//! VCRust: a blazing-fast, synthwave-themed terminal code editor.
+//! VCRust: a fast, synthwave-themed terminal code editor.
 
 mod about;
 mod app;
@@ -75,48 +75,42 @@ Environment:
 ";
 
 fn main() -> anyhow::Result<()> {
-    // Load files before touching the terminal so errors print normally.
+    // Before terminal setup, so errors print normally.
     let Some((workspace, files_given)) = workspace_from_args()? else {
         return Ok(());
     };
 
     let (mut terminal, session) =
         TerminalSession::start().context("failed to set up the terminal")?;
-    // The input thread starts here: after the terminal setup, which reads
-    // the terminal's replies from stdin itself.
+    // After terminal setup, which reads replies from stdin itself.
     let (mut tx, mut rx, input) = events::channel();
     let (mut workspace, mut files_given) = (workspace, files_given);
-    // A folder opened from Open Recent: everything but the terminal and
-    // its input starts over there, on a new channel (what the old
-    // folder's threads still send goes nowhere).
+    // Open Recent restarts everything but the terminal and input thread, on a
+    // new channel.
     loop {
         let mut app = start_app(workspace, files_given, &session, tx);
         let result = app.run(&mut terminal, &rx);
         let Some(folder) = app.reopen.take().filter(|_| result.is_ok()) else {
             drop(session);
-            // A session that cannot be written is not worth an error at
-            // exit.
+            // Ignore save errors at exit.
             let _ = app.session().save();
             return result;
         };
         let _ = app.session().save();
-        // Its shells, language servers and watchers end with it.
+        // Ends its shells, servers and watchers.
         drop(app);
         (tx, rx) = events::reconnect(&input);
         workspace = Workspace::new(folder);
         files_given = false;
-        // A blank screen, all of which the next folder draws. Not
-        // `Terminal::clear`: it asks the terminal where the cursor is, and
-        // the input thread takes the answer, so it waits out crossterm's
-        // two seconds for one (and then clears nothing).
+        // `Terminal::clear` queries the cursor position, but the input thread
+        // eats the reply, so it stalls two seconds.
         let _ = ratatui::backend::Backend::clear(terminal.backend_mut());
         terminal.swap_buffers();
     }
 }
 
-/// The app for `workspace`: its explorer, git and watchers sending on
-/// `tx`, its settings and keybindings read, and (unless files were named)
-/// the folder as it was left.
+/// Builds the app: explorer, git, watchers on `tx`, settings, keybindings, and
+/// the saved session unless files were given.
 fn start_app(
     workspace: Workspace,
     files_given: bool,
@@ -127,9 +121,7 @@ fn start_app(
         workspace.root().to_path_buf(),
         events::file_watcher(tx.clone()),
     );
-    // A second watcher on the `.git` folder: commits, checkouts and staging
-    // from other tools change the index and HEAD there, and pushes and
-    // fetches the refs under it.
+    // Watch `.git` for commits, checkouts, staging and fetches by other tools.
     let repo = Repo::discover(workspace.root());
     let mut git_watcher = repo.as_ref().and_then(|_| events::file_watcher(tx.clone()));
     if let (Some(repo), Some(watcher)) = (&repo, &mut git_watcher) {
@@ -139,7 +131,7 @@ fn start_app(
             notify::RecursiveMode::Recursive,
         );
     }
-    // A third watcher on the open files' folders, wherever they are.
+    // Watch open files' folders.
     let doc_watcher = events::file_watcher(tx.clone());
     let git = Git::new(repo, tx.clone());
     let mut app = App::new(
@@ -151,22 +143,21 @@ fn start_app(
         AutoSave::Off,
         tx,
     );
-    // Windows reports keys themselves, so Ctrl+H is Ctrl+H there.
+    // Windows reports Ctrl+H as itself.
     app.ctrl_h_is_backspace = !session.keyboard_enhanced() && !cfg!(windows);
     app.keyboard_enhanced = session.keyboard_enhanced();
     app.load_settings();
     app.load_keybindings();
-    // The folder as it was left, unless files to open were named.
+    // Restore the session unless files were given.
     if !files_given {
         app.restore_session();
     }
     app
 }
 
-/// `vcrust [FOLDER] [FILE...]`: like `codium`, a folder argument becomes the
-/// workspace root (default: the current directory) and files are opened.
-/// `None` when `--help` or `--version` was answered instead; with it,
-/// whether files were named.
+/// `vcrust [FOLDER] [FILE...]`: the folder (default: cwd) is the root; files
+/// open. Returns whether files were given, or `None` after `--help` or
+/// `--version`.
 fn workspace_from_args() -> anyhow::Result<Option<(Workspace, bool)>> {
     let mut root = None;
     let mut files = Vec::new();
@@ -203,7 +194,7 @@ fn workspace_from_args() -> anyhow::Result<Option<(Workspace, bool)>> {
         }
     }
 
-    // Canonical, so paths from the file watcher compare equal to ours.
+    // Canonical, to match watcher paths.
     let root = match root {
         Some(dir) => dir,
         None => env::current_dir().context("failed to read the current directory")?,

@@ -1,7 +1,5 @@
-//! A snippet being filled in, as VS Code's snippet mode: Tab goes from one
-//! tab stop to the next (Shift+Tab back), each stop's placeholder selected
-//! to type over; what is typed in a stop shows in its mirrors; the last
-//! Tab, or leaving the stop, ends it.
+//! Snippet mode: Tab / Shift+Tab move between stops with the placeholder
+//! selected; mirrors follow typing; the last Tab or leaving the stop ends it.
 
 use std::ops::Range;
 
@@ -9,18 +7,15 @@ use super::{Editor, Position};
 use crate::{buffer::Edit, history::Change, snippet::Snippet};
 
 pub(super) struct Session {
-    /// In Tab's order, the end (`$0`) last: each stop's places, as char
-    /// indexes of the buffer, and its choices.
+    /// In Tab order, `$0` last: each stop's char ranges and choices.
     stops: Vec<(Vec<Range<usize>>, Vec<String>)>,
     current: usize,
 }
 
 impl Editor {
-    /// The snippet was inserted at char `at`: the cursor goes to its first
-    /// tab stop, the placeholder selected; with stops before the end, Tab
-    /// goes on to the next.
+    /// Starts snippet mode for a snippet inserted at char `at`.
     pub fn start_snippet(&mut self, at: usize, snippet: &Snippet) {
-        // The insertion's own edits are done with.
+        // Ignore the insertion's own edits.
         self.sync_folds();
         let stops: Vec<(Vec<Range<usize>>, Vec<String>)> = snippet
             .stops
@@ -41,8 +36,8 @@ impl Editor {
         self.select_stop();
     }
 
-    /// `snippet` as it goes in at char `at`: indented as that line, with
-    /// the file's indentation and line breaks.
+    /// `snippet` adapted to char `at`: its line's indent, the file's
+    /// indentation and line breaks.
     pub fn fit_snippet(&self, snippet: &Snippet, at: usize) -> Snippet {
         let line = self.position_of(at).line;
         let indent: String = self
@@ -59,8 +54,7 @@ impl Editor {
         self.comment
     }
 
-    /// Replaces `range` (char indexes) with the snippet, as one step of
-    /// undo, and starts filling it in.
+    /// Replaces char `range` with the snippet as one undo step, and starts it.
     pub fn insert_snippet(&mut self, range: Range<usize>, snippet: &Snippet) {
         let fitted = self.fit_snippet(snippet, range.start);
         let at = range.start;
@@ -68,8 +62,7 @@ impl Editor {
         self.start_snippet(at, &fitted);
     }
 
-    /// The cursor on the current stop, its placeholder selected; the end
-    /// ends the snippet.
+    /// Selects the current stop; `$0` ends the snippet.
     fn select_stop(&mut self) {
         let Some(session) = &self.snippet else {
             return;
@@ -93,15 +86,14 @@ impl Editor {
         self.snippet.is_some()
     }
 
-    /// The current stop's choices, if it offers some, with where it is.
+    /// The current stop's choices and position.
     pub fn snippet_choices(&self) -> Option<(Position, Vec<String>)> {
         let session = self.snippet.as_ref()?;
         let (ranges, choices) = &session.stops[session.current];
         (!choices.is_empty()).then(|| (self.position_of(ranges[0].start), choices.clone()))
     }
 
-    /// Tab (or Shift+Tab): the next (or previous) stop. Returns whether a
-    /// snippet was being filled in.
+    /// Tab / Shift+Tab. Returns whether in a snippet.
     pub fn next_stop(&mut self, forward: bool) -> bool {
         self.sync_folds();
         let Some(session) = &mut self.snippet else {
@@ -116,14 +108,13 @@ impl Editor {
         true
     }
 
-    /// Esc: the snippet is left as it is.
+    /// Esc: leaves the snippet.
     pub fn end_snippet(&mut self) {
         self.snippet = None;
     }
 
-    /// Moves the stops with the edits made since they were last moved: a
-    /// stop grows with what is typed in it (the current one also at its
-    /// edges).
+    /// Moves stops by edits since last time; a stop grows with typing inside
+    /// (the current one also at its edges).
     pub(super) fn follow_edits(&mut self, edits: &[Edit]) {
         let Some(session) = &mut self.snippet else {
             return;
@@ -137,9 +128,8 @@ impl Editor {
         }
     }
 
-    /// After a key: what was typed in the current stop is copied to its
-    /// mirrors (as part of the same step of undo); a cursor gone from the
-    /// stop ends the snippet.
+    /// After a key: copies the current stop to its mirrors (same undo step);
+    /// ends if the cursor left the stop.
     pub fn after_snippet_edit(&mut self) {
         self.sync_folds();
         let Some(session) = &self.snippet else {
@@ -189,9 +179,8 @@ impl Editor {
     }
 }
 
-/// `range` after `edit`. A removal pulls what follows back; an insertion
-/// inside the range grows it, and so does one at its edges when it is the
-/// current stop's (`grows`); after it, it moves along.
+/// `range` after `edit`. Inserts inside grow it, at its edges only if `grows`;
+/// removals pull it back.
 fn moved(range: Range<usize>, edit: &Edit, grows: bool) -> Range<usize> {
     let Range { mut start, mut end } = range;
     if edit.removed > 0 {
@@ -250,10 +239,10 @@ mod tests {
         assert_eq!(ed.selected_text().as_deref(), Some("item"));
         assert!(ed.next_stop(true));
         assert!(ed.next_stop(true));
-        // The end: the cursor there, the snippet done.
+        // At `$0`, done.
         assert_eq!(ed.cursor().col, 25);
         assert!(!ed.in_snippet());
-        // One undo takes the typing and its mirror.
+        // One undo reverts typing and mirror.
         ed.undo();
         assert_eq!(ed.buffer.text(), "for i in list { i }x\n");
     }

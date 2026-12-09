@@ -1,15 +1,14 @@
-//! Back and forward (Alt+Left / Alt+Right): where the cursor has been,
-//! across files, as VS Code's navigation history keeps it. A move of more
-//! than a few lines, or to another file, leaves the place it left behind;
-//! smaller moves only update the current place.
+//! Back and forward (Alt+Left / Alt+Right) through cursor history. A jump of
+//! many lines or to another file records a place; small moves update the
+//! current one.
 
 use std::path::PathBuf;
 
 use crate::editor::Position;
 
-/// A move of more lines than this is a jump worth going back from.
+/// Moves longer than this count as jumps.
 const JUMP_LINES: usize = 10;
-/// Places kept each way, as VS Code keeps 50.
+/// Places kept each way.
 const KEEP: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,8 +31,7 @@ pub struct Navigation {
 }
 
 impl Navigation {
-    /// After every event: where the cursor is now. `None` (no tab, or an
-    /// untitled one) keeps the last place.
+    /// Called after every event. `None` keeps the last place.
     pub fn track(&mut self, here: Option<Location>) {
         let Some(here) = here else {
             return;
@@ -47,7 +45,7 @@ impl Navigation {
         self.current = Some(here);
     }
 
-    /// Where Alt+Left goes; the current place goes on the forward list.
+    /// Alt+Left; pushes the current place forward.
     pub fn back(&mut self) -> Option<Location> {
         let target = self.back.pop()?;
         if let Some(current) = self.current.take() {
@@ -57,7 +55,7 @@ impl Navigation {
         Some(target)
     }
 
-    /// Where Alt+Right goes; the current place goes on the back list.
+    /// Alt+Right; pushes the current place back.
     pub fn forward(&mut self) -> Option<Location> {
         let target = self.forward.pop()?;
         if let Some(current) = self.current.take() {
@@ -67,8 +65,7 @@ impl Navigation {
         Some(target)
     }
 
-    /// Where the cursor ended up after going back or forward (a line may
-    /// be gone, or the file), without counting it as a jump.
+    /// Records where back or forward landed, without counting a jump.
     pub fn arrived(&mut self, here: Option<Location>) {
         self.current = here;
     }

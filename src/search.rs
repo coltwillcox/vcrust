@@ -1,8 +1,6 @@
-//! The Search view: search across the workspace's files with ripgrep's
-//! engine (grep-searcher and grep-regex over the `ignore` walk, so
-//! `.gitignore` rules hold), results grouped by file, each match with its
-//! line. The search runs on a thread of its own; every file with matches
-//! arrives as an event, and typing again cancels it.
+//! The Search view: ripgrep's engine over the `ignore` walk (`.gitignore`
+//! respected), results by file. Runs on its own thread, one event per file;
+//! typing cancels it.
 
 use std::{
     collections::HashSet,
@@ -23,21 +21,21 @@ use ignore::WalkBuilder;
 
 use crate::{events::AppEvent, exclude::Exclude, field::Field, find::Options};
 
-/// VS Code stops a search at this many results (`search.maxResults`).
+/// `search.maxResults`.
 pub const LIMIT: usize = 20_000;
-/// Chars of a line kept for showing it.
+/// Chars kept per line.
 const LINE_CHARS: usize = 250;
-/// Mouse wheel step, in rows.
+/// Rows per wheel step.
 const WHEEL_ROWS: usize = 3;
 
-/// A match: its line and where it is in it.
+/// A match: line and range.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineMatch {
     /// From 0.
     pub line: usize,
-    /// The line's text, up to [`LINE_CHARS`].
+    /// Up to [`LINE_CHARS`].
     pub text: String,
-    /// The match, in chars of the line.
+    /// In chars.
     pub range: Range<usize>,
 }
 
@@ -50,19 +48,19 @@ pub struct FileResult {
     pub matches: Vec<LineMatch>,
 }
 
-/// What the search thread reports, tagged with the search it belongs to.
+/// Search thread events, tagged with their search.
 pub enum SearchEvent {
     File(u64, FileResult),
-    /// The search is over; `true` if it stopped at [`LIMIT`].
+    /// Finished; `true` if it hit [`LIMIT`].
     Done(u64, bool),
 }
 
-/// The Search view's title buttons, as VS Code's.
+/// Title buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Refresh,
     Clear,
-    /// Collapse All; Expand All when all are.
+    /// Expand All when all are collapsed.
     CollapseAll,
 }
 
@@ -72,9 +70,9 @@ impl Action {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// A file, by index into the results.
+    /// Index into the results.
     File(usize),
-    /// A match: the file's index and the match's.
+    /// File index, match index.
     Match(usize, usize),
 }
 
@@ -82,22 +80,22 @@ pub enum Row {
 pub struct SearchView {
     pub query: Field,
     pub options: Options,
-    /// Whether the keys go to the query (else to the results).
+    /// Keys go to the query, else the results.
     pub in_input: bool,
     results: Vec<FileResult>,
-    /// Files whose matches are hidden.
+    /// Files with matches hidden.
     collapsed: HashSet<PathBuf>,
     rows: Vec<Row>,
     selected: Option<usize>,
     scroll: usize,
     height: usize,
     follow_selection: bool,
-    /// The search running or shown; a newer one makes older events stale.
+    /// Current search; older events are stale.
     generation: Arc<AtomicU64>,
     pub running: bool,
-    /// It stopped at [`LIMIT`].
+    /// Hit [`LIMIT`].
     pub limited: bool,
-    /// The query is not a valid regex.
+    /// Invalid regex.
     pub error: Option<String>,
 }
 
@@ -122,13 +120,13 @@ impl SearchView {
         self.collapsed.contains(&self.results[file].path)
     }
 
-    /// How many matches, in how many files.
+    /// Matches and files.
     pub fn counts(&self) -> (usize, usize) {
         let matches = self.results.iter().map(|f| f.matches.len()).sum();
         (matches, self.results.len())
     }
 
-    /// Starts searching `root` for the query, cancelling the search before.
+    /// Searches `root`, cancelling any previous search.
     pub fn start(&mut self, root: &Path, tx: &Sender<AppEvent>) {
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         self.results.clear();
@@ -153,7 +151,7 @@ impl SearchView {
         let current = Arc::clone(&self.generation);
         let root = root.to_path_buf();
         let tx = tx.clone();
-        // Settings are read here: in tests each thread has its own.
+        // Read here: tests have per-thread settings.
         let exclude = Exclude::new(&root);
         thread::spawn(move || {
             let limited = search(&root, &exclude, &matcher, |file| {
@@ -166,7 +164,7 @@ impl SearchView {
         });
     }
 
-    /// Takes an event of the search thread; stale ones are dropped.
+    /// Handles a search event; drops stale ones.
     pub fn on_event(&mut self, event: SearchEvent) {
         let current = self.generation.load(Ordering::SeqCst);
         match event {
@@ -212,7 +210,7 @@ impl SearchView {
         self.rows.get(self.selected?).copied()
     }
 
-    /// Down from the input: the first result.
+    /// Down from the input: first result.
     pub fn enter_results(&mut self) -> bool {
         if self.rows.is_empty() {
             return false;
@@ -223,8 +221,7 @@ impl SearchView {
         true
     }
 
-    /// Moves the selection; above the first row, the keys go back to the
-    /// input.
+    /// Moves the selection; above the top returns to the input.
     pub fn move_selection(&mut self, delta: isize) {
         let Some(last) = self.rows.len().checked_sub(1) else {
             return;
@@ -241,7 +238,7 @@ impl SearchView {
         self.move_selection(pages * self.height.max(1) as isize);
     }
 
-    /// Shows or hides a file's matches.
+    /// Toggles a file's matches.
     pub fn toggle(&mut self, file: usize) {
         let path = self.results[file].path.clone();
         if !self.collapsed.remove(&path) {
@@ -252,7 +249,7 @@ impl SearchView {
         self.follow_selection = true;
     }
 
-    /// Whether every file's matches are hidden (and there are files).
+    /// Whether there are files and all are collapsed.
     pub fn all_collapsed(&self) -> bool {
         !self.results.is_empty()
             && self
@@ -261,14 +258,14 @@ impl SearchView {
                 .all(|f| self.collapsed.contains(&f.path))
     }
 
-    /// Collapse All: every file's matches hidden; when they are, shown.
+    /// Collapses all, or expands if all are collapsed.
     pub fn toggle_all(&mut self) {
         if self.all_collapsed() {
             self.collapsed.clear();
         } else {
             self.collapsed = self.results.iter().map(|f| f.path.clone()).collect();
         }
-        // The selection stays on its file.
+        // Keep the selection on its file.
         let file = self.selected_row().map(|row| match row {
             Row::File(file) | Row::Match(file, _) => file,
         });
@@ -277,7 +274,7 @@ impl SearchView {
         self.follow_selection = true;
     }
 
-    /// Selects the row at a row of the viewport.
+    /// Selects the item at viewport `row`.
     pub fn click(&mut self, row: usize) -> Option<Row> {
         let index = self.scroll + row;
         let row = *self.rows.get(index)?;
@@ -294,7 +291,7 @@ impl SearchView {
             .min(max);
     }
 
-    /// Called by the renderer with the list's height.
+    /// Called with the list height.
     pub fn prepare_view(&mut self, height: usize) {
         self.height = height.max(1);
         self.scroll = self.scroll.min(self.rows.len().saturating_sub(self.height));
@@ -311,7 +308,7 @@ impl SearchView {
     }
 }
 
-/// The matcher for a query, as the find widget's options make it.
+/// A matcher for `query` with the find options.
 fn matcher(query: &str, options: Options) -> Result<RegexMatcher, String> {
     RegexMatcherBuilder::new()
         .case_insensitive(!options.case)
@@ -321,10 +318,9 @@ fn matcher(query: &str, options: Options) -> Result<RegexMatcher, String> {
         .map_err(|err| err.to_string())
 }
 
-/// Searches the files under `root` (`.gitignore` respected, hidden files
-/// included, `files.exclude` skipped, binary files passed over), giving
-/// each file with matches to `found`, until it returns `false`. Returns
-/// whether it stopped at [`LIMIT`].
+/// Searches `root` (gitignore respected, hidden included, `files.exclude` and
+/// binaries skipped), passing files with matches to `found` until it returns
+/// `false`. Returns whether it hit [`LIMIT`].
 fn search(
     root: &Path,
     exclude: &Exclude,
@@ -362,7 +358,7 @@ fn search(
             });
             Ok(total + matches.len() < LIMIT)
         });
-        // Unreadable files and files that are not UTF-8 are passed over.
+        // Skip unreadable and non-UTF-8 files.
         let _ = searcher.search_path(matcher, entry.path(), sink);
         if matches.is_empty() {
             continue;
@@ -388,7 +384,7 @@ fn search(
     false
 }
 
-/// A match in `line` at the byte range `bytes`, in chars.
+/// A match at byte range `bytes`, in chars.
 fn line_match(line_number: usize, line: &str, bytes: Range<usize>) -> LineMatch {
     let start = line[..bytes.start].chars().count();
     let len = line[bytes.clone()].chars().count();

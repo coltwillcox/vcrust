@@ -1,11 +1,6 @@
-//! The explorer tree: the workspace's files, loaded one folder at a time as
-//! folders are expanded.
-//!
-//! Follows the user's VS Code settings: folders first, files sorted by type
-//! (`explorer.sortOrder: type`), no compact folders, and VS Code's default
-//! `files.exclude`. Git-ignored entries stay visible but are marked, as in
-//! VS Code. Only loaded folders are watched for changes, so a large ignored
-//! folder costs nothing until it is opened.
+//! The explorer tree, loaded per folder on expand. Folders first, files by
+//! type, VS Code's default `files.exclude`; git-ignored entries are shown
+//! dimmed. Only loaded folders are watched.
 
 use std::{
     cmp::Ordering,
@@ -19,7 +14,7 @@ use notify::{RecursiveMode, Watcher};
 
 use crate::exclude::Exclude;
 
-/// Mouse wheel step, in rows.
+/// Rows per wheel step.
 const WHEEL_ROWS: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,11 +22,11 @@ pub struct Entry {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
-    /// Matched by a `.gitignore` (or inside an ignored folder).
+    /// Gitignored, or inside an ignored folder.
     pub ignored: bool,
 }
 
-/// The buttons of the explorer's header, as VS Code shows over its tree.
+/// Header buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     NewFile,
@@ -43,7 +38,7 @@ impl Action {
     pub const ALL: [Self; 3] = [Self::NewFile, Self::NewFolder, Self::CollapseAll];
 }
 
-/// One visible line of the tree.
+/// A visible tree line.
 #[derive(Clone, Debug)]
 pub struct Row {
     pub entry: Entry,
@@ -52,30 +47,29 @@ pub struct Row {
 }
 
 struct Loaded {
-    /// Whether the folder itself is ignored: its entries inherit it.
+    /// Folder is ignored; entries inherit it.
     ignored: bool,
     entries: Vec<Entry>,
 }
 
 pub struct Explorer {
     root: PathBuf,
-    /// Listings of the folders currently shown (and watched).
+    /// Listings of shown (watched) folders.
     loaded: HashMap<PathBuf, Loaded>,
-    /// Expanded folders. Kept when a parent collapses, so re-expanding the
-    /// parent restores them.
+    /// Expanded folders, kept when a parent collapses.
     expanded: HashSet<PathBuf>,
     rows: Vec<Row>,
     selected: Option<PathBuf>,
     scroll: usize,
     height: usize,
-    /// Set by keyboard moves: the next render scrolls the selection into view.
+    /// Scroll the selection into view on the next render.
     follow_selection: bool,
     watcher: Option<Box<dyn Watcher>>,
     error: Option<String>,
 }
 
 impl Explorer {
-    /// `watcher` is told which folders to watch; `None` disables live updates.
+    /// `watcher` gets folders to watch; `None` disables live updates.
     pub fn new(root: PathBuf, watcher: Option<Box<dyn Watcher>>) -> Self {
         let mut explorer = Self {
             root,
@@ -111,13 +105,13 @@ impl Explorer {
         self.selected_index().map(|i| &self.rows[i].entry)
     }
 
-    /// The row drawn at a row of the viewport.
+    /// The row at viewport `row`.
     pub fn row_at(&self, row: usize) -> Option<&Row> {
         self.rows.get(self.scroll + row)
     }
 
-    /// Where a new file or a paste goes: the selected folder, or the folder
-    /// of the selected file; the root without a selection.
+    /// Target for new files and pastes: the selected folder, the selected
+    /// file's folder, or the root.
     pub fn target_dir(&self) -> PathBuf {
         match self.selected_entry() {
             Some(entry) if entry.is_dir => entry.path.clone(),
@@ -129,14 +123,14 @@ impl Explorer {
         }
     }
 
-    /// The open folders, for the session.
+    /// Expanded folders, for the session.
     pub fn expanded(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = self.expanded.iter().cloned().collect();
         dirs.sort();
         dirs
     }
 
-    /// Opens the folders of a restored session that are still there.
+    /// Expands a restored session's folders that still exist.
     pub fn restore_expanded(&mut self, dirs: Vec<PathBuf>) {
         self.expanded = dirs
             .into_iter()
@@ -145,7 +139,7 @@ impl Explorer {
         self.rebuild();
     }
 
-    /// Collapses every folder, as the header's button does.
+    /// Collapses all folders.
     pub fn collapse_all(&mut self) {
         self.expanded.clear();
         let root = self.root.clone();
@@ -158,14 +152,14 @@ impl Explorer {
         self.follow_selection = true;
     }
 
-    /// Lists every loaded folder again, as `files.exclude` changed.
+    /// Relists loaded folders (after `files.exclude` changes).
     pub fn reload(&mut self) {
         let root = self.root.clone();
         self.unload(&root);
         self.rebuild();
     }
 
-    /// The last listing or watching error, for the status bar.
+    /// The last listing or watch error.
     pub fn take_error(&mut self) -> Option<String> {
         self.error.take()
     }
@@ -196,7 +190,7 @@ impl Explorer {
         entries
     }
 
-    /// Forgets the listings of `dir` and everything below it.
+    /// Forgets `dir`'s listings, recursively.
     fn unload(&mut self, dir: &Path) {
         let gone: Vec<PathBuf> = self
             .loaded
@@ -212,7 +206,7 @@ impl Explorer {
         }
     }
 
-    /// Recomputes the visible rows, loading newly expanded folders.
+    /// Recomputes rows, loading newly expanded folders.
     fn rebuild(&mut self) {
         let previous = self.selected_index();
         let mut rows = Vec::new();
@@ -220,7 +214,7 @@ impl Explorer {
         self.push_rows(&root, false, 0, &mut rows);
         self.rows = rows;
 
-        // If the selected entry vanished, select whatever took its place.
+        // Selection vanished: select what took its place.
         if self.selected_index().is_none() {
             let last = self.rows.len().checked_sub(1);
             self.selected = previous
@@ -244,9 +238,9 @@ impl Explorer {
         }
     }
 
-    /// Reacts to file system events. Returns whether the tree changed.
+    /// Handles file system events. Returns whether the tree changed.
     pub fn files_changed(&mut self, paths: &[PathBuf]) -> bool {
-        // A changed .gitignore can change any listing below it.
+        // A changed .gitignore can affect any listing below.
         if paths
             .iter()
             .any(|p| p.file_name().is_some_and(|n| n == ".gitignore"))
@@ -284,7 +278,7 @@ impl Explorer {
                     }
                 }
                 Err(_) => {
-                    // The folder itself is gone.
+                    // The folder is gone.
                     self.expanded.remove(&dir);
                     self.unload(&dir);
                 }
@@ -306,8 +300,8 @@ impl Explorer {
         self.rebuild();
     }
 
-    /// Expands the folders down to `path` and selects it (VS Code's
-    /// `explorer.autoReveal`). Paths outside the workspace are ignored.
+    /// Expands down to `path` and selects it. Ignores paths outside the
+    /// workspace.
     pub fn reveal(&mut self, path: &Path) {
         let Some(parent) = path
             .strip_prefix(&self.root)
@@ -360,7 +354,7 @@ impl Explorer {
         self.select_index(self.rows.len().saturating_sub(1));
     }
 
-    /// Right arrow: expands a folder, or steps into an expanded one.
+    /// Right: expands, or steps into an expanded folder.
     pub fn expand_or_enter(&mut self) {
         let Some(i) = self.selected_index() else {
             return;
@@ -381,7 +375,7 @@ impl Explorer {
         }
     }
 
-    /// Left arrow: collapses a folder, or steps out to the parent folder.
+    /// Left: collapses, or steps out to the parent.
     pub fn collapse_or_leave(&mut self) {
         let Some(i) = self.selected_index() else {
             return;
@@ -411,15 +405,15 @@ impl Explorer {
         }
     }
 
-    /// Selects the entry at a row of the viewport, without opening it (a
-    /// right click). Whether there was one.
+    /// Selects the entry at viewport `row` without opening it. Returns whether
+    /// there was one.
     pub fn select_row(&mut self, row: usize) -> bool {
         let index = self.scroll + row;
         self.select_index(index);
         index < self.rows.len()
     }
 
-    /// Selects and activates the entry at a row of the viewport.
+    /// Selects and activates the entry at viewport `row`.
     pub fn click(&mut self, row: usize) -> Option<PathBuf> {
         let index = self.scroll + row;
         if index >= self.rows.len() {
@@ -439,7 +433,7 @@ impl Explorer {
             .min(max);
     }
 
-    /// Called by the renderer with the tree's height.
+    /// Called with the tree height.
     pub fn prepare_view(&mut self, height: usize) {
         self.height = height.max(1);
         self.scroll = self.scroll.min(self.rows.len().saturating_sub(self.height));
@@ -456,12 +450,10 @@ impl Explorer {
     }
 }
 
-/// Lists a folder, sorted, without what `files.exclude` leaves out. Entries
-/// matched by a `.gitignore` are marked, as is everything inside an ignored
-/// folder.
+/// Lists a folder, sorted, minus `files.exclude`, marking ignored entries.
 fn list_dir(dir: &Path, ignored: bool, exclude: &Exclude) -> io::Result<Vec<Entry>> {
-    // The `ignore` crate applies .gitignore files (from parent folders too,
-    // and only inside a git repository, like git). Whatever it skips is ignored.
+    // `ignore` applies .gitignore like git (parents too, only in a repo); what
+    // it skips is ignored.
     let mut kept = HashSet::new();
     if !ignored {
         let walk = WalkBuilder::new(dir)
@@ -485,7 +477,7 @@ fn list_dir(dir: &Path, ignored: bool, exclude: &Exclude) -> io::Result<Vec<Entr
         if exclude.excludes(&path) {
             continue;
         }
-        // Follow symlinks to decide whether an entry is a folder.
+        // Follow symlinks for the folder check.
         let is_dir = item.file_type().is_ok_and(|t| t.is_dir()) || path.is_dir();
         entries.push(Entry {
             ignored: ignored || !kept.contains(&file_name),
@@ -498,7 +490,7 @@ fn list_dir(dir: &Path, ignored: bool, exclude: &Exclude) -> io::Result<Vec<Entr
     Ok(entries)
 }
 
-/// Folders first, by name; then files by extension, then name.
+/// Folders first by name; files by extension, then name.
 fn compare_entries(a: &Entry, b: &Entry) -> Ordering {
     b.is_dir.cmp(&a.is_dir).then_with(|| {
         let by_type = if a.is_dir {
@@ -520,8 +512,7 @@ fn extension(name: &str) -> &str {
     }
 }
 
-/// Case-insensitive comparison where runs of digits compare as numbers, so
-/// `file2` sorts before `file10`.
+/// Case-insensitive, digit runs as numbers (`file2` < `file10`).
 fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
@@ -679,7 +670,7 @@ mod tests {
         explorer.collapse_or_leave(); // collapse src
         assert_eq!(names(&explorer), ["src", "README.md"]);
 
-        // Re-expanding src restores the state of folders inside it.
+        // Re-expanding restores nested folders.
         explorer.expand_or_enter(); // expand src
         explorer.move_selection(1); // ui
         explorer.expand_or_enter(); // expand ui
@@ -719,10 +710,10 @@ mod tests {
         assert!(explorer.files_changed(&[tree.0.join("c.txt")]));
         assert_eq!(names(&explorer), ["a", "b.txt", "c.txt"]);
 
-        // Changes inside a folder that is not expanded are not loaded.
+        // Changes in collapsed folders aren't loaded.
         assert!(!explorer.files_changed(&[tree.0.join("a/y.txt")]));
 
-        // Deleting the selected entry selects its neighbour.
+        // Deleting the selection selects its neighbour.
         assert_eq!(explorer.selected_index(), Some(1));
         fs::remove_file(tree.0.join("b.txt")).unwrap();
         explorer.files_changed(&[tree.0.join("b.txt")]);

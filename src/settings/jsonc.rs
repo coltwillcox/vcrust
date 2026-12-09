@@ -1,37 +1,33 @@
-//! Changes to one member of a JSON-with-comments object, as VS Code makes
-//! them to settings.json: the member's value replaced where it is, a new
-//! one added at the end (or where the template has it commented out), one
-//! taken out with its line. Everything else, comments and layout, stays
-//! as it was.
+//! Edits one member of a JSON-with-comments object, keeping comments and
+//! layout: replaces in place, appends (or uncomments the template's line), or
+//! removes with its line.
 
 use std::ops::Range;
 
-/// A member of the top-level object: `"key": value,`.
+/// A top-level `"key": value,`.
 struct Member {
     key: String,
-    /// Where its key's opening quote is.
+    /// Key's opening quote.
     start: usize,
     value: Range<usize>,
-    /// Where the comma after it is, if one is.
+    /// Trailing comma, if any.
     comma: Option<usize>,
 }
 
-/// The top-level object: its braces, members, and the line comments
-/// among them (`// "editor.tabSize": 4,` in the template).
+/// The top-level object: braces, members, and line comments.
 struct Object {
     close: usize,
     members: Vec<Member>,
     comments: Vec<Range<usize>>,
 }
 
-/// `text` with the member `key` set to `value` (JSON, as written), or
-/// taken out with `None`.
+/// `text` with `key` set to `value` (raw JSON), or removed for `None`.
 pub fn set_member(text: &str, key: &str, value: Option<&str>) -> Result<String, String> {
     let object = scan(text)?;
     let mut text = text.to_string();
     let found: Vec<&Member> = object.members.iter().filter(|m| m.key == key).collect();
     match (found.last(), value) {
-        // The last one is the one in force: it takes the value.
+        // The last duplicate wins.
         (Some(member), Some(value)) => {
             text.replace_range(member.value.clone(), value);
         }
@@ -46,7 +42,7 @@ pub fn set_member(text: &str, key: &str, value: Option<&str>) -> Result<String, 
             let line = format!("{}: {value}", quoted(key));
             match commented_out(&text, &object, key) {
                 Some(comment) => {
-                    // The member before it needs its comma now.
+                    // The previous member needs a comma.
                     let before = object.members.iter().rfind(|m| m.value.end < comment.start);
                     text.replace_range(comment, &format!("{line},"));
                     add_comma(&mut text, before);
@@ -54,7 +50,7 @@ pub fn set_member(text: &str, key: &str, value: Option<&str>) -> Result<String, 
                 None => {
                     let indent = indent(&text, &object);
                     let at = text[..object.close].trim_end().len();
-                    // `{}`: the brace goes on a line of its own.
+                    // `{}`: put the brace on its own line.
                     let close_line = if text[at..object.close].contains('\n') {
                         ""
                     } else {
@@ -73,7 +69,7 @@ fn quoted(key: &str) -> String {
     serde_json::Value::from(key).to_string()
 }
 
-/// A comma after `member`'s value, unless it has one.
+/// Adds a comma after `member` if missing.
 fn add_comma(text: &mut String, member: Option<&Member>) {
     if let Some(member) = member
         && member.comma.is_none()
@@ -82,8 +78,8 @@ fn add_comma(text: &mut String, member: Option<&Member>) {
     }
 }
 
-/// What taking `member` out removes: it and its comma, and its whole line
-/// where nothing else is on it.
+/// Range to remove for `member`: it, its comma, and its line if otherwise
+/// empty.
 fn removal(text: &str, member: &Member) -> Range<usize> {
     let end = member.comma.map_or(member.value.end, |comma| comma + 1);
     let line_start = text[..member.start].rfind('\n').map_or(0, |i| i + 1);
@@ -91,21 +87,20 @@ fn removal(text: &str, member: &Member) -> Range<usize> {
     let alone =
         text[line_start..member.start].trim().is_empty() && text[end..line_end].trim().is_empty();
     if alone {
-        // The line break too (the last line's, before it).
+        // Plus the line break (before, on the last line).
         if line_end < text.len() {
             line_start..line_end + 1
         } else {
             line_start.saturating_sub(1)..line_end
         }
     } else {
-        // With the spaces after it, up to what follows on the line.
+        // Plus trailing spaces.
         let spaces = text[end..line_end].len() - text[end..line_end].trim_start().len();
         member.start..end + spaces
     }
 }
 
-/// The template's line for `key`: a comment of nothing but the member,
-/// `// "key": value,`, possibly with a remark after.
+/// The template's `// "key": value,` line, maybe with a remark.
 fn commented_out(text: &str, object: &Object, key: &str) -> Option<Range<usize>> {
     let prefix = format!("{}:", quoted(key));
     object
@@ -118,8 +113,7 @@ fn commented_out(text: &str, object: &Object, key: &str) -> Option<Range<usize>>
         .cloned()
 }
 
-/// The indentation of the object's first member or comment; four spaces
-/// without one.
+/// Indent of the first member or comment; else four spaces.
 fn indent(text: &str, object: &Object) -> String {
     let first = object
         .members
@@ -185,8 +179,7 @@ fn scan(text: &str) -> Result<Object, String> {
     }
 }
 
-/// Past whitespace and comments from `i`; the line comments' ranges (from
-/// `//` to the line's end) go into `comments`.
+/// Skips whitespace and comments; collects line comment ranges.
 fn skip_trivia(bytes: &[u8], mut i: usize, comments: &mut Vec<Range<usize>>) -> usize {
     loop {
         match (bytes.get(i), bytes.get(i + 1)) {
@@ -196,7 +189,7 @@ fn skip_trivia(bytes: &[u8], mut i: usize, comments: &mut Vec<Range<usize>>) -> 
                     .iter()
                     .position(|&b| b == b'\n')
                     .map_or(bytes.len(), |n| i + n);
-                // Not the `\r` of a CRLF line.
+                // Exclude a CRLF's `\r`.
                 let end = if end > i && bytes[end - 1] == b'\r' {
                     end - 1
                 } else {
@@ -216,7 +209,7 @@ fn skip_trivia(bytes: &[u8], mut i: usize, comments: &mut Vec<Range<usize>>) -> 
     }
 }
 
-/// Just past the string whose opening quote is at `i`.
+/// Just past the string opening at `i`.
 fn string_end(bytes: &[u8], mut i: usize) -> Option<usize> {
     i += 1;
     while i < bytes.len() {
@@ -229,8 +222,7 @@ fn string_end(bytes: &[u8], mut i: usize) -> Option<usize> {
     None
 }
 
-/// Just past the value at `i`: a string, an object or array with all it
-/// holds, or a number, `true`, `false` or `null`.
+/// Just past the value at `i`.
 fn value_end(bytes: &[u8], i: usize) -> Option<usize> {
     match bytes.get(i)? {
         b'"' => string_end(bytes, i),
@@ -289,7 +281,7 @@ mod tests {
             set(text, "b", Some("[80, 100]")),
             "{\n    // mine\n    \"a\": 1, // one\n    \"b\": [80, 100]\n}\n"
         );
-        // The last of two is the one in force.
+        // The last duplicate wins.
         assert_eq!(
             set("{\"a\": 1, \"a\": 2}", "a", Some("3")),
             "{\"a\": 1, \"a\": 3}"
@@ -323,13 +315,13 @@ mod tests {
             set(text, "files.autoSave", Some("\"onFocusChange\"")),
             "{\n    // Tab Size: ...\n    // \"editor.tabSize\": 4,\n\n    \"files.autoSave\": \"onFocusChange\",\n}\n"
         );
-        // A member before it gets its comma.
+        // The previous member gets a comma.
         let text = "{\n    \"a\": 1\n    // \"editor.tabSize\": 4,\n}\n";
         assert_eq!(
             set(text, "editor.tabSize", Some("2")),
             "{\n    \"a\": 1,\n    \"editor.tabSize\": 2,\n}\n"
         );
-        // Only a comment that is the member: not one that names it.
+        // Only a comment that is the member, not one naming it.
         let text = "{\n    // see \"editor.tabSize\": below\n}";
         assert_eq!(
             set(text, "editor.tabSize", Some("2")),

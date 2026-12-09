@@ -1,6 +1,5 @@
-//! Records what VCRust was built from, for `--version` and Help: About:
-//! the commit and its date when built from git (none from a crates.io
-//! package or a tarball), and the Rust compiler's version.
+//! Records the git commit and date (if built from git) and the rustc version,
+//! for `--version` and About.
 
 use std::{env, path::Path, process::Command};
 
@@ -8,7 +7,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let commit = git(&["log", "-1", "--format=%h %cs"]).unwrap_or_default();
     println!("cargo:rustc-env=VCRUST_COMMIT={commit}");
-    // Built again when `HEAD` moves: a checkout, or a commit on its branch.
+    // Rebuild when `HEAD` moves.
     if !commit.is_empty() {
         let head = git(&["symbolic-ref", "-q", "HEAD"]);
         for name in ["HEAD", "packed-refs"].into_iter().chain(head.as_deref()) {
@@ -20,7 +19,7 @@ fn main() {
         }
     }
 
-    // `rustc 1.96.0 (f6e511eec 2026-11-26)`: the number.
+    // Keep just the version number.
     let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".into());
     let rust = Command::new(rustc)
         .arg("--version")
@@ -32,7 +31,7 @@ fn main() {
     println!("cargo:rustc-env=VCRUST_RUSTC={rust}");
 }
 
-/// A git command's output, trimmed; `None` where git fails or is missing.
+/// A git command's trimmed output; `None` on failure.
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
     let text = String::from_utf8(out.stdout).ok()?;

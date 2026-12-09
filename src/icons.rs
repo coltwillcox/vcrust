@@ -1,8 +1,5 @@
-//! Icons for the activity bar and the explorer.
-//!
-//! Nerd Font glyphs by default (codicons, devicons, Font Awesome). Terminals
-//! without a Nerd Font show placeholder boxes: run with `VCRUST_ICONS=plain`
-//! for icon-free rendering.
+//! Icons. Nerd Font glyphs by default; `VCRUST_ICONS=plain` for terminals
+//! without one.
 
 use std::env;
 
@@ -27,7 +24,7 @@ const fn icon(glyph: &'static str, color: Color) -> Icon {
     Icon { glyph, color }
 }
 
-/// A file type's own color, darkened on a light theme.
+/// A file type color, darkened on light themes.
 fn rgb(hex: u32) -> Color {
     theme::readable(Color::Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }
@@ -40,7 +37,7 @@ impl IconSet {
         }
     }
 
-    /// The expand/collapse arrow in front of a folder.
+    /// Folder expand arrow.
     pub fn chevron(self, expanded: bool) -> &'static str {
         match (self, expanded) {
             (Self::Nerd, true) => "\u{eab4}",  // cod-chevron_down
@@ -96,7 +93,7 @@ impl IconSet {
         })
     }
 
-    /// Shown in front of the git branch in the status bar.
+    /// Before the branch in the status bar.
     pub fn branch(self) -> &'static str {
         match self {
             Self::Nerd => "\u{e0a0}",  // pl-branch
@@ -104,8 +101,7 @@ impl IconSet {
         }
     }
 
-    /// The find widget's buttons, as VS Code's codicons (plain: letters
-    /// and arrows).
+    /// Find widget buttons (plain: letters and arrows).
     pub fn find_button(self, button: Button) -> &'static str {
         match (self, button) {
             (_, Button::FindInput | Button::ReplaceInput) => "",
@@ -129,7 +125,7 @@ impl IconSet {
         }
     }
 
-    /// The terminal panel's header buttons, as VS Code's codicons.
+    /// Terminal panel header buttons.
     pub fn panel_button(self, button: crate::app::PanelButton) -> &'static str {
         use crate::app::PanelButton;
         match (self, button) {
@@ -139,8 +135,7 @@ impl IconSet {
             (Self::Plain, PanelButton::New) => "+",
             (Self::Plain, PanelButton::Kill) => "kill",
             (Self::Plain, PanelButton::Close) => "×",
-            // The Problems view's: their severity's icons, as its rows
-            // show them; the filter is a box.
+            // Problems: severity icons; the filter is a box.
             (Self::Nerd, PanelButton::Severity(0)) => "\u{ea87}", // cod-error
             (Self::Nerd, PanelButton::Severity(1)) => "\u{ea6c}", // cod-warning
             (Self::Nerd, PanelButton::Severity(_)) => "\u{ea74}", // cod-info
@@ -151,7 +146,7 @@ impl IconSet {
         }
     }
 
-    /// A diff tab's buttons, as VS Code's codicons.
+    /// Diff tab buttons.
     pub fn diff_button(self, button: crate::app::DiffButton) -> &'static str {
         use crate::app::DiffButton;
         match (self, button) {
@@ -168,7 +163,7 @@ impl IconSet {
         }
     }
 
-    /// The Source Control Graph's refresh button.
+    /// Graph refresh button.
     pub fn refresh(self) -> &'static str {
         match self {
             Self::Nerd => "\u{eb37}",  // cod-refresh
@@ -176,7 +171,7 @@ impl IconSet {
         }
     }
 
-    /// The graph heading's remote actions, as VS Code's codicons.
+    /// Graph remote actions.
     pub fn remote(self, action: Remote) -> &'static str {
         match (self, action) {
             (Self::Nerd, Remote::Fetch) => "\u{ec1d}", // cod-repo-fetch
@@ -188,8 +183,7 @@ impl IconSet {
         }
     }
 
-    /// The Search view's title buttons (`expand`: Collapse All's when
-    /// everything is collapsed).
+    /// Search view buttons (`expand`: when all collapsed).
     pub fn search_action(self, action: crate::search::Action, expand: bool) -> &'static str {
         use crate::search::Action;
         match (self, action) {
@@ -203,7 +197,7 @@ impl IconSet {
         }
     }
 
-    /// By a line with code actions.
+    /// Beside a line with code actions.
     pub fn lightbulb(self) -> &'static str {
         match self {
             Self::Nerd => "\u{ea61}", // cod-lightbulb
@@ -211,7 +205,7 @@ impl IconSet {
         }
     }
 
-    /// A view's `⋯`: more actions, in a menu.
+    /// `⋯`: more actions.
     pub fn more(self) -> &'static str {
         match self {
             Self::Nerd => "\u{ea7c}", // cod-ellipsis
@@ -219,7 +213,7 @@ impl IconSet {
         }
     }
 
-    /// Before a label in the graph: a branch, a remote one or a tag.
+    /// Graph label: branch, remote branch or tag.
     pub fn git_ref(self, kind: crate::git::RefKind) -> &'static str {
         use crate::git::RefKind;
         match (self, kind) {
@@ -231,8 +225,7 @@ impl IconSet {
         }
     }
 
-    /// The split button at the right of the tabs.
-    /// The sync item, beside the branch.
+    /// The sync item beside the branch.
     pub fn sync(self) -> &'static str {
         match self {
             Self::Nerd => "\u{ea77}",  // cod-sync
@@ -240,7 +233,7 @@ impl IconSet {
         }
     }
 
-    /// Source Control's actions, as VS Code's codicons draw them.
+    /// Source Control actions.
     pub fn git(self, action: GitAction) -> &'static str {
         match (self, action) {
             (Self::Nerd, GitAction::Stage) => "\u{ea60}", // cod-add
@@ -269,7 +262,7 @@ impl IconSet {
         }
     }
 
-    /// The explorer header's buttons, as VS Code's codicons.
+    /// Explorer header buttons.
     pub fn explorer_action(self, action: crate::explorer::Action) -> &'static str {
         use crate::explorer::Action;
         match (self, action) {
@@ -295,12 +288,12 @@ impl IconSet {
         }
     }
 
-    /// The Settings editor's tab: the gear, with Nerd Font icons.
+    /// Settings tab gear, with Nerd Font.
     pub fn settings_tab(self) -> Option<&'static str> {
         (self == Self::Nerd).then(|| self.manage())
     }
 
-    /// The gear at the bottom of the activity bar.
+    /// Activity bar gear.
     pub fn manage(self) -> &'static str {
         match self {
             Self::Nerd => "\u{eb51}", // cod-settings_gear
@@ -309,23 +302,22 @@ impl IconSet {
     }
 }
 
-/// The views of VS Code's activity bar.
-/// What Source Control's buttons do.
+/// Source Control button actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitAction {
     Stage,
     Unstage,
     Discard,
     Commit,
-    /// A stash's: apply it, pop it, drop it.
+    /// Stash actions.
     Apply,
     Pop,
     Drop,
-    /// The changes into a new stash.
+    /// Stash the changes.
     Stash,
 }
 
-/// What the graph's heading does with the remote.
+/// Graph remote actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remote {
     Fetch,
@@ -338,7 +330,7 @@ pub enum Activity {
     Explorer,
     Search,
     SourceControl,
-    /// The active file's symbols (VS Code keeps it under the explorer).
+    /// Active file's symbols.
     Outline,
 }
 

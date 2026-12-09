@@ -1,6 +1,5 @@
-//! The Settings editor, as VS Code's: every setting by group, under a
-//! search box, each with its title, what it does and a control for its
-//! value. What it changes is written to settings.json at once.
+//! The Settings editor: settings by group under a search box, each with a
+//! control. Changes save to settings.json immediately.
 
 use serde_json::Value;
 
@@ -10,12 +9,10 @@ use crate::{
     settings::{Group, Kind, SPECS, Settings, Spec},
 };
 
-/// Typed in the search box, shows only the settings changed from their
-/// defaults, as in VS Code.
+/// Search term that shows only changed settings.
 pub const MODIFIED: &str = "@modified";
 
-/// A line of the list: a group's heading, or a setting by its index in
-/// [`SPECS`].
+/// A list line: a group heading or a setting's [`SPECS`] index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Group(Group),
@@ -25,18 +22,17 @@ pub enum Row {
 #[derive(Debug)]
 pub struct SettingsEditor {
     pub search: Field,
-    /// Typing goes to the search box; else the arrows go through the list.
+    /// Typing goes to the search box; else arrows move in the list.
     pub in_search: bool,
-    /// The setting the list is on, by its index in [`SPECS`].
+    /// Selected [`SPECS`] index.
     pub selected: usize,
-    /// The first line of the list shown.
+    /// First visible line.
     pub scroll: usize,
-    /// The list scrolls to show the selected setting; not after the wheel
-    /// moved it, until the next key.
+    /// Scroll to the selection; off after the wheel until the next key.
     pub follow: bool,
-    /// A number or a list of columns being typed for the selected setting.
+    /// A number or column list being typed.
     pub editing: Option<Field>,
-    /// Why what was typed cannot be the value; shown until the next key.
+    /// Why the typed value is invalid; cleared on the next key.
     pub invalid: Option<String>,
 }
 
@@ -54,13 +50,13 @@ impl Default for SettingsEditor {
     }
 }
 
-/// Whether `spec`'s value differs from its default.
+/// Whether `spec` differs from its default.
 pub fn modified(spec: &Spec, settings: &Settings) -> bool {
     (spec.get)(settings) != (spec.get)(&Settings::default())
 }
 
-/// Whether `spec` is one `query` finds: each of its words in the title,
-/// the name or the description, `@modified` for a changed one.
+/// Whether every `query` word is in the title, name or description; `@modified`
+/// matches changed ones.
 fn matches(spec: &Spec, query: &str, settings: &Settings) -> bool {
     let mut words = Vec::new();
     for word in query.split_whitespace() {
@@ -76,9 +72,8 @@ fn matches(spec: &Spec, query: &str, settings: &Settings) -> bool {
     match_words(&words.join(" "), &text).is_some()
 }
 
-/// The value of an input as typed: a number, columns apart by commas or
-/// spaces (none: no rulers), or glob patterns apart by commas (VS Code's
-/// defaults not typed are turned off, so they stay out).
+/// Parses typed input: a number, columns split by commas or spaces (empty:
+/// none), or comma-split globs (untyped defaults are turned off).
 pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
     let number = |word: &str| {
         word.parse::<u64>()
@@ -108,7 +103,7 @@ pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
         .map_err(|what| format!("It takes {what}"))
 }
 
-/// Patterns apart by commas, but for those within a `{a,b}`.
+/// Splits on commas outside `{a,b}`.
 fn split_patterns(text: &str) -> Vec<String> {
     let mut patterns = Vec::new();
     let mut current = String::new();
@@ -133,7 +128,7 @@ fn split_patterns(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// An input's text for a value: `4`, `80, 100`, or the patterns in force.
+/// Input text for a value: `4`, `80, 100`, or the enabled patterns.
 pub fn input_text(value: &Value) -> String {
     match value {
         Value::Object(patterns) => crate::exclude::patterns(patterns).join(", "),
@@ -146,8 +141,7 @@ pub fn input_text(value: &Value) -> String {
     }
 }
 
-/// The choice after (or before) `current`; from one not offered, the
-/// first (or last).
+/// The choice after or before `current`; first or last if unknown.
 pub fn next_choice(names: &[&'static str], current: &str, forward: bool) -> &'static str {
     let len = names.len();
     let next = match names.iter().position(|name| *name == current) {
@@ -160,14 +154,14 @@ pub fn next_choice(names: &[&'static str], current: &str, forward: bool) -> &'st
 }
 
 impl SettingsEditor {
-    /// The settings the search finds, by their index in [`SPECS`].
+    /// [`SPECS`] indexes matching the search.
     pub fn shown(&self, settings: &Settings) -> Vec<usize> {
         (0..SPECS.len())
             .filter(|&i| matches(&SPECS[i], &self.search.text, settings))
             .collect()
     }
 
-    /// The list: each group with settings shown, its heading first.
+    /// The list: each non-empty group's heading, then its settings.
     pub fn rows(&self, settings: &Settings) -> Vec<Row> {
         let mut rows = Vec::new();
         for i in self.shown(settings) {
@@ -183,8 +177,7 @@ impl SettingsEditor {
         rows
     }
 
-    /// The selected setting, if the search shows it; else the first shown
-    /// becomes the selected one.
+    /// The selected setting, or the first shown if it's filtered out.
     pub fn selected_spec(&mut self, settings: &Settings) -> Option<&'static Spec> {
         let shown = self.shown(settings);
         if !shown.contains(&self.selected) {
@@ -193,8 +186,7 @@ impl SettingsEditor {
         Some(&SPECS[self.selected])
     }
 
-    /// The next (`delta > 0`) or previous setting shown, `delta` away,
-    /// kept to the ends. Up from the first goes to the search box.
+    /// Moves `delta` settings, clamped. Up from the first goes to search.
     pub fn step(&mut self, delta: isize, settings: &Settings) {
         let shown = self.shown(settings);
         let Some(at) = shown.iter().position(|&i| i == self.selected) else {
@@ -209,7 +201,7 @@ impl SettingsEditor {
         self.selected = shown[to];
     }
 
-    /// The first (`first`) or the last setting shown.
+    /// Selects the first or last setting.
     pub fn select_end(&mut self, first: bool, settings: &Settings) {
         let shown = self.shown(settings);
         let end = if first { shown.first() } else { shown.last() };
@@ -218,8 +210,7 @@ impl SettingsEditor {
         }
     }
 
-    /// Starts typing the selected setting's value, its input holding it
-    /// selected.
+    /// Starts editing the selected value, all selected.
     pub fn start_editing(&mut self, settings: &Settings) {
         let spec = &SPECS[self.selected];
         if matches!(

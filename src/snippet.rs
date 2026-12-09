@@ -1,9 +1,7 @@
-//! VS Code's snippet syntax: `$1`, `${1:default}`, `${1|one,two|}`, `$0`,
-//! variables as `$TM_FILENAME` or `${TM_FILENAME:default}`, and `\$`,
-//! `\}`, `\\` escapes. Parsed into the text to insert and where its tab
-//! stops are in it.
+//! VS Code snippet syntax (`$1`, `${1:default}`, `${1|one,two|}`, `$0`, `$VAR`,
+//! `${VAR:default}`, `\$` `\}` `\\` escapes), parsed into text and tab stops.
 
-// A stop's places are ranges, one or several: a `Vec` of one is no mistake.
+// Single-range vecs are intended.
 #![allow(clippy::single_range_in_vec_init)]
 
 use std::{
@@ -12,8 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A tab stop: its number and where its text is (char ranges of the
-/// snippet's text; several when it is mirrored), with its choices.
+/// A tab stop: number, char ranges (several when mirrored), choices.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stop {
     pub index: u32,
@@ -21,23 +18,21 @@ pub struct Stop {
     pub choices: Vec<String>,
 }
 
-/// A snippet ready to insert.
+/// A parsed snippet.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snippet {
     pub text: String,
-    /// In the order Tab visits them: `$1`, `$2`... and `$0` (the end, or
-    /// the text's end when there is none) last.
+    /// Tab order: `$1`, `$2`... then `$0` (or the end).
     pub stops: Vec<Stop>,
 }
 
-/// Parses `source`, variables left as their default (or empty).
+/// Parses `source` with variables at their defaults.
 #[cfg(test)]
 pub fn parse(source: &str) -> Snippet {
     parse_with(source, &|_| None)
 }
 
-/// Parses `source`; `variable` gives a variable's value (`None`: unknown,
-/// its default is used).
+/// Parses `source`; `variable` resolves variables (`None`: use default).
 pub fn parse_with(source: &str, variable: &dyn Fn(&str) -> Option<String>) -> Snippet {
     let chars: Vec<char> = source.chars().collect();
     let parse = |defaults: HashMap<u32, String>| {
@@ -53,8 +48,7 @@ pub fn parse_with(source: &str, variable: &dyn Fn(&str) -> Option<String>) -> Sn
         parser.parse_until(None);
         parser
     };
-    // A stop's mirrors (`$1` again) show its placeholder's text: the first
-    // pass finds it, the second puts it in.
+    // Mirrors copy the placeholder: pass one finds it, pass two fills it.
     let first = parse(HashMap::new());
     let mut defaults = HashMap::new();
     for (index, range, _) in &first.stops {
@@ -108,11 +102,11 @@ struct Parser<'a> {
     chars: &'a [char],
     at: usize,
     text: String,
-    /// The text's length in chars.
+    /// Length in chars.
     len: usize,
     stops: Vec<(u32, Range<usize>, Vec<String>)>,
     variable: &'a dyn Fn(&str) -> Option<String>,
-    /// Each stop's placeholder text, which its empty mirrors take.
+    /// Placeholder text per stop, for empty mirrors.
     defaults: HashMap<u32, String>,
 }
 
@@ -131,7 +125,7 @@ impl Parser<'_> {
         self.len += s.chars().count();
     }
 
-    /// Text up to `end` (a `}` closing a placeholder), or the end.
+    /// Parses up to `end` (a closing `}`) or the end.
     fn parse_until(&mut self, end: Option<char>) {
         while let Some(c) = self.peek() {
             if Some(c) == end {
@@ -172,8 +166,7 @@ impl Parser<'_> {
         self.chars[start..self.at].iter().collect()
     }
 
-    /// After a `$`: a tab stop, a placeholder, a choice or a variable; a
-    /// lone `$` stays.
+    /// After `$`: stop, placeholder, choice or variable; a lone `$` stays.
     fn parse_dollar(&mut self) {
         match self.peek() {
             Some(c) if c.is_ascii_digit() => {
@@ -198,7 +191,7 @@ impl Parser<'_> {
                     let name = self.name();
                     self.parse_variable(&name);
                 } else {
-                    // Not a snippet construct: the text as it is.
+                    // Not a construct: literal text.
                     self.at = open;
                     self.push('$');
                 }
@@ -207,8 +200,7 @@ impl Parser<'_> {
         }
     }
 
-    /// `$1` or `${1}`: a stop with the text of its placeholder, if it has
-    /// one elsewhere.
+    /// `$1` / `${1}`: a mirror, taking the placeholder text if known.
     fn push_mirror(&mut self, index: u32) {
         let start = self.len;
         if let Some(text) = self.defaults.get(&index).cloned() {
@@ -265,8 +257,7 @@ impl Parser<'_> {
         self.stops.push((index, start..self.len, Vec::new()));
     }
 
-    /// `${NAME}` or `${NAME:default}`, after the name. Transforms
-    /// (`${NAME/re/fmt/}`) are skipped, leaving the value.
+    /// `${NAME}` or `${NAME:default}`, after the name. Transforms are skipped.
     fn parse_variable(&mut self, name: &str) {
         let value = (self.variable)(name);
         match self.peek() {
@@ -274,8 +265,7 @@ impl Parser<'_> {
                 self.at += 1;
                 match value {
                     Some(value) => {
-                        // The default is not used: skip it, nested parts
-                        // and all.
+                        // Skip the unused default, nesting included.
                         let mut depth = 0;
                         while let Some(c) = self.peek() {
                             self.at += 1;
@@ -319,12 +309,11 @@ impl Parser<'_> {
 }
 
 impl Snippet {
-    /// The snippet as it goes on a line indented with `indent`: each line
-    /// after the first indented so too, its tabs as the file indents
-    /// (`tab`), its line breaks the file's (`newline`).
+    /// Fitted to a line indented with `indent`: later lines indented too, tabs
+    /// as `tab`, line breaks as `newline`.
     pub fn fitted(&self, indent: &str, tab: &str, newline: &str) -> Snippet {
         let mut text = String::new();
-        // Where each char of the text went.
+        // New position of each char.
         let mut map = Vec::with_capacity(self.text.len() + 1);
         let mut len = 0;
         for c in self.text.chars() {
@@ -355,12 +344,12 @@ impl Snippet {
     }
 }
 
-/// What a snippet's variables are made of, where it goes.
+/// Inputs for variables.
 #[derive(Default)]
 pub struct Context {
     pub file: Option<PathBuf>,
     pub root: PathBuf,
-    /// The line it goes on, and its index.
+    /// Target line and index.
     pub line: String,
     pub line_index: usize,
     pub word: String,
@@ -369,8 +358,7 @@ pub struct Context {
     pub comment: Option<crate::language::Comment>,
 }
 
-/// A variable's value, as VS Code gives them; `None` for one it does not
-/// know.
+/// A variable's value; `None` if unknown.
 pub fn variable(name: &str, context: &Context) -> Option<String> {
     let file = context.file.as_deref();
     let file_name = || {
@@ -429,8 +417,7 @@ pub fn variable(name: &str, context: &Context) -> Option<String> {
     Some(value)
 }
 
-/// A number no one could guess: std's hasher keys are random per process,
-/// and a counter makes each call's differ.
+/// Unpredictable: std's random hasher keys plus a counter.
 fn random() -> u64 {
     use std::{
         hash::BuildHasher,
@@ -465,7 +452,7 @@ const DAYS: [&str; 7] = [
     "Saturday",
 ];
 
-/// `CURRENT_YEAR` and the rest, in local time.
+/// `CURRENT_YEAR` etc., local time.
 fn date_variable(name: &str) -> Option<String> {
     let now = gix::date::Time::now_local_or_utc();
     let local = now.seconds + i64::from(now.offset);
@@ -494,7 +481,7 @@ fn date_variable(name: &str) -> Option<String> {
     })
 }
 
-/// The date `days` after 1970-01-01 (Howard Hinnant's algorithm).
+/// Date `days` after 1970-01-01 (Hinnant's algorithm).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -508,7 +495,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
-/// A snippet of the user's, from their snippet files.
+/// A user snippet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserSnippet {
     pub name: String,
@@ -517,8 +504,8 @@ pub struct UserSnippet {
     pub description: String,
 }
 
-/// Where the user's snippets are: `<language id>.json` for one language,
-/// `*.code-snippets` for those their `scope` names (all without one).
+/// User snippet folder: `<language id>.json` per language, `*.code-snippets` by
+/// `scope` (all if none).
 #[cfg(not(test))]
 pub fn user_dir() -> Option<PathBuf> {
     crate::paths::config_dir().map(|dir| dir.join("snippets"))
@@ -526,7 +513,7 @@ pub fn user_dir() -> Option<PathBuf> {
 
 #[cfg(test)]
 thread_local! {
-    /// The tests' snippet folder: none, unless a test gives one.
+    /// Test snippet folder, if set.
     pub static TEST_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -535,7 +522,7 @@ pub fn user_dir() -> Option<PathBuf> {
     TEST_DIR.with(|dir| dir.borrow().clone())
 }
 
-/// The user's snippets for the language `language_id`, by name.
+/// User snippets for `language_id`, by name.
 pub fn user_snippets(language_id: &str) -> Vec<UserSnippet> {
     let Some(dir) = user_dir() else {
         return Vec::new();
@@ -560,8 +547,8 @@ pub fn user_snippets(language_id: &str) -> Vec<UserSnippet> {
     snippets
 }
 
-/// A snippet file's snippets (JSON with comments, as VS Code's); in a
-/// global one, those whose scope takes `scope`.
+/// Snippets in a JSONC file; for global files, those whose scope matches
+/// `scope`.
 fn read_file(path: &Path, scope: Option<&str>) -> Vec<UserSnippet> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
@@ -631,7 +618,7 @@ mod tests {
     #[test]
     fn mirrors_nesting_choices_and_escapes() {
         let s = parse("${1:a} = $1; ${2:x${3:y}} ${4|one,two|} \\$5 \\} $");
-        // The mirror takes the placeholder's text.
+        // Mirror takes the placeholder.
         assert_eq!(s.text, "a = a; xy one $5 } $");
         assert_eq!(
             stops(&s),
@@ -643,7 +630,7 @@ mod tests {
                 (0, vec![20..20]),
             ]
         );
-        // Before it too.
+        // Even before it.
         assert_eq!(parse("$1 ${1:x}").text, "x x");
         assert_eq!(s.stops[3].choices, ["one", "two"]);
     }

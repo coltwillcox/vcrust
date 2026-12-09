@@ -1,6 +1,5 @@
-//! Document symbols, from the language server: kept for each open file,
-//! asked for again when it changes. They make the Outline view, the
-//! breadcrumbs past the file and Go to Symbol (`Ctrl+Shift+O`, `@`).
+//! Document symbols per open file, refreshed on change, for the Outline,
+//! breadcrumbs and Go to Symbol.
 
 use std::path::{Path, PathBuf};
 
@@ -14,14 +13,13 @@ use crate::{
     symbols::{self, Symbol},
 };
 
-/// A file's symbols, and the revision they are of.
+/// A file's symbols and their revision.
 pub struct DocSymbols {
     pub revision: u64,
     pub list: Vec<Symbol>,
 }
 
-/// The Outline view's selection and scroll, and its two choices, as VS
-/// Code's: whether it follows the cursor, and how it sorts.
+/// Outline selection, scroll, follow-cursor and sort.
 pub struct Outline {
     pub selected: usize,
     pub scroll: usize,
@@ -40,22 +38,22 @@ impl Default for Outline {
     }
 }
 
-/// How the Outline sorts each level of the tree.
+/// Outline sort order per level.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OutlineSort {
-    /// As the file has them.
+    /// File order.
     #[default]
     Position,
-    /// By name, case aside.
+    /// Case-insensitive name.
     Name,
-    /// By kind (VS Code's "Category"), then name.
+    /// Kind, then name.
     Category,
 }
 
 impl OutlineSort {
     pub const ALL: [Self; 3] = [Self::Position, Self::Name, Self::Category];
 
-    /// As the session keeps it, and VS Code names it.
+    /// Session and display name.
     pub fn name(self) -> &'static str {
         match self {
             Self::Position => "position",
@@ -71,15 +69,15 @@ impl OutlineSort {
             .unwrap_or_default()
     }
 
-    /// The next, as the header's button goes through them.
+    /// Cycles, as the header button does.
     pub fn next(self) -> Self {
         Self::ALL[(Self::ALL.iter().position(|&s| s == self).unwrap_or(0) + 1) % 3]
     }
 }
 
 impl App {
-    /// Asks for the symbols of each shown file whose symbols are out of
-    /// date, one request at a time each; forgets closed files'.
+    /// Requests outdated symbols of visible files, one request per file at a
+    /// time; drops closed files'.
     pub(super) fn refresh_symbols(&mut self) {
         let shown: Vec<(PathBuf, u64)> = (0..self.workspace.group_count())
             .filter_map(|group| self.workspace.group_editor(group))
@@ -127,8 +125,7 @@ impl App {
         }
     }
 
-    /// Asks for the folding ranges of `path` if its editor's are not of
-    /// `revision`.
+    /// Requests folding ranges for `path` unless they match `revision`.
     fn refresh_folding(&mut self, path: &Path, revision: u64) {
         let Some(index) = self.doc_index(path) else {
             return;
@@ -151,8 +148,7 @@ impl App {
             .request(path, "textDocument/foldingRange", params, request);
     }
 
-    /// The folding ranges came (`None`: not given): the lines each starts
-    /// and ends on, kept by the editor.
+    /// Folding ranges arrived (`None`: refused); stored on the editor.
     pub(super) fn folding_came(&mut self, path: &Path, revision: u64, result: Option<&Value>) {
         let Some(index) = self.doc_index(path) else {
             return;
@@ -170,8 +166,8 @@ impl App {
         self.workspace.docs_mut()[index].set_fold_ranges(revision, ranges);
     }
 
-    /// The symbols came (`None`: the server would not give them, which
-    /// is kept as none, not to ask again until the file changes).
+    /// Symbols arrived. `None` (refused) is stored so we don't ask again until
+    /// an edit.
     pub(super) fn symbols_came(
         &mut self,
         path: PathBuf,
@@ -202,13 +198,13 @@ impl App {
         Some(self.workspace.active()?.buffer.path()?.to_path_buf())
     }
 
-    /// The symbols known for `path`.
+    /// Known symbols for `path`.
     pub fn doc_symbols(&self, path: &Path) -> Option<&[Symbol]> {
         self.symbols.get(path).map(|s| s.list.as_slice())
     }
 
-    /// The active file's symbols as Quick Open's items: `None` while they
-    /// are to come, none without a server.
+    /// Active file's symbols as Quick Open items: `None` while pending, empty
+    /// without a server.
     pub(super) fn symbol_items(&self) -> Option<Vec<Item>> {
         let Some(path) = self.active_path() else {
             return Some(Vec::new());
@@ -234,13 +230,12 @@ impl App {
         Some(items)
     }
 
-    /// Ctrl+Shift+O: Quick Open with `@`, the active file's symbols.
+    /// Ctrl+Shift+O: Quick Open with `@`.
     pub(super) fn go_to_symbol(&mut self) {
         self.open_quick("@");
     }
 
-    /// The Outline view's rows: the active file's symbols, depth first,
-    /// each level sorted as chosen.
+    /// Outline rows: depth-first, each level sorted.
     pub fn outline_rows(&self) -> Vec<(usize, &Symbol)> {
         let sort = self.outline.sort;
         self.active_path()
@@ -249,12 +244,12 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Outline: Follow Cursor, on or off.
+    /// Toggles Follow Cursor.
     pub(super) fn toggle_outline_follow(&mut self) {
         self.outline.follow_cursor = !self.outline.follow_cursor;
     }
 
-    /// Outline: Sort By, the selection kept on its symbol.
+    /// Sets the sort, keeping the selected symbol.
     pub(super) fn sort_outline(&mut self, sort: OutlineSort) {
         let at = self
             .outline_rows()
@@ -268,8 +263,7 @@ impl App {
         }
     }
 
-    /// The row of the innermost symbol at the active cursor, which the
-    /// Outline follows.
+    /// Row of the innermost symbol at the cursor.
     pub fn outline_cursor_row(&self) -> Option<usize> {
         let ed = self.workspace.active()?;
         let cursor = ed.cursor();
@@ -280,8 +274,7 @@ impl App {
             .position(|(_, symbol)| std::ptr::eq(*symbol, innermost))
     }
 
-    /// The Outline's keys: Up / Down choose, Enter goes to the symbol
-    /// (Space: and stays), Esc goes back to the editor.
+    /// Up / Down select, Enter goes (Space keeps focus), Esc returns.
     pub(super) fn on_outline_key(&mut self, key: KeyEvent) {
         let last = self.outline_rows().len().saturating_sub(1);
         let selected = self.outline.selected.min(last);
@@ -307,7 +300,7 @@ impl App {
         };
     }
 
-    /// A click on an Outline row: selected, and the cursor on its symbol.
+    /// Click: select and go to the symbol.
     pub(super) fn click_outline(&mut self, row: usize) {
         let row = self.outline.scroll + row;
         if row < self.outline_rows().len() {
@@ -325,8 +318,7 @@ impl App {
         }
     }
 
-    /// A click on a symbol of `group`'s breadcrumbs: that group, the cursor
-    /// on the symbol.
+    /// Click on a breadcrumb symbol: focus `group` and go there.
     pub(super) fn click_symbol_crumb(&mut self, group: usize, at: (usize, usize)) {
         self.workspace.focus_group(group);
         self.focus = Focus::Editor;
@@ -336,7 +328,7 @@ impl App {
     }
 }
 
-/// Two symbols of a level, in `sort`'s order.
+/// Orders two sibling symbols by `sort`.
 fn compare_symbols(sort: OutlineSort, a: &Symbol, b: &Symbol) -> std::cmp::Ordering {
     let by_name = || a.name.to_lowercase().cmp(&b.name.to_lowercase());
     match sort {
@@ -346,7 +338,7 @@ fn compare_symbols(sort: OutlineSort, a: &Symbol, b: &Symbol) -> std::cmp::Order
     }
 }
 
-/// A symbol's kind, and its detail (a signature, a type) when it has one.
+/// Kind, plus detail if any.
 fn symbol_description(symbol: &Symbol) -> String {
     let kind = symbols::kind_name(symbol.kind);
     match symbol.detail.lines().next() {

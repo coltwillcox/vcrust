@@ -1,10 +1,6 @@
-//! Language servers, as VS Code runs them: one process per server, started
-//! when the first file of one of its languages opens, and told of every
-//! open file's text as it changes. What they answer (diagnostics, hovers,
-//! definitions, completions...) comes back through the app's events.
-//!
-//! The servers known are the usual ones for each language, run from the
-//! `PATH`: `rust-analyzer` first. One that is not installed is skipped.
+//! Language servers: one process each, started when a file of its language
+//! opens, kept in sync with open files. Answers arrive as app events. Known
+//! servers run from `PATH` (`rust-analyzer` first); missing ones are skipped.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -21,8 +17,7 @@ pub mod rpc;
 
 pub use rpc::Incoming;
 
-/// A language server: how to run it and the languages it serves (VCRust's
-/// language name, and the server's id for it).
+/// A server command and its languages (VCRust name, server id).
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
     pub name: String,
@@ -47,7 +42,7 @@ impl ServerConfig {
     }
 }
 
-/// The servers VCRust knows.
+/// Known servers.
 pub fn builtin() -> Vec<ServerConfig> {
     vec![
         ServerConfig::new("rust-analyzer", "rust-analyzer", &[], &[("Rust", "rust")]),
@@ -73,8 +68,7 @@ pub fn builtin() -> Vec<ServerConfig> {
     ]
 }
 
-/// How a server counts columns: UTF-16 code units unless it agreed to
-/// another.
+/// Column units: UTF-16 unless negotiated.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PosEncoding {
     Utf8,
@@ -93,13 +87,12 @@ impl PosEncoding {
     }
 }
 
-/// The server's column of char `col` in `line`.
+/// Server column of char `col` in `line`.
 pub fn to_lsp_col(line: impl Iterator<Item = char>, col: usize, encoding: PosEncoding) -> usize {
     line.take(col).map(|c| encoding.width(c)).sum()
 }
 
-/// The char column of the server's `character` in `line` (past the end:
-/// the end).
+/// Char column of server `character` in `line`, clamped to the end.
 pub fn from_lsp_col(
     line: impl Iterator<Item = char>,
     character: usize,
@@ -117,14 +110,13 @@ pub fn from_lsp_col(
     col
 }
 
-/// The server's position of `line` and char `col` in `ed`.
+/// Server position of `line`, char `col`.
 pub fn lsp_position(ed: &Editor, line: usize, col: usize, encoding: PosEncoding) -> Value {
     let character = to_lsp_col(ed.buffer.line_chars(line), col, encoding);
     json!({"line": line, "character": character})
 }
 
-/// The line and char column of a server's position in `ed`, kept inside
-/// the text.
+/// Line and char column of a server position, clamped to the text.
 pub fn char_position(ed: &Editor, position: &Value, encoding: PosEncoding) -> (usize, usize) {
     let line = position["line"].as_u64().unwrap_or(0) as usize;
     let character = position["character"].as_u64().unwrap_or(0) as usize;
@@ -137,7 +129,7 @@ pub fn char_position(ed: &Editor, position: &Value, encoding: PosEncoding) -> (u
     (line, col.min(ed.buffer.line_len(line)))
 }
 
-/// A server's range in `ed`, as char indexes.
+/// A server range as char indexes.
 pub fn char_range(ed: &Editor, range: &Value, encoding: PosEncoding) -> Range<usize> {
     let (sl, sc) = char_position(ed, &range["start"], encoding);
     let (el, ec) = char_position(ed, &range["end"], encoding);
@@ -146,7 +138,7 @@ pub fn char_range(ed: &Editor, range: &Value, encoding: PosEncoding) -> Range<us
     start..end
 }
 
-/// A server's text edits as char ranges of `ed` and their new text.
+/// Server text edits as char ranges and new text.
 pub fn text_edits(
     ed: &Editor,
     edits: &Value,
@@ -164,7 +156,7 @@ pub fn text_edits(
         .collect()
 }
 
-/// `file:///home/me/a%20b.rs` for `/home/me/a b.rs`.
+/// `/home/me/a b.rs` to `file:///home/me/a%20b.rs`.
 pub fn path_to_uri(path: &Path) -> String {
     let text = path.to_string_lossy();
     let text = text
@@ -186,7 +178,7 @@ pub fn path_to_uri(path: &Path) -> String {
     uri
 }
 
-/// The path of a `file://` URI.
+/// Path of a `file://` URI.
 pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let bytes = rest.as_bytes();
@@ -210,13 +202,12 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
         [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &text[1..],
         _ => &text,
     };
-    // Canonical, as the workspace opens files: on Windows that is the
-    // verbatim `\\?\C:\x`, which `C:/x` never equals.
+    // Canonical like workspace paths (verbatim `\\?\C:\x` on Windows).
     let path = PathBuf::from(text);
     Some(std::fs::canonicalize(&path).unwrap_or(path))
 }
 
-/// How serious a diagnostic is, the most first.
+/// Severity, most serious first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     Error,
@@ -225,7 +216,7 @@ pub enum Severity {
     Hint,
 }
 
-/// A server's diagnostic, at char positions of the text it was about.
+/// A diagnostic, in char positions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     pub start: (usize, usize),
@@ -237,10 +228,10 @@ pub struct Diagnostic {
     pub code: String,
 }
 
-/// A request in flight, and what its answer is for.
+/// An in-flight request and its purpose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
-    /// The mouse rests on `line`, char `col` of `path`.
+    /// Mouse resting at `line`, char `col`.
     Hover {
         path: PathBuf,
         line: usize,
@@ -252,13 +243,13 @@ pub enum Request {
     References {
         path: PathBuf,
     },
-    /// `revision`: the document's when asked, its edits meant for it.
+    /// `revision`: the document's when asked.
     Rename {
         path: PathBuf,
         name: String,
         revision: u64,
     },
-    /// Suggestions for the word starting at `line`, char `col`.
+    /// Suggestions for the word at `line`, char `col`.
     Completion {
         path: PathBuf,
         line: usize,
@@ -267,51 +258,49 @@ pub enum Request {
     SignatureHelp {
         path: PathBuf,
     },
-    /// Edits to format `path` as it was at `revision`; with `save`, saved
-    /// after.
+    /// Format `path` at `revision`; `save` saves afterwards.
     Format {
         path: PathBuf,
         revision: u64,
         save: bool,
     },
-    /// The symbols of `path` at `revision`.
+    /// `path`'s symbols at `revision`.
     Symbols {
         path: PathBuf,
         revision: u64,
     },
-    /// The folding ranges of `path` at `revision`.
+    /// `path`'s folding ranges at `revision`.
     Folding {
         path: PathBuf,
         revision: u64,
     },
-    /// The code actions at the cursor, which was at `spot`: for the
-    /// lightbulb, or (`pick`) to choose one of now (Ctrl+.).
+    /// Code actions at `spot`, for the lightbulb or (`pick`) for Ctrl+.
     CodeActions {
         spot: CodeActionSpot,
         pick: bool,
     },
-    /// A code action's command, run by the server.
+    /// A code action's command.
     ExecuteCommand {
         title: String,
     },
-    /// The inlay hints of `path` at `revision`.
+    /// `path`'s inlay hints at `revision`.
     InlayHints {
         path: PathBuf,
         revision: u64,
     },
 }
 
-/// A hint the server shows between the text: a type, a parameter's name.
+/// An inlay hint: a type or parameter name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InlayHint {
-    /// The char it goes before.
+    /// Before this char.
     pub line: usize,
     pub col: usize,
-    /// Its text, with the padding the server asks for.
+    /// Text, with requested padding.
     pub label: String,
 }
 
-/// The hints of a `textDocument/inlayHint` answer, in the text's order.
+/// Hints from `textDocument/inlayHint`, in text order.
 pub fn inlay_hints_of(ed: &Editor, result: &Value, encoding: PosEncoding) -> Vec<InlayHint> {
     let mut hints: Vec<InlayHint> = result
         .as_array()
@@ -324,7 +313,7 @@ pub fn inlay_hints_of(ed: &Editor, result: &Value, encoding: PosEncoding) -> Vec
                 Value::Array(parts) => parts.iter().filter_map(|p| p["value"].as_str()).collect(),
                 _ => return None,
             };
-            // One line of it, as VS Code shows.
+            // First line only.
             let text = text.lines().next().unwrap_or_default().trim().to_owned();
             if text.is_empty() {
                 return None;
@@ -344,8 +333,8 @@ pub fn inlay_hints_of(ed: &Editor, result: &Value, encoding: PosEncoding) -> Vec
     hints
 }
 
-/// Where the cursor was when code actions were asked for: the file, its
-/// revision, the cursor and the selection's other end.
+/// Cursor state when code actions were requested: file, revision, cursor,
+/// selection anchor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeActionSpot {
     pub path: PathBuf,
@@ -355,27 +344,25 @@ pub struct CodeActionSpot {
     pub anchor: Option<(usize, usize)>,
 }
 
-/// What a message changed, for the app.
+/// What a message changed.
 #[derive(Debug)]
 pub enum Update {
-    /// The diagnostics of a file changed.
+    /// A file's diagnostics changed.
     Diagnostics,
-    /// A request's answer: the result, or the server's error.
+    /// A request's result or error.
     Response {
         request: Request,
         result: Result<Value, String>,
         encoding: PosEncoding,
     },
-    /// Something to tell the user.
+    /// A user-facing message.
     Message(String),
-    /// Progress shown in the status bar changed.
+    /// Status bar progress changed.
     Progress,
-    /// The server's inlay hints changed (`workspace/inlayHint/refresh`:
-    /// it has loaded the project, say): every file's are to be asked for
-    /// again.
+    /// `workspace/inlayHint/refresh` (e.g. after loading): re-request all
+    /// hints.
     InlayHintsRefresh,
-    /// The server asks for a workspace edit to be made (after a code
-    /// action's command, say).
+    /// The server requests a workspace edit (e.g. from a code action command).
     ApplyEdit {
         edit: Value,
         label: String,
@@ -383,7 +370,7 @@ pub enum Update {
     },
 }
 
-/// An open document the servers know of.
+/// An open document servers know.
 struct Doc {
     server: usize,
     version: i64,
@@ -391,8 +378,7 @@ struct Doc {
 }
 
 enum State {
-    /// Waiting for the answer to `initialize` (its id); what is sent until
-    /// then waits too.
+    /// Awaiting `initialize` (its id); messages queue until then.
     Starting(i64, Vec<Value>),
     Ready,
     Exited,
@@ -406,7 +392,7 @@ struct Server {
     pending: HashMap<i64, Request>,
     capabilities: Value,
     encoding: PosEncoding,
-    /// Work in progress, by token: its title and what to show.
+    /// Progress by token: title and text.
     progress: BTreeMap<String, (String, String)>,
 }
 
@@ -424,13 +410,13 @@ impl Server {
     }
 }
 
-/// The language servers, the documents they know, and their diagnostics.
+/// Servers, known documents, diagnostics.
 pub struct Lsp {
     root: PathBuf,
     tx: Sender<AppEvent>,
     configs: Vec<ServerConfig>,
     servers: Vec<Server>,
-    /// The server each config started; `None` if it could not start.
+    /// Server per config; `None` if it failed to start.
     started: HashMap<usize, Option<usize>>,
     docs: HashMap<PathBuf, Doc>,
     diagnostics: BTreeMap<PathBuf, Vec<Diagnostic>>,
@@ -449,7 +435,7 @@ impl Lsp {
         }
     }
 
-    /// The config serving `path`'s language, and the server's id for it.
+    /// Config for `path`'s language, and the server id for it.
     fn config_for(&self, path: &Path) -> Option<(usize, String)> {
         let language = language::language_name(path);
         self.configs.iter().enumerate().find_map(|(i, config)| {
@@ -458,7 +444,7 @@ impl Lsp {
         })
     }
 
-    /// The server of config `index`, started if it was not.
+    /// Config `index`'s server, started if needed.
     fn server_for(&mut self, index: usize) -> Option<usize> {
         if let Some(&server) = self.started.get(&index) {
             return server;
@@ -511,8 +497,7 @@ impl Lsp {
         server
     }
 
-    /// Tells the servers of the documents opened, changed and closed since
-    /// the last call: the whole text of each changed one.
+    /// Sends opens, closes, and full text of changes since the last call.
     pub fn sync(&mut self, docs: &[Editor]) {
         let mut open = HashSet::new();
         for ed in docs {
@@ -578,7 +563,7 @@ impl Lsp {
         }
     }
 
-    /// Tells `path`'s server it was saved.
+    /// Notifies `path`'s server of a save.
     pub fn saved(&mut self, path: &Path) {
         if let Some(doc) = self.docs.get(path) {
             let params = json!({"textDocument": {"uri": path_to_uri(path)}});
@@ -592,24 +577,24 @@ impl Lsp {
         (!matches!(server.state, State::Exited)).then_some(server)
     }
 
-    /// Whether `path` has a server (one still starting counts).
+    /// `path` has a server (starting counts).
     pub fn has_server(&self, path: &Path) -> bool {
         self.server_of(path).is_some()
     }
 
-    /// The server's name for `path`.
+    /// `path`'s server name.
     pub fn server_name(&self, path: &Path) -> Option<&str> {
         self.server_of(path).map(|server| server.name.as_str())
     }
 
-    /// How `path`'s server counts columns.
+    /// `path`'s server column units.
     pub fn encoding(&self, path: &Path) -> PosEncoding {
         self.server_of(path)
             .map_or(PosEncoding::Utf16, |server| server.encoding)
     }
 
-    /// The capability `key` of `path`'s server, if it has it (while it
-    /// starts, every capability is assumed: the request waits).
+    /// `path`'s server capability `key` (assumed while starting: requests
+    /// wait).
     pub fn capability(&self, path: &Path, key: &str) -> Option<&Value> {
         let server = self.server_of(path)?;
         match &server.state {
@@ -621,8 +606,7 @@ impl Lsp {
         }
     }
 
-    /// The characters that start completion, or signature help, as
-    /// `path`'s server declared them.
+    /// Completion or signature trigger characters for `path`.
     pub fn trigger_characters(&self, path: &Path, key: &str) -> Vec<String> {
         let Some(server) = self.server_of(path) else {
             return Vec::new();
@@ -635,8 +619,8 @@ impl Lsp {
             .collect()
     }
 
-    /// Asks `path`'s server `method`; the answer comes back as an
-    /// [`Update::Response`] for `request`. Whether there was one to ask.
+    /// Sends `method` to `path`'s server; the answer arrives as
+    /// [`Update::Response`]. Returns whether a server exists.
     pub fn request(&mut self, path: &Path, method: &str, params: Value, request: Request) -> bool {
         let Some(doc) = self.docs.get(path) else {
             return false;
@@ -652,8 +636,7 @@ impl Lsp {
         true
     }
 
-    /// Forgets the requests still waiting that `stale` says are no longer
-    /// wanted, and tells their servers.
+    /// Cancels pending requests `stale` matches.
     pub fn cancel(&mut self, stale: impl Fn(&Request) -> bool) {
         for server in &mut self.servers {
             let ids: Vec<i64> = server
@@ -669,14 +652,14 @@ impl Lsp {
         }
     }
 
-    /// Whether a request `like` this one waits for its answer.
+    /// A pending request matches `like`.
     pub fn waiting(&self, like: impl Fn(&Request) -> bool) -> bool {
         self.servers
             .iter()
             .any(|server| server.pending.values().any(&like))
     }
 
-    /// Whether a server runs (or starts), or diagnostics are kept.
+    /// A server runs or starts, or diagnostics exist.
     pub fn active(&self) -> bool {
         !self.diagnostics.is_empty()
             || self
@@ -685,8 +668,7 @@ impl Lsp {
                 .any(|server| !matches!(server.state, State::Exited))
     }
 
-    /// Handles what server `index` sent. `docs` are the open documents,
-    /// to place diagnostics in their text.
+    /// Handles server `index`'s message; `docs` place diagnostics.
     pub fn on_message(&mut self, index: usize, incoming: Incoming, docs: &[Editor]) -> Vec<Update> {
         let Some(server) = self.servers.get_mut(index) else {
             return Vec::new();
@@ -707,7 +689,7 @@ impl Lsp {
         };
         let method = message["method"].as_str().map(str::to_owned);
         match (method, message.get("id")) {
-            // A response.
+            // Response.
             (None, Some(id)) => {
                 let id = id.as_i64().unwrap_or(-1);
                 if let State::Starting(init, queue) = &mut server.state
@@ -750,7 +732,7 @@ impl Lsp {
                     encoding: server.encoding,
                 }]
             }
-            // A request of the server's: answered as well as VCRust can.
+            // Server request.
             (Some(method), Some(id)) => {
                 let result = match method.as_str() {
                     "workspace/configuration" => {
@@ -773,7 +755,7 @@ impl Lsp {
                         }));
                         return vec![Update::InlayHintsRefresh];
                     }
-                    // Made by the app, as one undo step per open file.
+                    // Applied by the app, one undo step per open file.
                     "workspace/applyEdit" => {
                         let params = &message["params"];
                         let update = Update::ApplyEdit {
@@ -818,7 +800,7 @@ impl Lsp {
                         vec![Update::Diagnostics]
                     }
                     "window/showMessage" => {
-                        // Errors and warnings; the rest is chatter.
+                        // Errors and warnings only.
                         let kind = params["type"].as_u64().unwrap_or(4);
                         let text = params["message"].as_str().unwrap_or_default();
                         if kind <= 2 && !text.is_empty() {
@@ -858,17 +840,17 @@ impl Lsp {
         }
     }
 
-    /// The diagnostics of `path`.
+    /// `path`'s diagnostics.
     pub fn diagnostics(&self, path: &Path) -> &[Diagnostic] {
         self.diagnostics.get(path).map_or(&[], Vec::as_slice)
     }
 
-    /// Every file's diagnostics, by path.
+    /// All diagnostics, by path.
     pub fn all_diagnostics(&self) -> &BTreeMap<PathBuf, Vec<Diagnostic>> {
         &self.diagnostics
     }
 
-    /// Errors and warnings, over every file.
+    /// Total errors and warnings.
     pub fn counts(&self) -> (usize, usize) {
         let all = self.diagnostics.values().flatten();
         all.fold((0, 0), |(errors, warnings), d| match d.severity {
@@ -878,7 +860,7 @@ impl Lsp {
         })
     }
 
-    /// What a server is busy with, for the status bar.
+    /// Server activity for the status bar.
     pub fn progress(&self) -> Option<String> {
         self.servers.iter().find_map(|server| {
             let (_, (_, text)) = server.progress.iter().next()?;
@@ -900,8 +882,7 @@ fn progress_text(title: &str, value: &Value) -> String {
     text
 }
 
-/// A server's diagnostics, placed in `ed`'s text when it is open; else
-/// columns are taken as chars.
+/// Diagnostics placed in `ed`'s text if open; else columns are chars.
 fn diagnostics_of(list: &Value, ed: Option<&Editor>, encoding: PosEncoding) -> Vec<Diagnostic> {
     let place = |position: &Value| match ed {
         Some(ed) => char_position(ed, position, encoding),
@@ -936,7 +917,7 @@ fn diagnostics_of(list: &Value, ed: Option<&Editor>, encoding: PosEncoding) -> V
     diagnostics
 }
 
-/// What VCRust can do with the servers' answers.
+/// Client capabilities.
 fn client_capabilities() -> Value {
     json!({
         "general": {"positionEncodings": ["utf-32", "utf-16"]},
@@ -947,7 +928,7 @@ fn client_capabilities() -> Value {
             "workspaceEdit": {"documentChanges": true},
             "applyEdit": true,
             "executeCommand": {},
-            // Servers tell when their hints change only if asked to.
+            // Servers report hint changes only if asked.
             "inlayHint": {"refreshSupport": true},
         },
         "textDocument": {
@@ -977,7 +958,7 @@ fn client_capabilities() -> Value {
             "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
             "foldingRange": {"lineFoldingOnly": true},
             "inlayHint": {},
-            // No resolveSupport: the servers send each action's edit whole.
+            // No resolveSupport: actions arrive with full edits.
             "codeAction": {
                 "codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
                     "", "quickfix", "refactor", "refactor.extract", "refactor.inline",
@@ -1033,10 +1014,9 @@ mod tests {
     }
 }
 
-/// A language server for the tests: the test binary itself, run as
-/// `mock_language_server` with `VCRUST_MOCK_LSP` set. It reports `bad` as
-/// an error and `meh` as a warning, and answers every request VCRUST
-/// makes with something fixed.
+/// A mock server for tests: the test binary itself, run as
+/// `mock_language_server` with `VCRUST_MOCK_LSP`. Reports `bad` as an error and
+/// `meh` as a warning, and gives fixed answers.
 #[cfg(test)]
 pub mod mock {
     use std::io::{BufReader, Write};
@@ -1045,7 +1025,7 @@ pub mod mock {
 
     use super::{ServerConfig, path_to_uri, rpc, uri_to_path};
 
-    /// The config that runs the mock for Rust files.
+    /// Runs the mock for Rust files.
     pub fn config() -> ServerConfig {
         ServerConfig {
             name: "mock".into(),
@@ -1100,8 +1080,8 @@ pub mod mock {
         }));
     }
 
-    /// Each top-level `fn` and `struct` (to the next `}` at the line's
-    /// start), a struct's `name:` lines its fields.
+    /// Top-level `fn`s and `struct`s (to the next column-0 `}`); a struct's
+    /// `name:` lines are fields.
     fn symbols(text: &str) -> Value {
         let lines: Vec<&str> = text.lines().collect();
         let mut list = Vec::new();
@@ -1153,9 +1133,8 @@ pub mod mock {
         let mut reader = BufReader::new(std::io::stdin());
         let mut texts = std::collections::HashMap::<String, String>::new();
         let mut root = std::path::PathBuf::new();
-        // As rust-analyzer before it has loaded the project: a file that
-        // says `loading` gets no hints the first time, then a refresh (to a
-        // client that takes them).
+        // Like rust-analyzer while loading: a file with `loading` gets no hints
+        // at first, then a refresh (if supported).
         let mut loaded = false;
         let mut refresh = false;
         while let Some(message) = rpc::read_message(&mut reader) {
@@ -1204,10 +1183,10 @@ pub mod mock {
                     continue;
                 }
                 "exit" => return,
-                // The client's answer to the server's own request.
+                // The client's answer to our request.
                 "" => continue,
-                // On a line with `bad`: a quick fix's edit, and a
-                // refactor's command, which asks for its edit back.
+                // On a `bad` line: a quick fix edit and a refactor command that
+                // requests its edit.
                 "textDocument/codeAction" => {
                     let line = params["range"]["start"]["line"].as_u64().unwrap() as usize;
                     let text = texts.get(&uri).cloned().unwrap_or_default();
@@ -1231,8 +1210,7 @@ pub mod mock {
                         None => json!([]),
                     }
                 }
-                // A type after each `let`'s name, a parameter's name in
-                // `add(`.
+                // A type after each `let` name, a parameter name in `add(`.
                 "textDocument/inlayHint" => {
                     let text = texts.get(&uri).cloned().unwrap_or_default();
                     if text.contains("loading") && !std::mem::replace(&mut loaded, true) {
@@ -1330,8 +1308,7 @@ pub mod mock {
                         _ => Value::Null,
                     }
                 }
-                // Each `fn` to the line before its `}`, and its whole
-                // comment block when it has one above.
+                // Each `fn` to before its `}`, and a comment block above it.
                 "textDocument/foldingRange" => {
                     let text = texts.get(&uri).cloned().unwrap_or_default();
                     let lines: Vec<&str> = text.lines().collect();

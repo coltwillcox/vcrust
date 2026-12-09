@@ -1,4 +1,4 @@
-//! Application loop, key bindings and mouse handling.
+//! The app: state, event loop and dispatch.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -69,40 +69,37 @@ pub use recent::{left_ago, tilde};
 use source_control::CommitAction;
 pub use source_control::ScmButton;
 
-/// Presses this close together, on the same cell, make a double or triple
-/// click.
+/// Max interval for double and triple clicks on one cell.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Sidebar,
     Editor,
-    /// The terminal panel: keys go to its shell.
+    /// Keys go to the shell.
     Terminal,
 }
 
-/// The peek at a change, below its gutter marker: the change's index among
-/// the file's.
+/// The change peek below a gutter marker, by change index.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peek {
     pub path: PathBuf,
     pub hunk: usize,
 }
 
-/// The peek's buttons.
+/// Peek buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeekButton {
-    /// Stage Change: the change into the index.
+    /// Stage the change.
     Stage,
-    /// Revert Change: the indexed lines back in its place.
+    /// Revert the change.
     Revert,
     Previous,
     Next,
     Close,
 }
 
-/// The active tab's buttons, right of its group's tabs: a diff's, or a
-/// tracked file's history.
+/// Active tab buttons: diff controls or file history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffButton {
     OpenFile,
@@ -113,8 +110,8 @@ pub enum DiffButton {
     PreviousChange,
 }
 
-/// Where a diff was drawn: its new side's text, and the new line on each
-/// row shown (`None`: filler or a removed line).
+/// A drawn diff: new side text area and the new line per row (`None`: filler or
+/// removal).
 #[derive(Clone, Debug, Default)]
 pub struct DiffHit {
     pub group: usize,
@@ -123,22 +120,20 @@ pub struct DiffHit {
     pub lines: Vec<Option<usize>>,
 }
 
-/// The terminal panel's header buttons.
+/// Terminal panel header buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelButton {
     New,
     Kill,
     Close,
-    /// The Problems view's filter box.
+    /// Problems filter box.
     Filter,
-    /// Shows or hides a severity in the Problems view: errors, warnings,
-    /// infos.
+    /// Problems severity toggle: errors, warnings, infos.
     Severity(usize),
 }
 
 impl View {
-    /// Where `at` would be without the inlay hints left of it on its row:
-    /// on a hint, at the char it goes before.
+    /// `at` without inlay hints to its left; on a hint, the char it precedes.
     pub fn unshift(&self, at: Position) -> Position {
         let row = self.inlays.iter().filter(|r| r.y == at.y);
         let before: u16 = row
@@ -154,132 +149,122 @@ impl View {
     }
 }
 
-/// Screen geometry from the last render, for mouse hit-testing.
+/// Last render geometry, for hit testing.
 #[derive(Default)]
 pub struct View {
     pub areas: Areas,
-    /// Line numbers plus text: clicks here place the cursor.
+    /// Line numbers plus text.
     pub editor_body: Rect,
-    /// The text cells, right of the line numbers.
+    /// Text cells.
     pub editor_text: Rect,
-    /// The rows of the sidebar's view (explorer tree or changes list), below
-    /// its headers.
+    /// Sidebar view rows, below headers.
     pub sidebar_list: Rect,
     pub tabs: Vec<TabHit>,
-    /// Each group's tab bar, as the wheel scrolls it.
+    /// Per-group tab bars.
     pub tab_bars: Vec<TabBar>,
-    /// Each breadcrumb and the file or folder it stands for.
+    /// Breadcrumbs and their paths.
     pub breadcrumbs: Vec<(Rect, PathBuf)>,
-    /// The breadcrumbs' symbols: the group, and where the symbol's name is.
+    /// Symbol breadcrumbs: group and name position.
     pub symbol_crumbs: Vec<(Rect, usize, (usize, usize))>,
-    /// The status bar items that react to clicks.
+    /// Clickable status items.
     pub status_items: Vec<(Rect, StatusItem)>,
-    /// Set when the visible lines are not all highlighted yet: the loop
-    /// keeps drawing (each draw highlights for a few milliseconds) while no
-    /// events arrive.
+    /// Visible lines aren't all highlighted: keep drawing while idle.
     pub highlight_pending: bool,
-    /// Quick Open's result rows.
+    /// Quick Open rows.
     pub quick_list: Rect,
-    /// The gear's menu, its border included.
+    /// Gear menu, with border.
     pub menu: Rect,
-    /// Help: About, its border included, and its buttons.
+    /// About dialog with border, and its buttons.
     pub about: Rect,
     pub about_buttons: Vec<(Rect, usize)>,
-    /// The prompt, its border included, and the row of each choice or
-    /// completion shown, by its index.
+    /// Prompt with border, and each choice's row.
     pub prompt: Rect,
     pub prompt_rows: Vec<(Rect, usize)>,
-    /// The Settings editor's parts.
+    /// Settings editor parts.
     pub settings: settings_tab::SettingsHits,
-    /// The find widget's buttons and inputs.
+    /// Find widget buttons and inputs.
     pub find_hits: Vec<(Rect, Button)>,
-    /// The explorer header's buttons.
+    /// Explorer header buttons.
     pub explorer_hits: Vec<(Rect, explorer::Action)>,
-    /// The Outline header's buttons: Follow Cursor (`true`), Sort By.
+    /// Outline header buttons: Follow Cursor (`true`), Sort By.
     pub outline_hits: Vec<(Rect, bool)>,
-    /// The Search view's input and toggles.
+    /// Search input and toggles.
     pub search_hits: Vec<(Rect, Button)>,
-    /// The Search view's title buttons.
+    /// Search title buttons.
     pub search_actions: Vec<(Rect, crate::search::Action)>,
-    /// The Source Control view's input and buttons.
+    /// Source Control input and buttons.
     pub scm_hits: Vec<(Rect, ScmButton)>,
-    /// The Source Control Graph's commits.
+    /// Graph commits.
     pub graph_list: Rect,
-    /// Where the active editor's cursor was drawn: the popups' anchor.
+    /// Active cursor cell, for popups.
     pub cursor_cell: Option<Position>,
-    /// The panel's PROBLEMS and TERMINAL titles (`true`: Problems).
+    /// PROBLEMS and TERMINAL titles (`true`: Problems).
     pub panel_views: Vec<(Rect, bool)>,
-    /// The Problems view's rows, by problem.
+    /// Problems rows.
     pub problem_rows: Vec<(Rect, usize)>,
-    /// Each editor group, in order.
+    /// Editor groups, in order.
     pub groups: Vec<GroupHit>,
-    /// The split buttons at the right of each group's tabs.
+    /// Split buttons per group.
     pub split_buttons: Vec<(Rect, usize)>,
-    /// The diffs drawn, their buttons, and the peek's box and buttons.
+    /// Drawn diffs, their buttons, and the peek.
     pub diff_hits: Vec<DiffHit>,
     pub diff_buttons: Vec<(Rect, usize, DiffButton)>,
     pub peek: Rect,
     pub peek_buttons: Vec<(Rect, PeekButton)>,
-    /// The sticky lines over each editor's top rows: the row, its group
-    /// and the line it shows.
+    /// Sticky lines: row, group, line.
     pub sticky: Vec<(Rect, usize, usize)>,
-    /// Where the focused editor's line blame was drawn: a click opens its
-    /// commit.
+    /// Focused editor's blame; click opens the commit.
     pub blame: Option<Rect>,
-    /// Where the lightbulb was drawn: a click shows the code actions.
+    /// Lightbulb; click shows code actions.
     pub lightbulb: Option<Rect>,
-    /// Where inlay hints were drawn, the text after each pushed right by
-    /// its width.
+    /// Inlay hint areas.
     pub inlays: Vec<Rect>,
-    /// Whether the welcome page's cassette was drawn turning: it is drawn
-    /// again for its next frame.
+    /// The cassette is animating: redraw for its next frame.
     pub welcome_animating: bool,
-    /// The welcome page's tapes: where each was drawn, its folder.
+    /// Welcome tapes and their folders.
     pub tapes: Vec<(Rect, PathBuf)>,
-    /// The merge conflicts' actions over each editor: where each was
-    /// drawn, its group, its conflict's first line and what it does.
+    /// Conflict actions: area, group, conflict start line, action.
     pub conflict_actions: Vec<(Rect, usize, usize, crate::editor::ConflictAction)>,
-    /// The terminal panel, its tabs, header buttons and screen.
+    /// Terminal panel, tabs, buttons and screen.
     pub panel: Rect,
     pub panel_tabs: Vec<(Rect, usize)>,
     pub panel_buttons: Vec<(Rect, PanelButton)>,
     pub panel_screen: Rect,
-    /// The minimap, and the first line it shows.
+    /// Minimap and its first line.
     pub minimap: Rect,
     pub minimap_top: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusItem {
-    /// The git branch: the branch picker.
+    /// Opens the branch picker.
     Branch,
-    /// The commits to pull and to push: a click syncs.
+    /// Pull/push counts; click syncs.
     Sync,
-    /// A branch with no upstream: a click publishes it.
+    /// No upstream; click publishes.
     Publish,
-    /// The errors and warnings: the Problems view.
+    /// Opens Problems.
     Problems,
-    /// The active file's merge conflicts: the next one.
+    /// Goes to the next conflict.
     Conflicts,
-    /// `LF` / `CRLF`: converts the document to the other one.
+    /// `LF` / `CRLF`; click converts.
     LineEnding,
-    /// `UTF-8`: reopen or save in another encoding.
+    /// `UTF-8`; reopen or save with an encoding.
     Encoding,
-    /// `Ln 3, Col 7`: Go to Line.
+    /// `Ln 3, Col 7`; Go to Line.
     Position,
-    /// `Spaces: 4`: the indentation's actions.
+    /// `Spaces: 4`; indentation actions.
     Indentation,
-    /// `Rust`: Change Language Mode.
+    /// `Rust`; Change Language Mode.
     Language,
-    /// A part of the idle hint: its command.
+    /// An idle hint command.
     Run(Command),
-    /// The ▶ PLAY / ● REC badge, and a language server's progress: only
-    /// a hover.
+    /// PLAY/REC badge and server progress; tooltip only.
     Badge,
     Progress,
 }
 
-/// What the mouse rests on that has a hover.
+/// A hover target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HoverTarget {
     Tab {
@@ -287,32 +272,31 @@ pub enum HoverTarget {
         index: usize,
     },
     Breadcrumb(PathBuf),
-    /// An icon of the activity bar: what it is.
+    /// An activity bar icon.
     Activity(crate::ui::ActivityHit),
-    /// The text: diagnostics there, and the language server's hover.
+    /// Text: diagnostics and the server's hover.
     Text {
         path: PathBuf,
         line: usize,
         col: usize,
     },
-    /// A commit of the Source Control Graph: all about it.
+    /// A graph commit.
     Commit(gix::ObjectId),
-    /// A button: what it does (and its key), by where it is.
+    /// A button tooltip.
     Tip {
         area: Rect,
         lines: Vec<String>,
     },
-    /// A git change marker in the gutter.
+    /// A gutter change marker.
     Marker {
         file: PathBuf,
         marker: LineMarker,
-        /// Where the line stood in the git base, to blame.
+        /// The line's position in the git base, for blame.
         base_line: Option<usize>,
     },
 }
 
-/// A commit's hover: its summary, who and when, its id, the rest of its
-/// message (its first lines) and the branches and tags at it.
+/// A commit tooltip: summary, author and date, id, message start, refs.
 fn commit_lines(commit: &crate::git::Commit) -> Vec<String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -353,7 +337,7 @@ fn commit_lines(commit: &crate::git::Commit) -> Vec<String> {
     lines
 }
 
-/// A hover: its target, where the mouse is, and once shown, its lines.
+/// A hover: target, mouse position, and lines once shown.
 #[derive(Clone, Debug)]
 pub struct Hover {
     pub target: HoverTarget,
@@ -363,10 +347,10 @@ pub struct Hover {
     pub lines: Vec<String>,
 }
 
-/// Where an editor group was drawn, for clicks in it.
+/// An editor group's drawn area.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GroupHit {
-    /// The whole group: tabs, breadcrumbs and editor.
+    /// Tabs, breadcrumbs and editor.
     pub area: Rect,
     pub body: Rect,
     pub text: Rect,
@@ -374,45 +358,40 @@ pub struct GroupHit {
     pub minimap_top: usize,
 }
 
-/// A group's tab bar: where it was drawn, its first tab shown, and the
-/// furthest that can be first with the last tab still whole.
+/// A drawn tab bar: first shown tab, and the furthest first tab that keeps the
+/// last whole.
 #[derive(Clone, Copy, Debug)]
 pub struct TabBar {
     pub group: usize,
     pub area: Rect,
     pub first: usize,
     pub max_first: usize,
-    /// With more tabs than fit: the `‹` and `›` at its ends, each a click
-    /// scrolling a tab.
+    /// Overflow arrows `‹` and `›`.
     pub arrows: Option<(Rect, Rect)>,
 }
 
-/// Where a tab was drawn.
+/// A drawn tab.
 #[derive(Clone, Copy, Debug)]
 pub struct TabHit {
     pub group: usize,
     pub index: usize,
     pub area: Rect,
-    /// The close button (or the unsaved-changes dot, which takes its place).
+    /// Close button (or unsaved dot).
     pub close: Rect,
 }
 
-/// When documents save by themselves: VS Code's `files.autoSave`, set with
-/// `VCRUST_AUTOSAVE`.
+/// `files.autoSave`, overridable with `VCRUST_AUTOSAVE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutoSave {
     Off,
-    /// The document being edited saves when the editor loses focus: another
-    /// tab, the sidebar, or another window.
+    /// Save the edited document when the editor loses focus.
     OnFocusChange,
-    /// Every document saves when the terminal window loses focus.
+    /// Save all when the terminal window loses focus.
     OnWindowChange,
 }
 
 impl AutoSave {
-    /// From `VCRUST_AUTOSAVE`: `off` (the default), `onFocusChange` or
-    /// `onWindowChange`, in any case.
-    /// `VCRUST_AUTOSAVE` where set, else the `files.autoSave` setting.
+    /// `VCRUST_AUTOSAVE` (any case) if set, else `files.autoSave`.
     pub fn from_settings(settings: &crate::settings::Settings) -> Self {
         let name = std::env::var("VCRUST_AUTOSAVE")
             .ok()
@@ -426,7 +405,7 @@ impl AutoSave {
     }
 }
 
-/// Which of a group's tabs to close.
+/// Which tabs to close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TabsToClose {
     Others,
@@ -434,37 +413,36 @@ enum TabsToClose {
     All,
 }
 
-/// What the prompt box asks.
+/// What the prompt asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PromptAction {
     SaveAs,
-    /// A new file or folder in the explorer.
+    /// New explorer file or folder.
     NewEntry {
         folder: bool,
     },
     Rename(PathBuf),
-    /// Move to the trash, or cancel.
+    /// Trash or cancel.
     Delete(PathBuf),
-    /// Reopen with Encoding, or Save with Encoding.
+    /// Reopen or save with encoding.
     EncodingAction,
-    /// The encoding to reopen in (`save`: to save in).
+    /// Encoding to reopen in (`save`: save in).
     Encoding {
         save: bool,
     },
-    /// The file changed on disk under unsaved changes: reload or keep.
+    /// Changed on disk with unsaved edits: reload or keep.
     Conflict(PathBuf),
-    /// Discard these changes, or cancel.
+    /// Discard or cancel.
     Discard(Vec<git::Change>),
-    /// Nothing staged: stage everything and commit it, or cancel.
+    /// Nothing staged: commit all or cancel.
     CommitAll,
-    /// Pull and push, or cancel.
+    /// Sync or cancel.
     ConfirmSync,
-    /// A graph commit's action (checkout, cherry-pick, revert), or a
-    /// stash's drop, or cancel.
+    /// A commit action or stash drop, or cancel.
     ConfirmGit(git::Op),
-    /// The message of the stash to make.
+    /// New stash message.
     StashMessage,
-    /// The new name of the symbol at `line`, `col` of `path`.
+    /// New name for the symbol at `line`, `col` of `path`.
     RenameSymbol {
         path: PathBuf,
         line: usize,
@@ -479,155 +457,144 @@ pub struct App {
     pub scm: ScmList,
     pub icons: IconSet,
     clipboard: Clipboard,
-    /// The find widget, over the active editor.
+    /// Find widget.
     pub find: Find,
-    /// The Search view: search in files.
+    /// Search view.
     pub search: SearchView,
-    /// Where the cursor has been, for Alt+Left / Alt+Right.
+    /// Cursor history for Alt+Left / Alt+Right.
     navigation: Navigation,
-    /// The explorer's file operations, for Ctrl+Z there.
+    /// Explorer operations, for Ctrl+Z.
     file_ops: FileOps,
-    /// A file or folder copied (or cut, `true`) in the explorer.
+    /// Explorer clipboard (`true`: cut).
     file_clipboard: Option<(PathBuf, bool)>,
-    /// What a press in the explorer took hold of, to drag.
+    /// Explorer entry being dragged.
     explorer_drag: Option<PathBuf>,
-    /// The folder a dragged entry would go into, highlighted.
+    /// Highlighted drop folder.
     pub drop_target: Option<PathBuf>,
-    /// For work on threads of its own (the search in files).
+    /// For background work.
     tx: Sender<AppEvent>,
-    /// The integrated terminal.
+    /// Integrated terminal.
     pub panel: Panel,
-    /// Each diff tab's state, by file and what it compares.
+    /// Diff tab states by file and kind.
     pub diffs: HashMap<(PathBuf, DiffKind), DiffDoc>,
-    /// Diffs inline rather than side by side (`diffEditor.renderSideBySide`
-    /// off).
+    /// Inline diffs.
     pub diff_inline: bool,
-    /// The change peeked at, under its gutter marker.
+    /// The peeked change.
     pub peek: Option<Peek>,
     /// A push, pull or fetch is running.
     remote_busy: bool,
-    /// Legacy terminals send Ctrl+Backspace as Ctrl+H: there Ctrl+H deletes
-    /// a word, and Ctrl+Alt+F opens replace instead (as on macOS).
+    /// Legacy terminals send Ctrl+Backspace as Ctrl+H: Ctrl+H deletes a word
+    /// and Ctrl+Alt+F opens replace.
     pub ctrl_h_is_backspace: bool,
-    /// The view the sidebar shows: Explorer or Source Control.
+    /// The sidebar's view.
     pub sidebar_view: Activity,
     pub layout: LayoutState,
     pub focus: Focus,
     pub view: View,
-    /// Each group's tab bar as the wheel left it: its first tab, and the
-    /// active tab then (another active tab brings the bar back to it).
+    /// Per group tab scroll from the wheel: first tab, and the active tab then
+    /// (activating another resets it).
     pub tab_scroll: Vec<Option<(usize, Option<usize>)>>,
-    /// One-shot message shown in the status bar until the next key press.
+    /// Status bar message until the next key.
     pub message: Option<String>,
-    /// The prompt box, while it is open; it takes every key.
+    /// Open prompt; takes all keys.
     pub prompt: Option<Prompt>,
-    /// Quick Open, while it is open; it takes every key.
+    /// Open Quick Open; takes all keys.
     pub quick: Option<QuickOpen>,
-    /// While the theme picker shows its themes: the one to go back to.
+    /// Theme to revert to while the picker is open.
     theme_preview: Option<usize>,
-    /// The Source Control Graph's commits.
+    /// Graph commits.
     pub graph: crate::scm_graph::GraphList,
-    /// The old and new texts of the files opened from the graph, by file
-    /// and commit.
+    /// Old and new texts of files opened from the graph, by file and commit.
     pub commit_texts: HashMap<(PathBuf, gix::ObjectId), (String, String)>,
-    /// The gear's menu, while it is open; it takes every key.
+    /// Open menu; takes all keys.
     pub menu: Option<crate::menu::Menu>,
-    /// The code actions the lightbulb stands for.
+    /// Lightbulb actions.
     line_actions: Option<code_actions::LineActions>,
-    /// Where the lightbulb's actions were last asked for.
+    /// Where lightbulb actions were last requested.
     code_action_asked: Option<crate::lsp::CodeActionSpot>,
-    /// The code actions offered in the menu.
+    /// Code actions in the menu.
     pub code_action_choices: Vec<code_actions::ActionChoice>,
-    /// The open files' inlay hints.
+    /// Open files' inlay hints.
     pub inlay_hints: HashMap<PathBuf, inlay_hints::FileHints>,
-    /// Since when the welcome page (no tab open) shows: its cassette's
-    /// tape plays from then.
+    /// When the welcome page appeared, for the tape animation.
     pub welcome_since: Option<Instant>,
-    /// The folders on the welcome page's shelf, read as it showed.
+    /// Welcome shelf folders.
     pub welcome_recent: Vec<crate::session::Recent>,
-    /// The folder of the tape whose menu is open.
+    /// The tape whose menu is open.
     menu_tape: Option<PathBuf>,
-    /// Help: About, while it shows; it takes every key.
+    /// Open About dialog; takes all keys.
     pub about: Option<crate::about::About>,
-    /// The Settings editor's search, selection and input (its tab is the
-    /// workspace's).
+    /// Settings editor state (its tab is the workspace's).
     pub settings_editor: crate::settings_editor::SettingsEditor,
-    /// Files opened, the most recent first, for Quick Open.
+    /// Recent files, newest first.
     recent: Vec<PathBuf>,
-    /// Commands run from the palette, the most recent first.
+    /// Recent palette commands, newest first.
     recent_commands: Vec<Command>,
-    /// What the prompt is asking for.
+    /// The prompt's purpose.
     prompt_action: PromptAction,
-    /// Where the branch the picker names goes: a graph commit, or `HEAD`.
+    /// Base for a new branch: a graph commit, or `HEAD`.
     branch_start: Option<gix::ObjectId>,
-    /// Files changed on disk under unsaved changes, still to ask about.
+    /// Files changed on disk with unsaved edits, to ask about.
     conflicts: Vec<PathBuf>,
     auto_save: AutoSave,
-    /// The document being edited when the last event came: the editor has
-    /// focus, and so has the window. With `onFocusChange` it saves when
-    /// that changes.
+    /// The document being edited at the last event (editor and window focused);
+    /// `onFocusChange` saves it when that changes.
     editing: Option<PathBuf>,
     window_focused: bool,
-    /// Set after Ctrl+K: the next key finishes the chord.
+    /// After Ctrl+K: the next key finishes the chord.
     chord: bool,
-    /// When the settings and keybindings files were last read, to read
-    /// them again when saved.
+    /// Settings and keybindings mtime, to reload on change.
     settings_stamp: Option<std::time::SystemTime>,
-    /// settings.json: the config directory's (the tests' own).
+    /// settings.json path (tests use their own).
     pub settings_path: Option<PathBuf>,
     keybindings_stamp: Option<std::time::SystemTime>,
-    /// The hover under the mouse: waiting, or shown.
+    /// Hover under the mouse: pending or shown.
     pub hover: Option<Hover>,
-    /// The current line's blame, at its end.
+    /// Current line blame.
     blame: blame::LineBlame,
-    /// The language servers.
+    /// Language servers.
     pub lsp: crate::lsp::Lsp,
-    /// The completion popup, while it shows.
+    /// Completion popup.
     pub completion: Option<lsp::Completion>,
-    /// Each open file's symbols, from its language server.
+    /// Open files' symbols.
     pub symbols: HashMap<PathBuf, outline::DocSymbols>,
     pub outline: outline::Outline,
-    /// The signature popup, while it shows.
+    /// Signature popup.
     pub signature: Option<lsp::SignatureHelp>,
-    /// A save waiting for the server's formatting.
+    /// Save awaiting formatting.
     pending_save: Option<lsp::PendingSave>,
-    /// The terminal speaks the kitty keyboard protocol: Ctrl+Space is not
-    /// Ctrl+`.
+    /// Kitty keyboard protocol: Ctrl+Space isn't Ctrl+`.
     pub keyboard_enhanced: bool,
-    /// The user's keys, from keybindings.json.
+    /// User keybindings.
     keybindings: Keybindings,
-    /// The first key of a chord of the user's, waiting for the second.
+    /// First key of a pending user chord.
     user_chord: Option<Stroke>,
-    /// Watches the folders of the open files, wherever they are.
+    /// Watches open files' folders.
     doc_watcher: Option<Box<dyn Watcher>>,
     watched: HashSet<PathBuf>,
-    /// Set after Enter in the prompt on a file that exists: Enter again on
-    /// the same path replaces it.
+    /// After Enter on an existing path: Enter again overwrites.
     replace_armed: Option<PathBuf>,
-    /// Set while the sidebar border is being dragged.
+    /// Dragging the sidebar border.
     resizing_sidebar: bool,
-    /// Set while the minimap slider is dragged: where it was grabbed, in
-    /// lines below the slider's top.
+    /// Dragging the minimap slider: grab offset in lines.
     minimap_grab: Option<isize>,
-    /// Set while a press in the text is held: drags select.
+    /// A text press is held: drags select.
     selecting_text: bool,
-    /// The last press in the text, to count double and triple clicks.
+    /// Last text press, for double and triple clicks.
     last_click: Option<(Instant, Position, u8)>,
-    /// The last press on a tab or an explorer row, to tell a double click.
+    /// Last tab or explorer press, for double clicks.
     last_press: Option<(Instant, Position)>,
-    /// Set after Ctrl+Q with unsaved changes; a second Ctrl+Q quits.
+    /// Ctrl+Q pressed with unsaved changes: again quits.
     quit_armed: bool,
-    /// Set after trying to close a tab with unsaved changes; closing the
-    /// same tab again right away discards them.
+    /// Close attempted with unsaved changes: again on the same tab discards.
     close_armed: Option<usize>,
     should_quit: bool,
-    /// A folder to open once this one ends (Open Recent): `main` starts
-    /// over in it.
+    /// Folder to restart in (Open Recent).
     pub reopen: Option<PathBuf>,
-    /// A folder asked for with unsaved changes, and the documents'
-    /// revisions then: asked again without an edit since, it opens.
+    /// Folder requested with unsaved changes, and revisions then: asked again
+    /// with no edit since, it opens.
     open_armed: Option<(PathBuf, Vec<u64>)>,
-    /// Where the sessions are (the platform's state directory).
+    /// Sessions directory.
     pub state_dir: Option<PathBuf>,
 }
 
@@ -732,8 +699,7 @@ impl App {
         app
     }
 
-    /// Draws, then sleeps until events arrive; redraws only when one of them
-    /// changed something.
+    /// Draws, then sleeps until events; redraws only on change.
     pub fn run(
         &mut self,
         terminal: &mut DefaultTerminal,
@@ -748,9 +714,8 @@ impl App {
                 terminal.draw(|frame| ui::render(frame, self))?;
                 crate::terminal::set_cursor_blinking(&settings::current().cursor_blinking);
             }
-            // Block for one event, then drain the queue so a burst (fast
-            // typing, mouse drags) costs a single redraw. While highlighting
-            // is unfinished, draw again instead of waiting.
+            // Block for one event, then drain the queue so a burst costs one
+            // redraw. While highlighting is pending, redraw instead of waiting.
             let event = if self.view.highlight_pending {
                 match events.try_recv() {
                     Ok(event) => event,
@@ -768,8 +733,8 @@ impl App {
                 .chain(self.welcome_wait())
                 .min()
             {
-                // A hover waiting for the mouse to rest, or the line's
-                // blame for the cursor to: done when no event comes in time.
+                // Wait for a resting hover or blame: fires when no event
+                // arrives in time.
                 match events.recv_timeout(wait) {
                     Ok(event) => event,
                     Err(RecvTimeoutError::Timeout) => {
@@ -798,24 +763,23 @@ impl App {
         Ok(())
     }
 
-    /// How long until the welcome page's cassette's next frame, while it
-    /// turns.
+    /// Time to the cassette's next frame, while animating.
     fn welcome_wait(&self) -> Option<Duration> {
         let since = self.welcome_since.filter(|_| self.view.welcome_animating)?;
         Some(crate::ui::cassette::Tape::next_frame(since.elapsed()))
     }
 
-    /// Returns whether the screen needs a redraw.
+    /// Returns whether to redraw.
     fn handle(&mut self, event: AppEvent) -> anyhow::Result<bool> {
         let redraw = match event {
-            // Windows also reports key releases: act on presses and repeats.
+            // Windows also reports releases: handle presses and repeats.
             AppEvent::Input(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                 self.on_key(key);
                 true
             }
             AppEvent::Input(Event::Mouse(mouse)) => self.on_mouse(mouse),
             AppEvent::Input(Event::Resize(..)) => true,
-            // The terminal's own paste (bracketed): one step of undo.
+            // Bracketed paste: one undo step.
             AppEvent::Input(Event::Paste(text)) if let Some(quick) = &mut self.quick => {
                 quick.field.insert(&text);
                 quick.update();
@@ -865,7 +829,7 @@ impl App {
                 }
                 _ => false,
             },
-            // Like VS Code, recheck git when the window gets focus again.
+            // Recheck git on focus.
             AppEvent::Input(Event::FocusGained) => {
                 self.window_focused = true;
                 self.refresh_git();
@@ -934,7 +898,7 @@ impl App {
         self.track_recent();
         self.check_settings();
         self.preview_theme();
-        // Quick Open's line preview is not a move until it is accepted.
+        // Quick Open's line preview isn't a move until accepted.
         if self.quick.is_none() {
             let here = self.location();
             self.navigation.track(here);
@@ -949,13 +913,10 @@ impl App {
         Ok(redraw || asked)
     }
 
-    /// Find keys: Ctrl+F opens the widget, Ctrl+H with replace (Ctrl+Alt+F
-    /// where Ctrl+H is Ctrl+Backspace); while it shows, F3 / Shift+F3 step
-    /// through the matches, Alt+C / Alt+W / Alt+R toggle case, whole word and
-    /// regex, and Esc closes it. While it has focus it takes the typing:
-    /// Enter steps (Shift: back), and in the replace input replaces;
-    /// Ctrl+Alt+Enter replaces all, Tab goes between the inputs. Returns
-    /// whether the key was for it.
+    /// Find keys: Ctrl+F, Ctrl+H (Ctrl+Alt+F where Ctrl+H is Ctrl+Backspace);
+    /// while shown, F3 / Shift+F3, Alt+C/W/R toggles, Esc. While focused: Enter
+    /// steps (Shift back) or replaces, Ctrl+Alt+Enter replaces all, Tab
+    /// switches inputs. Returns whether handled.
     fn on_find_key(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -1033,8 +994,7 @@ impl App {
         true
     }
 
-    /// Pasted text goes into the find widget's input with the keys, as one
-    /// line.
+    /// Pastes into the focused find input as one line.
     fn find_insert(&mut self, text: &str) {
         let find = &mut self.find;
         let line = text.lines().next().unwrap_or_default();
@@ -1083,8 +1043,7 @@ impl App {
         }
     }
 
-    /// Ctrl+Q: quits; with unsaved changes, only when pressed again right
-    /// after (`armed`).
+    /// Ctrl+Q; with unsaved changes, only when `armed`.
     fn quit(&mut self, armed: bool) {
         if !self.workspace.any_dirty() || armed {
             self.should_quit = true;
@@ -1101,7 +1060,7 @@ impl App {
         }
     }
 
-    /// Runs a command from the palette or the keyboard shortcuts list.
+    /// Runs a palette or shortcuts list command.
     fn run_command(&mut self, command: Command) {
         if command.edits() {
             if self.workspace.active().is_none() {
@@ -1211,7 +1170,7 @@ impl App {
                 self.set_setting("git.blame.editorDecoration.enabled", Some((!on).into()));
             }
             Command::ToggleTerminal => self.toggle_terminal(),
-            // From Source Control, its selected file's.
+            // From Source Control: its selected file.
             Command::OpenChanges if self.scm_file_focused() => self.open_selected_change(true),
             Command::OpenFileOfDiff if self.scm_file_focused() => {
                 if let Some((change, _)) = self.scm.selected_file() {
@@ -1325,7 +1284,7 @@ impl App {
         }
     }
 
-    /// The commands that work on the active file's text.
+    /// Commands on the active file's text.
     fn run_edit_command(&mut self, command: Command) {
         let Some(ed) = self.workspace.active_mut() else {
             return;
@@ -1368,8 +1327,7 @@ impl App {
         }
     }
 
-    /// Ctrl+P: Quick Open, over whatever has focus; Ctrl+G opens it with
-    /// `:`, to go to a line.
+    /// Ctrl+P (Ctrl+G opens with `:`).
     fn open_quick(&mut self, text: &str) {
         self.prompt = None;
         let mut quick = QuickOpen::new(
@@ -1384,8 +1342,7 @@ impl App {
         self.quick = Some(quick);
     }
 
-    /// Closes Quick Open; a line it was showing gives way to the view
-    /// before.
+    /// Closes Quick Open, restoring a previewed view.
     fn close_quick(&mut self) {
         if let Some(state) = self.quick.take().and_then(|quick| quick.preview)
             && let Some(ed) = self.workspace.active_mut()
@@ -1394,7 +1351,7 @@ impl App {
         }
     }
 
-    /// In line mode: shows the line typed, as VS Code previews it.
+    /// Line mode: previews the typed line.
     fn preview_line(&mut self) {
         let Some(quick) = &mut self.quick else {
             return;
@@ -1421,8 +1378,7 @@ impl App {
         }
     }
 
-    /// Quick Open's keys: typing filters, Up / Down (or Ctrl+P again) choose,
-    /// Enter opens, Esc closes.
+    /// Typing filters, Up / Down (or Ctrl+P) select, Enter opens, Esc closes.
     fn on_quick_key(&mut self, key: KeyEvent) {
         let Some(quick) = &mut self.quick else {
             return;
@@ -1447,8 +1403,7 @@ impl App {
         }
     }
 
-    /// Opens the chosen file, at the typed line if there is one; in line
-    /// mode, stays on the line shown.
+    /// Opens the selection, at the typed line if any; in line mode, stays.
     fn accept_quick(&mut self) {
         let Some(quick) = self.quick.take() else {
             return;
@@ -1460,7 +1415,7 @@ impl App {
             return;
         }
         let Some(item) = quick.selected_item() else {
-            // The new branch's name is still to type: the picker stays.
+            // Still naming a new branch: keep the picker.
             if quick.mode() == Mode::Branches {
                 self.quick = Some(quick);
             }
@@ -1479,7 +1434,7 @@ impl App {
                 return self.run_git(Op::Checkout { name, remote });
             }
             Target::NewBranch(name) if name.is_empty() => {
-                // Nothing typed yet: the picker asks for the name.
+                // Nothing typed: ask for the name.
                 let create = QuickOpen::branches(self.workspace.root(), Vec::new(), true);
                 self.quick = Some(create);
                 return;
@@ -1537,8 +1492,7 @@ impl App {
         }
     }
 
-    /// While Quick Open shows: a click on a result opens it, anywhere else
-    /// closes it; the wheel scrolls the results.
+    /// Click opens a result, outside closes; wheel scrolls.
     fn on_quick_mouse(&mut self, mouse: MouseEvent, at: Position) -> bool {
         let list = self.view.quick_list;
         let Some(quick) = &mut self.quick else {
@@ -1570,9 +1524,7 @@ impl App {
         }
     }
 
-    /// Puts the active file first among the recent ones.
-    /// Reads the settings file and puts it in force; an error leaves the
-    /// settings as they were and says what is wrong.
+    /// Reads and applies settings; on error keeps the old ones and reports it.
     pub fn load_settings(&mut self) {
         self.settings_stamp = stamp_of(self.settings_path.clone());
         match settings::load(self.settings_path.as_deref()) {
@@ -1588,16 +1540,14 @@ impl App {
         if excludes_changed {
             self.explorer.reload();
         }
-        // The graph turned on (or off): read (or not) from the start.
+        // Graph toggled: reload or not.
         if self.git.snapshot.refs_stamp != 0 {
             self.graph
                 .refs_changed(self.git.snapshot.refs_stamp, &self.git);
         }
     }
 
-    /// Sets `key` in settings.json, or takes it out with `None`, and puts
-    /// the file's settings in force at once (not read again when its
-    /// change is noticed).
+    /// Sets or removes `key` in settings.json and applies immediately.
     pub fn set_setting(&mut self, key: &str, value: Option<serde_json::Value>) {
         let Some(path) = self.settings_path.clone() else {
             self.message = Some("No config directory (HOME is not set)".into());
@@ -1612,8 +1562,8 @@ impl App {
         }
     }
 
-    /// The mouse moved: a new target starts its wait; leaving one hides
-    /// its hover. Returns whether to redraw.
+    /// Mouse moved: a new target restarts the wait; leaving hides. Returns
+    /// whether to redraw.
     fn hover_at(&mut self, at: Position) -> bool {
         let target = self.hover_target(at);
         if let (Some(hover), Some(target)) = (&self.hover, &target)
@@ -1632,8 +1582,7 @@ impl App {
         was_shown
     }
 
-    /// What the mouse rests on that has a hover, if the settings show
-    /// hovers of its kind.
+    /// The hover target at `at`, if its kind is enabled.
     fn hover_target(&mut self, at: Position) -> Option<HoverTarget> {
         let target = self.find_hover_target(at)?;
         let settings = settings::current();
@@ -1702,14 +1651,13 @@ impl App {
         if let Some((_, path)) = self.view.breadcrumbs.iter().find(|(r, _)| r.contains(at)) {
             return Some(HoverTarget::Breadcrumb(path.clone()));
         }
-        // The text, where a server or a diagnostic has something to say.
+        // Text with server info or diagnostics.
         if let Some((path, line, col)) = self.text_at(at)
             && (self.lsp.has_server(&path) || !self.lsp.diagnostics(&path).is_empty())
         {
             return Some(HoverTarget::Text { path, line, col });
         }
-        // The marker column: right of the line numbers, left of the
-        // chevrons.
+        // Marker column: between numbers and chevrons.
         let (group, hit) = self.view.groups.iter().enumerate().find(|(_, g)| {
             !g.text.is_empty()
                 && at.x + 3 == g.text.x
@@ -1729,11 +1677,10 @@ impl App {
             .flatten()
     }
 
-    /// How long until the waiting hover shows; `None` without one.
+    /// Time until the pending hover shows.
     fn hover_wait(&self) -> Option<Duration> {
         let hover = self.hover.as_ref().filter(|hover| !hover.shown)?;
-        // `editor.hover.delay` for the text, `workbench.hover.delay` for
-        // the rest.
+        // Text uses `editor.hover.delay`, the rest `workbench.hover.delay`.
         let settings = settings::current();
         let delay = match hover.target {
             HoverTarget::Text { .. } => settings.editor_hover_delay,
@@ -1742,7 +1689,7 @@ impl App {
         Some(Duration::from_millis(delay).saturating_sub(hover.since.elapsed()))
     }
 
-    /// The mouse rested: the hover's text, a marker's commit asked of git.
+    /// Shows the hover; a marker requests its commit from git.
     fn show_hover(&mut self) {
         let Some(hover) = &mut self.hover else {
             return;
@@ -1767,7 +1714,7 @@ impl App {
                             vec![format!("{name} (not saved yet)")]
                         }
                     },
-                    // A commit's file: where, and which commit.
+                    // Commit file: path and commit.
                     Some(None) if let Some(tab) = self.workspace.tab_commit(*group, *index) => {
                         let summary = self
                             .graph
@@ -1781,7 +1728,7 @@ impl App {
                             summary,
                         ]
                     }
-                    // The Settings editor: the file it writes.
+                    // Settings: its file.
                     Some(None) => match &self.settings_path {
                         Some(path) => vec!["Settings".into(), path.display().to_string()],
                         None => vec!["Settings".into()],
@@ -1831,7 +1778,7 @@ impl App {
         };
     }
 
-    /// A line's commit came: shown in the hover still waiting for it.
+    /// A line's commit arrived for a pending hover.
     fn blamed(
         &mut self,
         file: PathBuf,
@@ -1872,7 +1819,7 @@ impl App {
         true
     }
 
-    /// Reads the keybindings file; an error keeps the keys as they were.
+    /// Reads keybindings; on error keeps the old ones.
     pub fn load_keybindings(&mut self) {
         self.keybindings_stamp = stamp_of(keybindings::path());
         match keybindings::load() {
@@ -1884,8 +1831,7 @@ impl App {
         }
     }
 
-    /// The settings or keybindings file saved (here or by another
-    /// program): read again.
+    /// Reloads settings or keybindings after a save.
     fn check_settings(&mut self) {
         if stamp_of(self.settings_path.clone()) != self.settings_stamp {
             self.load_settings();
@@ -1901,8 +1847,8 @@ impl App {
         }
     }
 
-    /// A key by the user's keybindings: returns whether it was theirs.
-    /// Their chords take Ctrl+K's second key before the built-in ones.
+    /// Runs a user binding. Returns whether handled. User chords take Ctrl+K's
+    /// second key first.
     fn on_user_key(&mut self, key: KeyEvent) -> bool {
         if self.keybindings.is_empty() {
             return false;
@@ -1911,7 +1857,7 @@ impl App {
             return false;
         };
         let context = match self.focus {
-            // The Settings editor is no text: the editor's keys stay out.
+            // Settings isn't text: no editor keys.
             Focus::Editor if self.workspace.settings_active() => Context::Anywhere,
             Focus::Editor => Context::Editor,
             Focus::Sidebar if self.sidebar_view == Activity::Explorer => Context::Explorer,
@@ -1926,7 +1872,7 @@ impl App {
                 true
             }
             Lookup::Freed => true,
-            // Ctrl+K starts the built-in chords too: left to them.
+            // Built-in Ctrl+K chords handle it.
             Lookup::Chord if Some(&stroke) == ctrl_k.as_ref() => false,
             Lookup::Chord => {
                 self.message = Some(format!(
@@ -1944,8 +1890,7 @@ impl App {
         }
     }
 
-    /// `Preferences: Open User Settings (JSON)`: the settings file, made
-    /// from the template the first time.
+    /// Opens settings.json, creating it from the template.
     fn open_settings_json(&mut self) {
         let Some(path) = self.settings_path.clone() else {
             self.message = Some("No config directory (HOME is not set)".into());
@@ -1954,8 +1899,7 @@ impl App {
         self.open_config(path, &settings::template());
     }
 
-    /// `Preferences: Open Keyboard Shortcuts (JSON)`: the keybindings file,
-    /// made from the template the first time.
+    /// Opens keybindings.json, creating it from the template.
     fn open_keybindings(&mut self) {
         let Some(path) = keybindings::path() else {
             self.message = Some("No config directory (HOME is not set)".into());
@@ -1974,7 +1918,7 @@ impl App {
         self.open_file(path, true);
     }
 
-    /// The folder as it is now, to come back to.
+    /// The current state, for the session.
     pub fn session(&mut self) -> Session {
         let groups = self
             .workspace
@@ -2019,8 +1963,7 @@ impl App {
         }
     }
 
-    /// Opens the folder as it was left: its tabs where their cursors were,
-    /// the sidebar and the explorer's open folders.
+    /// Restores tabs, cursors, sidebar and expanded folders.
     pub fn restore_session(&mut self) {
         if let Some(session) = Session::load(self.workspace.root()) {
             self.apply_session(session);
@@ -2064,6 +2007,7 @@ impl App {
         self.refresh_git();
     }
 
+    /// Moves the active file to the front of the recent files.
     fn track_recent(&mut self) {
         let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) else {
             return;
@@ -2141,7 +2085,7 @@ impl App {
         }
     }
 
-    /// A path as the prompt shows it: relative to the workspace when in it.
+    /// A path relative to the workspace when inside.
     fn shown_path(&self, path: &std::path::Path) -> String {
         match path.strip_prefix(self.workspace.root()) {
             Ok(relative) => relative.display().to_string(),
@@ -2149,8 +2093,8 @@ impl App {
         }
     }
 
-    /// The explorer header's buttons: New File and New Folder ask for a
-    /// path in the selected folder; Collapse closes every folder.
+    /// Explorer header: New File and New Folder prompt in the selected folder;
+    /// Collapse closes all.
     fn explorer_action(&mut self, action: explorer::Action) {
         self.show_explorer();
         if action == explorer::Action::CollapseAll {
@@ -2167,7 +2111,7 @@ impl App {
         self.prompt_action = PromptAction::NewEntry { folder };
     }
 
-    /// F2 in the explorer: a new name (or place) for the selected entry.
+    /// F2: rename or move the selected entry.
     fn open_rename(&mut self) {
         let Some(entry) = self.explorer.selected_entry() else {
             return;
@@ -2178,8 +2122,7 @@ impl App {
         self.prompt_action = PromptAction::Rename(path);
     }
 
-    /// Delete in the explorer: to the trash, once confirmed, as VS Code
-    /// asks (`explorer.confirmDelete`).
+    /// Delete: trash after confirming.
     fn ask_delete(&mut self) {
         let Some(entry) = self.explorer.selected_entry() else {
             return;
@@ -2207,8 +2150,8 @@ impl App {
         }
     }
 
-    /// Ctrl+V in the explorer: the copied entry into the selected folder
-    /// (a free name if taken), or the cut one moved there.
+    /// Ctrl+V: copies (free name if taken) or moves the clipboard entry into
+    /// the selected folder.
     fn paste_entry(&mut self) {
         let Some((source, cut)) = self.file_clipboard.clone() else {
             return;
@@ -2227,7 +2170,7 @@ impl App {
         }
     }
 
-    /// Ctrl+Z in the explorer: the last file operation taken back.
+    /// Ctrl+Z: undoes the last file operation.
     fn undo_file_op(&mut self) {
         if !self.file_ops.can_undo() {
             self.message = Some("No file operation to undo".into());
@@ -2252,7 +2195,7 @@ impl App {
         }
     }
 
-    /// Reports an operation's result and follows what it changed.
+    /// Reports a result and follows the change.
     fn apply_file_op(&mut self, result: std::io::Result<Done>, verb: &str) {
         match result {
             Ok(done) => {
@@ -2263,8 +2206,7 @@ impl App {
         }
     }
 
-    /// Open tabs move with their files; the explorer shows the change at
-    /// once, the new place selected.
+    /// Moves tabs with their files; updates and selects in the explorer.
     fn follow_file_op(&mut self, done: &Done) {
         let changed: Vec<PathBuf> = match done {
             Done::Created(path) | Done::Removed(path) => vec![path.clone()],
@@ -2303,7 +2245,7 @@ impl App {
     }
 
     fn show_view(&mut self, view: Activity) {
-        // The Outline opens on the symbol the cursor is in.
+        // Outline opens on the symbol at the cursor.
         if view == Activity::Outline
             && let Some(row) = self.outline_cursor_row()
         {
@@ -2314,8 +2256,7 @@ impl App {
         self.focus = Focus::Sidebar;
     }
 
-    /// Clicking the shown view's icon hides the sidebar, as in VS Code;
-    /// the gear opens its menu, or closes it.
+    /// Clicking the active view hides the sidebar; the gear toggles its menu.
     fn click_activity(&mut self, hit: crate::ui::ActivityHit) {
         let activity = match hit {
             crate::ui::ActivityHit::View(activity) => activity,
@@ -2352,8 +2293,7 @@ impl App {
             && self.search.in_input
     }
 
-    /// Ctrl+Shift+F: the Search view, the keys in its input. A selection
-    /// within a line becomes the query, as VS Code seeds it.
+    /// Ctrl+Shift+F: focuses search, seeded from a single-line selection.
     fn open_search(&mut self) {
         let seed = self
             .workspace
@@ -2377,11 +2317,9 @@ impl App {
         }
     }
 
-    /// The Search view's keys. In the input: typing searches, Alt+C / Alt+W
-    /// / Alt+R toggle case, whole word and regex, Enter searches again, Down
-    /// goes to the results. In the results: Enter opens a match (Space
-    /// keeps the focus here), Left / Right fold a file, typing goes back to
-    /// the input.
+    /// Input: typing searches, Alt+C/W/R toggle, Enter reruns, Down to results.
+    /// Results: Enter opens (Space keeps focus), Left / Right fold, typing
+    /// returns to input.
     fn on_search_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -2449,7 +2387,7 @@ impl App {
         }
     }
 
-    /// Opens a match's file with the match selected.
+    /// Opens a match with it selected.
     fn open_search_row(&mut self, row: Row, focus_editor: bool) {
         let Some((file, found)) = self.search.row_match(row) else {
             return;
@@ -2484,8 +2422,7 @@ impl App {
         search.start(self.workspace.root(), &self.tx);
     }
 
-    /// Starts a git status run that also loads the open files' indexed
-    /// content, for their gutter markers.
+    /// Runs git status, loading open files' index content for markers.
     fn refresh_git(&mut self) {
         let files = self
             .workspace
@@ -2509,10 +2446,8 @@ impl App {
         self.scm.update(snapshot);
     }
 
-    /// Opens the selected change, as VS Code's Source Control does: a
-    /// changed file as a diff (against the index; a staged one, the index
-    /// against `HEAD`), a new one as itself. A deleted file has nothing to
-    /// open.
+    /// Opens the selected change: a diff (staged: index vs. `HEAD`), or a new
+    /// file itself. Deleted files open nothing.
     fn open_selected_change(&mut self, focus_editor: bool) {
         if self.open_stash_row(focus_editor) {
             return;
@@ -2527,8 +2462,7 @@ impl App {
             return;
         }
         let kind = match change.kind {
-            // A file in conflict is resolved in itself, its markers' actions
-            // over each conflict.
+            // Conflicts are resolved in the file itself.
             ChangeKind::Conflict if !staged => None,
             ChangeKind::Modified | ChangeKind::Renamed | ChangeKind::Conflict => Some(if staged {
                 DiffKind::Staged
@@ -2544,7 +2478,7 @@ impl App {
         }
     }
 
-    /// Opens a diff tab of `path`.
+    /// Opens a diff tab.
     fn open_diff(&mut self, path: PathBuf, kind: DiffKind, focus_editor: bool) {
         match self.workspace.open_diff(&path, kind) {
             Ok(()) => {
@@ -2559,13 +2493,13 @@ impl App {
         }
     }
 
-    /// The file and what it compares, of the diff tab active in `group`.
+    /// File and kind of `group`'s active diff.
     fn diff_key(&self, group: usize) -> Option<(PathBuf, DiffKind)> {
         let kind = self.workspace.group_diff(group)?;
         Some((self.workspace.group_diff_path(group)?, kind))
     }
 
-    /// Git: Open Changes: the active file against the index.
+    /// The active file vs. the index.
     fn open_changes(&mut self) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -2579,7 +2513,7 @@ impl App {
         }
     }
 
-    /// Git: Open File: from a diff, the file itself, at the line shown.
+    /// From a diff, the file at the shown line.
     fn open_file_of_diff(&mut self) {
         let group = self.workspace.focused_group();
         let Some(key) = self.diff_key(group) else {
@@ -2603,8 +2537,7 @@ impl App {
         }
     }
 
-    /// Alt+F5 / Shift+Alt+F5: the next or previous change, the peek
-    /// following it while open.
+    /// Alt+F5 / Shift+Alt+F5; the peek follows if open.
     fn go_to_change(&mut self, forward: bool) {
         let group = self.workspace.focused_group();
         if self
@@ -2645,9 +2578,8 @@ impl App {
         }
     }
 
-    /// A click on a gutter marker peeks at the change (again: closes it).
-    /// A press on the chevrons' column (or the space after it), right of
-    /// the markers: the region starting on that line folds or unfolds.
+    /// Click on the chevron column (or the space after): toggles the fold
+    /// there.
     fn press_chevron(&mut self, at: Position) -> bool {
         let group = self.workspace.focused_group();
         let Some(text) = self.view.groups.get(group).map(|g| g.text) else {
@@ -2666,6 +2598,7 @@ impl App {
         }
     }
 
+    /// Click on a gutter marker: peeks at the change (again: closes it).
     fn press_marker(&mut self, at: Position) -> bool {
         let group = self.workspace.focused_group();
         let Some(text) = self.view.groups.get(group).map(|g| g.text) else {
@@ -2699,7 +2632,7 @@ impl App {
         true
     }
 
-    /// A staged diff is read-only: keys scroll it, or go between changes.
+    /// Staged diffs are read-only: keys scroll or move between changes.
     fn on_staged_diff_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let group = self.workspace.focused_group();
@@ -2727,10 +2660,7 @@ impl App {
         }
     }
 
-    /// Closes a tab. One with unsaved changes needs a second close, right
-    /// after the first (`armed` is the tab the previous action armed).
-    /// Ctrl+\ / Ctrl+K Ctrl+\: the file in a new group beside (or
-    /// below) the focused one.
+    /// Ctrl+\ / Ctrl+K Ctrl+\: the file in a new group beside or below.
     fn split(&mut self, stacked: bool) {
         if self.workspace.active().is_none() {
             return;
@@ -2745,7 +2675,7 @@ impl App {
         self.focus = Focus::Editor;
     }
 
-    /// Ctrl+1..3: the focus to that group; to one past the last, a split.
+    /// Ctrl+1..3: focuses a group; one past the last splits.
     fn focus_group(&mut self, group: usize) {
         self.focus = Focus::Editor;
         let count = self.workspace.group_count();
@@ -2760,7 +2690,7 @@ impl App {
         }
     }
 
-    /// The group under `at`, focused, its drawn areas taken for clicks.
+    /// Focuses the group at `at`.
     fn focus_group_at(&mut self, at: Position) {
         let Some(group) = self.view.groups.iter().position(|g| g.area.contains(at)) else {
             return;
@@ -2782,16 +2712,18 @@ impl App {
         }
     }
 
+    /// Closes a tab. Unsaved ones need a second close right after (`armed`
+    /// is the tab the previous action armed).
     fn close_tab(&mut self, index: usize, armed: Option<usize>) {
         if index >= self.workspace.tab_count() {
             return;
         }
-        // The Settings editor has nothing unsaved.
+        // Settings has nothing unsaved.
         let Some(doc) = self.workspace.tab_doc(index) else {
             self.workspace.close(index);
             return self.reveal_active();
         };
-        // Another tab of the same file keeps the changes open.
+        // Another tab keeps the changes.
         if doc.buffer.is_dirty() && !self.workspace.tab_shared(index) && armed != Some(index) {
             self.close_armed = Some(index);
             self.message = Some(format!(
@@ -2804,8 +2736,7 @@ impl App {
         self.reveal_active();
     }
 
-    /// Closes some of the focused group's tabs, as VS Code's tab menu: a
-    /// tab with unsaved changes (and no other tab of its file) stays.
+    /// Closes some tabs; unsaved ones (not open elsewhere) stay.
     fn close_tabs(&mut self, which: TabsToClose) {
         let active = self.workspace.active_index();
         let count = self.workspace.tab_count();
@@ -2836,14 +2767,14 @@ impl App {
         }
     }
 
-    /// The entry selected in the explorer, when it has the focus.
+    /// Selected explorer entry, when focused.
     fn explorer_target(&self) -> Option<&explorer::Entry> {
         (self.focus == Focus::Sidebar && self.sidebar_view == Activity::Explorer)
             .then(|| self.explorer.selected_entry())
             .flatten()
     }
 
-    /// Explorer: Open to the Side: the selected file in the next group.
+    /// Opens the selected file in the next group.
     fn open_to_side(&mut self) {
         let Some(path) = self
             .explorer_target()
@@ -2861,7 +2792,7 @@ impl App {
         }
     }
 
-    /// Change Language Mode: every language, the active one's first.
+    /// Language picker, the active one first.
     fn pick_language(&mut self) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -2895,7 +2826,7 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, "Select Language Mode", items));
     }
 
-    /// The indentation item's actions, as VS Code's.
+    /// Indentation actions.
     fn pick_indentation(&mut self) {
         let commands = [
             Command::IndentUsingSpaces,
@@ -2919,8 +2850,7 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, "Select Action", items));
     }
 
-    /// Change Tab Display Size: 1 to 8, for `editor.tabSize` (every
-    /// file's: this editor has one tab size).
+    /// Tab size 1 to 8 (global).
     fn pick_tab_size(&mut self) {
         let current = crate::text::tab_size();
         let items = (1..=8)
@@ -2943,8 +2873,7 @@ impl App {
         self.quick = Some(pick);
     }
 
-    /// File: Copy Path of Active File; from the explorer, its selected
-    /// entry's.
+    /// Copies the active file's path, or the explorer selection's.
     fn copy_active_path(&mut self) {
         let explorer = self.explorer_target().map(|entry| entry.path.as_path());
         let Some(path) =
@@ -2980,8 +2909,7 @@ impl App {
         self.open_file_as(path, focus_editor, false);
     }
 
-    /// Opens a file as a preview (`workbench.editor.enablePreview`), as the
-    /// explorer and search do; a plain tab when previews are off.
+    /// Opens as a preview, or a normal tab with previews off.
     fn open_file_preview(&mut self, path: PathBuf, focus_editor: bool) {
         let preview = settings::current().enable_preview;
         self.open_file_as(path, focus_editor, preview);
@@ -3005,7 +2933,7 @@ impl App {
         }
     }
 
-    /// The active file and its cursor; `None` for an untitled tab.
+    /// Active file and cursor; `None` for untitled.
     fn location(&self) -> Option<Location> {
         let ed = self.workspace.active()?;
         Some(Location {
@@ -3014,8 +2942,7 @@ impl App {
         })
     }
 
-    /// Alt+Left / Alt+Right: back or forward to where the cursor was,
-    /// opening the file again if it was closed.
+    /// Alt+Left / Alt+Right, reopening closed files.
     fn navigate(&mut self, forward: bool) {
         let target = if forward {
             self.navigation.forward()
@@ -3036,15 +2963,14 @@ impl App {
         self.navigation.arrived(here);
     }
 
-    /// Selects the active document in the explorer (`explorer.autoReveal`).
+    /// Selects the active document in the explorer.
     fn reveal_active(&mut self) {
         if let Some(path) = self.workspace.active().and_then(|ed| ed.buffer.path()) {
             self.explorer.reveal(path);
         }
     }
 
-    /// The key after Ctrl+K: S saves all, K deletes lines (Ctrl+Shift+K
-    /// where the terminal cannot send it), Esc cancels.
+    /// After Ctrl+K: S saves all, K deletes lines, Esc cancels.
     fn on_chord_key(&mut self, key: KeyEvent) {
         let plain = !key
             .modifiers
@@ -3052,17 +2978,14 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
-            // Ctrl+K Ctrl+Alt+S and Ctrl+K Ctrl+R: stage or revert the
-            // changes the selection touches, in the editor.
+            // Stage or revert the selected changes.
             KeyCode::Char('s' | 'S') if ctrl && alt && self.focus == Focus::Editor => {
                 self.stage_hunks(None)
             }
             KeyCode::Char('r' | 'R') if ctrl && self.focus == Focus::Editor => {
                 self.revert_hunks(None)
             }
-            // Ctrl+K Ctrl+L, Ctrl+K Ctrl+0, Ctrl+K Ctrl+J: toggle the fold
-            // at the cursor, fold all, unfold all (legacy terminals send
-            // Ctrl+0 as a plain 0).
+            // Toggle fold, fold all, unfold all (legacy sends Ctrl+0 as 0).
             KeyCode::Char('l' | 'L') if ctrl && self.focus == Focus::Editor => {
                 self.run_command(Command::ToggleFold)
             }
@@ -3070,7 +2993,7 @@ impl App {
             KeyCode::Char('j' | 'J') if ctrl && self.focus == Focus::Editor => {
                 self.run_command(Command::UnfoldAll)
             }
-            // Ctrl+K Ctrl+I: the hover at the cursor.
+            // Hover at the cursor.
             KeyCode::Char('i' | 'I') if ctrl && self.focus == Focus::Editor => {
                 self.show_hover_at_cursor()
             }
@@ -3078,8 +3001,7 @@ impl App {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
-            // Ctrl+K Ctrl+Z: stash the changes; Ctrl+K Ctrl+Shift+Z (kitty)
-            // pops a stash.
+            // Stash; with Shift (kitty), pop.
             KeyCode::Char('z' | 'Z')
                 if ctrl
                     && (key.modifiers.contains(KeyModifiers::SHIFT)
@@ -3088,21 +3010,20 @@ impl App {
                 self.run_command(Command::GitStashPop)
             }
             KeyCode::Char('z') if ctrl => self.run_command(Command::GitStash),
-            // Ctrl+K Ctrl+H: the active file's history.
+            // File history.
             KeyCode::Char('h' | 'H') if ctrl => self.run_command(Command::GitViewFileHistory),
-            // Ctrl+K Ctrl+M (kitty: legacy terminals send Ctrl+M as Enter),
-            // Ctrl+K Ctrl+B: the minimap, the blame.
+            // Minimap (kitty; legacy Ctrl+M is Enter), blame.
             KeyCode::Char('m' | 'M') if ctrl => self.run_command(Command::ToggleMinimap),
             KeyCode::Char('b' | 'B') if ctrl => self.run_command(Command::ToggleBlame),
-            // Ctrl+K Ctrl+D: the active file's changes.
+            // File changes.
             KeyCode::Char('d' | 'D') if ctrl => self.run_command(Command::OpenChanges),
-            // Ctrl+K Ctrl+C: compare the conflicts' sides.
+            // Compare conflicts.
             KeyCode::Char('c' | 'C') if ctrl && self.focus == Focus::Editor => {
                 self.run_command(Command::MergeCompare)
             }
-            // Ctrl+K Ctrl+Enter (kitty): commit, from anywhere.
+            // Commit (kitty).
             KeyCode::Enter if ctrl => self.run_command(Command::GitCommit),
-            // Ctrl+K Ctrl+Shift+Down / Up: pull, push.
+            // Pull, push.
             KeyCode::Down if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.run_command(Command::GitPull)
             }
@@ -3113,8 +3034,7 @@ impl App {
             KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
             KeyCode::Char('p' | 'P') if plain => self.run_command(Command::CopyPath),
             KeyCode::Char('m' | 'M') if plain => self.run_command(Command::ChangeLanguageMode),
-            // Ctrl+K C / I / B: accept the current, incoming or both
-            // changes of the conflict at the cursor.
+            // Accept current, incoming or both.
             KeyCode::Char('c' | 'C') if plain && self.focus == Focus::Editor => {
                 self.run_command(Command::MergeAcceptCurrent)
             }
@@ -3125,8 +3045,7 @@ impl App {
                 self.run_command(Command::MergeAcceptBoth)
             }
             KeyCode::Enter if plain => self.run_command(Command::KeepEditor),
-            // Ctrl+K Ctrl+\ splits down; legacy terminals send Ctrl+\ as
-            // Ctrl+4.
+            // Split down; legacy sends Ctrl+\ as Ctrl+4.
             KeyCode::Char('\\' | '4') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.split(true)
             }
@@ -3138,7 +3057,7 @@ impl App {
                 }
             }
             KeyCode::Esc => {}
-            // Modifier keys alone (kitty) do not end the chord.
+            // Lone modifiers (kitty) don't end the chord.
             KeyCode::Modifier(_) => self.chord = true,
             code => {
                 let name = match code {
@@ -3152,8 +3071,7 @@ impl App {
         }
     }
 
-    /// Ctrl+K S: saves every document with unsaved changes; untitled ones
-    /// need a name first.
+    /// Ctrl+K S: saves all dirty documents; untitled ones prompt.
     fn save_all(&mut self) {
         let mut saved = 0;
         let mut untitled = 0;
@@ -3184,9 +3102,8 @@ impl App {
         self.refresh_git();
     }
 
-    /// Saves a document by itself: one with a name and unsaved edits, not
-    /// deleted from disk nor changed there under them (those wait for the
-    /// user). Returns whether it saved.
+    /// Auto-saves a named, edited document unless deleted or changed on disk.
+    /// Returns whether saved.
     fn auto_save_doc(&mut self, path: &std::path::Path) -> bool {
         let Some(index) = self.doc_index(path) else {
             return false;
@@ -3204,7 +3121,7 @@ impl App {
         true
     }
 
-    /// `onWindowChange`: every document that can.
+    /// `onWindowChange`: saves all that can.
     fn auto_save_all(&mut self) {
         let paths: Vec<PathBuf> = self
             .workspace
@@ -3221,8 +3138,8 @@ impl App {
         }
     }
 
-    /// `onFocusChange`: saves the document that was being edited once it is
-    /// not anymore. Returns whether it saved.
+    /// `onFocusChange`: saves the previously edited document. Returns whether
+    /// saved.
     fn auto_save_on_focus_change(&mut self) -> bool {
         let editing = (self.focus == Focus::Editor && self.window_focused)
             .then(|| self.workspace.active()?.buffer.path().map(PathBuf::from))
@@ -3242,7 +3159,7 @@ impl App {
         }
     }
 
-    /// Ctrl+S; a file without a name yet asks for one.
+    /// Ctrl+S; untitled files prompt.
     fn save(&mut self) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -3250,14 +3167,14 @@ impl App {
         let Some(path) = ed.buffer.path().map(PathBuf::from) else {
             return self.open_save_as();
         };
-        // `editor.formatOnSave`: the save waits for the formatting.
+        // Wait for format-on-save.
         if self.format_before_save() {
             return;
         }
         self.save_doc(&path);
     }
 
-    /// Saves the open document of `path`.
+    /// Saves `path`'s document.
     fn save_doc(&mut self, path: &std::path::Path) {
         let Some(index) = self.doc_index(path) else {
             return;
@@ -3271,8 +3188,7 @@ impl App {
         self.refresh_git();
     }
 
-    /// Asks where to save the active document: its own path, relative to the
-    /// workspace where it is in it.
+    /// Save As prompt, prefilled with the path.
     fn open_save_as(&mut self) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -3289,8 +3205,7 @@ impl App {
         self.replace_armed = None;
     }
 
-    /// The changed-on-disk question: Up / Down and Enter pick; Esc keeps
-    /// yours.
+    /// Changed-on-disk prompt: Up / Down and Enter choose; Esc keeps yours.
     fn on_conflict_key(&mut self, key: KeyEvent, path: PathBuf) {
         let Some(prompt) = &mut self.prompt else {
             return;
@@ -3318,10 +3233,8 @@ impl App {
         });
     }
 
-    /// A key in the terminal: to the shell, but for the few the workbench
-    /// keeps (VS Code's `terminal.integrated.commandsToSkipShell`): the
-    /// panel's own keys, quit, Quick Open, the palette, the sidebar and
-    /// the editor groups. Returns whether the shell took it.
+    /// Sends keys to the shell except workbench ones (panel, quit, Quick Open,
+    /// palette, sidebar, groups). Returns whether the shell took it.
     fn on_terminal_key(&mut self, key: KeyEvent) -> bool {
         if self.panel.problems {
             return false;
@@ -3345,11 +3258,11 @@ impl App {
         true
     }
 
-    /// View: Toggle Terminal. Hidden or elsewhere: shows the panel (with a
-    /// shell, if none yet) and focuses it; focused: hides it.
+    /// Shows and focuses the panel (starting a shell if needed); focused, hides
+    /// it.
     fn toggle_terminal(&mut self) {
         if std::mem::take(&mut self.panel.problems) {
-            // From the Problems view to the terminal's.
+            // From Problems to the terminal.
             if self.panel.shells.is_empty() {
                 self.new_terminal();
             } else {
@@ -3367,11 +3280,11 @@ impl App {
         }
     }
 
-    /// Terminal: Create New Terminal, in the workspace folder.
+    /// New shell in the workspace folder.
     fn new_terminal(&mut self) {
         let screen = self.view.panel_screen;
         let size = if screen.is_empty() {
-            // Not drawn yet: the size it will have.
+            // Not drawn yet: compute its size.
             let (_, panel) = crate::layout::split_panel(self.view.areas.editor);
             panel.map_or((10, 80), |p| (p.height.saturating_sub(1), p.width))
         } else {
@@ -3391,8 +3304,7 @@ impl App {
         }
     }
 
-    /// Clicks and the wheel in the terminal panel. `None` when the mouse is
-    /// not on it (or does something else there).
+    /// Panel clicks and wheel. `None` if not on it.
     fn on_panel_mouse(&mut self, mouse: MouseEvent, at: Position) -> Option<bool> {
         if !self.panel.visible || !self.view.panel.contains(at) {
             return None;
@@ -3455,8 +3367,7 @@ impl App {
         }
     }
 
-    /// A large file is opened read-only: says so instead of changing it.
-    /// Returns whether the change was refused.
+    /// Refuses edits to read-only large files. Returns whether refused.
     fn refuse_read_only(&mut self) -> bool {
         if self
             .workspace
@@ -3475,8 +3386,7 @@ impl App {
         }
     }
 
-    /// The encoding pickers: reopen or save, then which encoding, the
-    /// file's own chosen at first.
+    /// Encoding pickers: reopen or save, then the encoding.
     fn on_encoding_key(&mut self, key: KeyEvent) {
         let Some(prompt) = &mut self.prompt else {
             return;
@@ -3549,7 +3459,7 @@ impl App {
         }
     }
 
-    /// The delete question: Enter on the first choice moves to the trash.
+    /// Delete prompt: Enter on the first choice trashes.
     fn on_delete_key(&mut self, key: KeyEvent, path: PathBuf) {
         let Some(prompt) = &mut self.prompt else {
             return;
@@ -3601,14 +3511,13 @@ impl App {
                     self.open_file(path, true);
                 }
             }
-            // The prompt stays open to fix the name.
+            // Keep the prompt to fix the name.
             Err(err) => self.message = Some(err.to_string()),
         }
     }
 
-    /// Compares the open files among `paths` with the disk: an unedited
-    /// one is reloaded, an edited one queued to ask about, a deleted one
-    /// marked. Returns whether any changed.
+    /// Checks open files among `paths`: reloads unedited ones, queues edited
+    /// ones, marks deleted ones. Returns whether any changed.
     fn check_disk(&mut self, paths: &[PathBuf]) -> bool {
         let mut any = false;
         for ed in self.workspace.docs_mut() {
@@ -3626,8 +3535,7 @@ impl App {
                     }
                 }
                 DiskState::Changed(disk) => {
-                    // Asked once, however many writes it takes: the answer
-                    // applies to the file as it is then.
+                    // Ask once per change, however many writes.
                     ed.buffer.acknowledge_disk(Some(disk));
                     let asking = self.prompt_action == PromptAction::Conflict(path.clone())
                         && self.prompt.is_some();
@@ -3642,8 +3550,8 @@ impl App {
         any
     }
 
-    /// Opens the question for the next file in conflict, if no prompt is
-    /// open. Returns whether it opened one.
+    /// Asks about the next conflicting file if no prompt is open. Returns
+    /// whether it did.
     fn ask_next_conflict(&mut self) -> bool {
         while self.prompt.is_none() && !self.conflicts.is_empty() {
             let path = self.conflicts.remove(0);
@@ -3673,8 +3581,7 @@ impl App {
             .position(|doc| doc.buffer.path() == Some(path))
     }
 
-    /// Watches the folders of the open files (not the files: many programs
-    /// save by writing a new file and renaming it over the old one).
+    /// Watches open files' folders (saves often rename over the file).
     fn sync_watches(&mut self) {
         let Some(watcher) = &mut self.doc_watcher else {
             return;
@@ -3690,7 +3597,7 @@ impl App {
         }
         self.watched.retain(|dir| wanted.contains(dir));
         for dir in wanted {
-            // A folder that does not exist yet is tried again later.
+            // Retry missing folders later.
             if !self.watched.contains(&dir)
                 && watcher.watch(&dir, RecursiveMode::NonRecursive).is_ok()
             {
@@ -3779,12 +3686,12 @@ impl App {
     }
 }
 
-/// When a file was last written; `None` without one.
+/// A file's mtime.
 fn stamp_of(path: Option<PathBuf>) -> Option<std::time::SystemTime> {
     std::fs::metadata(path?).ok()?.modified().ok()
 }
 
-/// A key as the chord message names it: `Ctrl+X`.
+/// `Ctrl+X`.
 fn key_name(key: &KeyEvent) -> String {
     let mut name = String::new();
     if key.modifiers.contains(KeyModifiers::CONTROL) {
@@ -3800,7 +3707,7 @@ fn key_name(key: &KeyEvent) -> String {
     name
 }
 
-/// A path relative to the workspace when in it.
+/// Relative to the workspace when inside.
 fn shown_in(path: &std::path::Path, root: &std::path::Path) -> String {
     match path.strip_prefix(root) {
         Ok(relative) if !relative.as_os_str().is_empty() => relative.display().to_string(),
@@ -3808,7 +3715,7 @@ fn shown_in(path: &std::path::Path, root: &std::path::Path) -> String {
     }
 }
 
-/// A file operation, as the status bar reports it.
+/// A file operation for the status bar.
 fn describe(done: &Done, root: &std::path::Path) -> String {
     let shown = |path: &std::path::Path| shown_in(path, root);
     match done {
@@ -3828,8 +3735,7 @@ fn read_only_message(ed: &Editor) -> String {
     )
 }
 
-/// Whether a key in the editor changes the text: all but moving, selecting,
-/// copying and going to a bracket.
+/// Whether an editor key edits (not moves, selects, copies or bracket jumps).
 fn key_changes_text(key: KeyEvent) -> bool {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -3857,8 +3763,7 @@ fn replaced_message(count: usize) -> String {
     }
 }
 
-/// Keys that edit a one-line input, wherever one has focus. Returns whether
-/// the text changed.
+/// Edits a one-line input. Returns whether the text changed.
 fn edit_field(field: &mut Field, key: KeyEvent) -> bool {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);

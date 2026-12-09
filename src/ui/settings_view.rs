@@ -1,6 +1,5 @@
-//! The Settings editor, drawn in its group as VS Code's: a search box and
-//! the link to settings.json over the settings by group, each with its
-//! title and name, what it does, and its control.
+//! The Settings editor: search box, settings.json link, and the settings by
+//! group.
 
 use ratatui::{
     Frame,
@@ -29,7 +28,7 @@ enum Item {
     Gap,
 }
 
-/// The editor in `area`; `focused` while it takes the keys.
+/// Draws the editor in `area`.
 pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
     let current = settings::current();
     let editor = &mut app.settings_editor;
@@ -46,7 +45,6 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
     let width = area.width - 2;
     let list_focused = focused && !editor.in_search;
 
-    // The search box, and how many it finds.
     let found = editor.shown(&current).len();
     let count = match found {
         0 => "No Settings Found".to_string(),
@@ -78,7 +76,6 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         Rect::new(search.right(), area.y, width - search.width, 1),
     );
 
-    // The file, a click away.
     let link_text = "Edit in settings.json";
     let link = Rect::new(x, area.y + 1, (link_text.width() as u16).min(width), 1);
     hits.link = link;
@@ -97,7 +94,6 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         Rect::new(area.x, area.y + 2, area.width, 1),
     );
 
-    // The list.
     let list = Rect::new(area.x, area.y + 3, area.width, area.height - 3);
     let mut items = Vec::new();
     for row in editor.rows(&current) {
@@ -128,7 +124,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
             .iter()
             .position(|item| matches!(item, Item::Title(i) if *i == editor.selected))
     {
-        // The group's heading too, for the first of a group.
+        // Show the group heading above its first item.
         let top = match first.checked_sub(2).map(|i| items[i]) {
             Some(Item::Heading(_)) => first - 2,
             _ => first,
@@ -278,7 +274,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                         draw(frame, spans, line)
                     }
                 };
-                // What the keys do, at the right of the selected one.
+                // Key hints for the selected item.
                 if selected && list_focused && editor.invalid.is_none() {
                     let mut hint = match (spec.kind, editor.editing.is_some()) {
                         (Kind::Flag | Kind::Switch { .. }, _) => "Space: turn on or off",
@@ -307,7 +303,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
     app.view.settings = hits;
 }
 
-/// `spans` at the start of `line`; where they went.
+/// Draws `spans` at the start of `line`; returns where.
 fn draw(frame: &mut Frame, spans: Vec<Span>, line: Rect) -> Rect {
     let width = spans
         .iter()
@@ -319,7 +315,7 @@ fn draw(frame: &mut Frame, spans: Vec<Span>, line: Rect) -> Rect {
     at
 }
 
-/// `text` cut to `width` columns, with `…` where it was cut.
+/// Truncates `text` to `width` columns with `…`.
 fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_string();

@@ -1,6 +1,5 @@
-//! What the language servers add to the screen: squiggles under the
-//! diagnostics (and their marks in the minimap and the scrollbar), the
-//! completion and signature popups, and the Problems view.
+//! Language server UI: diagnostic squiggles and marks, completion and signature
+//! popups, and the Problems view.
 
 use ratatui::{
     Frame,
@@ -20,7 +19,7 @@ use crate::{
     minimap, text, theme,
 };
 
-/// VS Code's `editorError.foreground` and its kin.
+/// VS Code's `editorError.foreground` and kin.
 pub fn severity_color(severity: Severity) -> Color {
     match severity {
         Severity::Error => theme::palette().diagnostic_error,
@@ -30,8 +29,8 @@ pub fn severity_color(severity: Severity) -> Color {
     }
 }
 
-/// Underlines each diagnostic's text in its color (an empty one, the cell
-/// after it), the most serious on top.
+/// Underlines diagnostics in their color (empty ones: the next cell), most
+/// severe on top.
 pub fn paint_diagnostics(
     buf: &mut Buffer,
     ed: &Editor,
@@ -40,7 +39,7 @@ pub fn paint_diagnostics(
     diagnostics: &[Diagnostic],
 ) {
     let mut sorted: Vec<&Diagnostic> = diagnostics.iter().collect();
-    // Hints are only dots in VS Code; here they go unmarked.
+    // Hints are not marked.
     sorted.retain(|d| d.severity != Severity::Hint);
     sorted.sort_by_key(|d| std::cmp::Reverse(d.severity));
     for d in sorted {
@@ -64,8 +63,7 @@ pub fn paint_diagnostics(
                 let cell = &mut buf[(area.x + x as u16, area.y + row as u16)];
                 cell.modifier.insert(Modifier::UNDERLINED);
                 cell.underline_color = color;
-                // Where the terminal cannot color underlines, blank cells
-                // show the color through the underline's own.
+                // Without colored underlines, blank cells show the color.
                 if cell.symbol() == " " {
                     cell.fg = color;
                 }
@@ -74,7 +72,7 @@ pub fn paint_diagnostics(
     }
 }
 
-/// The diagnostics' marks in the minimap, from `lines`.
+/// Diagnostic marks in the minimap.
 pub fn minimap_marks(
     ed: &Editor,
     diagnostics: &[Diagnostic],
@@ -103,8 +101,7 @@ pub fn minimap_marks(
     marks
 }
 
-/// Errors and warnings marked in the scrollbar's column, where their lines
-/// are in the file.
+/// Error and warning marks in the scrollbar.
 pub fn paint_scrollbar_marks(
     buf: &mut Buffer,
     bar: Rect,
@@ -127,8 +124,7 @@ pub fn paint_scrollbar_marks(
     }
 }
 
-/// A completion kind's icon and color, as VS Code's suggest widget shows
-/// them (LSP's `CompletionItemKind`).
+/// A `CompletionItemKind`'s icon and color.
 fn kind_icon(app: &App, kind: u64) -> (&'static str, Color) {
     let purple = theme::readable(Color::Rgb(0xb1, 0x80, 0xd7));
     let blue = theme::readable(Color::Rgb(0x75, 0xbe, 0xff));
@@ -154,7 +150,7 @@ fn kind_icon(app: &App, kind: u64) -> (&'static str, Color) {
     (if nerd { glyph } else { plain }, color)
 }
 
-/// The completion popup, under the cursor (over it near the bottom).
+/// The completion popup, below the cursor (above near the bottom).
 pub fn render_completion(frame: &mut Frame, app: &App) {
     let (Some(completion), Some(cursor)) = (&app.completion, app.view.cursor_cell) else {
         return;
@@ -169,7 +165,7 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
         .clamp(20, 70) as u16;
     let width = (widest + 2).min(screen.width);
     let height = rows + 2;
-    // At the word's start, as VS Code aligns it.
+    // Aligned to the word's start.
     let back = app
         .workspace
         .active()
@@ -254,8 +250,8 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
     }
 }
 
-/// The signature popup, over the cursor's line: the signature, its active
-/// parameter in bold, and the first paragraph of its documentation.
+/// The signature popup above the cursor line: active parameter bold, first doc
+/// paragraph.
 pub fn render_signature(frame: &mut Frame, app: &App) {
     let (Some(signature), Some(cursor)) = (&app.signature, app.view.cursor_cell) else {
         return;
@@ -281,7 +277,7 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let label: Vec<char> = signature.label.chars().collect();
-    // A range backwards (a server's slip) marks no parameter.
+    // A backwards range marks no parameter.
     let active = signature
         .active
         .clone()
@@ -309,8 +305,8 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     frame.render_widget(Paragraph::new(text), inner);
 }
 
-/// The Problems view: each file with its count, then its problems, each
-/// with its severity's icon, message, source and place.
+/// The Problems view: files with counts, then problems with icon, message,
+/// source and position.
 pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.problem_rows.clear();
     let rows = app.problem_rows();
@@ -328,7 +324,7 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     let selected = app.panel.problem_selected;
     let focused = app.focus == crate::app::Focus::Terminal;
-    // The selected row in view.
+    // Keep the selection in view.
     let selected_row = rows
         .iter()
         .position(|row| matches!(row, ProblemRow::Problem { index, .. } if *index == selected))
@@ -424,7 +420,7 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.problem_rows = hits;
 }
 
-/// Where the cursor is drawn: the popups' anchor.
+/// The cursor's cell, where popups anchor.
 pub fn cursor_cell(ed: &Editor, text_area: Rect) -> Option<Position> {
     let (row, cell) = ed.cell_of(ed.cursor().line, ed.cursor_vcol())?;
     if row >= text_area.height as usize || cell > text_area.width as usize {
@@ -436,7 +432,7 @@ pub fn cursor_cell(ed: &Editor, text_area: Rect) -> Option<Position> {
     ))
 }
 
-/// A `SymbolKind`'s icon and color, as VS Code's symbol icons.
+/// A `SymbolKind`'s icon and color.
 pub fn symbol_icon(icons: crate::icons::IconSet, kind: u64) -> (&'static str, Color) {
     let purple = theme::readable(Color::Rgb(0xb1, 0x80, 0xd7));
     let blue = theme::readable(Color::Rgb(0x75, 0xbe, 0xff));
@@ -462,10 +458,7 @@ pub fn symbol_icon(icons: crate::icons::IconSet, kind: u64) -> (&'static str, Co
     }
 }
 
-/// The Outline view: the active file's symbols as a tree, the one the
-/// cursor is in selected while the editor has the focus.
-/// The Outline header's buttons, at its right: how it sorts (a click: the
-/// next way), and Follow Cursor, bright while on.
+/// The Outline header buttons: sort order (click cycles) and Follow Cursor.
 fn render_outline_buttons(frame: &mut Frame, app: &mut App, title: Rect) {
     let sort = match app.outline.sort {
         crate::app::OutlineSort::Position => "Position",
@@ -483,7 +476,7 @@ fn render_outline_buttons(frame: &mut Frame, app: &mut App, title: Rect) {
         (format!(" ⇅ {sort}"), theme::palette().fg, false),
     ] {
         let width = text.width() as u16;
-        // Room for the title first.
+        // The title gets room first.
         if x < title.x + 9 + width {
             return;
         }

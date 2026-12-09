@@ -1,6 +1,4 @@
-//! Snippets in the app: their variables, the user's snippet files (in the
-//! suggestions, Insert Snippet and Configure Snippets), Tab between the
-//! stops, and a stop's choices as a popup.
+//! Snippets: variables, user snippet files, tab stops, and choice popups.
 
 use std::path::Path;
 
@@ -13,7 +11,7 @@ use crate::{
     snippet::{self, UserSnippet},
 };
 
-/// What a new snippet file holds, as VS Code writes it.
+/// A new snippet file's contents.
 const TEMPLATE: &str = r#"{
 	// Snippets for this language. Each has a name, the prefix that
 	// suggests it, the body to insert and a description. In the body,
@@ -33,8 +31,8 @@ const TEMPLATE: &str = r#"{
 "#;
 
 impl App {
-    /// The variables of a snippet put in the active editor at its cursor.
-    /// The clipboard is read only when `source` asks for it.
+    /// Variables for a snippet at the active cursor. Reads the clipboard only
+    /// if `source` uses it.
     pub(super) fn snippet_context(&mut self, source: &str) -> snippet::Context {
         let clipboard = if source.contains("CLIPBOARD") {
             self.clipboard
@@ -77,8 +75,7 @@ impl App {
         }
     }
 
-    /// The language of `path`: the one picked for it when it is the
-    /// active file, else its name's.
+    /// `path`'s language: the picked one if active, else by name.
     fn language_for(&self, path: &Path) -> &'static str {
         self.workspace
             .active()
@@ -86,13 +83,13 @@ impl App {
             .map_or_else(|| language::language_name(path), |ed| ed.language())
     }
 
-    /// The user's snippets for the language of `path`.
+    /// User snippets for `path`'s language.
     fn user_snippets_for(&self, path: &Path) -> Vec<UserSnippet> {
         let id = language::language_id(self.language_for(path));
         snippet::user_snippets(&id)
     }
 
-    /// The user's snippets as suggestions: one per prefix.
+    /// User snippets as suggestions, one per prefix.
     pub(super) fn user_snippet_items(&self, path: &Path) -> Vec<CompletionItem> {
         self.user_snippets_for(path)
             .into_iter()
@@ -110,8 +107,8 @@ impl App {
             .collect()
     }
 
-    /// Without a language server: the user's snippets whose prefix the
-    /// word from `col` starts.
+    /// Without a server: user snippets whose prefix starts with the word at
+    /// `col`.
     pub(super) fn suggest_user_snippets(&mut self, path: &Path, line: usize, col: usize) {
         let items = self.user_snippet_items(path);
         if items.is_empty() {
@@ -133,7 +130,7 @@ impl App {
         self.completion = Completion::own(path.to_path_buf(), line, col, items, &typed);
     }
 
-    /// A stop with choices shows them to pick from, as VS Code does.
+    /// Shows a stop's choices.
     pub(super) fn show_snippet_choices(&mut self) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -142,7 +139,7 @@ impl App {
             return;
         };
         let path = ed.buffer.path().map(Path::to_path_buf).unwrap_or_default();
-        // In their order, not the alphabet's.
+        // Keep their order.
         let items = choices
             .iter()
             .enumerate()
@@ -151,8 +148,7 @@ impl App {
         self.completion = Completion::own(path, at.line, at.col, items, "");
     }
 
-    /// Tab and Shift+Tab go between a snippet's stops, Esc leaves it.
-    /// Returns whether the key was one of those.
+    /// Tab / Shift+Tab move between stops, Esc leaves. Returns whether handled.
     pub(super) fn on_snippet_key(&mut self, key: KeyEvent) -> bool {
         let Some(ed) = self.workspace.active_mut() else {
             return false;
@@ -182,7 +178,7 @@ impl App {
         true
     }
 
-    /// Insert Snippet: the language's snippets to pick from.
+    /// Insert Snippet picker.
     pub(super) fn pick_snippet(&mut self) {
         let Some(path) = self
             .workspace
@@ -216,8 +212,8 @@ impl App {
         self.quick = Some(QuickOpen::list(self.workspace.root(), title, items));
     }
 
-    /// Puts `body` in place of the selection, or at the cursor; the
-    /// selection is `$TM_SELECTED_TEXT`.
+    /// Inserts `body` over the selection (`$TM_SELECTED_TEXT`) or at the
+    /// cursor.
     pub(super) fn insert_snippet(&mut self, body: &str) {
         let context = self.snippet_context(body);
         let Some(ed) = self.workspace.active_mut() else {
@@ -234,8 +230,7 @@ impl App {
         self.show_snippet_choices();
     }
 
-    /// Snippets: Configure Snippets: the active language's snippet file,
-    /// made the first time with an example to follow.
+    /// Opens the language's snippet file, creating it from a template.
     pub(super) fn configure_snippets(&mut self) {
         let Some(dir) = snippet::user_dir() else {
             self.message = Some("No folder for the configuration".into());

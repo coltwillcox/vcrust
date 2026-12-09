@@ -25,10 +25,8 @@ use crate::{
     text, theme,
 };
 
-/// A diff tab: the old text left and the new right, a changed line facing
-/// what it became and filler where one side has no line; or inline, the
-/// removed lines over the added ones. The working tree's side is the
-/// editor's own, cursor and selection included.
+/// A diff tab: side by side with filler for missing lines, or inline. The
+/// working tree side is the live editor, cursor and selection included.
 pub(super) fn render_diff(
     frame: &mut Frame,
     app: &mut App,
@@ -43,14 +41,14 @@ pub(super) fn render_diff(
     let Some(path) = app.workspace.group_diff_path(group) else {
         return;
     };
-    // VS Code's `diffEditor.useInlineViewWhenSpaceIsLimited`.
+    // `diffEditor.useInlineViewWhenSpaceIsLimited`.
     let inline = app.diff_inline || area.width < 70;
     let snapshot = &app.git.snapshot;
     let (head, index) = (
         text_in(&snapshot.heads, &path),
         text_in(&snapshot.bases, &path),
     );
-    // A commit's sides, read when it was opened.
+    // Read when the commit diff opened.
     let commit = match kind {
         DiffKind::Commit(id) => app.commit_texts.get(&(path.clone(), id)),
         _ => None,
@@ -87,7 +85,7 @@ pub(super) fn render_diff(
         let height = body.height as usize;
         doc.height = height;
 
-        // Only the working tree's side is the editor's, cursor and all.
+        // Only the working tree side is editable.
         let editable = kind == DiffKind::WorkingTree;
         let cursor = ed.cursor();
         if editable {
@@ -136,7 +134,7 @@ pub(super) fn render_diff(
 
         render_scrollbar(frame, doc, scrollbar, height);
 
-        // The cursor, on its row of the new side.
+        // Cursor on the new side.
         let new_text = columns.new_text;
         if editable && let Some(i) = shown.iter().position(|r| r.new == Some(cursor.line)) {
             let y = body.y + i as u16;
@@ -151,8 +149,7 @@ pub(super) fn render_diff(
         }
         hit.text = new_text;
     };
-    // A commit's file need not be open: both its sides are the diff's,
-    // and an empty editor stands in for the file's.
+    // A commit's file needn't be open: an empty editor stands in.
     if matches!(kind, DiffKind::Commit(_)) {
         draw(&mut Editor::new(crate::buffer::Buffer::from_str("")));
     } else {
@@ -162,9 +159,8 @@ pub(super) fn render_diff(
     app.view.diff_hits.push(hit);
 }
 
-/// The view follows the editor's cursor when it moves: a step off an edge
-/// scrolls a row; a jump (a change, a search) puts the row a third of the
-/// way down.
+/// Follows cursor moves: a step past an edge scrolls a row; a jump centers at a
+/// third.
 fn follow_cursor(doc: &mut DiffDoc, cursor: Position, height: usize) {
     if doc.last_cursor == Some((cursor.line, cursor.col)) {
         return;
@@ -183,8 +179,8 @@ fn follow_cursor(doc: &mut DiffDoc, cursor: Position, height: usize) {
     }
 }
 
-/// Where each side's line numbers and text go. Inline, both sides share
-/// one gutter (the old number, then the new) and one text column.
+/// Column layout. Inline shares one gutter (old, then new number) and one text
+/// column.
 #[derive(Clone, Copy)]
 struct Columns {
     old_gutter: Rect,
@@ -196,7 +192,7 @@ struct Columns {
 }
 
 impl Columns {
-    /// Side by side, also draws the line between the sides.
+    /// Side by side also draws the divider.
     fn new(buf: &mut Buffer, doc: &DiffDoc, ed: &Editor, body: Rect, inline: bool) -> Self {
         let old_lines = doc.old.as_ref().map_or(1, |s| s.buffer.len_lines());
         let new_lines = match &doc.new {
@@ -246,8 +242,8 @@ impl Columns {
     }
 }
 
-/// Highlights both sides as far as the rows shown, for a few milliseconds.
-/// Returns whether it got there.
+/// Highlights both sides up to the shown rows, for a few ms. Returns whether
+/// done.
 fn highlight_rows(doc: &mut DiffDoc, ed: &mut Editor, shown: &[DiffRow]) -> bool {
     let deadline = Instant::now() + HIGHLIGHT_BUDGET;
     let end = |line: fn(&DiffRow) -> Option<usize>| {
@@ -265,19 +261,19 @@ fn highlight_rows(doc: &mut DiffDoc, ed: &mut Editor, shown: &[DiffRow]) -> bool
     done
 }
 
-/// Draws a diff's rows, once the sides are highlighted.
+/// Draws diff rows once highlighted.
 struct RowPainter<'a> {
     doc: &'a DiffDoc,
     ed: &'a Editor,
     columns: Columns,
     scroll_vcol: usize,
-    /// The cursor's line, in a diff whose new side is the editor's.
+    /// Cursor line, when the new side is the editor.
     cursor_line: Option<usize>,
     selection: Option<(Position, Position)>,
 }
 
 impl RowPainter<'_> {
-    /// The cursor's line number stands out on the new side.
+    /// Emphasize the cursor's line number on the new side.
     fn number_style(&self, line: usize, new: bool) -> Style {
         if new && self.cursor_line == Some(line) {
             Style::new()
@@ -288,7 +284,7 @@ impl RowPainter<'_> {
         }
     }
 
-    /// `line` of the new side (`new`) or the old one into `rect`.
+    /// Draws `line` of the new or old side into `rect`.
     fn draw_line(&self, buf: &mut Buffer, new: bool, line: usize, rect: Rect) {
         if new {
             draw_diff_line(
@@ -304,7 +300,7 @@ impl RowPainter<'_> {
         }
     }
 
-    /// Inline: both numbers, then `-` or `+`, then the line.
+    /// Inline: both numbers, `-` or `+`, the line.
     fn inline_row(&self, buf: &mut Buffer, y: u16, row: &DiffRow) {
         let Columns {
             old_gutter,
@@ -339,8 +335,7 @@ impl RowPainter<'_> {
         }
     }
 
-    /// Side by side: each side's number and line, or filler, hatched as VS
-    /// Code's diagonal fill, where it has none.
+    /// Side by side: number and line per side, or hatched filler.
     fn side_by_side_row(&self, buf: &mut Buffer, y: u16, row: &DiffRow) {
         let c = self.columns;
         for (new, gutter, text, line) in [
@@ -375,7 +370,7 @@ impl RowPainter<'_> {
         }
     }
 
-    /// The selection, on the working tree's lines.
+    /// Selection on working tree lines.
     fn selection_row(&self, buf: &mut Buffer, y: u16, row: &DiffRow) {
         let (Some((start, end)), Some(line)) = (self.selection, row.new) else {
             return;
@@ -411,7 +406,7 @@ impl RowPainter<'_> {
     }
 }
 
-/// The scrollbar, when the rows do not all fit.
+/// Scrollbar, when rows overflow.
 fn render_scrollbar(frame: &mut Frame, doc: &DiffDoc, area: Rect, height: usize) {
     if doc.rows.len() <= height {
         return;
@@ -428,7 +423,7 @@ fn render_scrollbar(frame: &mut Frame, doc: &DiffDoc, area: Rect, height: usize)
     frame.render_stateful_widget(bar, area, &mut state);
 }
 
-/// A file's text in a snapshot's texts; empty when it has none.
+/// A file's text in a snapshot; empty if absent.
 fn text_in<'a>(
     texts: &'a std::collections::HashMap<PathBuf, Option<String>>,
     path: &Path,
@@ -436,7 +431,7 @@ fn text_in<'a>(
     texts.get(path).and_then(|t| t.as_deref()).unwrap_or("")
 }
 
-/// Notes the new line a diff row shows, for clicks.
+/// Records the new line on a row, for clicks.
 fn hit_line(hit: &mut DiffHit, row: usize, line: Option<usize>) {
     if hit.lines.len() <= row {
         hit.lines.resize(row + 1, None);
@@ -444,8 +439,7 @@ fn hit_line(hit: &mut DiffHit, row: usize, line: Option<usize>) {
     hit.lines[row] = line;
 }
 
-/// A line of a diff's new side: the editor's, or the index's for a staged
-/// diff.
+/// A new side line: the editor's, or the index's when staged.
 fn draw_diff_line(
     buf: &mut Buffer,
     ed: &Editor,
@@ -478,7 +472,7 @@ fn draw_side_line(
     draw_code(buf, &side.buffer, runs, line, rect, scroll_vcol);
 }
 
-/// A highlighted line of code into a one-row `rect`.
+/// Draws a highlighted line into a one-row `rect`.
 fn draw_code(
     buf: &mut Buffer,
     buffer: &crate::buffer::Buffer,
@@ -508,11 +502,9 @@ fn tint_row(buf: &mut Buffer, row: Rect, bg: Color) {
     }
 }
 
-/// The peek at a change (a gutter marker clicked), as VS Code's: a box
-/// under the change with its removed lines and the ones added, the change's
-/// number, and buttons to stage or revert it and to go to the previous and
-/// next one. `None` when the
-/// change is gone; nothing is drawn when its line is out of view.
+/// The change peek (gutter click): removed and added lines, the change number,
+/// and stage, revert, previous and next buttons. `None` if the change is gone;
+/// draws nothing when off screen.
 pub(super) fn render_peek(
     frame: &mut Frame,
     icons: crate::icons::IconSet,
@@ -552,10 +544,10 @@ pub(super) fn render_peek(
     let y = if below + height <= text.bottom() {
         below
     } else {
-        // No room under the change: over it.
+        // No room below: above.
         (below - 1).saturating_sub(height).max(text.y)
     };
-    // Over the line numbers too, as VS Code's peek.
+    // Covering the line numbers too.
     let area = Rect::new(body.x, y, body.width, height);
     frame.render_widget(Clear, area);
     let title = format!(

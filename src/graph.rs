@@ -1,36 +1,31 @@
-//! The Source Control Graph's lanes: from each commit's parents, the
-//! characters of its row, one row a commit, as VS Code draws its graph.
-//!
-//! Each lane waits for a commit: the one its line goes down to. A commit
-//! takes the first lane waiting for it (the others end at it, `╯`); its
-//! first parent goes on down its lane, and any other parent goes to the
-//! lane waiting for it or to a new one (`╮`). Lane `i` is drawn in column
-//! `2i`, the column after it holds what joins lanes across.
+//! Graph lanes. Each lane waits for a commit. A commit takes the first lane
+//! waiting for it (others end, `╯`); its first parent continues there, others
+//! join a waiting lane or a new one (`╮`). Lane `i` is column `2i`; the next
+//! column holds joins.
 
 use gix::ObjectId;
 
 use crate::git::Commit;
 
-/// One character of a row and the lane color it is drawn in.
+/// A character and its lane color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub ch: char,
-    /// An index into the lane colors, cycled through.
+    /// Lane color index, cycled.
     pub color: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub cells: Vec<Cell>,
-    /// The lane of the commit's node.
+    /// The node's lane.
     pub lane: usize,
-    /// Whether the node's lane goes on down (it has a parent).
+    /// The node's lane continues down.
     pub continues: bool,
 }
 
 impl Row {
-    /// What goes on down from the row: the lanes under an expanded
-    /// commit's files.
+    /// Lanes continuing under an expanded commit's files.
     pub fn below(&self) -> Vec<Cell> {
         let mut cells: Vec<Cell> = self
             .cells
@@ -60,7 +55,7 @@ const BLANK: Cell = Cell { ch: ' ', color: 0 };
 
 type Lanes = Vec<Option<(ObjectId, usize)>>;
 
-/// The lanes waiting for `id`, left to right.
+/// Lanes waiting for `id`, left to right.
 fn waiting(lanes: &Lanes, id: ObjectId) -> impl Iterator<Item = usize> + '_ {
     lanes
         .iter()
@@ -69,9 +64,9 @@ fn waiting(lanes: &Lanes, id: ObjectId) -> impl Iterator<Item = usize> + '_ {
         .map(|(i, _)| i)
 }
 
-/// The rows of `commits`, newest first, as the history lists them.
+/// Rows for `commits`, newest first.
 pub fn layout(commits: &[Commit]) -> Vec<Row> {
-    // What each lane waits for, and its color.
+    // Each lane's awaited commit and color.
     let mut lanes: Lanes = Vec::new();
     let mut next_color = 0;
     let mut color = || {
@@ -82,7 +77,7 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
 
     for commit in commits {
         let ending: Vec<usize> = waiting(&lanes, commit.id).collect();
-        // A branch's newest commit: a lane of its own, the first free.
+        // A branch tip: first free lane.
         let (lane, own_color) = match ending.first() {
             Some(&first) => (first, lanes[first].unwrap().1),
             None => {
@@ -100,7 +95,7 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
             .iter()
             .map(|&i| (i, lanes[i].unwrap().1))
             .collect();
-        // Lanes going on past this row, before this row's changes.
+        // Lanes passing this row, before changes.
         let through: Vec<Option<usize>> = lanes
             .iter()
             .enumerate()
@@ -110,8 +105,8 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
             })
             .collect();
 
-        // The first parent goes on down; the others join a lane waiting
-        // for them, or start one (not one ending in this row).
+        // First parent continues; others join a waiting lane or start one (not
+        // one ending here).
         lanes[lane] = commit.parents.first().map(|&p| (p, own_color));
         for &(i, _) in &ended {
             lanes[i] = None;
@@ -133,7 +128,7 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
             joined.push((i, c, true));
         }
 
-        // The row: lanes going through, then the joins drawn over them.
+        // Pass-through lanes, then joins on top.
         let width = lanes.len().max(through.len()).max(lane + 1);
         let mut cells = vec![BLANK; width * 2 - 1];
         for (i, c) in through.iter().enumerate() {
@@ -149,7 +144,7 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
                 *cell = Cell {
                     ch: match cell.ch {
                         '│' | '┼' | '┤' | '├' => '┼',
-                        // Over another join's corner: the line goes on.
+                        // Crossing another join's corner.
                         '╮' | '╭' | '┬' => '┬',
                         '╯' | '╰' | '┴' => '┴',
                         _ => '─',
@@ -159,7 +154,7 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
             }
             let corner = &mut cells[to * 2];
             corner.ch = match (corner.ch, to > lane) {
-                // Already a lane going down there: joined from the side.
+                // Joining a lane from the side.
                 ('│', true) => '┤',
                 ('│', false) => '├',
                 (_, true) => corner_right,
@@ -181,7 +176,7 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
             ch: if commit.incoming { '○' } else { '●' },
             color: own_color,
         };
-        // Nothing past the last lane in use.
+        // Trim trailing blanks.
         while cells.len() > 1 && cells.last() == Some(&BLANK) {
             cells.pop();
         }
@@ -236,7 +231,7 @@ mod tests {
 
     #[test]
     fn a_merge_and_the_branch_it_merged() {
-        // 4 merges 3 (main) and 2 (side); both come from 1.
+        // 4 merges 3 and 2, both from 1.
         let rows = drawn(&[(4, &[3, 2]), (2, &[1]), (3, &[1]), (1, &[])]);
         assert_eq!(rows, ["●─╮", "│ ●", "● │", "●─╯"]);
         let laid = layout(&commits(&[(4, &[3, 2]), (2, &[1]), (3, &[1]), (1, &[])]));
@@ -250,15 +245,15 @@ mod tests {
 
     #[test]
     fn a_branch_not_merged_and_incoming_commits() {
-        // 101 (upstream, incoming) and 3 (ours) both come from 2.
+        // 101 (incoming) and 3 (ours) both from 2.
         let rows = drawn(&[(101, &[2]), (3, &[2]), (2, &[1]), (1, &[])]);
         assert_eq!(rows, ["○", "│ ●", "●─╯", "●"]);
     }
 
     #[test]
     fn lanes_cross_and_join_one_waiting() {
-        // 5 merges 2 while 4's lane waits for 2 too: joined from the side;
-        // a lane between is crossed.
+        // 5 merges 2 while 4's lane waits for 2: joined from the side, crossing
+        // a lane.
         let rows = drawn(&[
             (6, &[5]),
             (4, &[2]),

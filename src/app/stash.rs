@@ -1,7 +1,5 @@
-//! Stashes, as VS Code's git has them: `Git: Stash` puts the changes away
-//! (untracked files too) under a message; `Git: Pop Stash...`, `Git:
-//! Apply Stash...` and `Git: Drop Stash...` pick one; Source Control lists
-//! them under Stashes, each unfolding into its files.
+//! Stashes: `Git: Stash`, and Pop, Apply and Drop pickers. Source Control lists
+//! them with their files.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -14,7 +12,7 @@ use crate::{
 };
 
 impl App {
-    /// `Git: Stash`: asks the stash's message (none: git's own).
+    /// `Git: Stash`: asks for a message.
     pub(super) fn ask_stash(&mut self) {
         if !self.git.has_repo() {
             self.message = Some("The folder currently open doesn't have a git repository".into());
@@ -28,7 +26,7 @@ impl App {
         self.prompt_action = PromptAction::StashMessage;
     }
 
-    /// The stash message's keys: Enter stashes; the rest edit it.
+    /// Enter stashes; other keys edit the message.
     pub(super) fn on_stash_message_key(&mut self, key: KeyEvent) -> bool {
         match key.code {
             KeyCode::Enter => {}
@@ -42,8 +40,7 @@ impl App {
         true
     }
 
-    /// `Git: Pop Stash...`, `Git: Apply Stash...`, `Git: Drop Stash...`:
-    /// the stashes to pick one from.
+    /// Picks a stash to pop, apply or drop.
     pub(super) fn pick_stash(&mut self, action: StashAction) {
         let stashes = &self.git.snapshot.stashes;
         if stashes.is_empty() {
@@ -73,7 +70,7 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, title, items));
     }
 
-    /// Pops or applies `stash@{index}`, or drops it once confirmed.
+    /// Pops or applies `stash@{index}`, or drops it after confirming.
     pub(super) fn stash_action(&mut self, index: usize, action: StashAction) {
         match action {
             StashAction::Pop | StashAction::Apply => {
@@ -96,8 +93,7 @@ impl App {
         }
     }
 
-    /// Source Control's selected stash row: a stash unfolds into its files
-    /// or folds them; a file opens what the stash holds of it.
+    /// Toggles a stash row, or opens a stashed file.
     pub(super) fn open_stash_row(&mut self, focus_editor: bool) -> bool {
         let Some(row) = self.scm.selected_row().cloned() else {
             return false;
@@ -110,7 +106,7 @@ impl App {
         true
     }
 
-    /// Lists a stash's files under it (`open`), or folds them away.
+    /// Shows or hides a stash's files.
     pub(super) fn fold_stash(&mut self, stash: gix::ObjectId, open: bool) {
         if !open {
             return self.scm.collapse_stash(stash);

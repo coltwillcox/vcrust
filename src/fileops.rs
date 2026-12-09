@@ -1,24 +1,22 @@
-//! The explorer's file operations: new file and folder, rename, move,
-//! copy, delete to the trash, and undoing them (Ctrl+Z in the explorer),
-//! as VS Code's explorer does.
+//! Explorer file operations (new, rename, move, copy, trash) and their undo.
 
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
 
-/// How to take an operation back.
+/// How to undo an operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Undo {
-    /// Created (a new file or folder, or a copy): to the trash again.
+    /// Created: trash it.
     Remove(PathBuf),
-    /// Renamed or moved from `from` to `to`: back.
+    /// Renamed: rename back.
     Rename { from: PathBuf, to: PathBuf },
-    /// Moved to the trash: restored, where the platform can.
+    /// Trashed: restore where supported.
     Restore(PathBuf),
 }
 
-/// Operations kept for undo.
+/// Undo depth.
 const KEEP: usize = 50;
 
 #[derive(Default)]
@@ -26,8 +24,7 @@ pub struct FileOps {
     undo: Vec<Undo>,
 }
 
-/// What an operation changed, for the app to follow: open tabs and the
-/// explorer.
+/// What changed, so tabs and explorer can follow.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Done {
     Created(PathBuf),
@@ -43,7 +40,7 @@ impl FileOps {
         self.undo.push(undo);
     }
 
-    /// A new empty file, its missing folders with it.
+    /// Creates an empty file and missing folders.
     pub fn new_file(&mut self, path: &Path) -> io::Result<Done> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -65,8 +62,8 @@ impl FileOps {
         Ok(Done::Created(path.to_path_buf()))
     }
 
-    /// Renames or moves `from` to `to`, which must not exist (a change of
-    /// case only is a rename of the same file).
+    /// Renames or moves to `to`, which must not exist (case-only renames
+    /// allowed).
     pub fn rename(&mut self, from: &Path, to: &Path) -> io::Result<Done> {
         if to.starts_with(from) && to != from {
             return Err(io::Error::other("cannot move a folder into itself"));
@@ -88,7 +85,7 @@ impl FileOps {
         })
     }
 
-    /// Moves `from` into the folder `dir`, keeping its name.
+    /// Moves `from` into `dir`.
     pub fn move_into(&mut self, from: &Path, dir: &Path) -> io::Result<Done> {
         let name = from
             .file_name()
@@ -96,8 +93,8 @@ impl FileOps {
         self.rename(from, &dir.join(name))
     }
 
-    /// Copies `from` (a folder with all it holds) into the folder `dir`;
-    /// where its name is taken, as `name copy.ext`, `name copy 2.ext`.
+    /// Copies `from` (recursively) into `dir`, as `name copy.ext`, `name copy
+    /// 2.ext` if taken.
     pub fn copy_into(&mut self, from: &Path, dir: &Path) -> io::Result<Done> {
         if dir.starts_with(from) {
             return Err(io::Error::other("cannot copy a folder into itself"));
@@ -108,7 +105,7 @@ impl FileOps {
             .to_string_lossy();
         let to = free_name(dir, &name, from.is_dir());
         if let Err(err) = copy_all(from, &to) {
-            // Not half a copy left behind.
+            // No partial copies.
             let _ = remove_all(&to);
             return Err(err);
         }
@@ -116,7 +113,7 @@ impl FileOps {
         Ok(Done::Created(to))
     }
 
-    /// To the trash (the Recycle Bin on Windows).
+    /// Moves to the trash.
     pub fn trash(&mut self, path: &Path) -> io::Result<Done> {
         trash::delete(path).map_err(io::Error::other)?;
         self.record(Undo::Restore(path.to_path_buf()));
@@ -127,8 +124,8 @@ impl FileOps {
         !self.undo.is_empty()
     }
 
-    /// Takes the last operation back. `Ok(None)` when there is none; on
-    /// failure it stays, to try again.
+    /// Undoes the last operation. `Ok(None)` if none; kept on failure for
+    /// retry.
     pub fn undo(&mut self) -> io::Result<Option<Done>> {
         let Some(undo) = self.undo.last() else {
             return Ok(None);
@@ -173,10 +170,8 @@ fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
-/// Whether `path` is a file other than `own`. Only a change of case apart,
-/// they are the same file where names ignore case (Windows, macOS), where
-/// the folder lists `own`'s name only; where names keep case it may list
-/// both, and `path` is another file.
+/// Whether `path` is a file other than `own`. On case-insensitive systems a
+/// case-only difference is the same file (the folder lists only `own`).
 fn is_taken(path: &Path, own: &Path) -> bool {
     if !path.exists() {
         return false;
@@ -193,8 +188,7 @@ fn is_taken(path: &Path, own: &Path) -> bool {
     }
 }
 
-/// A name in `dir` not taken yet: `name`, then `stem copy.ext`, then
-/// `stem copy 2.ext` and on, as VS Code names a pasted copy.
+/// A free name in `dir`: `name`, `stem copy.ext`, `stem copy 2.ext`...
 fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     let candidate = dir.join(name);
     if !candidate.exists() {
@@ -213,9 +207,8 @@ fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
         .unwrap_or(candidate)
 }
 
-/// Copies a file, or a folder with all it holds. Links are copied as
-/// links, never followed: one to a folder above would copy it into itself
-/// on and on.
+/// Copies recursively. Links are copied, not followed, to avoid copying into
+/// itself.
 fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
     let kind = fs::symlink_metadata(from)?.file_type();
     if kind.is_symlink() {
@@ -253,8 +246,7 @@ fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
     fs::copy(from, to).map(|_| ())
 }
 
-/// Deletes a file, a link or a folder with all it holds (links in it
-/// deleted, not followed).
+/// Deletes recursively, without following links.
 fn remove_all(path: &Path) -> io::Result<()> {
     let kind = fs::symlink_metadata(path)?.file_type();
     if kind.is_dir() {
@@ -264,7 +256,7 @@ fn remove_all(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Brings `path` back from the trash: the item deleted from there last.
+/// Restores `path` from the trash (its latest deletion).
 #[cfg(any(
     target_os = "windows",
     all(
@@ -278,16 +270,15 @@ fn restore(path: &Path) -> io::Result<()> {
     let items = trash::os_limited::list().map_err(io::Error::other)?;
     let item = items
         .into_iter()
-        // The explorer's paths are canonical, on Windows verbatim
-        // (`\\?\C:\x`); the Recycle Bin keeps them plain (`C:\x`).
+        // Explorer paths are verbatim on Windows (`\\?\C:\x`); the Recycle
+        // Bin's aren't.
         .filter(|item| without_verbatim(&item.original_path()) == without_verbatim(path))
         .max_by_key(|item| item.time_deleted)
         .ok_or_else(|| io::Error::other("it is no longer in the trash"))?;
     trash::os_limited::restore_all([item]).map_err(io::Error::other)
 }
 
-/// `path` without Windows' verbatim prefix: `\\?\C:\x` as `C:\x`,
-/// `\\?\UNC\server\share` as `\\server\share`.
+/// Strips `\\?\` (`\\?\UNC\` becomes `\\`).
 pub fn without_verbatim(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
@@ -299,8 +290,7 @@ pub fn without_verbatim(path: &Path) -> PathBuf {
     }
 }
 
-/// The macOS Trash cannot be read back through its API: Finder's Put Back
-/// restores it.
+/// macOS Trash can't be read back; use Finder's Put Back.
 #[cfg(not(any(
     target_os = "windows",
     all(
@@ -350,7 +340,7 @@ mod tests {
         let (file, moved) = (dir.join("a.txt"), dir.join("b.txt"));
         fs::write(&file, "a").unwrap();
         ops.rename(&file, &moved).unwrap();
-        // Moved on by another program: the rename back fails.
+        // Moved by another program: undo fails.
         let away = dir.join("away.txt");
         fs::rename(&moved, &away).unwrap();
         assert!(ops.undo().is_err());
@@ -367,19 +357,19 @@ mod tests {
         let mut ops = FileOps::default();
         let (lower, upper) = (dir.join("a.txt"), dir.join("A.txt"));
         fs::write(&lower, "lower").unwrap();
-        // A case-sensitive file system (Linux), where both can exist.
+        // Case-sensitive file system.
         if fs::write(&upper, "UPPER").is_ok() && fs::read_dir(&dir).unwrap().count() == 2 {
             assert!(ops.rename(&lower, &upper).is_err());
             assert_eq!(fs::read_to_string(&upper).unwrap(), "UPPER");
             fs::remove_file(&upper).unwrap();
-            // Undo does not rename over a file that took the old name.
+            // Undo won't overwrite a file at the old name.
             ops.rename(&lower, &upper).unwrap();
             fs::write(&lower, "new").unwrap();
             assert!(ops.undo().is_err());
             assert_eq!(fs::read_to_string(&lower).unwrap(), "new");
             assert_eq!(fs::read_to_string(&upper).unwrap(), "lower");
         } else {
-            // One file under either name: a change of case is a rename.
+            // Case-only change of the same file.
             fs::write(&lower, "lower").unwrap();
             ops.rename(&lower, &upper).unwrap();
             let names: Vec<_> = fs::read_dir(&dir)
@@ -445,7 +435,7 @@ mod tests {
         assert_eq!(fs::read_link(copy.join("lnk")).unwrap(), Path::new("f"));
         assert_eq!(fs::read_to_string(copy.join("f")).unwrap(), "f");
 
-        // An unreadable file fails the copy: nothing of it stays.
+        // A failed copy leaves nothing.
         let locked = d.join("locked");
         fs::write(&locked, "x").unwrap();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();

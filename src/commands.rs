@@ -1,13 +1,12 @@
-//! Every action, by name and key: the command palette (Ctrl+Shift+P) and
-//! the keyboard shortcuts list (Ctrl+K Ctrl+S) show them, titled as VS Code
-//! titles its own.
+//! Every action by name and key, for the command palette and the keyboard
+//! shortcuts list.
 
 use std::{
     collections::HashMap,
     sync::{LazyLock, RwLock},
 };
 
-/// The keys keybindings.json gives commands, for the shortcuts list.
+/// Keys from keybindings.json, for the shortcuts list.
 static USER_KEYS: LazyLock<RwLock<HashMap<Command, String>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
@@ -173,7 +172,7 @@ pub enum Command {
 }
 
 impl Command {
-    /// Every command, in the order the keyboard shortcuts list shows them.
+    /// In shortcuts-list order.
     pub const ALL: [Self; 151] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
@@ -484,7 +483,7 @@ impl Command {
         }
     }
 
-    /// The key, as KEYS.md names it; empty for commands without one.
+    /// The default key as KEYS.md writes it; empty if none.
     pub fn key(self) -> &'static str {
         match self {
             Self::NewFile => "Ctrl+N",
@@ -636,7 +635,7 @@ impl Command {
         }
     }
 
-    /// VS Code's command id, as keybindings.json names it.
+    /// VS Code's command id.
     pub fn id(self) -> &'static str {
         match self {
             Self::NewFile => "workbench.action.files.newUntitledFile",
@@ -797,8 +796,7 @@ impl Command {
         Self::ALL.into_iter().find(|command| command.id() == id)
     }
 
-    /// The key the keyboard shortcuts list shows: the user's own from
-    /// keybindings.json, else the built-in one.
+    /// The user's key, else the default.
     pub fn key_label(self) -> String {
         USER_KEYS
             .read()
@@ -807,8 +805,7 @@ impl Command {
             .unwrap_or_else(|| self.key().to_string())
     }
 
-    /// Whether it changes the text, which a large file opened read-only
-    /// refuses.
+    /// Whether it edits text (refused on read-only large files).
     pub fn changes_text(self) -> bool {
         self.edits()
             && !matches!(
@@ -841,8 +838,7 @@ impl Command {
             )
     }
 
-    /// Whether it works on the text: it needs an open file, and the editor
-    /// gets the focus.
+    /// Whether it needs an open file and focuses the editor.
     pub fn edits(self) -> bool {
         matches!(
             self,
@@ -898,8 +894,8 @@ impl Command {
     }
 }
 
-/// Where every word of `query` (ignoring case) is in `text`, as char
-/// indexes; `None` if a word is not there.
+/// Char indexes of each `query` word in `text`, case-insensitive; `None` if any
+/// is missing.
 pub fn match_words(query: &str, text: &str) -> Option<Vec<usize>> {
     let lower: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
     let mut hits = Vec::new();

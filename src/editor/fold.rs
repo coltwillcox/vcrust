@@ -1,14 +1,11 @@
-//! Folding, as VS Code's: a region's first line stays, with `⋯` after it,
-//! and the lines below it up to the region's end are hidden. Regions come
-//! from the language server when it gives them, otherwise from the
-//! brackets the grammar finds in code, otherwise from the indentation.
+//! Folding: a region's first line stays with `⋯`, the rest is hidden. Regions
+//! come from the server, else brackets, else indentation.
 
 use super::{BRACKET_SCAN_LINES, Editor, Position, closer_of};
 
 impl Editor {
-    /// Brings the folds up to the edits made since: a fold below an edit
-    /// moves with its lines, one an edit reaches into opens. (A snippet's
-    /// tab stops follow the same edits.)
+    /// Updates folds for edits since: folds below move, folds an edit reaches
+    /// open. (Snippet stops follow the same edits.)
     pub(super) fn sync_folds(&mut self) {
         let Some(edits) = self.buffer.take_edits() else {
             self.folds.clear();
@@ -37,17 +34,17 @@ impl Editor {
             .retain(|&(start, end)| start < end && end <= last);
     }
 
-    /// The revision the language server's folding ranges are of.
+    /// Revision of the server's folding ranges.
     pub fn fold_ranges_revision(&self) -> Option<u64> {
         self.fold_ranges.as_ref().map(|(revision, _)| *revision)
     }
 
-    /// Whether `line` is the first line of a folded region.
+    /// Whether `line` starts a folded region.
     pub fn is_folded(&self, line: usize) -> bool {
         self.folds.iter().any(|&(start, _)| start == line)
     }
 
-    /// The outermost fold hiding `line`, if any.
+    /// The outermost fold hiding `line`.
     fn hiding(&self, line: usize) -> Option<(usize, usize)> {
         self.folds
             .iter()
@@ -60,12 +57,12 @@ impl Editor {
         self.hiding(line).is_some()
     }
 
-    /// `line`, or the line its fold shows when it is hidden.
+    /// `line`, or its fold's first line if hidden.
     pub fn shown_line(&self, line: usize) -> usize {
         self.hiding(line).map_or(line, |(start, _)| start)
     }
 
-    /// The first line shown after `line`.
+    /// First visible line after `line`.
     pub fn next_shown(&self, line: usize) -> Option<usize> {
         let mut next = line + 1;
         while next <= self.last_line() {
@@ -77,13 +74,13 @@ impl Editor {
         None
     }
 
-    /// The first line shown before `line`.
+    /// First visible line before `line`.
     pub fn prev_shown(&self, line: usize) -> Option<usize> {
         let prev = line.checked_sub(1)?;
         Some(self.shown_line(prev))
     }
 
-    /// `line` moved by `delta` shown lines, stopping at the ends.
+    /// `line` moved `delta` visible lines, clamped.
     pub(super) fn step_shown(&self, line: usize, delta: isize) -> usize {
         let mut line = self.shown_line(line);
         for _ in 0..delta.unsigned_abs() {
@@ -100,27 +97,27 @@ impl Editor {
         line
     }
 
-    /// The line shown on `row` of the view (the last line below the end).
+    /// Line on view `row` (the last line past the end).
     pub fn line_at_row(&self, row: usize) -> usize {
         self.step_shown(self.scroll_line, row as isize)
     }
 
-    /// The line shown on `row` of the view, if any is.
+    /// Line on view `row`, if any.
     pub fn line_on_row(&self, row: usize) -> Option<usize> {
         self.view_rows.get(row).map(|r| r.line)
     }
 
-    /// The (first) row of the view `line` is shown on, if it is.
+    /// First view row of `line`, if visible.
     pub fn row_of(&self, line: usize) -> Option<usize> {
         self.view_rows.iter().position(|r| r.line == line)
     }
 
-    /// The last row of the view `line` is shown on, if it is.
+    /// Last view row of `line`, if visible.
     pub fn last_row_of(&self, line: usize) -> Option<usize> {
         self.view_rows.iter().rposition(|r| r.line == line)
     }
 
-    /// The lines shown from the top of the view, `rows` of them at most.
+    /// Visible lines from the top, at most `rows`.
     pub fn shown_lines(&self, rows: usize) -> Vec<usize> {
         let mut lines = Vec::with_capacity(rows);
         let mut at = Some(self.scroll_line);
@@ -133,19 +130,19 @@ impl Editor {
         lines
     }
 
-    /// Opens the folds hiding `line`.
+    /// Opens folds hiding `line`.
     pub fn reveal_line(&mut self, line: usize) {
         self.folds
             .retain(|&(start, end)| !(start < line && line <= end));
     }
 
-    /// The language server's folding ranges, for the buffer at `revision`.
+    /// Sets the server's folding ranges for `revision`.
     pub fn set_fold_ranges(&mut self, revision: u64, ranges: Vec<(usize, usize)>) {
         self.fold_ranges = Some((revision, ranges));
     }
 
-    /// The region starting at `line`, as its last line: the server's,
-    /// else the brackets', else the indentation's.
+    /// Last line of the region starting at `line`: server, else brackets, else
+    /// indentation.
     pub fn fold_range(&self, line: usize) -> Option<usize> {
         if let Some((revision, ranges)) = &self.fold_ranges
             && *revision == self.buffer.revision()
@@ -160,8 +157,8 @@ impl Editor {
         self.bracket_range(line).or_else(|| self.indent_range(line))
     }
 
-    /// From a line whose last opening bracket closes lines below: up to
-    /// the line before the closing one, which stays to be seen.
+    /// If the line's last opening bracket closes below: up to the line before
+    /// the closing one.
     fn bracket_range(&self, line: usize) -> Option<usize> {
         let chars: Vec<char> = self.buffer.line_chars(line).collect();
         let mut closed = 0usize;
@@ -188,8 +185,7 @@ impl Editor {
         None
     }
 
-    /// From a line, the lines after it indented deeper, blank ones within
-    /// them included.
+    /// The following deeper-indented lines, including inner blank ones.
     fn indent_range(&self, line: usize) -> Option<usize> {
         let indent = |l: usize| -> Option<usize> {
             let chars: Vec<char> = self.buffer.line_chars(l).collect();
@@ -208,7 +204,7 @@ impl Editor {
         (end > line).then_some(end)
     }
 
-    /// The innermost region the cursor is in (or starts) that is open.
+    /// Innermost open region at (or starting on) the cursor line.
     fn region_at_cursor(&self) -> Option<(usize, usize)> {
         let line = self.cursor.line;
         let first = line.saturating_sub(BRACKET_SCAN_LINES);
@@ -219,8 +215,7 @@ impl Editor {
         })
     }
 
-    /// Fold (Ctrl+Shift+[): the innermost open region at the cursor; the
-    /// cursor goes to its first line.
+    /// Ctrl+Shift+[: folds the innermost open region; cursor to its first line.
     pub fn fold(&mut self) -> bool {
         self.sync_folds();
         let Some((start, end)) = self.region_at_cursor() else {
@@ -250,7 +245,7 @@ impl Editor {
         self.follow_cursor = true;
     }
 
-    /// Unfold (Ctrl+Shift+]): the fold on the cursor's line.
+    /// Ctrl+Shift+]: unfolds at the cursor line.
     pub fn unfold(&mut self) -> bool {
         self.sync_folds();
         let line = self.cursor.line;
@@ -259,12 +254,12 @@ impl Editor {
         before != self.folds.len()
     }
 
-    /// Toggle Fold (Ctrl+K Ctrl+L).
+    /// Ctrl+K Ctrl+L.
     pub fn toggle_fold(&mut self) -> bool {
         self.unfold() || self.fold()
     }
 
-    /// Folds or unfolds the region starting at `line` (a chevron's click).
+    /// Toggles the region at `line` (chevron click).
     pub fn toggle_fold_at(&mut self, line: usize) -> bool {
         self.sync_folds();
         if self.is_folded(line) {
@@ -280,7 +275,7 @@ impl Editor {
         }
     }
 
-    /// Fold All (Ctrl+K Ctrl+0): every region, nested ones too.
+    /// Ctrl+K Ctrl+0: folds all regions, nested too.
     pub fn fold_all(&mut self) {
         self.sync_folds();
         if self.buffer.is_large() {
@@ -298,7 +293,7 @@ impl Editor {
         self.follow_cursor = true;
     }
 
-    /// Unfold All (Ctrl+K Ctrl+J).
+    /// Ctrl+K Ctrl+J.
     pub fn unfold_all(&mut self) {
         self.folds.clear();
         self.follow_cursor = true;
@@ -320,7 +315,7 @@ mod tests {
     #[test]
     fn regions_come_from_brackets_then_indentation() {
         let ed = editor(CODE);
-        // To the line before the closing bracket, which stays.
+        // Up to the line before the closing bracket.
         assert_eq!(ed.fold_range(0), Some(3));
         assert_eq!(ed.fold_range(1), Some(2));
         assert_eq!(ed.fold_range(2), None);
@@ -328,7 +323,7 @@ mod tests {
         let ed = editor("def f():\n    x = 1\n\n    return x\ny = 2\n");
         assert_eq!(ed.fold_range(0), Some(3));
         assert_eq!(ed.fold_range(1), None);
-        // The server's ranges, while they are of the text.
+        // Server ranges, while current.
         let mut ed = editor(CODE);
         let revision = ed.buffer.revision();
         ed.set_fold_ranges(revision, vec![(0, 4)]);
@@ -341,7 +336,7 @@ mod tests {
         let mut ed = editor(CODE);
         ed.go_to(2, 4);
         assert!(ed.fold());
-        // The innermost region: the cursor goes to its first line.
+        // Innermost region; cursor to its first line.
         assert_eq!(ed.folds, [(1, 2)]);
         assert_eq!(ed.cursor().line, 1);
         ed.go_to(0, 0);
@@ -363,10 +358,10 @@ mod tests {
         ed.move_left();
         assert_eq!(ed.cursor().line, 0);
 
-        // Unfolding the outer one leaves the inner folded.
+        // Unfolding the outer keeps the inner folded.
         assert!(ed.unfold());
         assert_eq!(ed.folds, [(1, 2)]);
-        // Going to a hidden line opens its fold.
+        // Going to a hidden line unfolds.
         ed.go_to(2, 0);
         ed.prepare_view(40, 10);
         assert!(ed.folds.is_empty());
@@ -382,7 +377,7 @@ mod tests {
     fn folds_move_with_edits_above_and_open_on_edits_inside() {
         let mut ed = editor(CODE);
         assert!(ed.toggle_fold_at(6));
-        // A line added above moves the fold down.
+        // A line added above moves the fold.
         ed.go_to(4, 1);
         ed.insert_newline();
         ed.sync_folds();
@@ -392,7 +387,7 @@ mod tests {
         ed.insert_char('x');
         ed.sync_folds();
         assert_eq!(ed.folds, [(7, 8)]);
-        // A line joined into it opens it.
+        // Joining a line into it unfolds.
         ed.go_to(7, 0);
         ed.backspace();
         ed.backspace();

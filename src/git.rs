@@ -1,8 +1,5 @@
-//! Git state of the workspace's repository, read with gix (pure Rust).
-//!
-//! A status run happens on a background thread and its [`Snapshot`] arrives
-//! as an app event. Writing (staging, committing) is [`ops`]'s, through the
-//! git binary.
+//! Repository state via gix. Status runs in the background and arrives as a
+//! [`Snapshot`] event. Writes go through [`ops`] and the git binary.
 
 use std::{
     collections::HashMap,
@@ -27,11 +24,10 @@ mod ops;
 pub use history::{Commit, CommitFile, FileCommit, Page, RefKind};
 pub use ops::{Op, OpDone, OpKind, StashAction};
 
-/// How a file differs, as VS Code's git decorations show it.
+/// A file's change kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChangeKind {
-    // Declared from least to most important: a folder shows the most
-    // important kind found inside it.
+    // Least to most important: a folder shows the most important within.
     Deleted,
     Untracked,
     Added,
@@ -65,48 +61,44 @@ impl ChangeKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
-    /// Absolute path in the working tree.
+    /// Absolute, in the working tree.
     pub path: PathBuf,
     pub kind: ChangeKind,
 }
 
-/// The result of one status run.
+/// One status run's result.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
-    /// The checked-out branch, or the short commit id when detached.
+    /// Branch, or short commit id when detached.
     pub branch: Option<String>,
-    /// The branch's upstream, when it has one that was fetched.
+    /// The fetched upstream, if any.
     pub upstream: Option<Upstream>,
-    /// On a branch without an upstream, in a repository with a remote: it
-    /// can be published.
+    /// On a branch without upstream, with a remote to publish to.
     pub publishable: bool,
-    /// Changes between `HEAD` and the index.
+    /// `HEAD` vs. index.
     pub staged: Vec<Change>,
-    /// Changes between the index and the working tree, untracked files included.
+    /// Index vs. working tree, untracked included.
     pub unstaged: Vec<Change>,
-    /// The decoration of each changed file and of each folder containing one.
+    /// Per changed file and containing folder.
     pub decorations: HashMap<PathBuf, ChangeKind>,
-    /// The indexed content of each requested file: what its line markers
-    /// compare against. `None` if the file is not tracked.
+    /// Index content of requested files, for line markers; `None` if untracked.
     pub bases: HashMap<PathBuf, Option<String>>,
-    /// The content at `HEAD` of each requested file, for staged diffs.
-    /// `None` if it is not in `HEAD`.
+    /// `HEAD` content of requested files, for staged diffs; `None` if absent.
     pub heads: HashMap<PathBuf, Option<String>>,
-    /// Changes when `HEAD`, a branch or a tag moves: the history is read
-    /// again.
+    /// Changes when refs move, triggering a history reload.
     pub refs_stamp: u64,
-    /// The stashes, newest (`stash@{0}`) first.
+    /// Newest (`stash@{0}`) first.
     pub stashes: Vec<Stash>,
 }
 
-/// A stash, as `git stash list` shows it.
+/// A stash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stash {
-    /// Its place in the list: `stash@{index}`.
+    /// `stash@{index}`.
     pub index: usize,
-    /// Its commit (the working tree's state, on the commit it was made on).
+    /// Its commit.
     pub id: gix::ObjectId,
-    /// `On main: message`, or `WIP on main: 2776ab5 summary`.
+    /// `On main: message` or `WIP on main: 2776ab5 summary`.
     pub message: String,
 }
 
@@ -117,7 +109,7 @@ impl Stash {
     }
 }
 
-/// The stashes: the reflog of `refs/stash`, newest first.
+/// The `refs/stash` reflog, newest first.
 fn stashes(repo: &gix::Repository) -> anyhow::Result<Vec<Stash>> {
     let Some(reference) = repo.try_find_reference("refs/stash")? else {
         return Ok(Vec::new());
@@ -138,20 +130,19 @@ fn stashes(repo: &gix::Repository) -> anyhow::Result<Vec<Stash>> {
     Ok(stashes)
 }
 
-/// How the branch stands against its upstream, as VS Code's sync item
-/// shows it.
+/// Branch vs. upstream, for the sync item.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Upstream {
     /// `origin/main`.
     pub name: String,
-    /// Commits to push: on the branch, not on the upstream.
+    /// To push.
     pub ahead: usize,
-    /// Commits to pull: on the upstream, not on the branch.
+    /// To pull.
     pub behind: usize,
 }
 
 impl Snapshot {
-    /// Files with changes, counted once even when staged and changed again.
+    /// Changed files, counting staged-and-modified once.
     pub fn change_count(&self) -> usize {
         let mut paths: Vec<&Path> = self
             .staged
@@ -165,18 +156,16 @@ impl Snapshot {
     }
 }
 
-/// Where the repository is. Each status run opens it afresh on its own
-/// thread (without gix's `parallel` feature, an open repository stays on the
-/// thread that opened it).
+/// The repository location. Each status run opens it on its own thread (gix
+/// repos are thread-bound without `parallel`).
 pub struct Repo {
     git_dir: PathBuf,
-    /// Canonical, so paths compare equal to the workspace's.
+    /// Canonical, to match workspace paths.
     workdir: PathBuf,
 }
 
 impl Repo {
-    /// The repository containing `dir`, if any (bare repositories have no
-    /// working tree and are skipped).
+    /// The repository containing `dir`; bare ones are skipped.
     pub fn discover(dir: &Path) -> Option<Self> {
         let repo = gix::discover(dir).ok()?;
         Some(Self {
@@ -185,22 +174,21 @@ impl Repo {
         })
     }
 
-    /// The `.git` folder: index and `HEAD` changes show up there.
+    /// `.git`, where index and `HEAD` changes appear.
     pub fn git_dir(&self) -> &Path {
         &self.git_dir
     }
 
     fn absolute(&self, relative: &BStr) -> PathBuf {
         let mut path = self.workdir.clone();
-        // Git paths use `/`; push each part so Windows verbatim paths
-        // (`\\?\C:\...`), which do not accept `/`, stay valid.
+        // Push parts one by one: Windows verbatim paths reject `/`.
         for part in relative.split_str("/") {
             path.push(part.to_str_lossy().as_ref());
         }
         path
     }
 
-    /// The `/`-separated path git uses for `path`, if inside the working tree.
+    /// `path` relative to the working tree, `/`-separated.
     fn relative(&self, path: &Path) -> Option<String> {
         let relative = path.strip_prefix(&self.workdir).ok()?;
         let parts: Vec<_> = relative
@@ -213,8 +201,8 @@ impl Repo {
         Some(parts.join("/"))
     }
 
-    /// Runs `git status` (with every untracked file listed, as VS Code does)
-    /// and reads the indexed content of `files`.
+    /// Runs status (listing all untracked files) and reads `files`' index
+    /// content.
     pub fn snapshot(&self, files: &[PathBuf]) -> anyhow::Result<Snapshot> {
         let repo = gix::open(&self.git_dir)?;
         let branch = match repo.head_name()? {
@@ -234,8 +222,7 @@ impl Repo {
             branch,
             publishable,
             refs_stamp: refs_stamp(&repo),
-            // A broken upstream (a config typo, a pruned ref) is not worth
-            // losing the status over.
+            // Don't lose status over a broken upstream.
             upstream: upstream(&repo).ok().flatten(),
             ..Snapshot::default()
         };
@@ -278,11 +265,11 @@ impl Repo {
         }
         for changes in [&mut snapshot.staged, &mut snapshot.unstaged] {
             changes.sort_by(|a, b| a.path.cmp(&b.path));
-            // A conflict is reported once per conflict stage.
+            // Conflicts appear once per stage.
             changes.dedup_by(|a, b| a.path == b.path);
         }
         snapshot.decorations = decorations(&snapshot, &self.workdir);
-        // A broken reflog is not worth losing the status over.
+        // Don't lose status over a broken reflog.
         snapshot.stashes = stashes(&repo).unwrap_or_default();
 
         let index = repo.index_or_empty()?;
@@ -306,7 +293,7 @@ impl Repo {
     }
 }
 
-/// A hash of where `HEAD` and every reference point.
+/// Hash of `HEAD` and all refs.
 fn refs_stamp(repo: &gix::Repository) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
@@ -330,8 +317,7 @@ fn refs_stamp(repo: &gix::Repository) -> u64 {
     hasher.finish()
 }
 
-/// The checked-out branch's upstream and the commits each side has that
-/// the other has not. `None` when detached, or with no upstream fetched.
+/// Upstream with ahead/behind counts; `None` if detached or unfetched.
 fn upstream(repo: &gix::Repository) -> anyhow::Result<Option<Upstream>> {
     let Some(head) = repo.head_name()? else {
         return Ok(None);
@@ -366,22 +352,21 @@ fn upstream(repo: &gix::Repository) -> anyhow::Result<Option<Upstream>> {
     }))
 }
 
-/// A branch, for the branch picker.
+/// A branch for the picker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
-    /// `main`, or a remote one's `origin/main`.
+    /// `main` or `origin/main`.
     pub name: String,
     pub remote: bool,
-    /// The one checked out.
+    /// Checked out.
     pub current: bool,
-    /// Its commit, abbreviated, and the commit's summary.
+    /// Short commit and summary.
     pub id: String,
     pub summary: String,
 }
 
 impl Repo {
-    /// The local branches, then the remote ones, each by name; remotes'
-    /// `HEAD` left out.
+    /// Local branches, then remote ones, by name; remote `HEAD`s skipped.
     pub fn branches(&self) -> anyhow::Result<Vec<Branch>> {
         let repo = gix::open(&self.git_dir)?;
         let current = repo.head_name()?.map(|name| name.as_bstr().to_owned());
@@ -425,22 +410,21 @@ impl Repo {
     }
 }
 
-/// The commit that last changed a line, for the gutter marker's hover.
+/// A line's last commit, for the gutter tooltip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineCommit {
-    /// Abbreviated, as `git log --oneline` shows it.
+    /// Short.
     pub id: String,
-    /// Whole, to open the commit.
+    /// Full, to open the commit.
     pub full_id: gix::ObjectId,
     pub author: String,
-    /// When it was authored, in seconds since the epoch.
+    /// Author time, Unix seconds.
     pub seconds: i64,
     pub summary: String,
 }
 
 impl Repo {
-    /// Blames one line of `file` as committed at `HEAD` (0-based).
-    /// `None` when the file or the line is not in `HEAD`.
+    /// Blames 0-based `line` of `file` at `HEAD`. `None` if not in `HEAD`.
     pub fn blame_line(&self, file: &Path, line: usize) -> anyhow::Result<Option<LineCommit>> {
         let repo = gix::open(&self.git_dir)?;
         let Some(relative) = self.relative(file) else {
@@ -475,8 +459,7 @@ impl Repo {
     }
 }
 
-/// A blob's text, without the byte order mark (the editor does not show it
-/// either); `None` if it is not UTF-8.
+/// A blob's UTF-8 text without BOM, or `None`.
 fn text_of(data: Vec<u8>) -> Option<String> {
     let text = String::from_utf8(data).ok()?;
     Some(
@@ -486,8 +469,8 @@ fn text_of(data: Vec<u8>) -> Option<String> {
     )
 }
 
-/// Decorations for changed files (a working tree change wins over a staged
-/// one) and for the folders above them, up to the working tree root.
+/// Decorations for changed files (working tree wins over staged) and their
+/// folders.
 fn decorations(snapshot: &Snapshot, workdir: &Path) -> HashMap<PathBuf, ChangeKind> {
     let mut decorations = HashMap::new();
     for change in snapshot.staged.iter().chain(&snapshot.unstaged) {
@@ -506,15 +489,15 @@ fn decorations(snapshot: &Snapshot, workdir: &Path) -> HashMap<PathBuf, ChangeKi
     decorations
 }
 
-/// Starts status runs in the background, one at a time: a refresh asked for
-/// while one is running is done right after it.
+/// Runs status in the background, one at a time; a refresh during a run follows
+/// it.
 pub struct Git {
     repo: Option<Arc<Repo>>,
     tx: Sender<AppEvent>,
     running: bool,
-    /// Files whose indexed content to load in the next run.
+    /// Files to load index content for next run.
     queued: Option<Vec<PathBuf>>,
-    /// Where operations go, once the first one starts their thread.
+    /// Operation queue, once started.
     ops: Option<Sender<Op>>,
     pub snapshot: Snapshot,
 }
@@ -531,17 +514,17 @@ impl Git {
         }
     }
 
-    /// The working tree's root, for showing paths relative to it.
+    /// Working tree root.
     pub fn workdir(&self) -> Option<&Path> {
         self.repo.as_deref().map(|repo| repo.workdir.as_path())
     }
 
-    /// Whether the workspace is in a repository.
+    /// Inside a repository.
     pub fn has_repo(&self) -> bool {
         self.repo.is_some()
     }
 
-    /// The files a commit changed, read now (a tree diff).
+    /// A commit's files, read now.
     pub fn commit_files(&self, commit: gix::ObjectId) -> Result<Vec<CommitFile>, String> {
         match &self.repo {
             Some(repo) => repo.commit_files(commit).map_err(|err| err.to_string()),
@@ -549,7 +532,7 @@ impl Git {
         }
     }
 
-    /// The files a stash holds, read now.
+    /// A stash's files, read now.
     pub fn stash_files(&self, stash: gix::ObjectId) -> Result<Vec<CommitFile>, String> {
         match &self.repo {
             Some(repo) => repo.stash_files(stash).map_err(|err| err.to_string()),
@@ -557,7 +540,7 @@ impl Git {
         }
     }
 
-    /// A blob's text, read now; `None` if it is not text.
+    /// A blob's text, read now; `None` if not text.
     pub fn blob_text(&self, id: gix::ObjectId) -> Result<Option<String>, String> {
         match &self.repo {
             Some(repo) => repo.blob_text(id).map_err(|err| err.to_string()),
@@ -565,7 +548,7 @@ impl Git {
         }
     }
 
-    /// The commits that changed `file`, its renames followed, read now.
+    /// Commits touching `file`, following renames, read now.
     pub fn file_history(&self, file: &Path) -> Result<Vec<FileCommit>, String> {
         match &self.repo {
             Some(repo) => repo.file_history(file),
@@ -573,7 +556,7 @@ impl Git {
         }
     }
 
-    /// `file`'s text in `commit`, or (`before`) in its first parent.
+    /// `file` in `commit`, or its first parent with `before`.
     pub fn text_at(
         &self,
         commit: gix::ObjectId,
@@ -588,7 +571,7 @@ impl Git {
         }
     }
 
-    /// The repository's branches, read now (a quick read of the refs).
+    /// Branches, read now.
     pub fn branches(&self) -> Result<Vec<Branch>, String> {
         match &self.repo {
             Some(repo) => repo.branches().map_err(|err| err.to_string()),
@@ -596,9 +579,8 @@ impl Git {
         }
     }
 
-    /// Queues an operation on the repository; its outcome comes back as
-    /// [`AppEvent::GitOp`]. Returns whether there is a repository to run
-    /// it on.
+    /// Queues an operation; its result arrives as [`AppEvent::GitOp`]. Returns
+    /// whether there's a repository.
     pub fn run(&mut self, op: Op) -> bool {
         let Some(repo) = &self.repo else {
             return false;
@@ -610,7 +592,7 @@ impl Git {
         ops.send(op).is_ok()
     }
 
-    /// Asks for a new snapshot that includes the bases of `files`.
+    /// Requests a snapshot including `files`' bases.
     pub fn refresh(&mut self, files: Vec<PathBuf>) {
         let Some(repo) = &self.repo else {
             return;
@@ -627,8 +609,7 @@ impl Git {
         });
     }
 
-    /// Blames a line on a thread of its own; the answer comes back as
-    /// [`AppEvent::Blame`].
+    /// Blames a line in the background; result as [`AppEvent::Blame`].
     pub fn blame(&self, file: PathBuf, line: usize) {
         let Some(repo) = &self.repo else {
             return;
@@ -640,8 +621,7 @@ impl Git {
         });
     }
 
-    /// Reads a page of the history on a thread of its own; it comes back
-    /// as [`AppEvent::History`].
+    /// Reads a history page in the background; result as [`AppEvent::History`].
     pub fn history(&self, generation: u64, skip: usize, limit: usize) {
         let Some(repo) = &self.repo else {
             return;
@@ -653,7 +633,7 @@ impl Git {
         });
     }
 
-    /// Takes a finished run's result. Returns the error message of a failed run.
+    /// Takes a run's result. Returns its error, if failed.
     pub fn finished(&mut self, result: Result<Snapshot, String>) -> Option<String> {
         self.running = false;
         if let Some(files) = self.queued.take() {
@@ -669,21 +649,18 @@ impl Git {
     }
 }
 
-/// A change marker in the line-number gutter (VS Code's quick diff).
+/// A gutter change marker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineMarker {
     Added,
     Modified,
-    /// Lines were removed just above this line.
+    /// Lines removed just above.
     DeletedAbove,
-    /// Lines were removed just below this (last) line.
+    /// Lines removed just below (last line).
     DeletedBelow,
 }
 
-/// Compares a file's indexed content with its current text, line by line.
-/// Returns a marker (or `None`) for each line of `current`.
-/// Where an unchanged `line` of `current` stands in `base`: moved by the
-/// lines added and removed above it. `None` for a changed line.
+/// Where unchanged `line` of `current` sits in `base`. `None` if changed.
 pub fn unchanged_line(base: &str, current: &str, line: usize) -> Option<usize> {
     let input = InternedInput::new(base, current);
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
@@ -729,9 +706,8 @@ pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<
     markers
 }
 
-/// Where a marked line of `current` stood in `base`: the line it replaced,
-/// or the first of the lines deleted at it. `None` for an added or unmarked
-/// line.
+/// Where a marked line of `current` was in `base`: the replaced line, or the
+/// first deleted there. `None` if added or unmarked.
 pub fn base_line(base: &str, current: &str, line: usize, line_count: usize) -> Option<usize> {
     let input = InternedInput::new(base, current);
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
@@ -755,7 +731,7 @@ pub fn base_line(base: &str, current: &str, line: usize, line_count: usize) -> O
     None
 }
 
-/// How long ago, as VS Code's hovers say it: `3 days ago`.
+/// `3 days ago`.
 pub fn ago(seconds: i64, now: i64) -> String {
     let elapsed = (now - seconds).max(0);
     let units = [
@@ -784,7 +760,7 @@ mod tests {
     fn unchanged_lines_move_with_the_changes_above() {
         let base = "a\nb\nc\nd\n";
         let current = "new\na\nc\nD\n";
-        // `a` moved down one, `b` is gone, `c` moved back, `D` changed.
+        // `a` down one, `b` gone, `c` back, `D` changed.
         let lines: Vec<_> = (0..4).map(|l| unchanged_line(base, current, l)).collect();
         assert_eq!(lines, [None, Some(0), Some(2), None]);
     }
@@ -813,7 +789,7 @@ mod tests {
     fn markers_for_added_modified_and_deleted_lines() {
         use LineMarker::*;
         let base = "a\nb\nc\nd\n";
-        // b changed, x added after c, d removed.
+        // b changed, x added, d removed.
         let current = "a\nB\nc\nx\n";
         assert_eq!(
             line_markers(base, current, 5),

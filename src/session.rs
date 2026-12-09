@@ -1,6 +1,5 @@
-//! Session restore: the workspace's tabs, cursors and scroll positions, the
-//! sidebar and the open folders, as they were left, kept per folder in the
-//! platform's state directory (`sessions/<hash>.json`).
+//! Session restore: tabs, cursors, scroll, sidebar and expanded folders, saved
+//! per folder as `sessions/<hash>.json` in the state dir.
 
 use std::{
     fs,
@@ -14,7 +13,7 @@ use crate::paths;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Session {
-    /// The folder, to tell sessions apart should two hashes meet.
+    /// Guards against hash collisions.
     pub root: PathBuf,
     pub groups: Vec<GroupState>,
     pub focused: usize,
@@ -23,13 +22,13 @@ pub struct Session {
     pub sidebar_width: u16,
     /// `explorer`, `search` or `scm`.
     pub sidebar_view: String,
-    /// The explorer's open folders.
+    /// Expanded explorer folders.
     pub expanded: Vec<PathBuf>,
-    /// Files opened, the most recent first, for Quick Open.
+    /// Opened files, most recent first.
     pub recent: Vec<PathBuf>,
-    /// Whether the Outline follows the cursor (none: it does).
+    /// `None` means yes.
     pub outline_follow_cursor: Option<bool>,
-    /// How the Outline sorts: `position` (none too), `name` or `category`.
+    /// `position` (or empty), `name` or `category`.
     pub outline_sort: String,
 }
 
@@ -50,30 +49,30 @@ pub struct TabState {
     pub scroll_col: usize,
 }
 
-/// FNV-1a: a hash that stays the same from one build to the next.
+/// FNV-1a: stable across builds.
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| {
         (hash ^ b as u64).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-/// The file of `root`'s session in the state directory `dir`.
+/// `root`'s session file in `dir`.
 fn file_in(dir: &Path, root: &Path) -> PathBuf {
     let hash = fnv1a(root.as_os_str().to_string_lossy().as_bytes());
     dir.join("sessions").join(format!("{hash:016x}.json"))
 }
 
-/// A folder worked in before: where it is, and when it was left.
+/// A previously opened folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recent {
     pub root: PathBuf,
     pub left: std::time::SystemTime,
-    /// The tabs it was left with.
+    /// Open tabs.
     pub tabs: usize,
 }
 
-/// The folders with a session in the state directory `dir`, the last left
-/// first: those that are still there, but `except`.
+/// Existing folders with a session in `dir`, most recent first, except
+/// `except`.
 pub fn recent_folders(dir: &Path, except: &Path) -> Vec<Recent> {
     let Ok(entries) = fs::read_dir(dir.join("sessions")) else {
         return Vec::new();
@@ -97,14 +96,13 @@ pub fn recent_folders(dir: &Path, except: &Path) -> Vec<Recent> {
     folders
 }
 
-/// Forgets `root`'s session in the state directory `dir`: it is no
-/// longer a recent folder, and opens as new.
+/// Deletes `root`'s session.
 pub fn forget(dir: &Path, root: &Path) -> std::io::Result<()> {
     fs::remove_file(file_in(dir, root))
 }
 
 impl Session {
-    /// The session last left in `root`, if any (and readable).
+    /// `root`'s saved session, if readable.
     pub fn load(root: &Path) -> Option<Self> {
         Self::load_from(&paths::state_dir()?, root)
     }
@@ -170,11 +168,11 @@ mod tests {
         );
         assert_eq!(Session::load_from(&dir, Path::new("/work/b")), None);
 
-        // A file under another folder's name (two hashes met) is not it.
+        // A colliding file for another folder doesn't count.
         let other = file_in(&dir, Path::new("/work/b"));
         fs::copy(file_in(&dir, Path::new("/work/a")), &other).unwrap();
         assert_eq!(Session::load_from(&dir, Path::new("/work/b")), None);
-        // Nor is a file that is not a session.
+        // Nor does a non-session file.
         fs::write(&other, "not json").unwrap();
         assert_eq!(Session::load_from(&dir, Path::new("/work/b")), None);
         fs::remove_dir_all(&dir).unwrap();
@@ -198,7 +196,6 @@ mod tests {
             .save_to(&dir)
             .unwrap();
         }
-        // `a` left last.
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
         fs::File::options()
             .write(true)

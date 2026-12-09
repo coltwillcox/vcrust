@@ -1,9 +1,6 @@
-//! Code actions, as VS Code's: a lightbulb by the cursor's line where the
-//! language server has some, and `Ctrl+.` (or a click on the lightbulb)
-//! to pick one at the cursor: quick fixes first, the preferred one on top,
-//! then refactors and the rest. An action's edit is made as one undo step
-//! in each open file (files not open change on disk), then its command
-//! runs on the server, which may send more edits.
+//! Code actions: a lightbulb where the server has some, and Ctrl+. to pick one
+//! (quick fixes first, preferred on top). Edits are one undo step per open file
+//! (closed files change on disk); then the command runs.
 
 use serde_json::{Value, json};
 
@@ -13,14 +10,13 @@ use crate::{
     menu::{Entry, Menu},
 };
 
-/// The actions the server has at the lightbulb's spot.
+/// Actions at the lightbulb's spot.
 pub struct LineActions {
     spot: CodeActionSpot,
     count: usize,
 }
 
-/// An action offered in the menu: its title, itself, and the file and
-/// encoding it is about.
+/// A menu entry: title, action, file and encoding.
 #[derive(Clone)]
 pub struct ActionChoice {
     pub title: String,
@@ -29,8 +25,7 @@ pub struct ActionChoice {
     encoding: PosEncoding,
 }
 
-/// Where an action goes in the menu: quick fixes (the preferred first),
-/// refactors, source actions, the rest.
+/// Menu group: quick fixes (preferred first), refactors, source, the rest.
 fn group_of(action: &Value) -> (u8, bool) {
     let kind = action["kind"].as_str().unwrap_or_default();
     let group = match kind.split('.').next().unwrap_or_default() {
@@ -42,7 +37,7 @@ fn group_of(action: &Value) -> (u8, bool) {
     (group, !action["isPreferred"].as_bool().unwrap_or_default())
 }
 
-/// A diagnostic as LSP has it, for an action's context.
+/// A diagnostic in LSP form.
 fn lsp_diagnostic(ed: &crate::editor::Editor, d: &Diagnostic, encoding: PosEncoding) -> Value {
     let severity = match d.severity {
         Severity::Error => 1,
@@ -63,8 +58,7 @@ fn lsp_diagnostic(ed: &crate::editor::Editor, d: &Diagnostic, encoding: PosEncod
 }
 
 impl App {
-    /// The cursor's spot, where the active file's server offers code
-    /// actions.
+    /// The cursor's spot, if the file has a server.
     fn code_action_spot(&self) -> Option<CodeActionSpot> {
         let ed = self.workspace.active()?;
         let path = ed.buffer.path()?.to_path_buf();
@@ -89,14 +83,13 @@ impl App {
         })
     }
 
-    /// Follows the cursor: where it rests anew, the server is asked for
-    /// the actions there, for the lightbulb.
+    /// Requests actions for the lightbulb when the cursor moves.
     pub(super) fn track_code_actions(&mut self) {
         let spot = self.code_action_spot();
         if spot == self.code_action_asked {
             return;
         }
-        // The lightbulb stays while the line and the text do.
+        // Keep the lightbulb while line and text are unchanged.
         let same_line = |a: &CodeActionSpot, b: &CodeActionSpot| {
             a.path == b.path && a.line == b.line && a.revision == b.revision
         };
@@ -116,7 +109,7 @@ impl App {
         }
     }
 
-    /// Whether the lightbulb shows by the cursor's line.
+    /// Whether the lightbulb shows.
     pub fn lightbulb_shown(&self) -> bool {
         let (Some(shown), Some(spot)) = (&self.line_actions, self.code_action_spot()) else {
             return false;
@@ -136,7 +129,7 @@ impl App {
         let here = (spot.line, spot.col);
         let there = spot.anchor.unwrap_or(here);
         let (start, end) = (here.min(there), here.max(there));
-        // The problems the range touches: their quick fixes.
+        // Diagnostics touching the range.
         let diagnostics: Vec<Value> = self
             .lsp
             .diagnostics(&spot.path)
@@ -150,7 +143,7 @@ impl App {
                 "start": lsp::lsp_position(ed, start.0, start.1, encoding),
                 "end": lsp::lsp_position(ed, end.0, end.1, encoding),
             },
-            // Invoked (1) or automatic (2), as for the lightbulb.
+            // Invoked (1) or automatic (2).
             "context": {"diagnostics": diagnostics, "triggerKind": if pick { 1 } else { 2 }},
         });
         let path = spot.path.clone();
@@ -159,7 +152,7 @@ impl App {
             .request(&path, "textDocument/codeAction", params, request);
     }
 
-    /// Ctrl+. (or the lightbulb): the actions at the cursor, to pick one.
+    /// Ctrl+.: requests actions to pick from.
     pub(super) fn quick_fix(&mut self) {
         if self.lsp_target("Quick Fix", "codeActionProvider").is_none() {
             return;
@@ -172,8 +165,7 @@ impl App {
         self.request_code_actions(spot, true);
     }
 
-    /// The server's actions came: the lightbulb's, or the menu's (if the
-    /// cursor is still there).
+    /// Actions arrived, for the lightbulb or the menu (if the cursor stayed).
     pub(super) fn code_actions_came(
         &mut self,
         spot: CodeActionSpot,
@@ -239,7 +231,7 @@ impl App {
         });
     }
 
-    /// Runs the action picked: its edit, then its command.
+    /// Runs the picked action: edit, then command.
     pub(super) fn run_code_action(&mut self, index: usize) {
         let Some(choice) = self.code_action_choices.get(index).cloned() else {
             return;
@@ -253,7 +245,7 @@ impl App {
                 failed = Some(outcome.errors.join(", "));
             }
         }
-        // An action is a command itself, or carries one.
+        // An action is a command or carries one.
         let command = if action["command"].is_string() {
             Some(action.clone())
         } else {
@@ -278,7 +270,7 @@ impl App {
         });
     }
 
-    /// The server asked for an edit (a command's): made as a code action's.
+    /// A server-requested edit, applied like a code action's.
     pub(super) fn server_edit(&mut self, edit: &Value, label: &str, encoding: PosEncoding) {
         let outcome = self.apply_workspace_edit(edit, encoding);
         if !outcome.errors.is_empty() {

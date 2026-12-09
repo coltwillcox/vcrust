@@ -1,4 +1,4 @@
-//! Text storage backed by a rope, plus file I/O.
+//! Rope-backed text storage and file I/O.
 
 use std::{
     fs::{self, File},
@@ -13,19 +13,16 @@ use ropey::Rope;
 
 const BOM: char = '\u{FEFF}';
 
-/// Files larger than this open read-only, without highlighting, git
-/// markers or minimap, as VS Code's large file optimizations do.
+/// Larger files open read-only without highlighting, git markers or minimap.
 pub const LARGE_FILE: usize = 5 << 20;
 
-/// Revisions are numbered across all buffers, so one names a buffer as well
-/// as its state: what is derived from a text (matches, highlights) is kept
-/// with the revision it is for.
+/// Global revision numbers, so a revision identifies a buffer and its state.
 fn next_revision() -> u64 {
     static REVISIONS: AtomicU64 = AtomicU64::new(1);
     REVISIONS.fetch_add(1, Ordering::Relaxed)
 }
 
-/// The line break that Enter inserts.
+/// The line break Enter inserts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineEnding {
     Lf,
@@ -33,8 +30,7 @@ pub enum LineEnding {
 }
 
 impl LineEnding {
-    /// For files without line breaks yet: the platform's own, like VS Code's
-    /// default `files.eol: auto`.
+    /// For files without line breaks: the platform's.
     pub const NATIVE: Self = if cfg!(windows) { Self::Crlf } else { Self::Lf };
 
     pub fn as_str(self) -> &'static str {
@@ -51,7 +47,7 @@ impl LineEnding {
         }
     }
 
-    /// The ending of the first line break, or [`Self::NATIVE`] if none.
+    /// The first line break's kind, else [`Self::NATIVE`].
     fn detect(text: &Rope) -> Self {
         let mut previous = None;
         for c in text.chars() {
@@ -68,15 +64,14 @@ impl LineEnding {
     }
 }
 
-/// A file's encoding, as VS Code names them. UTF-16 is written with its
-/// byte order mark, as VS Code writes it.
+/// A file encoding. UTF-16 is written with a BOM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
     Utf8,
     Utf8Bom,
     Utf16Le,
     Utf16Be,
-    /// ISO 8859-1: each byte the char of that number.
+    /// Byte value is the char.
     Latin1,
     Windows1252,
 }
@@ -91,7 +86,7 @@ impl Encoding {
         Self::Windows1252,
     ];
 
-    /// As the status bar shows it.
+    /// Status bar label.
     pub fn label(self) -> &'static str {
         match self {
             Self::Utf8 => "UTF-8",
@@ -103,7 +98,7 @@ impl Encoding {
         }
     }
 
-    /// As VS Code's encoding picker names it.
+    /// Encoding picker name.
     pub fn name(self) -> &'static str {
         match self {
             Self::Utf8 => "UTF-8",
@@ -115,9 +110,8 @@ impl Encoding {
         }
     }
 
-    /// A file's encoding by its bytes: a byte order mark, else UTF-16 when
-    /// nearly every other byte is zero (ASCII text in it), else UTF-8 when
-    /// they are valid UTF-8, else Windows 1252, which reads any byte.
+    /// Detects encoding: BOM, else UTF-16 if every other byte is zero, else
+    /// UTF-8 if valid, else Windows 1252.
     pub fn detect(bytes: &[u8]) -> Self {
         match bytes {
             [0xEF, 0xBB, 0xBF, ..] => return Self::Utf8Bom,
@@ -148,8 +142,7 @@ impl Encoding {
         Self::Windows1252
     }
 
-    /// The text of a file's bytes, its byte order mark left out. Bytes not
-    /// valid in the encoding become `U+FFFD`.
+    /// Decodes, dropping the BOM; invalid bytes become `U+FFFD`.
     pub fn decode(self, bytes: &[u8]) -> String {
         let strip = |bom: &[u8]| bytes.strip_prefix(bom).unwrap_or(bytes);
         let decode = |encoding: &'static encoding_rs::Encoding, bytes: &[u8]| {
@@ -166,8 +159,7 @@ impl Encoding {
         }
     }
 
-    /// The bytes to write for `text`. Fails on a char the encoding has no
-    /// byte for, naming it, rather than writing something else.
+    /// Encodes `text`; fails, naming the char, if one isn't representable.
     pub fn encode(self, text: &str) -> io::Result<Vec<u8>> {
         let unmappable = |c: char| {
             io::Error::new(
@@ -205,7 +197,7 @@ impl Encoding {
     }
 }
 
-/// The file on disk against what a buffer last knew of it.
+/// The file on disk vs. what the buffer last saw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiskState {
     Same,
@@ -214,8 +206,8 @@ pub enum DiskState {
     Deleted,
 }
 
-/// Reads a file, in `encoding` or else the one its bytes tell, with its
-/// fingerprint; `None` if it does not exist.
+/// Reads a file in `encoding` or the detected one, with its fingerprint; `None`
+/// if missing.
 fn read(path: &Path, encoding: Option<Encoding>) -> io::Result<Option<(Rope, Encoding, u64)>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -228,7 +220,7 @@ fn read(path: &Path, encoding: Option<Encoding>) -> io::Result<Option<(Rope, Enc
     Ok(Some((Rope::from_str(&text), encoding, disk)))
 }
 
-/// A fingerprint of a file's bytes, given in any number of pieces.
+/// Fingerprint of a file's bytes, in pieces.
 fn fingerprint<'a>(pieces: impl IntoIterator<Item = &'a [u8]>) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     let mut len = 0;
@@ -243,33 +235,29 @@ fn fingerprint<'a>(pieces: impl IntoIterator<Item = &'a [u8]>) -> u64 {
 pub struct Buffer {
     text: Rope,
     path: Option<PathBuf>,
-    /// A fingerprint of the file as last read, written or acknowledged, to
-    /// tell other programs' writes from ours (`None`: no file yet).
+    /// Fingerprint as last read, written or acknowledged, to spot foreign
+    /// writes (`None`: no file yet).
     disk: Option<u64>,
-    /// Set when the file was deleted from under the buffer.
+    /// The file was deleted.
     deleted: bool,
-    /// Without a path: the number in its name, `Untitled-1`.
+    /// `Untitled-N` number, without a path.
     untitled: usize,
     dirty: bool,
     line_ending: LineEnding,
     encoding: Encoding,
-    /// Changes with every edit, so derived data (like git line markers)
-    /// knows when to recompute; see [`next_revision`].
+    /// Changes with every edit; see [`next_revision`].
     revision: u64,
-    /// Over [`LARGE_FILE`] when opened: read-only.
+    /// Over [`LARGE_FILE`]: read-only.
     large: bool,
-    /// The first line changed since [`Buffer::take_changed_from`] was last
-    /// called (syntax highlighting restarts there).
+    /// First line changed since [`Buffer::take_changed_from`].
     changed_from: Option<usize>,
-    /// The edits since [`Buffer::take_edits`] was last called, for what
-    /// follows the text (folds, a snippet's tab stops); `None` when too
-    /// many to keep.
+    /// Edits since [`Buffer::take_edits`], for folds and snippet stops; `None`
+    /// if too many.
     edits: Option<Vec<Edit>>,
 }
 
 impl Buffer {
-    /// Opens `path`. A file that does not exist yet becomes an empty buffer
-    /// that will be created on first save.
+    /// Opens `path`; a missing file becomes an empty buffer, created on save.
     pub fn open(path: &Path) -> io::Result<Self> {
         let (text, encoding, disk) = match read(path, None)? {
             Some((text, encoding, disk)) => (text, encoding, Some(disk)),
@@ -283,7 +271,7 @@ impl Buffer {
         Ok(buffer)
     }
 
-    /// How the file on disk compares with what the buffer last knew of it.
+    /// Compares the file on disk with what the buffer last saw.
     pub fn disk_state(&self) -> DiskState {
         let Some(path) = &self.path else {
             return DiskState::Same;
@@ -304,26 +292,24 @@ impl Buffer {
                     DiskState::Same
                 }
             }
-            // Unreadable for now (being written, permissions): wait for the
-            // next change.
+            // Unreadable now: wait for the next change.
             Err(_) => DiskState::Same,
         }
     }
 
-    /// Takes the file as it is on disk now as known, without loading it
-    /// (the buffer's own text is kept over it).
+    /// Accepts the disk state without loading it.
     pub fn acknowledge_disk(&mut self, disk: Option<u64>) {
         self.deleted = disk.is_none() && self.disk.is_some();
         self.disk = disk;
     }
 
-    /// The file's text as on disk now, read in `encoding` (else the one
-    /// its bytes tell), its fingerprint, and its encoding and line endings.
+    /// Reads the file now, in `encoding` or the detected one: text,
+    /// fingerprint, encoding and line endings.
     pub fn read_disk(&self, encoding: Option<Encoding>) -> io::Result<Option<(Self, u64)>> {
         let Some(path) = &self.path else {
             return Ok(None);
         };
-        // ISO 8859-1 is never guessed: a file reopened in it stays in it.
+        // Never guess Latin-1: keep it on reload.
         let encoding = encoding.or((self.encoding == Encoding::Latin1).then_some(Encoding::Latin1));
         Ok(read(path, encoding)?.map(|(text, encoding, disk)| {
             let mut buffer = Self::from_rope(text);
@@ -332,7 +318,7 @@ impl Buffer {
         }))
     }
 
-    /// Save with Encoding: the next save writes the file in `encoding`.
+    /// Save with Encoding: the next save uses `encoding`.
     pub fn set_encoding(&mut self, encoding: Encoding) {
         if self.encoding != encoding {
             self.encoding = encoding;
@@ -341,7 +327,7 @@ impl Buffer {
         }
     }
 
-    /// Takes the encoding and line endings of `other`, as read from disk.
+    /// Copies `other`'s encoding and line endings.
     pub fn take_format(&mut self, other: &Buffer) {
         self.encoding = other.encoding;
         self.line_ending = other.line_ending;
@@ -352,7 +338,7 @@ impl Buffer {
     }
 
     fn from_rope(mut text: Rope) -> Self {
-        // The byte order mark is not part of the text; save writes it back.
+        // Strip the BOM; save writes it back.
         let encoding = if text.len_chars() > 0 && text.char(0) == BOM {
             text.remove(0..1);
             Encoding::Utf8Bom
@@ -375,14 +361,14 @@ impl Buffer {
         }
     }
 
-    /// A new file without a name yet, `Untitled-<number>`.
+    /// A new `Untitled-<number>` file.
     pub fn untitled(number: usize) -> Self {
         let mut buffer = Self::from_rope(Rope::new());
         buffer.untitled = number;
         buffer
     }
 
-    /// Without a path: the number in its name.
+    /// `Untitled-N` number, without a path.
     pub fn untitled_number(&self) -> Option<usize> {
         self.path.is_none().then_some(self.untitled)
     }
@@ -391,12 +377,12 @@ impl Buffer {
         self.path = None;
     }
 
-    /// Gives the buffer a new file to save to (Save As).
+    /// Sets the save path (Save As).
     pub fn set_path(&mut self, path: PathBuf) {
         self.path = Some(path);
     }
 
-    /// A buffer of `text`, with no file (the old side of a diff).
+    /// A buffer of `text` without a file.
     pub fn from_str(text: &str) -> Self {
         Self::from_rope(Rope::from_str(text))
     }
@@ -409,8 +395,7 @@ impl Buffer {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
-        // Encoded first, so a char the encoding cannot hold fails the save
-        // before the file is touched.
+        // Encode first, so unrepresentable chars fail before touching the file.
         let bytes = match self.encoding {
             Encoding::Utf8 => None,
             encoding => Some(encoding.encode(&self.text.to_string())?),
@@ -430,18 +415,18 @@ impl Buffer {
         Ok(())
     }
 
-    /// The chars in `range`, as a string.
+    /// Chars in `range`.
     pub fn slice(&self, range: Range<usize>) -> String {
         self.text.slice(range).to_string()
     }
 
-    /// Undo can bring a document back to how it was saved.
+    /// Undo can return to the saved state.
     pub fn set_dirty(&mut self, dirty: bool) {
         self.dirty = dirty;
     }
 
-    /// Sets the line ending new lines get, converting nothing (undo puts the
-    /// converted text back itself).
+    /// Sets the line ending for new lines without converting (undo restores
+    /// text itself).
     pub fn set_line_ending_kind(&mut self, ending: LineEnding) {
         self.line_ending = ending;
     }
@@ -450,7 +435,7 @@ impl Buffer {
         self.revision
     }
 
-    /// The whole text, line breaks included.
+    /// Whole text, line breaks included.
     pub fn contents(&self) -> String {
         self.text.to_string()
     }
@@ -463,8 +448,7 @@ impl Buffer {
         self.encoding
     }
 
-    /// Converts every line break to `ending` (VS Code's "Change End of Line
-    /// Sequence"). Line and column positions stay valid.
+    /// Converts all line breaks to `ending`. Positions stay valid.
     pub fn set_line_ending(&mut self, ending: LineEnding) {
         if ending == self.line_ending {
             return;
@@ -486,8 +470,7 @@ impl Buffer {
         self.path.as_deref()
     }
 
-    /// Short display name for title and status bars.
-    /// Opened from a file over [`LARGE_FILE`]: shown, not edited.
+    /// Opened over [`LARGE_FILE`]: view only.
     pub fn is_large(&self) -> bool {
         self.large
     }
@@ -500,30 +483,27 @@ impl Buffer {
             .unwrap_or_else(|| format!("Untitled-{}", self.untitled))
     }
 
-    /// Edits not saved yet (unlike [`Buffer::is_dirty`], not counting a
-    /// deleted file).
+    /// Unsaved edits (unlike [`Buffer::is_dirty`], ignoring deletion).
     pub fn is_edited(&self) -> bool {
         self.dirty
     }
 
-    /// Unsaved changes; a file deleted from under the buffer counts too.
+    /// Unsaved edits, or the file was deleted.
     pub fn is_dirty(&self) -> bool {
         self.dirty || self.deleted
     }
 
-    /// Number of lines. A trailing line break counts as starting a new,
-    /// empty last line, so this is always at least 1.
+    /// Line count, at least 1 (a trailing break starts an empty line).
     pub fn len_lines(&self) -> usize {
         self.text.len_lines()
     }
 
-    /// The line's chars, excluding its line break.
+    /// The line's chars, without its break.
     pub fn line_chars(&self, line: usize) -> impl Iterator<Item = char> + '_ {
         self.text.line(line).chars().take(self.line_len(line))
     }
 
-    /// Where `word` stands as a whole word (no word char, letters, digits or
-    /// `_`, runs on past either end), as char ranges; at most `limit`.
+    /// Char ranges where `word` appears as a whole word, at most `limit`.
     pub fn whole_words(&self, word: &str, limit: usize) -> Vec<Range<usize>> {
         let word: Vec<char> = word.chars().collect();
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
@@ -552,7 +532,7 @@ impl Buffer {
         self.text.len_chars()
     }
 
-    /// Length of a line in chars, excluding its line break.
+    /// Line length in chars, without its break.
     pub fn line_len(&self, line: usize) -> usize {
         let slice = self.text.line(line);
         let len = slice.len_chars();
@@ -569,24 +549,24 @@ impl Buffer {
         }
     }
 
-    /// The (line, column) of an absolute char index.
+    /// (line, column) of a char index.
     pub fn line_col(&self, char_idx: usize) -> (usize, usize) {
         let line = self.text.char_to_line(char_idx);
         (line, char_idx - self.text.line_to_char(line))
     }
 
-    /// Absolute char index of a (line, column) position.
+    /// Char index of (line, column).
     pub fn char_idx(&self, line: usize, col: usize) -> usize {
         self.text.line_to_char(line) + col
     }
 
-    /// Returns and clears the first line changed by edits since the last call.
+    /// Takes the first line changed since the last call.
     pub fn take_changed_from(&mut self) -> Option<usize> {
         self.changed_from.take()
     }
 
-    /// The edits since the last call, oldest first; `None` when there were
-    /// too many to keep (whatever follows the text should start over).
+    /// Takes edits since the last call, oldest first; `None` if too many
+    /// (dependents should restart).
     pub fn take_edits(&mut self) -> Option<Vec<Edit>> {
         self.edits.replace(Vec::new())
     }
@@ -650,11 +630,11 @@ impl Buffer {
     }
 }
 
-/// The edits kept for [`Buffer::take_edits`] at most.
+/// Max edits kept for [`Buffer::take_edits`].
 const MAX_EDITS: usize = 10_000;
 
-/// An edit: at char `at`, `removed` chars went and `added` came; by line,
-/// from `line`, `removed_lines` line breaks went and `added_lines` came.
+/// At char `at`, `removed` chars replaced by `added`; from `line`,
+/// `removed_lines` breaks replaced by `added_lines`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Edit {
     pub at: usize,
@@ -665,8 +645,7 @@ pub struct Edit {
     pub added_lines: usize,
 }
 
-/// Line breaks recognized by ropey (with its `cr_lines` feature): those
-/// language servers count too.
+/// Line breaks as ropey's `cr_lines` and language servers count them.
 fn is_line_break(c: char) -> bool {
     matches!(c, '\n' | '\r')
 }
@@ -727,7 +706,7 @@ mod tests {
 
     #[test]
     fn only_line_feeds_and_returns_break_lines() {
-        // As language servers, git and the search count lines.
+        // Counted as language servers, git and search do.
         let buf = Buffer::from_str("a\u{0C}b\u{2028}c\u{85}d\u{0B}e\nf\rg");
         assert_eq!(buf.len_lines(), 3);
         assert_eq!(buf.line_len(0), 9);

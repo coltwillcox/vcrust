@@ -1,5 +1,5 @@
-//! Rendering of the workbench: title bar, activity bar, sidebar, editor and
-//! status bar. Styled after the Synthwave x Fluoromachine theme.
+//! Workbench rendering: title bar, activity bar, sidebar, editor and status
+//! bar.
 
 use std::{
     path::{Path, PathBuf},
@@ -99,7 +99,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     render_status_border(frame, &areas);
     render_status(frame, app, areas.status);
-    // Around what it holds, joined to its lines, and under what pops up.
+    // Drawn around everything, joined to inner lines, under popups.
     if let Some(area) = areas.frame {
         render_outer_frame(frame.buffer_mut(), area);
     }
@@ -129,14 +129,13 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         match (menu.anchor, manage_row(areas.activity_bar)) {
             (Some(at), _) => render_menu(frame, app, MenuPlace::At(at)),
             (None, Some(row)) => render_menu(frame, app, MenuPlace::Gear(areas.activity_bar, row)),
-            // The gear went: so does its menu.
+            // No gear, no gear menu.
             (None, None) => app.menu = None,
         }
     }
     render_hover(frame, app);
 
-    // `vcrust.terminalBackground`: the terminal's own background (a
-    // picture, a tint, transparency) wherever the theme's would be.
+    // Use the terminal's own background.
     if crate::settings::current().terminal_background {
         let bg = theme::palette().bg;
         for cell in &mut frame.buffer_mut().content {
@@ -154,8 +153,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 }
 
-/// The terminal panel: a header with its title, a tab per shell and its
-/// buttons, over the active shell's screen.
+/// The terminal panel: header with title, shell tabs and buttons, over the
+/// active shell.
 fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.panel = area;
     let [header, screen] =
@@ -163,7 +162,7 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.panel_screen = screen;
     let focused = app.focus == Focus::Terminal;
 
-    // The header sits on the panel's top border, as VS Code's panel title.
+    // The header sits on the top border.
     frame.render_widget(purple_border(Borders::TOP), header);
     let title_style = if focused {
         Style::new()
@@ -182,7 +181,7 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
         x += width;
         rect
     };
-    // PROBLEMS and TERMINAL, the one showing underlined.
+    // PROBLEMS and TERMINAL; the active one underlined.
     let (errors, warnings) = app.lsp.counts();
     let problems = if errors + warnings > 0 {
         format!(" PROBLEMS {} ", errors + warnings)
@@ -298,7 +297,7 @@ fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-/// A shell's color: the program's own, or the theme's for the default.
+/// A shell color, or the theme's for the default.
 fn terminal_color(color: vt100::Color, default: Color) -> Color {
     match color {
         vt100::Color::Default => default,
@@ -307,8 +306,8 @@ fn terminal_color(color: vt100::Color, default: Color) -> Color {
     }
 }
 
-/// A hover, as VS Code's: a bordered box under the mouse (over it near the
-/// bottom), kept inside the screen.
+/// A bordered hover box below the mouse (above near the bottom), kept on
+/// screen.
 fn render_hover(frame: &mut Frame, app: &App) {
     let Some(hover) = app
         .hover
@@ -338,7 +337,7 @@ fn render_hover(frame: &mut Frame, app: &App) {
         .iter()
         .enumerate()
         .map(|(i, text)| {
-            // The first line says what it is; the rest are details.
+            // First line is the title; the rest details.
             let style = if i == 0 {
                 Style::new()
                     .fg(theme::palette().fg)
@@ -352,11 +351,8 @@ fn render_hover(frame: &mut Frame, app: &App) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The gear's menu, as VS Code's: beside the activity bar, its bottom at
-/// the gear's row, opening upward. Each item's key at the right.
-/// Help: About, in the middle of the screen: the logo, a labelled line
-/// each, the license and the repository, then its buttons. A screen too
-/// small cuts it.
+/// Help: About, centered: logo, lines, license, repository, buttons. Clipped on
+/// small screens.
 fn render_about(frame: &mut Frame, app: &mut App) {
     let Some(about) = &app.about else {
         return;
@@ -395,7 +391,7 @@ fn render_about(frame: &mut Frame, app: &mut App) {
     let widest = lines.iter().map(Line::width).max().unwrap_or(0) as u16;
     let screen = frame.area();
     let width = (widest + 6).min(screen.width);
-    // The lines, a row for the buttons, the border.
+    // Lines, a button row, the border.
     let height = (lines.len() as u16 + 3).min(screen.height);
     if width < 12 || height < 5 {
         return;
@@ -417,7 +413,7 @@ fn render_about(frame: &mut Frame, app: &mut App) {
         Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
     frame.render_widget(Paragraph::new(lines), text);
 
-    // The buttons, centered, the chosen one lit.
+    // Centered buttons, the selected one lit.
     let labels: Vec<String> = crate::about::BUTTONS
         .iter()
         .map(|label| format!("[ {label} ]"))
@@ -441,13 +437,14 @@ fn render_about(frame: &mut Frame, app: &mut App) {
     }
 }
 
-/// Where a menu goes: right of the activity bar, its bottom on the gear's
-/// row; or a context menu's top left corner, kept on the screen.
+/// Menu placement: beside the activity bar with its bottom on the gear row, or
+/// a context menu's top left, kept on screen.
 enum MenuPlace {
     Gear(Rect, u16),
     At((u16, u16)),
 }
 
+/// A menu at `place`, each item's key at the right.
 fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
     let Some(menu) = &app.menu else {
         return;
@@ -499,7 +496,7 @@ fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
     for (i, (y, (label, key))) in (inner.y..inner.bottom()).zip(&rows).enumerate() {
         let line = Rect::new(inner.x, y, inner.width, 1);
         if matches!(menu.entries[i], menu::Entry::Separator) {
-            // Across the box, joining its sides.
+            // Separator across the box.
             let rule = format!("├{}┤", "─".repeat(inner.width as usize));
             let across = Rect::new(rect.x, y, rect.width, 1);
             frame.render_widget(
@@ -534,11 +531,8 @@ fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
     }
 }
 
-/// Splits `text` into one span per char, colored along a gradient: as the
-/// foreground, or as the background with black text.
-/// The VCRust logo as one gradient in which "VCR" (and anything before it)
-/// counts as a single step: VCR in the first color, then each following
-/// letter one even step further, the last letter in the last color.
+/// The logo as one gradient, "VCR" (and anything before it) as one step, each
+/// later letter a step further.
 fn logo_spans(text: &str) -> Vec<Span<'static>> {
     let chars: Vec<char> = text.chars().collect();
     let solid = text
@@ -564,6 +558,8 @@ fn logo_spans(text: &str) -> Vec<Span<'static>> {
         .collect()
 }
 
+/// One span per char along a gradient, as foreground or (with black text)
+/// background.
 fn gradient_spans(text: &str, stops: &[Color], as_bg: bool) -> Vec<Span<'static>> {
     let n = text.chars().count().max(2) - 1;
     text.chars()
@@ -586,9 +582,8 @@ fn purple_border(borders: Borders) -> Block<'static> {
         .border_style(Style::new().fg(theme::palette().border))
 }
 
-/// The Problems view's controls in the panel's header, between `left` and
-/// `right`: its filter box, then a toggle per severity with its count, dim
-/// while hidden, as VS Code's filter menu has them.
+/// Problems controls in the panel header between `left` and `right`: filter
+/// box, then a severity toggle with count each (dim when hidden).
 fn render_problem_controls(frame: &mut Frame, app: &mut App, header: Rect, left: u16, right: u16) {
     let mut counts = [0usize; 3];
     for diagnostics in app.lsp.all_diagnostics().values() {
@@ -620,7 +615,7 @@ fn render_problem_controls(frame: &mut Frame, app: &mut App, header: Rect, left:
             .panel_buttons
             .push((rect, PanelButton::Severity(severity)));
     }
-    // The filter box, as wide as there is room for, up to 30.
+    // Filter box up to 30 wide.
     let width = x.saturating_sub(left + 2).min(30);
     if width < 10 {
         return;
@@ -649,8 +644,8 @@ fn render_problem_controls(frame: &mut Frame, app: &mut App, header: Rect, left:
     app.view.panel_buttons.push((rect, PanelButton::Filter));
 }
 
-/// VS Code's default window title: `file - folder - app`. On the outer
-/// frame, it is written on its top edge, inside the corners.
+/// Window title `file - folder - app`, on the outer frame's top edge when
+/// framed.
 fn render_title(frame: &mut Frame, app: &App, areas: &Areas) {
     let area = match areas.frame {
         Some(_) => Rect {
@@ -681,25 +676,24 @@ fn render_title(frame: &mut Frame, app: &App, areas: &Areas) {
     frame.render_widget(logo, area);
 }
 
-/// Rows between activity bar icons.
+/// Rows between icons.
 const ACTIVITY_SPACING: u16 = 2;
 
-/// What the activity bar holds at a row: a view's icon, or the gear.
+/// An activity bar entry: a view or the gear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityHit {
     View(Activity),
     Manage,
 }
 
-/// The gear's row: the bar's last, as in VS Code, while it is below the
-/// views' icons (and the badge under one).
+/// The gear's row: the bar's last, if below the view icons and badge.
 pub fn manage_row(area: Rect) -> Option<u16> {
     let row = area.bottom().checked_sub(1)?;
     let views_end = area.y + Activity::ALL.len() as u16 * ACTIVITY_SPACING;
     (row >= views_end).then_some(row)
 }
 
-/// Which activity bar icon is at `at`, if any.
+/// Activity bar icon at `at`.
 pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
     if manage_row(area) == Some(at.y) {
         return Some(ActivityHit::Manage);
@@ -710,13 +704,11 @@ pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
         .map(|&activity| ActivityHit::View(activity))
 }
 
-/// The shown view's icon is yellow with a magenta marker; the others are
-/// magenta (`activityBar.inactiveForeground`). Source Control carries the
-/// number of changed files below its icon, on the neon CSS's sunset
-/// gradient.
+/// Active view icon yellow with a marker, others magenta. Source Control shows
+/// its change count below.
 fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(purple_border(Borders::RIGHT), area);
-    // The gear: yellow while its menu is open.
+    // Gear: yellow while its menu is open.
     if let Some(y) = manage_row(area) {
         let color = if app.menu.is_some() {
             theme::palette().emphasis
@@ -781,7 +773,7 @@ fn sidebar_title_style(focused: bool) -> Style {
     }
 }
 
-/// A list row's label: yellow when selected, otherwise `color`.
+/// Row label style: yellow when selected, else `color`.
 fn label_style(selected: bool, focused: bool, color: Color) -> Style {
     match (selected, focused) {
         (true, true) => Style::new()
@@ -792,8 +784,8 @@ fn label_style(selected: bool, focused: bool, color: Color) -> Style {
     }
 }
 
-/// Draws `spans` on a list row, with a git status letter (or a dot, for a
-/// folder) at the right edge, as VS Code's explorer does.
+/// Draws `spans` on a row with a git status letter (or folder dot) at the
+/// right.
 fn render_list_row(frame: &mut Frame, row: Rect, spans: Vec<Span>, decoration: Option<Span>) {
     let Some(decoration) = decoration else {
         frame.render_widget(Line::from(spans), row);
@@ -832,7 +824,7 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         Line::styled(" EXPLORER", sidebar_title_style(focused)),
         title,
     );
-    // New File, New Folder and Collapse, at the right of the title.
+    // New File, New Folder, Collapse.
     let mut x = title.right().saturating_sub(1);
     for action in crate::explorer::Action::ALL.into_iter().rev() {
         let label = icons.explorer_action(action);
@@ -870,7 +862,7 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
     let rows = explorer.rows().iter().enumerate().skip(scroll);
     for (y, (i, row)) in (tree.y..tree.bottom()).zip(rows) {
         let entry = &row.entry;
-        // Indent guides are always shown (`workbench.tree.renderIndentGuides`).
+        // Indent guides.
         let mut spans = vec![
             Span::raw(" "),
             Span::styled(
@@ -895,8 +887,7 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
             ));
         }
 
-        // Git colors the name; ignored entries are grey
-        // (`gitDecoration.ignoredResourceForeground`).
+        // Git colors names; ignored ones are grey.
         let change = decorations.get(&entry.path).copied();
         let color = match change {
             Some(kind) => kind.color(),
@@ -915,7 +906,7 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
         });
 
         let line_area = Rect::new(tree.x, y, tree.width, 1);
-        // The folder a dragged entry would go into (`list.dropBackground`).
+        // Drop target highlight.
         if app.drop_target.as_ref() == Some(&entry.path) {
             frame.buffer_mut().set_style(
                 line_area,
@@ -927,16 +918,14 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
             );
         }
         render_list_row(frame, line_area, spans, decoration);
-        // The theme's selected row: yellow label over a gradient border.
+        // Selected row: yellow label, gradient underline.
         if is_selected && focused {
             underline_row(frame.buffer_mut(), line_area);
         }
     }
 }
 
-/// The Search view: the query with its case, whole word and regex toggles,
-/// the count, then each file with matches (its icon, name, folder and
-/// number of matches) and under it each match's line, the match tinted.
+/// The Search view: query with toggles, count, then files with their matches.
 fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
     let [title, input, info, list] = Layout::vertical([
         Constraint::Length(1),
@@ -957,8 +946,7 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         title,
     );
 
-    // Refresh, Clear and Collapse All, at the right of the title; faint
-    // with nothing to act on.
+    // Refresh, Clear and Collapse All; faint when inactive.
     let has_results = !search.results().is_empty();
     let mut x = title.right().saturating_sub(1);
     for action in crate::search::Action::ALL.into_iter().rev() {
@@ -985,7 +973,7 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         app.view.search_actions.push((area, action));
     }
 
-    // The input, with the toggles at its right end, as VS Code's.
+    // Input with toggles at its right end.
     let toggles = [
         (Button::Case, search.options.case),
         (Button::Word, search.options.word),
@@ -1143,9 +1131,8 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
     }
 }
 
-/// A match's line for the Search view, fitted to `room` cells: leading
-/// whitespace dropped, and the start cut (`…`) when the match would sit
-/// far to the right; the match tinted as find matches are.
+/// A match line fitted to `room`: leading whitespace dropped, start cut with
+/// `…` if the match would be too far right, match tinted.
 fn match_spans(
     text: &str,
     range: std::ops::Range<usize>,
@@ -1161,7 +1148,7 @@ fn match_spans(
         .take_while(|c| c.is_whitespace())
         .count()
         .min(range.start);
-    // Cut only when the match would not fit.
+    // Cut only if needed.
     let (start, ellipsis) =
         if range.end.saturating_sub(lead) > room && range.start > lead + room / 3 {
             (range.start - room / 3 + 1, true)
@@ -1208,10 +1195,9 @@ fn match_spans(
     spans
 }
 
-/// The Source Control view: the commit message and the Commit button, then
-/// "Staged Changes" and "Changes", each file with its icon, its folder
-/// (dimmed) and its status letter. The sections' buttons stage, unstage or
-/// discard them all; the selected file's, that file.
+/// The Source Control view: message and Commit button, then sections of files
+/// with icon, folder and status. Section buttons act on all; row buttons on
+/// that file.
 fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
     let [title, input, button, list] = Layout::vertical([
         Constraint::Length(1),
@@ -1237,7 +1223,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
         );
         return;
     };
-    // Commit, Refresh and more, at the right of the title, as VS Code's.
+    // Commit, Refresh, more.
     let buttons = [
         (app.icons.git(GitAction::Commit), ScmButton::Commit),
         (app.icons.refresh(), ScmButton::Refresh),
@@ -1262,7 +1248,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
         app.view.scm_hits.push((area, button));
     }
 
-    // The changes, then the graph under its heading.
+    // Changes, then the graph.
     let (changes, graph) = graph_view::split(app, list.height);
     let heading = Rect::new(list.x, list.y + changes, list.width, graph.min(1));
     let graph = Rect::new(
@@ -1275,7 +1261,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
     app.view.sidebar_list = list;
     let icons = app.icons;
 
-    // The message, as VS Code's input: what Enter does, where.
+    // Message input with its Enter hint.
     let field = Rect::new(input.x + 1, input.y, input.width.saturating_sub(2), 1);
     frame.buffer_mut().set_style(
         field,
@@ -1349,7 +1335,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                             .add_modifier(Modifier::BOLD),
                     ),
                 ];
-                // Count badges wear the neon CSS's sunset gradient.
+                // Badge gradient.
                 let count = format!(" {count} ");
                 let [label, badge, _] = Layout::horizontal([
                     Constraint::Fill(1),
@@ -1419,8 +1405,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
                     let buttons: &[(GitAction, ScmButton)] = if *staged {
                         &[(GitAction::Unstage, ScmButton::Unstage(i))]
                     } else if change.kind == ChangeKind::Conflict {
-                        // Discarding is git's checkout, which refuses an
-                        // unmerged file.
+                        // Discard is checkout, which refuses unmerged files.
                         &[(GitAction::Stage, ScmButton::Stage(i))]
                     } else {
                         &[
@@ -1511,8 +1496,7 @@ fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rect) {
     }
 }
 
-/// Buttons ending at column `right` of row `y`, each its icon with a space
-/// either side, noted for clicks.
+/// Clickable icon buttons ending at column `right` of row `y`.
 fn render_row_buttons(
     frame: &mut Frame,
     icons: crate::icons::IconSet,
@@ -1554,7 +1538,7 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.highlight_pending = false;
     app.view.minimap = Rect::default();
     app.view.find_hits.clear();
-    // No tab open (the Settings editor is one, without a document).
+    // No tab open (Settings counts as one).
     app.view.welcome_animating = false;
     app.view.tapes.clear();
     if app.workspace.active_index().is_none() {
@@ -1562,7 +1546,7 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     app.welcome_since = None;
 
-    // The groups side by side (or stacked), a purple line between them.
+    // Groups side by side or stacked, divided by a line.
     let count = app.workspace.group_count();
     let stacked = app.workspace.stacked();
     let constraints: Vec<Constraint> = (0..count)
@@ -1600,8 +1584,8 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-/// An editor group: its tabs, the breadcrumbs and the editor. Only the
-/// focused group shows the find widget and the cursor.
+/// An editor group: tabs, breadcrumbs, editor. Only the focused group shows
+/// find and the cursor.
 fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     let [tabs, breadcrumbs, body] = Layout::vertical([
         Constraint::Length(1),
@@ -1610,7 +1594,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     ])
     .areas(area);
     render_tabs(frame, app, tabs, group);
-    // The Settings editor: no breadcrumbs, its rows too.
+    // Settings: no breadcrumbs.
     if app.workspace.group_shows_settings(group) {
         let focused = group == app.workspace.focused_group() && app.focus == Focus::Editor;
         settings_view::render_settings(frame, app, breadcrumbs.union(body), focused);
@@ -1625,9 +1609,8 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     if let Some(kind) = app.workspace.group_diff(group) {
         let focused = group == app.workspace.focused_group() && app.focus == Focus::Editor;
         render_diff(frame, app, group, body, focused);
-        // Presses in a working tree diff place the editor's cursor (by the
-        // diff's own rows); a staged diff shows no cursor. No text area:
-        // a diff has no gutter markers to hover or click.
+        // Working tree diff clicks place the cursor via diff rows; staged diffs
+        // show none. No gutter hit area.
         let body = if kind.read_only() {
             Rect::default()
         } else {
@@ -1688,8 +1671,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     let lightbulb = app.lightbulb_shown();
     let find = &mut app.find;
     let focused = app.focus == Focus::Editor && !(find.visible && find.focused);
-    // The find widget takes rows of its own above the text (as VS Code's
-    // `editor.find.addExtraSpaceOnTop`), so no match is ever under it.
+    // Find takes its own rows above the text, so it never covers a match.
     let band = if find.visible {
         3 + find.replacing as u16
     } else {
@@ -1761,11 +1743,9 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     }
 }
 
-/// The find widget, as VS Code's: at the top right of the editor, above the
-/// text. The find input with its case, whole word and regex
-/// toggles, the count, previous, next and close; below, when replacing, the
-/// replace input with replace and replace all. The chevron on the left
-/// shows or hides the replace row.
+/// The find widget at the editor's top right: input with toggles, count,
+/// previous, next, close; the replace row below when shown, toggled by the left
+/// chevron.
 fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
     let icons = app.icons;
     let Some(ed) = app.workspace.active() else {
@@ -1797,7 +1777,7 @@ fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
-    // Right of the find input: the toggles, the count, the arrows.
+    // Toggles, count and arrows right of the input.
     let toggles = [
         (Button::Case, find.options.case),
         (Button::Word, find.options.word),
@@ -1851,7 +1831,7 @@ fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
         area.right()
     };
 
-    // A button: a space, then its label.
+    // A space, then the label.
     let button = |frame: &mut Frame, x: &mut u16, y: u16, b: Button, style: Style| {
         let label = icons.find_button(b);
         let area = Rect::new(*x, y, label.width() as u16 + 1, 1).intersection(inner);
@@ -1913,8 +1893,7 @@ fn span_width(spans: &[Span]) -> u16 {
     spans.iter().map(|s| s.width() as u16).sum()
 }
 
-/// Tab labels: the file name, plus the parent folder (dimmed) when several
-/// open files share a name, as VS Code does.
+/// Tab labels: file name, plus dimmed parent when names clash.
 fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
     let all = app.workspace.docs();
     let docs: Vec<Option<&crate::editor::Editor>> = app
@@ -1923,7 +1902,7 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
         .into_iter()
         .map(|doc| doc.map(|doc| &all[doc]))
         .collect();
-    // Without a document: a commit's file, or the Settings editor.
+    // No document: a commit file or Settings.
     let names: Vec<String> = docs
         .iter()
         .enumerate()
@@ -1960,7 +1939,7 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
                     Err(_) => folder.display().to_string(),
                 }
             });
-            // A diff tab, as VS Code labels it: `main.rs (Working Tree)`.
+            // Diff tab: `main.rs (Working Tree)`.
             let name = match app.workspace.tab_diff(group, tab) {
                 Some(kind) => format!("{name} ({})", kind.label()),
                 None => name.clone(),
@@ -1970,11 +1949,10 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// The tab bar. The active tab is bold white over a white underline (the
-/// theme's `tab.activeBorder`); tabs are separated by purple borders
-/// (`tab.border`). Unsaved tabs show a dot where the close button goes.
+/// The tab bar: active tab bold with an underline, purple separators, a dot for
+/// unsaved tabs.
 fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
-    // The split button, at the right end (VS Code's "Split Editor Right").
+    // Split button at the right end.
     let area = if area.width > 12 {
         let label = app.icons.split();
         let width = label.width() as u16 + 2;
@@ -1984,8 +1962,8 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             button,
         );
         app.view.split_buttons.push((button, group));
-        // A diff's own buttons, left of it (right to left): inline, open
-        // the file, the next and previous change; a tracked file's history.
+        // Diff buttons, right to left: inline, open file, next and previous
+        // change; history for tracked files.
         let mut right = button.x;
         let kinds: &[DiffButton] = if app.workspace.group_diff(group).is_some() {
             &[
@@ -2017,7 +1995,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
                 app.view.diff_buttons.push((rect, group, kind));
             }
         }
-        // The tabs end where the buttons start.
+        // Tabs end at the buttons.
         Rect::new(area.x, area.y, right.saturating_sub(area.x), 1)
     } else {
         area
@@ -2051,11 +2029,11 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         } else {
             Style::new().fg(theme::palette().fg)
         };
-        // A preview, in italics, as VS Code shows it.
+        // Previews in italics.
         if app.workspace.tab_preview(group, i) {
             name_style = name_style.add_modifier(Modifier::ITALIC);
         }
-        // Deleted from disk: struck through, as VS Code shows it.
+        // Deleted: struck through.
         if doc.is_some_and(|doc| doc.buffer.is_deleted()) {
             name_style = name_style.add_modifier(Modifier::CROSSED_OUT);
         }
@@ -2078,13 +2056,12 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         tabs.push((spans, close_offset));
     }
 
-    // Scroll the bar so the active tab is fully visible, unless the wheel
-    // scrolled it since that tab was activated.
+    // Scroll to show the active tab, unless the wheel moved since.
     let widths: Vec<u16> = tabs
         .iter()
         .map(|(spans, _)| span_width(spans) + 1)
         .collect();
-    // More than fit (the last needs no separator): an arrow at each end.
+    // Overflowing: arrows at both ends.
     let bar = area;
     let overflow = widths.iter().sum::<u16>() > area.width + 1 && area.width > 6;
     let area = if overflow {
@@ -2140,8 +2117,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         }
         let tab_area = Rect::new(x, area.y, width, 1);
         frame.render_widget(Line::from(spans), tab_area);
-        // The focused group's active tab is underlined; another group's
-        // active tab is only bold.
+        // The focused group's active tab is underlined; others only bold.
         if active == Some(i) && focused_group {
             frame.buffer_mut().set_style(
                 tab_area,
@@ -2165,7 +2141,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             x += 1;
         }
     }
-    // Bright where tabs are out of sight that way, faint where not.
+    // Bright when tabs are hidden that way.
     if let Some((left, right)) = arrows {
         let style = |more: bool| {
             Style::new().fg(if more {
@@ -2180,9 +2156,8 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
     }
 }
 
-/// The active file's path relative to the workspace, as clickable
-/// breadcrumbs: folders in purple (`breadcrumb.foreground`), the file in white
-/// with its icon. Symbols inside the file need syntax parsing (Phase 5).
+/// Clickable breadcrumbs for the active file: folders purple, file white with
+/// icon.
 fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
     let Some(path) = app
         .workspace
@@ -2202,7 +2177,7 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize
     for (n, component) in components.iter().enumerate() {
         current.push(component);
         let text = component.as_os_str().to_string_lossy();
-        // Hide Windows' verbatim prefix (`\\?\C:`).
+        // Hide Windows' `\\?\` prefix.
         let text = text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned();
         let last = n + 1 == components.len();
 
@@ -2238,7 +2213,7 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize
         }
     }
 
-    // Then the symbols the cursor is in, as VS Code's go on.
+    // Then the symbols at the cursor.
     let Some(ed) = app.workspace.group_editor(group) else {
         return;
     };
@@ -2268,7 +2243,7 @@ fn render_breadcrumbs(frame: &mut Frame, app: &mut App, area: Rect, group: usize
     }
 }
 
-/// `text` as spans, the chars at `hits` (indexes) in `hit` style.
+/// `text` with chars at `hits` in `hit` style.
 fn hit_spans(text: &str, hits: &[usize], base: Style, hit: Style) -> Vec<Span<'static>> {
     let mut spans: Vec<Span> = Vec::new();
     let mut run = String::new();
@@ -2288,16 +2263,15 @@ fn hit_spans(text: &str, hits: &[usize], base: Style, hit: Style) -> Vec<Span<'s
     spans
 }
 
-/// Quick Open, as VS Code's quick input: the input at the top of the
-/// editor, the results below with their icons, names and folders, the
-/// matched chars in cyan, the chosen row on the theme's list selection.
+/// Quick Open: input at the top of the editor, results with icons, names and
+/// folders, matches cyan, selection highlighted.
 fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     let icons = app.icons;
     let Some(quick) = &mut app.quick else {
         return;
     };
     let line_mode = quick.mode() == quick::Mode::Line;
-    // The line mode's message takes two rows, to wrap in narrow editors.
+    // Line mode's message gets two rows to wrap.
     let rows = if line_mode {
         2
     } else {
@@ -2343,8 +2317,7 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         let message = match app.workspace.active() {
             Some(ed) => {
                 let total = ed.buffer.len_lines();
-                // While previewing, the cursor is on the line shown: say
-                // where it was.
+                // Previewing: show the original position.
                 let (line, col) = match quick.preview {
                     Some(state) => state.cursor(),
                     None => (ed.cursor().line, ed.cursor().col),
@@ -2399,7 +2372,7 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         ));
         if !item.description.is_empty() {
             spans.push(Span::raw(" "));
-            // On the purple selection, the folder shows in white.
+            // White folder on the selection.
             let folder = if i == quick.selected {
                 theme::palette().fg
             } else {
@@ -2418,7 +2391,7 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
             line = line.style(Style::new().bg(theme::palette().border));
         }
         frame.render_widget(line, row);
-        // A command's key, at the right.
+        // Command key at the right.
         if !item.key.is_empty() {
             let width = item.key.width() as u16 + 1;
             let key_area = Rect::new(row.right().saturating_sub(width), y, width, 1);
@@ -2435,9 +2408,8 @@ fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-/// The Save As prompt, as VS Code's quick input: a box at the top of the
-/// editor with the input and, after an ambiguous Tab, what it can complete to.
-/// The prompt; where it went, and the row of each choice shown.
+/// The prompt box at the top of the editor, with completions after an ambiguous
+/// Tab. Returns its area and each choice's row.
 fn render_prompt(
     frame: &mut Frame,
     prompt: &prompt::Prompt,
@@ -2470,7 +2442,7 @@ fn render_prompt(
         render_field(frame, &prompt.field, input, true);
     }
 
-    // Completions or choices, the window following the chosen one.
+    // Visible window follows the chosen one.
     let first = prompt
         .chosen
         .map_or(0, |chosen| (chosen + 1).saturating_sub(shown));
@@ -2501,8 +2473,8 @@ fn render_prompt(
     (rect, rows)
 }
 
-/// A one-line input, scrolled so the cursor shows; the terminal cursor
-/// goes there when `focused`. Selected text shows on the selection color.
+/// A one-line input scrolled to the cursor; places the terminal cursor when
+/// `focused`.
 fn render_field(frame: &mut Frame, field: &Field, area: Rect, focused: bool) {
     let chars: Vec<char> = field.text.chars().collect();
     let before: String = chars[..field.cursor].iter().collect();
@@ -2535,8 +2507,7 @@ fn render_field(frame: &mut Frame, field: &Field, area: Rect, focused: bool) {
     }
 }
 
-/// No tab open: the cassette (with room for it; else the logo) over the
-/// keys to begin with.
+/// No tab open: the cassette (or logo) over the start keys.
 fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     let key = |k: &'static str, what: &'static str| {
         Line::from(vec![
@@ -2557,7 +2528,7 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         key("Ctrl+B", "Toggle sidebar"),
         key("Ctrl+Q", "Eject"),
     ];
-    // The shelf's folders are read as the page shows.
+    // Read the shelf when the page appears.
     if app.welcome_since.is_none() {
         app.welcome_recent = app.recent_folders();
     }
@@ -2566,8 +2537,8 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         .len()
         .min(crate::settings::current().recent_folders as usize);
     let since = *app.welcome_since.get_or_insert_with(Instant::now);
-    // As room allows: the cassette over the shelf, beside it, the logo over
-    // it, the cassette alone, the logo alone.
+    // By room: cassette over shelf, beside it, logo over it, cassette alone,
+    // logo alone.
     let keys_h = keys.len() as u16;
     let (w, h) = (area.width, area.height);
     let (cw, ch) = (cassette::WIDTH, cassette::HEIGHT);
@@ -2604,7 +2575,7 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         Constraint::Fill(1),
     ])
     .areas(middle);
-    // Where the cassette (or logo) and the shelf go.
+    // Art and shelf positions.
     let (art_x, shelf_at) = if side {
         let x = top.x + (top.width - 2 * cw - 4) / 2;
         (x, (x + cw + 4, top.y + (ch - shelf_h.min(ch)) / 2))
@@ -2620,7 +2591,7 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     if art == 1 {
         frame.render_widget(Line::from(logo_spans("▶ VCRUST")).centered(), top);
     } else {
-        // Still: rewound, as a tape is left.
+        // Still: rewound.
         let still = cassette::still();
         let tape = cassette::Tape::at(if still {
             Duration::ZERO
@@ -2633,8 +2604,7 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_widget(Paragraph::new(keys).centered(), below);
 }
 
-/// Time a draw may spend highlighting; lines not reached yet are drawn plain
-/// and colored on the following draws.
+/// Highlighting time per draw; the rest draws plain and colors later.
 const HIGHLIGHT_BUDGET: Duration = Duration::from_millis(15);
 
 /// Where a document was drawn.
@@ -2644,39 +2614,36 @@ struct DrawnEditor {
     text: Rect,
     minimap: Rect,
     minimap_top: usize,
-    /// Whether visible lines still await highlighting.
+    /// Visible lines await highlighting.
     highlight_pending: bool,
-    /// The sticky lines: the row each is drawn on, and the line.
+    /// Each sticky line's row and line number.
     sticky: Vec<(Rect, usize)>,
-    /// The merge conflicts' actions: where each was drawn, the line of
-    /// its conflict's `<<<<<<<`, and what it does.
+    /// Conflict actions: area, `<<<<<<<` line, action.
     conflict_actions: Vec<(Rect, usize, crate::editor::ConflictAction)>,
-    /// Where the line's blame was drawn.
+    /// Blame area.
     blame: Option<Rect>,
-    /// Where the lightbulb was drawn.
+    /// Lightbulb area.
     lightbulb: Option<Rect>,
-    /// Where inlay hints were drawn.
+    /// Inlay hint areas.
     inlays: Vec<Rect>,
 }
 
-/// Draws a document: line numbers, text, minimap (when there is room) and
-/// scrollbar.
-/// Find matches to show: their char ranges and which one is current.
+/// Find matches and the current index.
 type Found<'a> = Option<(&'a [std::ops::Range<usize>], Option<usize>)>;
 
-/// What an editor shows besides its text: the find widget's matches, the
-/// current line's blame, the diagnostics, and the icons of its chevrons.
+/// Editor overlays: find matches, blame, diagnostics, chevron icons.
 struct EditorExtras<'a> {
     found: Found<'a>,
     blame: Option<&'a str>,
     diagnostics: &'a [crate::lsp::Diagnostic],
     icons: crate::icons::IconSet,
-    /// Whether the cursor's line has code actions.
+    /// The cursor line has code actions.
     lightbulb: bool,
-    /// The inlay hints, and a line to leave out.
+    /// Inlay hints, and a line to skip.
     hints: Option<(&'a [crate::lsp::InlayHint], Option<usize>)>,
 }
 
+/// Draws a document: line numbers, text, minimap (if room) and scrollbar.
 fn render_editor(
     frame: &mut Frame,
     ed: &mut Editor,
@@ -2697,8 +2664,7 @@ fn render_editor(
     paint_background_glow(frame.buffer_mut(), inner);
 
     let buffer_lines = ed.buffer.len_lines();
-    // Line numbers plus one space of padding on each side, then the
-    // folding chevrons and a space.
+    // Padded line numbers, then chevrons and a space.
     let line_numbers = LineNumbers::current();
     let gutter_width = match line_numbers {
         LineNumbers::Off => 4,
@@ -2719,12 +2685,10 @@ fn render_editor(
     let [gutter, text] =
         Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
 
-    // Not a large file: it would be laid out a line at a time.
+    // Large files aren't wrapped.
     ed.set_wrap(crate::settings::current().word_wrap && !ed.buffer.is_large());
     ed.prepare_view(text.width as usize, text.height as usize);
-    // No cell for the text (a window a row high or a column wide): the
-    // view is laid out a cell wide all the same, which is not there to
-    // paint.
+    // Zero-size text area: nothing to paint.
     if text.is_empty() {
         return DrawnEditor {
             body,
@@ -2742,8 +2706,7 @@ fn render_editor(
     let cursor = ed.cursor();
     let scroll_line = ed.scroll_line();
     let scroll_vcol = ed.scroll_vcol();
-    // The rows shown, a piece of a line each, folds skipped; `visible`
-    // spans their lines.
+    // Visible rows, folds skipped; `visible` spans their lines.
     let rows = ed.view_rows().to_vec();
     let visible = scroll_line..rows.last().map_or(scroll_line, |last| last.line + 1);
 
@@ -2756,10 +2719,8 @@ fn render_editor(
         Instant::now() + HIGHLIGHT_BUDGET,
     );
 
-    // The column right of the numbers carries git's change markers, the
-    // next one the chevrons of the regions that fold (a folded one's
-    // bright).
-    // (Brackets are told from strings by the highlighting: after it.)
+    // Gutter: git markers, then fold chevrons (bright when folded). Brackets
+    // come after highlighting, which tells them from strings.
     let chevrons = !ed.buffer.is_large();
     let folding: Vec<Option<bool>> = rows
         .iter()
@@ -2817,8 +2778,8 @@ fn render_editor(
                 ),
                 None => Span::raw(" "),
             };
-            // A wrapped line is numbered on its first row; relative
-            // numbers count from the cursor's line, which keeps its own.
+            // Wrapped lines number their first row; relative numbers count from
+            // the cursor line.
             let number = match line_numbers {
                 _ if row.start > 0 => String::new(),
                 LineNumbers::Off => String::new(),
@@ -2844,7 +2805,7 @@ fn render_editor(
                 .iter()
                 .flat_map(|run| std::iter::repeat_n(run.style, run.len))
                 .chain(std::iter::repeat(Style::new()));
-            // A wrapped row starts at the line's indentation.
+            // Wrapped rows start at the indent.
             let mut spans = vec![Span::raw(" ".repeat(row.x))];
             spans.extend(
                 text::visible_runs(
@@ -2863,7 +2824,7 @@ fn render_editor(
     frame.render_widget(Paragraph::new(lines), text);
     let conflicts = ed.conflicts();
     paint_conflicts(frame.buffer_mut(), ed, &conflicts, text);
-    // A folded region's first line ends with `⋯`, as VS Code's.
+    // Folded lines end with `⋯`.
     for row in rows.iter().filter(|row| row.last) {
         let line = row.line;
         if !ed.is_folded(line) {
@@ -2898,8 +2859,8 @@ fn render_editor(
             tint,
         );
     }
-    // Word highlight, under the find matches, which take its place in the
-    // minimap while the find widget is open.
+    // Word highlight under find matches, which replace it in the minimap while
+    // find is open.
     let occurrences = ed.word_occurrences().to_vec();
     paint_occurrences(frame.buffer_mut(), ed, visible.clone(), text, &occurrences);
     if let Some((matches, current)) = found {
@@ -2916,14 +2877,13 @@ fn render_editor(
     paint_whitespace(frame.buffer_mut(), ed, visible.clone(), text);
     paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
-    // Over all the text's own marks, which move along with it; the rulers
-    // stay at their columns.
+    // On top of the text's marks, which shift with it; rulers stay put.
     let inlays = match hints {
         Some((list, skip)) => paint_inlay_hints(frame.buffer_mut(), ed, text, list, skip),
         None => Vec::new(),
     };
-    // A cell `x` of `row` once the hints before it pushed it right (one
-    // at `x` itself goes after it: the cursor is never in its way).
+    // Cell `x` of `row` shifted by preceding hints (a hint at `x` goes after
+    // it, clear of the cursor).
     let shifted = |row: usize, x: usize| {
         let y = text.y + row as u16;
         let before: u16 = inlays
@@ -2961,8 +2921,7 @@ fn render_editor(
         let row = text.y + row as u16;
         underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
 
-        // The lightbulb, in the gutter's first column (a number's padding),
-        // as VS Code's in its glyph margin.
+        // Lightbulb in the gutter's first column.
         if lightbulb && gutter.width > 0 {
             let rect = Rect::new(gutter.x, row, 1, 1);
             frame.render_widget(
@@ -2975,7 +2934,7 @@ fn render_editor(
             lightbulb_area = Some(rect);
         }
 
-        // The line's blame, faded, three columns after its text.
+        // Blame, faded, three columns after the text.
         if let Some(blame) = blame {
             let end = text::vcol_of(
                 ed.buffer.line_chars(cursor.line),
@@ -3011,10 +2970,10 @@ fn render_editor(
         }
     }
 
-    // Over the blame, which a marker line does not need.
+    // Over the blame, which marker lines don't need.
     let conflict_actions = render_conflict_actions(frame.buffer_mut(), ed, &conflicts, text);
 
-    // Over the rows above the cursor's, so it is never under them.
+    // Over the rows above the cursor, never covering it.
     let sticky = if crate::settings::current().sticky_scroll {
         let cursor_row = cursor_cell
             .map(|(row, _)| row)
@@ -3063,14 +3022,13 @@ fn render_editor(
     }
 }
 
-/// VS Code's merge conflict colors (`merge.currentHeaderBackground` and
-/// the rest): the current change teal, the incoming blue, the base grey.
+/// Merge conflict colors: current teal, incoming blue, base grey.
 const CONFLICT_CURRENT: Color = Color::Rgb(0x40, 0xc8, 0xae);
 const CONFLICT_INCOMING: Color = Color::Rgb(0x40, 0xa6, 0xff);
 const CONFLICT_BASE: Color = Color::Rgb(0x60, 0x60, 0x60);
 
-/// The color of a conflict's line: its current change's (and the
-/// `<<<<<<<` line's), its incoming change's (and the `>>>>>>>` line's).
+/// A conflict line's color: current (with `<<<<<<<`) or incoming (with
+/// `>>>>>>>`).
 fn conflict_side_color(conflict: &crate::editor::Conflict, line: usize) -> Option<Color> {
     if line == conflict.start || conflict.current().contains(&line) {
         Some(CONFLICT_CURRENT)
@@ -3081,7 +3039,7 @@ fn conflict_side_color(conflict: &crate::editor::Conflict, line: usize) -> Optio
     }
 }
 
-/// The conflicts' sides in the minimap, whole lines in their colors.
+/// Conflict sides in the minimap.
 fn conflict_minimap_marks(
     conflicts: &[crate::editor::Conflict],
     lines: std::ops::Range<usize>,
@@ -3103,8 +3061,7 @@ fn conflict_minimap_marks(
     marks
 }
 
-/// Each conflict in the scrollbar: its current change's rows teal, its
-/// incoming change's blue, as VS Code's overview ruler.
+/// Conflicts in the scrollbar: current teal, incoming blue.
 fn paint_conflict_scrollbar(
     buf: &mut Buffer,
     bar: Rect,
@@ -3127,8 +3084,7 @@ fn paint_conflict_scrollbar(
     }
 }
 
-/// Tints each conflict's rows: its marker lines strongly (VS Code's
-/// headers, at half), its sides faintly (a fifth).
+/// Tints conflicts: markers at half, sides at a fifth.
 fn paint_conflicts(
     buf: &mut Buffer,
     ed: &Editor,
@@ -3150,7 +3106,7 @@ fn paint_conflicts(
         } else if c.base_lines().contains(&line) {
             (CONFLICT_BASE, 0.2)
         } else {
-            // The `=======` line, between them.
+            // The `=======` line.
             return None;
         })
     };
@@ -3173,7 +3129,7 @@ fn paint_conflicts(
         ];
         for x in text.left()..text.right() {
             let cell = &mut buf[(x, y)];
-            // The selection and the matches show through.
+            // Selection and matches show through.
             if marks.contains(&cell.bg) {
                 continue;
             }
@@ -3186,9 +3142,8 @@ fn paint_conflicts(
     }
 }
 
-/// After each conflict's markers, what they are, faint; after its
-/// `<<<<<<<` line's, its actions as VS Code's CodeLens has them. Returns
-/// where each action was drawn.
+/// Faint labels after conflict markers, and CodeLens actions after `<<<<<<<`.
+/// Returns each action's area.
 fn render_conflict_actions(
     buf: &mut Buffer,
     ed: &Editor,
@@ -3199,7 +3154,7 @@ fn render_conflict_actions(
     let faint = Style::new().fg(theme::lerp(theme::palette().bg, theme::palette().fg, 0.6));
     let link = Style::new().fg(theme::palette().info);
     let mut hits = Vec::new();
-    // Writes `text` after `line`'s end and `gap` cells; where it was.
+    // Writes after `line`'s end plus `gap`; returns where.
     let mut put = |line: usize, offset: usize, label: &str, style: Style| -> Option<Rect> {
         let end = text::vcol_of(ed.buffer.line_chars(line), ed.buffer.line_len(line));
         let (row, x) = ed.cell_of(line, end + offset)?;
@@ -3231,13 +3186,12 @@ fn render_conflict_actions(
         ConflictAction::Accept(Resolution::Both),
         ConflictAction::Compare,
     ];
-    // The actions' width, ` | ` between them.
+    // Actions width, ` | ` separated.
     let width = |labels: &[&str]| labels.iter().map(|l| l.width() + 3).sum::<usize>() - 3;
     let tag = "(Current Change)";
     for conflict in conflicts {
         put(conflict.end, 1, "(Incoming Change)", faint);
-        // As much as fits after the marker: VS Code's labels, else short
-        // ones, else without the tag.
+        // What fits: full labels, short ones, or without the tag.
         let end = text::vcol_of(
             ed.buffer.line_chars(conflict.start),
             ed.buffer.line_len(conflict.start),
@@ -3269,7 +3223,7 @@ fn render_conflict_actions(
     hits
 }
 
-/// `editor.lineNumbers`: how the gutter numbers the lines.
+/// `editor.lineNumbers`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LineNumbers {
     On,
@@ -3278,7 +3232,7 @@ enum LineNumbers {
 }
 
 impl LineNumbers {
-    /// As set; a name not known means on.
+    /// Unknown values mean on.
     fn current() -> Self {
         match crate::settings::current().line_numbers.as_str() {
             "off" => Self::Off,
@@ -3288,12 +3242,11 @@ impl LineNumbers {
     }
 }
 
-/// Sticky lines at most, as VS Code's `editor.stickyScroll.maxLineCount`.
+/// `editor.stickyScroll.maxLineCount`.
 const STICKY_MAX: usize = 5;
 
-/// Draws the sticky `lines` over the top rows of `body` (line numbers and
-/// text), on a raised background, the last underlined where the text goes
-/// on under it. Returns the row each is on, with the line.
+/// Draws sticky `lines` over `body`'s top rows on a raised background,
+/// underlining the last if text continues. Returns each row and line.
 fn render_sticky(
     buf: &mut Buffer,
     ed: &Editor,
@@ -3359,9 +3312,8 @@ fn render_sticky(
     drawn
 }
 
-/// Tints the text from `start` to `end` with `color` at `alpha`. A line break
-/// inside the range shows as one tinted cell after the line's text, as VS
-/// Code shows a selected one.
+/// Tints `start..end` with `color` at `alpha`. A break inside shows as one
+/// tinted cell after the text.
 fn tint_range(
     buf: &mut Buffer,
     ed: &Editor,
@@ -3397,12 +3349,9 @@ fn tint_range(
     }
 }
 
-/// `editor.rulers`: a faint line down each ruler's column, in the blank
-/// cells (VS Code's default `editorRuler.foreground`).
-/// Inlay hints, faded, between the text: each row's cells from a hint's
-/// char on pushed right by its width. A row whose text would then go past
-/// the edge keeps none (nor does line `skip`). Where they were drawn, and
-/// the cell of the row each was put before.
+/// Draws faded inlay hints, shifting each row's later cells right. Rows that
+/// would overflow (and line `skip`) get none. Returns hint areas and the cells
+/// they precede.
 fn paint_inlay_hints(
     buf: &mut Buffer,
     ed: &Editor,
@@ -3417,7 +3366,7 @@ fn paint_inlay_hints(
     let (first, last) = (first.line, last.line);
     let from = hints.partition_point(|h| h.line < first);
     let lines = ed.buffer.len_lines();
-    // Each row's hints: the cell they go at, their label.
+    // Per row: cell and label.
     let mut by_row: std::collections::BTreeMap<usize, Vec<(usize, &str)>> = Default::default();
     for hint in hints[from..].iter().take_while(|h| h.line <= last) {
         if Some(hint.line) == skip || hint.line >= lines {
@@ -3440,7 +3389,7 @@ fn paint_inlay_hints(
     let mut drawn = Vec::new();
     for (row, mut list) in by_row {
         let r = &rows[row];
-        // A line's last row ends with it (its `end_vcol` is open).
+        // A line's last row is open-ended.
         let end_vcol = if r.last {
             text::vcol_of(ed.buffer.line_chars(r.line), ed.buffer.line_len(r.line))
         } else {
@@ -3448,7 +3397,7 @@ fn paint_inlay_hints(
         };
         let end = (r.x + end_vcol.saturating_sub(r.vcol)).saturating_sub(ed.scroll_vcol());
         let total: usize = list.iter().map(|(_, label)| label.width()).sum();
-        // Room after the text for the cursor too.
+        // Leave room for the cursor.
         if end + 1 + total > width {
             continue;
         }
@@ -3483,6 +3432,7 @@ fn paint_inlay_hints(
     drawn
 }
 
+/// `editor.rulers`: a faint line down each ruler column, in blank cells.
 fn paint_rulers(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
     let rulers = crate::settings::current().rulers.clone();
     let scroll_vcol = ed.scroll_vcol();
@@ -3501,9 +3451,8 @@ fn paint_rulers(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, 
     }
 }
 
-/// Indent guides: a faint `│` at each level of a line's indentation, in its
-/// blank cells, through blank lines too; the cursor's block a little
-/// brighter, as VS Code draws them.
+/// Faint `│` per indent level in blank cells, through blank lines; brighter for
+/// the cursor's block.
 fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
     let active = ed.active_guide();
     for line in visible {
@@ -3529,14 +3478,13 @@ fn paint_indent_guides(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<u
     }
 }
 
-/// `editor.renderWhitespace`: spaces as `·` and tabs as `→`, faint, in
-/// the blank cells: nowhere (the default), in the selection, all but single spaces between words
-/// (`boundary`), at the ends of lines (`trailing`), everywhere, or nowhere.
+/// `editor.renderWhitespace`: faint `·` and `→` in the selection, at
+/// boundaries, trailing, everywhere, or nowhere.
 fn paint_whitespace(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
     let settings = crate::settings::current();
     let mode = settings.render_whitespace.as_str();
     let selection = ed.selection();
-    // `none`, the default, and names not known: nothing shown.
+    // `none` and unknown values: nothing.
     match mode {
         "all" | "boundary" | "trailing" => {}
         "selection" if selection.is_some() => {}
@@ -3592,7 +3540,7 @@ fn paint_whitespace(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usiz
     }
 }
 
-/// The style a char was highlighted in, if its line is highlighted.
+/// A char's highlight style, if its line is highlighted.
 fn style_at(ed: &Editor, p: crate::editor::Position) -> Option<Style> {
     let mut at = 0;
     for run in ed.highlighter().line(p.line)? {
@@ -3604,9 +3552,8 @@ fn style_at(ed: &Editor, p: crate::editor::Position) -> Option<Style> {
     None
 }
 
-/// Brackets: the pair at the cursor tinted, as VS Code outlines it, and the
-/// guide of the pair around the cursor drawn down the blank cells between
-/// them in the pair's color (`editor.guides.bracketPairs: active`).
+/// Tints the bracket pair at the cursor, and draws the enclosing pair's guide
+/// in its color.
 fn paint_brackets(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, text: Rect) {
     let vcol = |line: usize, col: usize| text::vcol_of(ed.buffer.line_chars(line), col);
     let cell = |line: usize, vcol: usize| {
@@ -3657,7 +3604,7 @@ fn position(ed: &Editor, idx: usize) -> crate::editor::Position {
     crate::editor::Position { line, col }
 }
 
-/// Tints the visible find matches; the current one in its own color.
+/// Tints visible find matches; the current one distinctly.
 fn paint_matches(
     buf: &mut Buffer,
     ed: &Editor,
@@ -3687,7 +3634,7 @@ fn paint_matches(
     }
 }
 
-/// Tints the visible occurrences of the word under the cursor.
+/// Tints visible occurrences of the word under the cursor.
 fn paint_occurrences(
     buf: &mut Buffer,
     ed: &Editor,
@@ -3710,8 +3657,7 @@ fn paint_occurrences(
     }
 }
 
-/// Matches on `lines`, for the minimap: each on the line it starts on, to
-/// its end or the line's.
+/// Matches on `lines` for the minimap, each on its start line.
 fn minimap_marks(
     ed: &Editor,
     matches: &[std::ops::Range<usize>],
@@ -3747,10 +3693,9 @@ fn minimap_marks(
     marks
 }
 
-/// The theme fades the editor background from black to plum over its
-/// bottom third.
+/// Fades the editor background to plum over the bottom third.
 fn paint_background_glow(buf: &mut Buffer, area: Rect) {
-    // A flat theme, or the terminal's background: the background as it is.
+    // Flat theme or terminal background: skip.
     if !theme::palette().glow || crate::settings::current().terminal_background {
         return;
     }
@@ -3769,9 +3714,7 @@ fn paint_background_glow(buf: &mut Buffer, area: Rect) {
     }
 }
 
-/// The theme outlines the current line and selected list rows with a
-/// purple→magenta→purple gradient border; a terminal row can only carry an
-/// underline.
+/// An underline standing in for the theme's gradient row border.
 fn underline_row(buf: &mut Buffer, row: Rect) {
     let n = row.width.max(2) - 1;
     for dx in 0..row.width {
@@ -3784,8 +3727,7 @@ fn underline_row(buf: &mut Buffer, row: Rect) {
     }
 }
 
-/// The full-width line above the status bar, joined to the vertical borders
-/// of the activity bar and sidebar.
+/// The line above the status bar, joined to the vertical borders.
 fn render_status_border(frame: &mut Frame, areas: &Areas) {
     let row = areas.status_border;
     let style = Style::new().fg(theme::palette().border);
@@ -3800,8 +3742,7 @@ fn render_status_border(frame: &mut Frame, areas: &Areas) {
     }
 }
 
-/// The strokes of a line-drawing `symbol`, out from its middle: up, down,
-/// left and right. `None` for anything else.
+/// A box-drawing symbol's strokes (up, down, left, right); `None` otherwise.
 fn strokes(symbol: &str) -> Option<[bool; 4]> {
     Some(match symbol {
         "─" => [false, false, true, true],
@@ -3819,7 +3760,7 @@ fn strokes(symbol: &str) -> Option<[bool; 4]> {
     })
 }
 
-/// The line-drawing symbol with these strokes (up, down, left, right).
+/// The box-drawing symbol with these strokes.
 fn stroke_symbol(strokes: [bool; 4]) -> &'static str {
     match strokes {
         [true, true, false, false] => "│",
@@ -3836,10 +3777,8 @@ fn stroke_symbol(strokes: [bool; 4]) -> &'static str {
     }
 }
 
-/// `vcrust.outerFrame`: a line around `area`, as fm84 draws one. A line of
-/// the workbench's own (its borders, in the border color) that runs out to
-/// the edge joins it, as the status bar's border does with `├` and `┤`;
-/// text that happens to draw lines does not.
+/// `vcrust.outerFrame`: a border around `area`, joined to workbench borders
+/// (not to text) that reach it.
 fn render_outer_frame(buf: &mut Buffer, area: Rect) {
     if area.width < 2 || area.height < 2 {
         return;
@@ -3847,7 +3786,7 @@ fn render_outer_frame(buf: &mut Buffer, area: Rect) {
     let border = theme::palette().border;
     let (left, right) = (area.left(), area.right() - 1);
     let (top, bottom) = (area.top(), area.bottom() - 1);
-    // Whether the workbench's line at `at` has a stroke toward the frame.
+    // Whether the workbench line at `at` reaches toward the frame.
     let reaches = |buf: &Buffer, at: (u16, u16), stroke: usize| {
         let cell = &buf[at];
         cell.fg == border && strokes(cell.symbol()).is_some_and(|s| s[stroke])
@@ -3857,7 +3796,7 @@ fn render_outer_frame(buf: &mut Buffer, area: Rect) {
         .chain((top + 1..bottom).flat_map(|y| [(left, y), (right, y)]));
     let mut symbols = Vec::new();
     for (x, y) in ring {
-        // [up, down, left, right]: along the edge, then in to a line.
+        // [up, down, left, right]: along the edge, plus in to a line.
         let mut s = [false; 4];
         if x == left || x == right {
             s[0] = y > top;
@@ -3889,10 +3828,9 @@ fn render_outer_frame(buf: &mut Buffer, area: Rect) {
     }
 }
 
-/// VS Code's status bar: the left side carries VCRust's PLAY/REC badge and
-/// messages; the right side the active document's position, indentation,
-/// encoding, line endings and language. Clicking the line endings converts
-/// the document.
+/// Status bar: PLAY/REC badge and messages on the left; position, indentation,
+/// encoding, line endings and language on the right. Clicking the line endings
+/// converts them.
 fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.status_items.clear();
     let active = app.workspace.active();
@@ -3908,8 +3846,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         .push((Rect::new(area.x, area.y, badge_width, 1), StatusItem::Badge));
     let mut left = gradient_spans(badge, &theme::palette().badge_gradient(), true);
     left.push(Span::raw(" "));
-    // The branch, which opens the branch picker as VS Code's does, and
-    // its sync item: the commits to pull and to push, as `2↓ 1↑`.
+    // Branch (opens the picker) and sync counts: `2↓ 1↑`.
     if let Some(branch) = &app.git.snapshot.branch {
         let x = area.x + span_width(&left);
         let label = format!("{} {branch}", app.icons.branch());
@@ -3935,7 +3872,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             left.push(Span::styled(label, Style::new().fg(theme::palette().info)));
             left.push(Span::raw(" "));
         } else if app.git.snapshot.publishable {
-            // VS Code's cloud with an arrow: the branch is only here.
+            // Unpublished branch.
             let label = match app.icons {
                 crate::icons::IconSet::Nerd => "\u{eb40} Publish",
                 crate::icons::IconSet::Plain => "\u{2601} Publish",
@@ -3950,7 +3887,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         left.push(Span::raw(" "));
     }
-    // The problems, as VS Code counts them: errors and warnings.
+    // Errors and warnings.
     if app.lsp.active() {
         let (errors, warnings) = app.lsp.counts();
         let (error, warning) = match app.icons {
@@ -3976,7 +3913,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         left.extend(spans);
         left.push(Span::raw("  "));
     }
-    // The active file's merge conflicts: a click goes to the next one.
+    // Conflicts; clicking goes to the next.
     let conflicts = active.map_or(0, |ed| ed.conflicts().len());
     if conflicts > 0 {
         let noun = if conflicts == 1 {
@@ -3996,8 +3933,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         ));
         left.push(Span::raw("  "));
     }
-    // The idle hint: a click on a part runs it (quitting is left to the
-    // key, a stray click being too easy).
+    // Idle hints; clicks run them (except quit).
     let mut hints = Vec::new();
     match &app.message {
         Some(msg) => left.push(Span::styled(
@@ -4043,7 +3979,7 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             position.push_str(&format!(" ({selected} selected)"));
         }
         items.push((position, Some(StatusItem::Position)));
-        // As VS Code's indentation item: spaces or a tab, and the size.
+        // Spaces or tab, and the size.
         let indentation = if ed.indents_with_spaces() {
             "Spaces"
         } else {
@@ -4064,13 +4000,12 @@ fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         items.push((ed.language().into(), Some(StatusItem::Language)));
     }
 
-    // Items are two spaces apart, with one space at the right edge.
+    // Two spaces apart, one at the right edge.
     let width: u16 = items.iter().map(|(text, _)| text.width() as u16 + 2).sum();
     let [left_area, right_area] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(width)]).areas(area);
 
-    // Rendered into separate areas so a long message is clipped instead of
-    // running into the items.
+    // Separate areas so long messages clip.
     frame.render_widget(Line::from(left), left_area);
     for (rect, command) in hints {
         let rect = rect.intersection(left_area);
@@ -4106,7 +4041,7 @@ mod tests {
             colors[..5].iter().all(|&c| c == theme::palette().info),
             "▶, space, V, C, R"
         );
-        // Even steps from cyan: U a third of the way, S two thirds, T pink.
+        // Even steps from cyan.
         assert_eq!(
             colors[5],
             theme::gradient(&theme::palette().logo_gradient(), 1.0 / 3.0)
@@ -4116,7 +4051,7 @@ mod tests {
             theme::gradient(&theme::palette().logo_gradient(), 2.0 / 3.0)
         );
         assert_eq!(colors[7], theme::palette().highlight);
-        // A trailing space does not stretch the gradient.
+        // Trailing space doesn't stretch the gradient.
         let padded: Vec<Color> = logo_spans(" ▶ VCRUST ")
             .iter()
             .map(|span| span.style.fg.unwrap())

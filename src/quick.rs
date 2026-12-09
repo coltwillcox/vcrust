@@ -1,9 +1,7 @@
-//! Quick Open (Ctrl+P), as VS Code's quick input: every file of the
-//! workspace, fuzzy matched as you type, recently opened ones first.
-//! `file.rs:42` goes to line 42 of it. Text starting with `:` goes to a line
-//! of the active file instead (Ctrl+G), and `>` lists the commands (the
-//! command palette, Ctrl+Shift+P). The keyboard shortcuts list (Ctrl+K
-//! Ctrl+S) is one too.
+//! Quick Open (Ctrl+P): workspace files, fuzzy matched, recent first;
+//! `file.rs:42` jumps to a line. `:` goes to a line (Ctrl+G), `>` lists
+//! commands (Ctrl+Shift+P). Also hosts the keyboard shortcuts list and other
+//! pickers.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
@@ -16,29 +14,28 @@ use crate::{
     git::Branch,
 };
 
-/// Rows of results shown at most.
+/// Max result rows.
 pub const SHOWN: usize = 15;
-/// Results kept at most, best first.
+/// Max results kept, best first.
 const KEPT: usize = 500;
-/// Files listed at most, so a huge folder cannot stall the editor.
+/// Max files listed, so huge folders can't stall.
 const MAX_FILES: usize = 200_000;
 
-/// What the text typed asks for, by its first char, as in VS Code.
+/// Mode, by the first typed char.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Files,
-    /// `:` - a line of the active file.
+    /// `:` line of the active file.
     Line,
-    /// `>` - the command palette.
+    /// `>` command palette.
     Commands,
-    /// The keyboard shortcuts list: every command with a key.
+    /// Keyboard shortcuts list.
     Keys,
-    /// The branch picker: branches to check out, or a new one to create.
+    /// Branch picker.
     Branches,
-    /// A list given whole (references, definitions), filtered by what is
-    /// typed.
+    /// A fixed list (references, definitions), filtered by typing.
     List,
-    /// `@` - a symbol of the active file.
+    /// `@` symbol of the active file.
     Symbols,
 }
 
@@ -52,31 +49,30 @@ pub enum Target {
         name: String,
         remote: bool,
     },
-    /// A new branch to create (empty: none typed yet).
+    /// A branch to create (empty: none typed).
     NewBranch(String),
-    /// A snippet's body, to insert.
+    /// A snippet body.
     Snippet(String),
-    /// A color theme, by its index in `theme::PALETTES`.
+    /// Index into `theme::PALETTES`.
     Theme(usize),
-    /// What a commit did to a file, from its history: the file's path
-    /// in it, and where it was before when it renamed it.
+    /// A commit's change to a file: its path then, and before a rename.
     CommitFile {
         commit: gix::ObjectId,
         path: PathBuf,
         old_path: Option<PathBuf>,
     },
-    /// A stash, to pop, apply or drop.
+    /// A stash to pop, apply or drop.
     Stash {
         index: usize,
         action: crate::git::StashAction,
     },
-    /// A language mode for the active document.
+    /// A language mode.
     Language(&'static str),
-    /// A tab size, for `editor.tabSize`.
+    /// An `editor.tabSize`.
     TabSize(usize),
-    /// A folder to open in place of this one.
+    /// A folder to switch to.
     Folder(PathBuf),
-    /// A place in a file (line and char column from 0).
+    /// A file position (0-based line and char column).
     Location {
         path: PathBuf,
         line: usize,
@@ -84,25 +80,25 @@ pub enum Target {
     },
 }
 
-/// One row of results.
+/// A result row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
-    /// The file name, or the command's title.
+    /// File name or command title.
     pub label: String,
-    /// Which chars of the label the query matched, by index.
+    /// Matched label char indexes.
     pub label_hits: Vec<usize>,
-    /// The folder, relative to the workspace (dimmed).
+    /// Dimmed folder, relative to the workspace.
     pub description: String,
     pub description_hits: Vec<usize>,
-    /// A command's key, shown at the right.
+    /// A command's key, right-aligned.
     pub key: String,
     pub target: Target,
 }
 
-/// A file of the workspace.
+/// A workspace file.
 struct File {
     path: PathBuf,
-    /// Relative to the workspace, as shown and matched.
+    /// Relative path, shown and matched.
     relative: String,
 }
 
@@ -110,34 +106,32 @@ pub struct QuickOpen {
     pub field: Field,
     pub items: Vec<Item>,
     pub selected: usize,
-    /// The first row shown.
+    /// First visible row.
     pub scroll: usize,
     root: PathBuf,
-    /// The workspace's files, listed when first needed.
+    /// Workspace files, listed on demand.
     files: Option<Vec<File>>,
-    /// Recently opened files, the most recent first.
+    /// Recent files, newest first.
     recent: Vec<PathBuf>,
-    /// Commands run from the palette, the most recent first.
+    /// Recent palette commands, newest first.
     recent_commands: Vec<Command>,
-    /// The keyboard shortcuts list, rather than what the text asks for.
+    /// Showing the shortcuts list.
     keys: bool,
-    /// The branch picker's branches, rather than what the text asks for.
+    /// Showing the branch picker.
     branches: Option<Vec<Branch>>,
-    /// The branch picker only names a new branch.
+    /// Branch picker only asks a new name.
     create_only: bool,
-    /// A list given whole, and what it is (the placeholder).
+    /// A fixed list and its placeholder.
     list: Option<(String, Vec<Item>)>,
-    /// The active file's symbols, for `@` (`None`: still to come).
+    /// Symbols for `@` (`None`: pending).
     symbols: Option<Vec<Item>>,
-    /// While going to a line: the active editor's view before, which Esc
-    /// brings back.
+    /// Going to a line: the view before, restored by Esc.
     pub preview: Option<ViewState>,
 }
 
 impl QuickOpen {
-    /// Quick Open with `text` typed. `recent` files come first, the most
-    /// recent first, and lead the list before anything is typed; so do
-    /// `recent_commands` in the palette.
+    /// Quick Open with `text`. `recent` files (and `recent_commands` in the
+    /// palette) lead, newest first.
     pub fn new(
         root: &Path,
         text: &str,
@@ -164,8 +158,7 @@ impl QuickOpen {
         quick
     }
 
-    /// The keyboard shortcuts list: every command with a key, filtered by
-    /// words of the title or the key.
+    /// Shortcuts list, filtered by title or key words.
     pub fn keyboard_shortcuts(root: &Path) -> Self {
         let mut quick = Self::new(root, "", Vec::new(), Vec::new());
         quick.keys = true;
@@ -173,9 +166,8 @@ impl QuickOpen {
         quick
     }
 
-    /// The branch picker, as VS Code's `Git: Checkout to...`: create a new
-    /// branch, then the local branches and the remote ones. With
-    /// `create_only` (`Git: Create Branch...`), only the name to type.
+    /// Branch picker: create, then local and remote branches. `create_only`
+    /// just asks a name.
     pub fn branches(root: &Path, branches: Vec<Branch>, create_only: bool) -> Self {
         let mut quick = Self::new(root, "", Vec::new(), Vec::new());
         quick.branches = Some(branches);
@@ -184,7 +176,7 @@ impl QuickOpen {
         quick
     }
 
-    /// A list to pick from, `title` saying what it is.
+    /// A list to pick from, titled `title`.
     pub fn list(root: &Path, title: &str, items: Vec<Item>) -> Self {
         let mut quick = Self::new(root, "", Vec::new(), Vec::new());
         quick.list = Some((title.to_string(), items));
@@ -192,8 +184,7 @@ impl QuickOpen {
         quick
     }
 
-    /// The active file's symbols, for `@`: what is typed after it is
-    /// filtered again.
+    /// Sets `@` symbols and refilters.
     pub fn set_symbols(&mut self, items: Vec<Item>) {
         self.symbols = Some(items);
         if self.mode() == Mode::Symbols {
@@ -203,23 +194,23 @@ impl QuickOpen {
         }
     }
 
-    /// Whether the symbols have come.
+    /// Symbols have arrived.
     pub fn has_symbols(&self) -> bool {
         self.symbols.is_some()
     }
 
-    /// A list's title.
+    /// The list's title.
     pub fn list_title(&self) -> Option<&str> {
         self.list.as_ref().map(|(title, _)| title.as_str())
     }
 
-    /// Whether the picker only names a new branch.
+    /// Picker only names a new branch.
     pub fn create_only(&self) -> bool {
         self.create_only
     }
 
-    /// Lists the workspace's files, as VS Code's search does: `.gitignore`
-    /// rules respected, hidden files kept, `files.exclude` left out.
+    /// Lists workspace files: gitignore respected, hidden kept, `files.exclude`
+    /// skipped.
     fn files(&mut self) -> &[File] {
         let root = &self.root;
         self.files.get_or_insert_with(|| {
@@ -245,10 +236,9 @@ impl QuickOpen {
         })
     }
 
-    /// Filters by what is typed. Files: subsequence matches, best first;
-    /// nothing typed lists the recently opened files, the one before the
-    /// current first, so Enter goes back to it. Commands: those with every
-    /// word typed, recently run ones first, then the rest alphabetically.
+    /// Filters by the text. Files: fuzzy, best first; empty text lists recent
+    /// files with the previous one first, so Enter returns to it. Commands: all
+    /// words match, recent first, then alphabetical.
     pub fn update(&mut self) {
         self.selected = 0;
         self.scroll = 0;
@@ -263,8 +253,8 @@ impl QuickOpen {
         }
     }
 
-    /// The name typed: a new branch first, unless one has that name; then
-    /// the branches it matches, best first (in order when nothing is typed).
+    /// A new branch first unless the name exists, then matching branches best
+    /// first (listed in order when empty).
     fn update_branches(&mut self) {
         let query = self.field.text.trim().to_string();
         let branches = self.branches.as_deref().unwrap_or_default();
@@ -399,8 +389,7 @@ impl QuickOpen {
             .collect();
     }
 
-    /// The list's items the words typed match (label and description),
-    /// in its order.
+    /// Items matching all words (label and description), in order.
     fn update_list(&mut self) {
         let Some((_, items)) = &self.list else {
             return;
@@ -419,7 +408,7 @@ impl QuickOpen {
             .collect();
     }
 
-    /// The symbols the words typed after `@` match, in the file's order.
+    /// Symbols matching the words after `@`, in file order.
     fn update_symbols(&mut self) {
         let query = self.field.text.strip_prefix('@').unwrap_or_default();
         self.items = self
@@ -453,20 +442,18 @@ impl QuickOpen {
         }
     }
 
-    /// In line mode: the line and column typed (from 0) in a file of
-    /// `total` lines.
+    /// Line mode: 0-based line and column typed, in a file of `total` lines.
     pub fn target_line(&self, total: usize) -> Option<(usize, Option<usize>)> {
         let text = self.field.text.strip_prefix(':')?;
         parse_go_to(text, total)
     }
 
-    /// The line (and column) typed after the name, as `main.rs:42:7`, from 1.
+    /// 1-based line (and column) after the name: `main.rs:42:7`.
     pub fn line(&self) -> Option<(usize, Option<usize>)> {
         split_line(&self.field.text).1
     }
 
-    /// Up / Down / PageUp / PageDown, wrapping at the ends as VS Code does
-    /// for single steps.
+    /// Up / Down / PageUp / PageDown; single steps wrap.
     pub fn move_selection(&mut self, delta: isize) {
         let len = self.items.len();
         if len == 0 {
@@ -479,7 +466,7 @@ impl QuickOpen {
         };
     }
 
-    /// Keeps the selected row among the `height` shown.
+    /// Keeps the selection within `height` rows.
     pub fn prepare_view(&mut self, height: usize) {
         let height = height.max(1);
         if self.selected < self.scroll {
@@ -513,8 +500,7 @@ fn command_item(command: Command, hits: Vec<usize>) -> Item {
     }
 }
 
-/// A row for `relative`, with the hits (char indexes into it) split between
-/// the name and the folder.
+/// A row for `relative`, splitting `hits` between name and folder.
 fn file_item(path: &Path, relative: &str, hits: Vec<usize>) -> Item {
     let chars: Vec<char> = relative.chars().collect();
     let name_start = chars
@@ -540,8 +526,8 @@ fn is_separator(c: char) -> bool {
     c == '/' || c == MAIN_SEPARATOR
 }
 
-/// `line`, `line:column` or `line,column` (from 1) as a line and column
-/// from 0. A negative line counts from the end, `-1` the last one.
+/// Parses 1-based `line`, `line:column` or `line,column` to 0-based. Negative
+/// lines count from the end.
 fn parse_go_to(text: &str, total: usize) -> Option<(usize, Option<usize>)> {
     let text = text.trim();
     let (line, col) = match text.split_once([':', ',']) {
@@ -561,8 +547,8 @@ fn parse_go_to(text: &str, total: usize) -> Option<(usize, Option<usize>)> {
     Some((line, col))
 }
 
-/// What the line mode says: where the cursor is and what to type, or
-/// where Enter goes (`line` and `col` from 0; `total` lines).
+/// Line mode hint: current position, or where Enter goes (0-based; `total`
+/// lines).
 pub fn go_to_message(
     target: Option<(usize, Option<usize>)>,
     line: usize,
@@ -580,8 +566,7 @@ pub fn go_to_message(
     }
 }
 
-/// Splits `name:line` or `name:line:column` (VS Code's go to line in Quick
-/// Open). Lines and columns count from 1.
+/// Splits `name:line[:column]` (1-based).
 pub fn split_line(text: &str) -> (&str, Option<(usize, Option<usize>)>) {
     let number = |s: &str| s.parse::<usize>().ok().filter(|&n| n > 0);
     let mut parts = text.rsplitn(3, ':');
@@ -600,9 +585,8 @@ pub fn split_line(text: &str) -> (&str, Option<(usize, Option<usize>)>) {
     }
 }
 
-/// Matches `query` against a path, ignoring case: first within the file
-/// name, which scores far higher, else along the whole path. Returns the
-/// score and the matched char indexes into `path`.
+/// Case-insensitive match against the file name (scored much higher), else the
+/// whole path. Returns score and char indexes.
 pub fn score_path(query: &str, path: &str) -> Option<(i64, Vec<usize>)> {
     let chars: Vec<char> = path.chars().collect();
     let name_start = chars
@@ -611,17 +595,16 @@ pub fn score_path(query: &str, path: &str) -> Option<(i64, Vec<usize>)> {
         .map_or(0, |i| i + 1);
     if let Some((score, hits)) = fuzzy(query, &chars[name_start..]) {
         let hits = hits.into_iter().map(|i| i + name_start).collect();
-        // A shorter name is a closer fit.
+        // Shorter names fit better.
         let fit = 20 - (chars.len() - name_start).min(20) as i64;
         return Some((1000 + score + fit, hits));
     }
     fuzzy(query, &chars)
 }
 
-/// Subsequence match, ignoring case. Each query char takes the best place
-/// it can after the previous one: the start of a word (after a separator,
-/// `_`, `-`, `.` or a lowercase letter before an uppercase one) or right
-/// after the previous match. Runs and word starts score; gaps cost.
+/// Case-insensitive subsequence match. Each char takes the best spot after the
+/// previous: a word start (after a separator, `_`, `-`, `.`, or a lower-upper
+/// change) or adjacent. Runs and word starts score; gaps cost.
 fn fuzzy(query: &str, target: &[char]) -> Option<(i64, Vec<usize>)> {
     let query: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
     let lower: Vec<char> = target
@@ -633,7 +616,7 @@ fn fuzzy(query: &str, target: &[char]) -> Option<(i64, Vec<usize>)> {
             || matches!(target[i - 1], '/' | '\\' | '_' | '-' | '.' | ' ')
             || (target[i - 1].is_lowercase() && target[i].is_uppercase())
     };
-    // Every query char must be found, in order, at all.
+    // All chars must match, in order.
     let mut at = 0;
     for &q in &query {
         at = lower[at..].iter().position(|&c| c == q)? + at + 1;
@@ -643,7 +626,7 @@ fn fuzzy(query: &str, target: &[char]) -> Option<(i64, Vec<usize>)> {
     let mut score = 0;
     let mut from = 0;
     for (n, &q) in query.iter().enumerate() {
-        // The furthest this char may go and still leave room for the rest.
+        // Latest position leaving room for the rest.
         let rest = &query[n + 1..];
         let mut limit = lower.len();
         for &r in rest.iter().rev() {

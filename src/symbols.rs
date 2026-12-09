@@ -1,6 +1,5 @@
-//! A document's symbols, as its language server lists them: the functions,
-//! types, fields... each with where it is and what is inside it. They make
-//! the breadcrumbs past the file, the Outline view and `Ctrl+Shift+O`.
+//! Document symbols from the language server, for breadcrumbs, Outline and
+//! Ctrl+Shift+O.
 
 use serde_json::Value;
 
@@ -9,18 +8,18 @@ use crate::{
     lsp::{self, PosEncoding},
 };
 
-/// A symbol, its children inside it.
+/// A symbol and its children.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Symbol {
     pub name: String,
-    /// A function's signature, a field's type...
+    /// A signature, a type...
     pub detail: String,
     /// LSP's `SymbolKind`.
     pub kind: u64,
-    /// Where all of it is, as lines and char columns.
+    /// Full range, as lines and char columns.
     pub start: (usize, usize),
     pub end: (usize, usize),
-    /// Where its name is: where going to it puts the cursor.
+    /// The name's position, where the cursor goes.
     pub at: (usize, usize),
     pub children: Vec<Symbol>,
 }
@@ -31,9 +30,8 @@ impl Symbol {
     }
 }
 
-/// The symbols of a `textDocument/documentSymbol` answer, in `ed`: a tree
-/// of `DocumentSymbol`s, or `SymbolInformation`s (flat, each naming its
-/// container) nested by where they are.
+/// Parses `textDocument/documentSymbol`: `DocumentSymbol` trees, or flat
+/// `SymbolInformation` nested by range.
 pub fn parse(result: &Value, ed: &Editor, encoding: PosEncoding) -> Vec<Symbol> {
     let Some(list) = result.as_array() else {
         return Vec::new();
@@ -85,8 +83,7 @@ pub fn parse(result: &Value, ed: &Editor, encoding: PosEncoding) -> Vec<Symbol> 
     if flat { nest(symbols) } else { symbols }
 }
 
-/// Flat symbols (sorted by start) nested: each inside the last one that
-/// contains it.
+/// Nests flat symbols (sorted by start) in the last one containing each.
 fn nest(flat: Vec<Symbol>) -> Vec<Symbol> {
     fn insert(into: &mut Vec<Symbol>, symbol: Symbol) {
         match into.last_mut() {
@@ -103,7 +100,7 @@ fn nest(flat: Vec<Symbol>) -> Vec<Symbol> {
     tree
 }
 
-/// The symbols containing `at`, outermost first.
+/// Symbols containing `at`, outermost first.
 pub fn path_at(symbols: &[Symbol], at: (usize, usize)) -> Vec<&Symbol> {
     let mut path = Vec::new();
     let mut level = symbols;
@@ -114,7 +111,7 @@ pub fn path_at(symbols: &[Symbol], at: (usize, usize)) -> Vec<&Symbol> {
     path
 }
 
-/// Every symbol, depth first, with its depth.
+/// All symbols depth-first, with depth.
 pub fn flatten(symbols: &[Symbol]) -> Vec<(usize, &Symbol)> {
     fn walk<'a>(symbols: &'a [Symbol], depth: usize, out: &mut Vec<(usize, &'a Symbol)>) {
         for symbol in symbols {
@@ -127,7 +124,7 @@ pub fn flatten(symbols: &[Symbol]) -> Vec<(usize, &Symbol)> {
     out
 }
 
-/// The same, each level in the order `compare` gives.
+/// Same, each level sorted by `compare`.
 pub fn flatten_sorted(
     symbols: &[Symbol],
     compare: impl Fn(&Symbol, &Symbol) -> std::cmp::Ordering + Copy,
@@ -150,7 +147,7 @@ pub fn flatten_sorted(
     out
 }
 
-/// A `SymbolKind`'s name, as VS Code's Go to Symbol groups them.
+/// A `SymbolKind`'s name.
 pub fn kind_name(kind: u64) -> &'static str {
     match kind {
         1 => "file",

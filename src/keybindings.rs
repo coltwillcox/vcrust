@@ -1,5 +1,4 @@
-//! The keybindings file: `keybindings.json` in the platform's config
-//! directory, in VS Code's own format, so a VS Code file carries over:
+//! `keybindings.json` in the config dir, in VS Code's format:
 //!
 //! ```json
 //! [
@@ -9,11 +8,8 @@
 //! ]
 //! ```
 //!
-//! Commands VCRust does not have are passed over. A `when` naming the
-//! editor (`editorTextFocus`, `editorFocus`) holds the key to the editor,
-//! one naming the explorer (`explorerViewletFocus`, `filesExplorerFocus`)
-//! to the explorer; other conditions are not checked. A `-command` frees
-//! the command's key. Later entries win, as in VS Code.
+//! Unknown commands are skipped. `when` is honored only for editor and explorer
+//! focus. `-command` unbinds. Later entries win.
 
 use std::{collections::HashMap, fs, path::PathBuf};
 
@@ -22,7 +18,7 @@ use serde_json::Value;
 
 use crate::{commands::Command, paths, settings::strip_jsonc};
 
-/// One key press, as the file names it: `ctrl+shift+d`.
+/// One key press: `ctrl+shift+d`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Stroke {
     ctrl: bool,
@@ -33,11 +29,10 @@ pub struct Stroke {
 }
 
 impl Stroke {
-    /// Parses `ctrl+shift+d` (`cmd` and `meta` count as Ctrl, as macOS
-    /// files carry them to a terminal).
+    /// Parses `ctrl+shift+d`; `cmd` and `meta` mean Ctrl.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim().to_lowercase();
-        // `ctrl++` binds the plus key.
+        // `ctrl++` is the plus key.
         let (mods, key) = match text.strip_suffix("++") {
             Some(mods) => (mods, "+"),
             None => text.rsplit_once('+').unwrap_or(("", &text)),
@@ -59,8 +54,8 @@ impl Stroke {
         Some(stroke)
     }
 
-    /// The stroke a key event is. Legacy terminals send no Shift with Ctrl
-    /// and a letter, so `ctrl+shift+x` needs the kitty protocol.
+    /// The stroke for a key event. Legacy terminals drop Shift with
+    /// Ctrl+letter, so `ctrl+shift+x` needs the kitty protocol.
     pub fn from_event(event: &KeyEvent) -> Option<Self> {
         let mut shift = event.modifiers.contains(KeyModifiers::SHIFT);
         let key = match event.code {
@@ -92,7 +87,7 @@ impl Stroke {
             KeyCode::Insert => "insert".into(),
             _ => return None,
         };
-        // A shifted symbol is its own key (`?`, not `shift+/`).
+        // Shifted symbols are their own key (`?`, not `shift+/`).
         let symbol = key.chars().count() == 1 && !key.chars().all(char::is_alphanumeric);
         Some(Self {
             ctrl: event.modifiers.contains(KeyModifiers::CONTROL),
@@ -102,7 +97,7 @@ impl Stroke {
         })
     }
 
-    /// As the keyboard shortcuts list shows keys: `Ctrl+Shift+D`.
+    /// Display form: `Ctrl+Shift+D`.
     fn label(&self) -> String {
         let mut parts = Vec::new();
         if self.ctrl {
@@ -130,7 +125,7 @@ impl Stroke {
     }
 }
 
-/// VS Code's key names, and their other spellings.
+/// Canonical key names and aliases.
 fn normalize(key: &str) -> Option<String> {
     let key = match key {
         "esc" => "escape",
@@ -169,7 +164,7 @@ fn normalize(key: &str) -> Option<String> {
     (named.contains(&key) || function || key.chars().count() == 1).then(|| key.to_string())
 }
 
-/// Where a binding holds.
+/// Binding scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Context {
     Anywhere,
@@ -196,20 +191,20 @@ impl Context {
 #[derive(Clone, Debug)]
 struct Binding {
     keys: Vec<Stroke>,
-    /// `None`: a `-command` entry, freeing the key.
+    /// `None`: an unbinding.
     command: Option<Command>,
     context: Context,
 }
 
-/// What a key does by the user's bindings.
+/// A key's meaning in user bindings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lookup {
     Run(Command),
-    /// The first key of a chord: wait for the second.
+    /// First key of a chord.
     Chord,
-    /// Freed by a `-command` entry: nothing.
+    /// Unbound by `-command`.
     Freed,
-    /// Not bound here: the built-in keys apply.
+    /// Not bound: built-in keys apply.
     None,
 }
 
@@ -218,8 +213,7 @@ pub struct Keybindings {
     bindings: Vec<Binding>,
 }
 
-/// The file written by `Preferences: Open Keyboard Shortcuts (JSON)` when
-/// there is none.
+/// Written by `Preferences: Open Keyboard Shortcuts (JSON)` if missing.
 pub const TEMPLATE: &str = r#"// VCRust keybindings, in VS Code's format. Saved, they apply at once.
 // The command names are VS Code's; Ctrl+K Ctrl+S lists the commands.
 [
@@ -232,7 +226,7 @@ pub fn path() -> Option<PathBuf> {
     paths::config_dir().map(|dir| dir.join("keybindings.json"))
 }
 
-/// Reads the keybindings file: none without one.
+/// Reads the keybindings file; empty if absent.
 pub fn load() -> Result<Keybindings, String> {
     let Some(path) = path() else {
         return Ok(Keybindings::default());
@@ -284,8 +278,7 @@ impl Keybindings {
         Ok(Self { bindings })
     }
 
-    /// What `stroke` does, after `first` when it ends a chord; the last
-    /// matching entry wins.
+    /// What `stroke` does, after `first` in a chord; the last match wins.
     pub fn lookup(&self, first: Option<&Stroke>, stroke: &Stroke, now: Context) -> Lookup {
         for binding in self.bindings.iter().rev() {
             if !binding.context.holds(now) {
@@ -304,8 +297,7 @@ impl Keybindings {
         Lookup::None
     }
 
-    /// The keys as the keyboard shortcuts list shows them: each command's
-    /// latest binding, `""` for one freed and not bound again.
+    /// Each command's latest key for display; `""` if unbound.
     pub fn labels(&self) -> HashMap<Command, String> {
         let mut labels = HashMap::new();
         let mut freed = Vec::new();
@@ -323,7 +315,7 @@ impl Keybindings {
                 None => freed.push(label),
             }
         }
-        // A freed default key no longer shows by its command.
+        // Hide unbound default keys.
         for command in Command::ALL {
             if !labels.contains_key(&command) && freed.iter().any(|f| f == command.key()) {
                 labels.insert(command, String::new());

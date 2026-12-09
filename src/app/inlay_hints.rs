@@ -1,8 +1,6 @@
-//! Inlay hints, as VS Code's: the language server's types and parameter
-//! names, faded, between the text (`editor.inlayHints.enabled`). They are
-//! asked for each time a shown file changes; till the new ones come, the
-//! old stay where the lines did not move, but not on the cursor's line,
-//! which is being edited.
+//! Inlay hints (`editor.inlayHints.enabled`), requested whenever a visible file
+//! changes. Until new ones arrive, old ones stay on unmoved lines, except the
+//! cursor's.
 
 use std::{
     collections::HashMap,
@@ -17,18 +15,17 @@ use crate::{
     lsp::{self, InlayHint, PosEncoding, Request},
 };
 
-/// A file's hints, of a revision of it with `lines` lines.
+/// A file's hints, for a revision with `lines` lines.
 pub struct FileHints {
     revision: u64,
     lines: usize,
     hints: Vec<InlayHint>,
-    /// The server said they changed: shown till new ones come, but asked
-    /// for again.
+    /// The server reported a change: still shown, but re-requested.
     stale: bool,
 }
 
-/// The hints to show in `ed`: all of them, or (`Some(line)`) all but that
-/// line's, while newer ones are on their way.
+/// Hints to show in `ed`; `Some(line)` hides that line's while newer ones are
+/// pending.
 pub fn hints_for<'a>(
     hints: &'a HashMap<PathBuf, FileHints>,
     ed: &Editor,
@@ -47,7 +44,7 @@ pub fn hints_for<'a>(
 }
 
 impl App {
-    /// Asks for the hints of `path` if its are not of `revision`.
+    /// Requests hints for `path` unless they match `revision`.
     pub(super) fn refresh_inlay_hints(&mut self, path: &Path, revision: u64) {
         if !crate::settings::current().inlay_hints
             || self
@@ -83,8 +80,8 @@ impl App {
             .request(path, "textDocument/inlayHint", params, request);
     }
 
-    /// The hints came (`None`: the server would not give them, kept as
-    /// none not to ask again until the file changes).
+    /// Hints arrived. `None` (refused) is stored as empty so we don't ask again
+    /// until an edit.
     pub(super) fn inlay_hints_came(
         &mut self,
         path: PathBuf,
@@ -97,7 +94,7 @@ impl App {
         };
         let ed = &self.workspace.docs()[index];
         if ed.buffer.revision() != revision {
-            // Old: asked again with the next sync.
+            // Outdated: the next sync asks again.
             return;
         }
         let hints = result.map_or_else(Vec::new, |r| lsp::inlay_hints_of(ed, r, encoding));
@@ -113,9 +110,8 @@ impl App {
         );
     }
 
-    /// The server's hints changed (it has loaded the project, say): the
-    /// shown files' are asked for again, those asked for already too, as
-    /// their answers may be of before.
+    /// The server's hints changed (e.g. after loading the project): re-request
+    /// all, including pending requests, which may be stale.
     pub(super) fn inlay_hints_changed(&mut self) {
         for hints in self.inlay_hints.values_mut() {
             hints.stale = true;

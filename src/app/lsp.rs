@@ -1,6 +1,5 @@
-//! What the language servers do in the editor, as in VS Code: diagnostics,
-//! hovers, go to definition (F12), references (Shift+F12), rename (F2),
-//! completion as you type, signature help, and formatting, on save too.
+//! Language features: diagnostics, hovers, definition (F12), references
+//! (Shift+F12), rename (F2), completion, signature help and formatting.
 
 use std::{
     path::{Path, PathBuf},
@@ -23,24 +22,23 @@ use crate::{
     snippet,
 };
 
-/// How long a save waits for the server's formatting before it saves
-/// unformatted.
+/// Max wait for format-on-save.
 const FORMAT_TIMEOUT: Duration = Duration::from_millis(1500);
 
-/// Suggestions shown at most at once.
+/// Max visible suggestions.
 pub const COMPLETION_ROWS: usize = 10;
 
-/// The completion popup's suggestions for the word at `line`, `col`.
+/// Completion popup for the word at `line`, `col`.
 pub struct Completion {
     pub path: PathBuf,
     pub line: usize,
     pub col: usize,
     items: Vec<CompletionItem>,
-    /// The items that match what is typed, best first.
+    /// Matching items, best first.
     pub shown: Vec<usize>,
     pub selected: usize,
     pub scroll: usize,
-    /// The server gave only some: ask again as typing goes on.
+    /// Partial list: re-request while typing.
     incomplete: bool,
     encoding: PosEncoding,
 }
@@ -49,7 +47,7 @@ pub struct Completion {
 pub struct CompletionItem {
     pub label: String,
     pub detail: String,
-    /// LSP's `CompletionItemKind`.
+    /// LSP `CompletionItemKind`.
     pub kind: u64,
     filter: String,
     sort: String,
@@ -57,8 +55,8 @@ pub struct CompletionItem {
 }
 
 impl CompletionItem {
-    /// A suggestion of VCRust's own (a user snippet, a choice): `label`
-    /// inserts `text`, as a snippet with `snippet`.
+    /// A local suggestion (user snippet, choice): `label` inserts `text`, as a
+    /// snippet if `snippet`.
     pub(super) fn own(label: &str, text: &str, detail: &str, snippet: bool) -> Self {
         let kind = if snippet { 15 } else { 12 };
         Self {
@@ -77,7 +75,7 @@ impl CompletionItem {
 }
 
 impl CompletionItem {
-    /// Sorted by `sort` rather than by its label.
+    /// Sorted by `sort` instead of the label.
     pub(super) fn sorted_as(mut self, sort: String) -> Self {
         self.sort = sort;
         self
@@ -85,8 +83,7 @@ impl CompletionItem {
 }
 
 impl Completion {
-    /// A popup of VCRust's own items for the word from `col` (none when
-    /// none match what is typed of it).
+    /// A popup of local items for the word at `col`; `None` if none match.
     pub(super) fn own(
         path: PathBuf,
         line: usize,
@@ -113,8 +110,7 @@ impl Completion {
         self.items.get(*self.shown.get(shown)?)
     }
 
-    /// Keeps the items `typed` matches, best first (in the server's order
-    /// when nothing is typed).
+    /// Keeps items matching `typed`, best first (server order if empty).
     fn filter(&mut self, typed: &str) {
         let mut scored: Vec<(i64, usize)> = self
             .items
@@ -155,32 +151,31 @@ impl Completion {
     }
 }
 
-/// The signature popup: the call's signature and its active parameter.
+/// Signature popup: signature and active parameter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignatureHelp {
     pub path: PathBuf,
     pub label: String,
-    /// The active parameter, as a char range of the label.
+    /// Char range in the label.
     pub active: Option<std::ops::Range<usize>>,
-    /// The signature's documentation, its first paragraph.
+    /// First documentation paragraph.
     pub documentation: String,
 }
 
-/// A save waiting for the server's formatting.
+/// A save awaiting formatting.
 pub struct PendingSave {
     path: PathBuf,
     deadline: Instant,
 }
 
 impl App {
-    /// Tells the servers of the documents' changes. Run before drawing and
-    /// before each request, so they answer about the text as it is.
+    /// Sends document changes. Runs before drawing and each request.
     pub(super) fn sync_lsp(&mut self) {
         self.lsp.sync(self.workspace.docs());
         self.refresh_symbols();
     }
 
-    /// A message from server `server`. Whether to draw again.
+    /// A server message. Returns whether to redraw.
     pub(super) fn on_lsp(&mut self, server: usize, incoming: Incoming) -> bool {
         let updates = self.lsp.on_message(server, incoming, self.workspace.docs());
         let mut redraw = false;
@@ -214,15 +209,15 @@ impl App {
                             PosEncoding::default(),
                         );
                     }
-                    // A format before a save still saves.
+                    // Save even if formatting fails.
                     if let Request::Format {
                         path, save: true, ..
                     } = &request
                     {
                         self.finish_save(path.clone());
                     }
-                    // Hovers and completions come and go: their errors
-                    // (often "content modified") are not worth a word.
+                    // Hover and completion errors (often "content modified")
+                    // are noise.
                     if matches!(
                         request,
                         Request::Definition { .. }
@@ -269,8 +264,7 @@ impl App {
                 name,
                 revision,
             } => {
-                // Typed on meanwhile: the edits would land where the
-                // names were.
+                // Edited meanwhile: the edits would be misplaced.
                 let changed = self
                     .doc_index(&path)
                     .is_some_and(|i| self.workspace.docs()[i].buffer.revision() != revision);
@@ -317,7 +311,7 @@ impl App {
         }
     }
 
-    /// The active document's path, with its server: the requests' subject.
+    /// The active document's path, if its server supports `capability`.
     pub(super) fn lsp_target(&mut self, feature: &str, capability: &str) -> Option<PathBuf> {
         self.sync_lsp();
         let ed = self.workspace.active()?;
@@ -338,7 +332,7 @@ impl App {
         Some(path)
     }
 
-    /// The parameters of a request at the active cursor.
+    /// Position params at the active cursor.
     fn position_params(&self, path: &Path) -> Option<Value> {
         let ed = self.workspace.active()?;
         let cursor = ed.cursor();
@@ -349,7 +343,7 @@ impl App {
         }))
     }
 
-    /// F12: the definition of the symbol at the cursor.
+    /// F12: go to definition.
     pub(super) fn go_to_definition(&mut self) {
         let Some(path) = self.lsp_target("Go to Definition", "definitionProvider") else {
             return;
@@ -362,7 +356,7 @@ impl App {
             .request(&path, "textDocument/definition", params, request);
     }
 
-    /// Shift+F12: every reference to the symbol at the cursor.
+    /// Shift+F12: find references.
     pub(super) fn find_references(&mut self) {
         let Some(path) = self.lsp_target("Find References", "referencesProvider") else {
             return;
@@ -376,7 +370,7 @@ impl App {
             .request(&path, "textDocument/references", params, request);
     }
 
-    /// Opens `path` at a server's `position`, the cursor there.
+    /// Opens `path` at a server `position`.
     fn go_to_location(&mut self, path: &Path, position: &Value, encoding: PosEncoding) {
         self.open_file(path.to_path_buf(), true);
         if let Some(ed) = self.workspace.active_mut()
@@ -387,7 +381,7 @@ impl App {
         }
     }
 
-    /// Several places to go: a list to pick from, each its line's text.
+    /// Several targets: a picker showing each line.
     fn pick_location(
         &mut self,
         title: &str,
@@ -416,7 +410,7 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, title, items));
     }
 
-    /// Line `line` of `path`: from its open document, else from disk.
+    /// `path`'s line from its open document, else disk.
     fn line_text(&self, path: &Path, line: usize) -> Option<String> {
         if let Some(index) = self.doc_index(path) {
             let ed = &self.workspace.docs()[index];
@@ -426,7 +420,7 @@ impl App {
         text.lines().nth(line).map(str::to_owned)
     }
 
-    /// F2 in the editor: asks the new name of the symbol at the cursor.
+    /// F2: asks for the new name.
     pub(super) fn rename_symbol(&mut self) {
         let Some(path) = self.lsp_target("Rename Symbol", "renameProvider") else {
             return;
@@ -495,7 +489,7 @@ impl App {
         true
     }
 
-    /// A rename's edits, and their outcome in words.
+    /// Applies a rename. Returns a summary.
     fn apply_rename(&mut self, edit: &Value, encoding: PosEncoding, name: &str) {
         let outcome = self.apply_workspace_edit(edit, encoding);
         self.message = Some(if outcome.files == 0 {
@@ -515,9 +509,8 @@ impl App {
         });
     }
 
-    /// A workspace edit (a rename's, a code action's): open files change
-    /// as one step of undo each, the rest change on disk (as VS Code's
-    /// `files.refactoring.autoSave`).
+    /// Applies a workspace edit: open files as one undo step each, others on
+    /// disk.
     pub(super) fn apply_workspace_edit(
         &mut self,
         edit: &Value,
@@ -538,7 +531,7 @@ impl App {
                 .and_then(lsp::uri_to_path)
             {
                 Some(path) => files.push((path, change["edits"].clone())),
-                // Creating, renaming or deleting files: not done here.
+                // File create, rename and delete operations are unsupported.
                 None => skipped += 1,
             }
         }
@@ -581,7 +574,7 @@ impl App {
 
     // ── Hover ───────────────────────────────────────────────────────────
 
-    /// Where in which document the screen cell `at` is, in the text.
+    /// Document position at screen cell `at`.
     pub(super) fn text_at(&mut self, at: Position) -> Option<(PathBuf, usize, usize)> {
         let at = self.view.unshift(at);
         let (group, hit) = self
@@ -593,15 +586,14 @@ impl App {
             .map(|(i, g)| (i, *g))?;
         self.workspace
             .with_group(group, |ed| {
-                // Past the end of the line is not on anything.
+                // Past the line end hits nothing.
                 let p = ed.char_at((at.y - hit.text.y) as usize, (at.x - hit.text.x) as usize)?;
                 Some((ed.buffer.path()?.to_path_buf(), p.line, p.col))
             })
             .flatten()
     }
 
-    /// The hover's lines over the text: the diagnostics there, and what
-    /// the server says, asked now.
+    /// Hover lines: diagnostics, then the server's hover (requested now).
     pub(super) fn text_hover_lines(&mut self, path: &Path, line: usize, col: usize) -> Vec<String> {
         let mut lines = Vec::new();
         for d in self.lsp.diagnostics(path) {
@@ -631,7 +623,7 @@ impl App {
         lines
     }
 
-    /// Ctrl+K Ctrl+I: the hover at the cursor.
+    /// Ctrl+K Ctrl+I: hover at the cursor.
     pub(super) fn show_hover_at_cursor(&mut self) {
         let group = self.workspace.focused_group();
         let Some(hit) = self.view.groups.get(group).copied() else {
@@ -662,8 +654,7 @@ impl App {
         });
     }
 
-    /// The server's hover came: shown under the diagnostics, if the mouse
-    /// still rests there.
+    /// Hover arrived: shown below diagnostics if the mouse stayed.
     fn hovered(&mut self, path: &Path, line: usize, col: usize, result: &Value) {
         let Some(hover) = &mut self.hover else {
             return;
@@ -688,9 +679,8 @@ impl App {
 
     // ── Completion ──────────────────────────────────────────────────────
 
-    /// Keys for the completion and signature popups, before the editor's:
-    /// Up / Down / PageUp / PageDown choose, Enter or Tab accept, Esc
-    /// closes. Whether the key was theirs.
+    /// Popup keys, before the editor's: Up / Down / PageUp / PageDown select,
+    /// Enter or Tab accept, Esc closes. Returns whether handled.
     pub(super) fn on_popup_key(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let plain = key.modifiers.difference(KeyModifiers::SHIFT).is_empty();
@@ -710,8 +700,8 @@ impl App {
             self.signature = None;
             return true;
         }
-        // Ctrl+Space (kitty: legacy terminals send Ctrl+` so) asks for
-        // suggestions; Ctrl+Shift+Space for the signature.
+        // Ctrl+Space (legacy: Ctrl+`) suggests; Ctrl+Shift+Space shows the
+        // signature.
         if ctrl && key.code == KeyCode::Char(' ') && self.keyboard_enhanced {
             if key.modifiers.contains(KeyModifiers::SHIFT) {
                 self.request_signature();
@@ -723,9 +713,8 @@ impl App {
         false
     }
 
-    /// After a key in the editor: typing a word, or a server's trigger
-    /// character, asks for suggestions; the popup follows the typing.
-    /// `(` and `,` ask for the signature.
+    /// After an editor key: words and trigger characters request suggestions,
+    /// the popup follows typing, `(` and `,` request the signature.
     pub(super) fn after_editor_key(&mut self, key: KeyEvent) {
         let typed = match key.code {
             KeyCode::Char(c)
@@ -738,7 +727,7 @@ impl App {
             _ => None,
         };
         let edited = typed.is_some() || matches!(key.code, KeyCode::Backspace | KeyCode::Delete);
-        // A snippet's mirrors follow what is typed in its stop.
+        // Snippet mirrors follow typing.
         if let Some(ed) = self.workspace.active_mut() {
             ed.after_snippet_edit();
         }
@@ -756,9 +745,8 @@ impl App {
         let signature_triggers = self.lsp.trigger_characters(&path, "signatureHelpProvider");
         let is_trigger = |c: char, list: &[String]| list.iter().any(|t| t.starts_with(c));
 
-        // The open popup: filtered by the word typed, closed when the
-        // cursor leaves the word (a char that is not a word's typed, a
-        // move off it) or another key is pressed.
+        // Filter the popup by the word; close it when the cursor leaves the
+        // word or another key is pressed.
         if let Some(completion) = &self.completion {
             let inside = completion.path == path
                 && completion.line == cursor.line
@@ -798,8 +786,8 @@ impl App {
             if is_trigger(c, &signature_triggers) {
                 self.request_signature();
             } else if self.signature.is_some() {
-                // Retriggered as the arguments are typed: the server says
-                // when the call is left.
+                // Retrigger while typing arguments; the server says when the
+                // call ends.
                 self.request_signature();
             }
         } else if edited && self.signature.is_some() {
@@ -812,7 +800,7 @@ impl App {
         }
     }
 
-    /// Ctrl+Space: suggestions for the word at the cursor.
+    /// Ctrl+Space: suggestions at the cursor.
     pub(super) fn trigger_suggest(&mut self) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -828,7 +816,7 @@ impl App {
     fn request_completion(&mut self, path: &Path, line: usize, col: usize, trigger: Option<char>) {
         self.sync_lsp();
         if !self.lsp.has_server(path) || self.lsp.capability(path, "completionProvider").is_none() {
-            // Without a server, the user's snippets alone.
+            // Without a server: user snippets only.
             if trigger.is_none() {
                 self.suggest_user_snippets(path, line, col);
             }
@@ -852,8 +840,7 @@ impl App {
             .request(path, "textDocument/completion", params, request);
     }
 
-    /// Suggestions came: shown if the cursor is still in the word they are
-    /// for.
+    /// Suggestions arrived: shown if the cursor is still in the word.
     fn completed(
         &mut self,
         path: PathBuf,
@@ -880,7 +867,7 @@ impl App {
         let mut items: Vec<CompletionItem> = list
             .into_iter()
             .map(|raw| {
-                // clangd marks some with a leading space or bullet.
+                // clangd prefixes some with a space or bullet.
                 let label = raw["label"].as_str().unwrap_or_default();
                 let label = label.trim_start_matches([' ', '•']).to_string();
                 CompletionItem {
@@ -922,8 +909,8 @@ impl App {
         self.completion = (!completion.shown.is_empty()).then_some(completion);
     }
 
-    /// Enter or Tab on a suggestion: its text in place of the word typed
-    /// (a snippet's tab stops to fill), and its other edits (an import).
+    /// Accepts a suggestion: replaces the word (snippets start stops) and
+    /// applies extra edits (imports).
     pub(super) fn accept_completion(&mut self) {
         let Some(completion) = self.completion.take() else {
             return;
@@ -976,7 +963,7 @@ impl App {
             edits.push((start..cursor_idx, text));
             ed.replace_ranges(edits);
         }
-        // A function's completion asks for its parameters.
+        // Function completions request parameter hints.
         if raw["command"]["command"].as_str() == Some("editor.action.triggerParameterHints") {
             self.request_signature();
         }
@@ -1025,7 +1012,7 @@ impl App {
             .as_array()
             .and_then(|params| params.get(parameter))
             .and_then(|param| match &param["label"] {
-                // Offsets, in UTF-16 units of the label.
+                // UTF-16 offsets into the label.
                 Value::Array(range) => {
                     let start = range.first()?.as_u64()? as usize;
                     let end = range.get(1)?.as_u64()? as usize;
@@ -1055,10 +1042,10 @@ impl App {
 
     // ── Formatting ──────────────────────────────────────────────────────
 
-    /// Shift+Alt+F: the server formats the active document.
+    /// Shift+Alt+F: formats the active document.
     pub(super) fn format_document(&mut self, save: bool) -> bool {
         let Some(path) = (if save {
-            // A save formats quietly, where it can.
+            // Format-on-save stays quiet.
             self.sync_lsp();
             self.workspace
                 .active()
@@ -1096,9 +1083,8 @@ impl App {
             .request(&path, "textDocument/formatting", params, request)
     }
 
-    /// Ctrl+S with `editor.formatOnSave`: formatted first, then saved (or
-    /// saved as it is if the server takes too long). Whether the save
-    /// waits.
+    /// Ctrl+S with `editor.formatOnSave`: formats then saves, or saves as is on
+    /// timeout. Returns whether the save waits.
     pub(super) fn format_before_save(&mut self) -> bool {
         if !crate::settings::current().format_on_save || self.pending_save.is_some() {
             return false;
@@ -1121,13 +1107,13 @@ impl App {
         true
     }
 
-    /// How long the save waits still for its formatting.
+    /// Time left for formatting.
     pub(super) fn save_wait(&self) -> Option<Duration> {
         let pending = self.pending_save.as_ref()?;
         Some(pending.deadline.saturating_duration_since(Instant::now()))
     }
 
-    /// The formatting took too long: saved as it is.
+    /// Formatting timed out: save as is.
     pub(super) fn save_timed_out(&mut self) {
         if let Some(pending) = self.pending_save.take() {
             self.lsp
@@ -1145,8 +1131,8 @@ impl App {
 
     // ── Problems ────────────────────────────────────────────────────────
 
-    /// F8 / Shift+F8: the next or previous problem in the active file,
-    /// wrapping, its message in the hover.
+    /// F8 / Shift+F8: next or previous problem in the file, wrapping, shown in
+    /// a hover.
     pub(super) fn go_to_problem(&mut self, forward: bool) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -1185,7 +1171,7 @@ impl App {
         ));
     }
 
-    /// Opens a problem's file, the cursor on it.
+    /// Opens a problem's file at it.
     pub(super) fn open_problem(&mut self, path: &Path, diagnostic: &Diagnostic) {
         self.open_file(path.to_path_buf(), true);
         if let Some(ed) = self.workspace.active_mut()
@@ -1197,8 +1183,7 @@ impl App {
     }
 }
 
-/// Whether `d` covers the char at `line`, `col` (an empty one, the char
-/// after it).
+/// Whether `d` covers the char at `line`, `col` (empty ones: the next char).
 fn covers(d: &Diagnostic, line: usize, col: usize) -> bool {
     let at = (line, col);
     let end = if d.end == d.start {
@@ -1209,7 +1194,7 @@ fn covers(d: &Diagnostic, line: usize, col: usize) -> bool {
     d.start <= at && at < end
 }
 
-/// A diagnostic in the hover: `error[E0308]: mismatched types (rustc)`.
+/// `error[E0308]: mismatched types (rustc)`.
 pub(super) fn diagnostic_lines(d: &Diagnostic) -> Vec<String> {
     let mut first = severity_label(d.severity).to_lowercase();
     if !d.code.is_empty() {
@@ -1244,7 +1229,7 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Where the word before the cursor starts.
+/// Start of the word before the cursor.
 fn word_start(ed: &Editor) -> usize {
     let cursor = ed.cursor();
     let chars: Vec<char> = ed.buffer.line_chars(cursor.line).take(cursor.col).collect();
@@ -1255,8 +1240,7 @@ fn word_start(ed: &Editor) -> usize {
     col
 }
 
-/// The places a definition or references answer gives: `Location`,
-/// `Location[]` or `LocationLink[]`, each a path and a position.
+/// Paths and positions from `Location`, `Location[]` or `LocationLink[]`.
 fn locations_of(result: &Value) -> Vec<(PathBuf, Value)> {
     let list = match result {
         Value::Array(list) => list.clone(),
@@ -1275,8 +1259,7 @@ fn locations_of(result: &Value) -> Vec<(PathBuf, Value)> {
         .collect()
 }
 
-/// A hover's or a documentation's text: `MarkupContent`, a `MarkedString`
-/// or a list of them, markdown's code fences left out.
+/// Text of `MarkupContent`, `MarkedString` or a list, without code fences.
 pub fn markup_text(contents: &Value) -> String {
     let text = match contents {
         Value::String(text) => text.clone(),
@@ -1294,7 +1277,7 @@ pub fn markup_text(contents: &Value) -> String {
         .filter(|line| !line.trim_start().starts_with("```"))
         .map(|line| line.trim_end())
         .collect();
-    // Markdown's horizontal rules separate sections: a blank line will do.
+    // Horizontal rules become blank lines.
     for line in &mut lines {
         if *line == "---" {
             *line = "";
@@ -1307,8 +1290,7 @@ pub fn markup_text(contents: &Value) -> String {
     joined.trim().to_string()
 }
 
-/// `text` wrapped at `width` columns, `max` lines at most (the last one
-/// ending in an ellipsis when there is more).
+/// Wraps `text` at `width`, at most `max` lines (ellipsis if cut).
 pub fn wrap_lines(text: &str, width: usize, max: usize) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -1333,8 +1315,7 @@ pub fn wrap_lines(text: &str, width: usize, max: usize) -> Vec<String> {
     out
 }
 
-/// What a workspace edit did: the files it changed, the file operations
-/// it left out, and the files it could not change.
+/// A workspace edit's result: changed files, skipped operations, failures.
 pub(super) struct EditOutcome {
     pub files: usize,
     pub skipped: usize,

@@ -1,4 +1,4 @@
-//! Editor state: a buffer plus cursor and viewport scrolling.
+//! Editor state: a buffer, cursor and scrolling.
 
 use std::{
     path::{Path, PathBuf},
@@ -15,15 +15,14 @@ use crate::{
     text,
 };
 
-/// A position in the buffer. `col` counts chars, not terminal cells.
+/// A buffer position; `col` counts chars, not cells.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Position {
     pub line: usize,
     pub col: usize,
 }
 
-/// Where the cursor and the view are, to come back to (Esc after a go to
-/// line preview).
+/// Cursor and view, to restore (Esc after a go-to-line preview).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewState {
     cursor: Position,
@@ -33,8 +32,7 @@ pub struct ViewState {
 }
 
 impl ViewState {
-    /// A cursor at `line`, `col`, the view scrolled to `scroll_line`,
-    /// `scroll_vcol` (a session restored).
+    /// A restored session's cursor and scroll.
     pub fn at(line: usize, col: usize, scroll_line: usize, scroll_vcol: usize) -> Self {
         Self {
             cursor: Position { line, col },
@@ -48,24 +46,23 @@ impl ViewState {
         (self.scroll_line, self.scroll_vcol)
     }
 
-    /// The cursor's line and column.
+    /// Cursor line and column.
     pub fn cursor(&self) -> (usize, usize) {
         (self.cursor.line, self.cursor.col)
     }
 }
 
-/// Word highlight leaves files over this many chars alone, and stops at
-/// this many occurrences.
+/// Word highlight skips larger files and stops at this many occurrences.
 const OCCURRENCES_MAX_CHARS: usize = 4 << 20;
 const OCCURRENCES_LIMIT: usize = 10_000;
 
-/// Lines an indent guide search looks through at most, each way.
+/// Max lines an indent guide search scans each way.
 const GUIDE_SCAN_LINES: usize = 500;
 
-/// Lines a bracket search looks through at most, each way.
+/// Max lines a bracket search scans each way.
 const BRACKET_SCAN_LINES: usize = 5000;
 
-/// Mouse wheel step, in lines (VS Code's default).
+/// Lines per wheel step.
 const WHEEL_LINES: usize = 3;
 
 mod conflict;
@@ -80,55 +77,51 @@ pub use wrap::Row;
 pub struct Editor {
     pub buffer: Buffer,
     cursor: Position,
-    /// The other end of the selection; the cursor is the end that moves.
+    /// Selection anchor; the cursor is the moving end.
     anchor: Option<Position>,
-    /// Visual column the cursor tries to return to when moving vertically.
+    /// Visual column kept across vertical moves.
     desired_vcol: usize,
     /// First visible line.
     scroll_line: usize,
-    /// Which of its rows is at the top, the line wrapped.
+    /// Its top visible row, when wrapped.
     scroll_row: usize,
     /// Word wrap: long lines go on in the rows below.
     wrap: bool,
-    /// The view's rows, as last laid out.
+    /// Rows as last laid out.
     view_rows: Vec<Row>,
-    /// Moving up and down with wrap: the column on screen to keep to, and
-    /// where the cursor was put (another place forgets it).
+    /// Wrapped vertical moves: screen column to keep, and where the cursor was
+    /// placed (other positions reset it).
     desired_x: Option<(usize, Position)>,
     /// First visible visual column.
     scroll_vcol: usize,
     viewport_width: usize,
     viewport_height: usize,
-    /// Set by cursor moves and edits: the next render scrolls the cursor into
-    /// view. Mouse wheel scrolling leaves it unset so the view can move away
-    /// from the cursor.
+    /// Scroll the cursor into view on the next render. Wheel scrolling leaves
+    /// it unset.
     follow_cursor: bool,
-    /// With `follow_cursor`: a cursor out of view is brought to the middle
-    /// of it rather than to its nearest edge.
+    /// With `follow_cursor`: center rather than scroll to the nearest edge.
     center_cursor: bool,
-    /// The file's content in the git index, if tracked.
+    /// Index content, if tracked.
     git_base: Option<String>,
-    /// Gutter markers against `git_base`, and the buffer revision they are for.
+    /// Gutter markers vs. `git_base`, and their revision.
     markers: Vec<Option<LineMarker>>,
     markers_revision: Option<u64>,
     highlighter: Highlighter,
-    /// The word under the cursor's occurrences, and the revision and word
-    /// they are for.
+    /// Occurrences of the word under the cursor, with revision and word.
     occurrences: Vec<std::ops::Range<usize>>,
     occurrences_of: Option<(u64, String)>,
     history: History,
-    /// How Ctrl+/ comments out lines in this file's language.
+    /// Comment style for Ctrl+/.
     comment: Option<Comment>,
-    /// Folded regions: each one's first line and its last (hidden) one,
-    /// sorted.
+    /// Folded regions (first line, last hidden line), sorted.
     folds: Vec<(usize, usize)>,
-    /// The language server's folding ranges, and the revision they are of.
+    /// Server folding ranges and their revision.
     fold_ranges: Option<(u64, Vec<(usize, usize)>)>,
-    /// A snippet being filled in: its tab stops.
+    /// Active snippet's tab stops.
     snippet: Option<tabstops::Session>,
-    /// The language picked for it (Change Language Mode), over its name's.
+    /// Language override (Change Language Mode).
     language: Option<&'static str>,
-    /// Spaces or tabs picked for it (Indent Using...), over what is found.
+    /// Indentation override (Indent Using...).
     indent_spaces: Option<bool>,
 }
 
@@ -168,7 +161,7 @@ impl Editor {
         }
     }
 
-    /// Its language mode: the one picked, else its file name's.
+    /// The override, else by file name.
     pub fn language(&self) -> &'static str {
         self.language.unwrap_or_else(|| {
             self.buffer
@@ -177,7 +170,7 @@ impl Editor {
         })
     }
 
-    /// Change Language Mode: highlighted and commented as `language`.
+    /// Overrides the language for highlighting and comments.
     pub fn set_language(&mut self, language: &'static str) {
         self.language = Some(language);
         let sample = language::sample_name(language).filter(|_| !self.buffer.is_large());
@@ -185,14 +178,13 @@ impl Editor {
         self.comment = language::comment(language);
     }
 
-    /// Indent Using Spaces / Tabs, for this document.
+    /// Indent Using Spaces / Tabs.
     pub fn set_indent_spaces(&mut self, spaces: bool) {
         self.indent_spaces = Some(spaces);
     }
 
-    /// Convert Indentation to Spaces / Tabs: every line's leading
-    /// whitespace redone so (a tab's width of spaces to a tab), as one undo
-    /// step; then indenting so too. How many lines changed.
+    /// Converts leading whitespace to spaces or tabs as one undo step, and
+    /// indents that way after. Returns lines changed.
     pub fn convert_indentation(&mut self, spaces: bool) -> usize {
         let size = text::tab_size();
         let mut edits = Vec::new();
@@ -226,8 +218,8 @@ impl Editor {
         &self.highlighter
     }
 
-    /// Highlights lines up to `end` (exclusive), restarting from the first
-    /// edited line. Stops at `deadline`; returns whether `end` was reached.
+    /// Highlights up to `end` (exclusive) from the first edited line until
+    /// `deadline`. Returns whether done.
     pub fn highlight(&mut self, end: usize, deadline: Instant) -> bool {
         if let Some(line) = self.buffer.take_changed_from() {
             self.highlighter.invalidate_from(line);
@@ -236,7 +228,7 @@ impl Editor {
             .highlight_until(&self.buffer, end, deadline)
     }
 
-    /// Sets what the gutter markers compare against (`None`: no markers).
+    /// Sets the gutter's comparison base (`None`: no markers).
     pub fn set_git_base(&mut self, base: Option<String>) {
         if self.git_base != base {
             self.git_base = base;
@@ -244,12 +236,12 @@ impl Editor {
         }
     }
 
-    /// What the gutter markers compare against: the file in the index.
+    /// The gutter's comparison base: the index content.
     pub fn git_base(&self) -> Option<&str> {
         self.git_base.as_deref()
     }
 
-    /// The changes against the git base, as the gutter marks them.
+    /// Changes vs. the git base.
     pub fn change_hunks(&self) -> Vec<crate::diff::Hunk> {
         match &self.git_base {
             Some(base) if !self.buffer.is_large() => {
@@ -259,8 +251,7 @@ impl Editor {
         }
     }
 
-    /// The changes the selection's lines touch, else the one at the
-    /// cursor's line (VS Code's "selected ranges").
+    /// Changes touching the selection's lines, else the one at the cursor line.
     pub fn selected_hunks(&self) -> Vec<crate::diff::Hunk> {
         let (first, last) = match self.selection() {
             Some((start, end)) => (start.line, end.line),
@@ -279,12 +270,12 @@ impl Editor {
             .collect()
     }
 
-    /// The git base with `hunks` of the current text in it: what the
-    /// index holds once those changes are staged. `None` without a base.
+    /// The git base with `hunks` applied: the index after staging them. `None`
+    /// without a base.
     pub fn base_with(&self, hunks: &[crate::diff::Hunk]) -> Option<String> {
         let base = self.git_base.as_ref()?;
         let current = self.buffer.contents();
-        // The lines as the diff counts them, each with its line break.
+        // Lines with their breaks, as the diff counts them.
         let old: Vec<&str> = base.split_inclusive('\n').collect();
         let new: Vec<&str> = current.split_inclusive('\n').collect();
         let mut hunks = hunks.to_vec();
@@ -300,8 +291,7 @@ impl Editor {
         Some(text)
     }
 
-    /// Puts the git base's lines back in place of `hunks` (VS Code's
-    /// Revert Change), as one step of undo.
+    /// Reverts `hunks` to the git base as one undo step.
     pub fn revert_hunks(&mut self, hunks: &[crate::diff::Hunk]) {
         let Some(base) = self.git_base.clone() else {
             return;
@@ -324,9 +314,8 @@ impl Editor {
         self.replace_ranges(edits);
     }
 
-    /// Go to Next Change (Alt+F5; `forward: false`, the previous one):
-    /// the cursor to the start of the next change, wrapping. Returns the
-    /// change's index and how many there are.
+    /// Alt+F5 (`forward: false` for previous): cursor to the next change,
+    /// wrapping. Returns its index and the total.
     pub fn go_to_change(&mut self, forward: bool) -> Option<(usize, usize)> {
         let hunks = self.change_hunks();
         if hunks.is_empty() {
@@ -349,7 +338,7 @@ impl Editor {
         Some((index, hunks.len()))
     }
 
-    /// A click at `line` (a diff's row), `cell` columns into the view.
+    /// Click at `line` (a diff row), `cell` columns in.
     pub fn click_line(&mut self, line: usize, cell: usize, extend: bool) {
         if extend {
             self.anchor.get_or_insert(self.cursor);
@@ -364,20 +353,19 @@ impl Editor {
         self.set_col(col);
     }
 
-    /// Where a marked line stood in the git base (see [`git::base_line`]).
+    /// A marked line's position in the git base (see [`git::base_line`]).
     pub fn git_base_line(&self, line: usize) -> Option<usize> {
         let base = self.git_base.as_ref()?;
         git::base_line(base, &self.buffer.contents(), line, self.buffer.len_lines())
     }
 
-    /// Where an unchanged line stands in the git base; `None` for a
-    /// changed one.
+    /// An unchanged line's position in the git base; `None` if changed.
     pub fn git_unchanged_line(&self, line: usize) -> Option<usize> {
         let base = self.git_base.as_ref()?;
         git::unchanged_line(base, &self.buffer.contents(), line)
     }
 
-    /// A git change marker for each line, recomputed after edits.
+    /// Per-line git markers, recomputed after edits.
     pub fn line_markers(&mut self) -> &[Option<LineMarker>] {
         let Some(base) = self.git_base.as_ref().filter(|_| !self.buffer.is_large()) else {
             return &[];
@@ -403,7 +391,7 @@ impl Editor {
         self.scroll_vcol
     }
 
-    /// Visual column of the cursor.
+    /// Cursor visual column.
     pub fn cursor_vcol(&self) -> usize {
         text::vcol_of(self.buffer.line_chars(self.cursor.line), self.cursor.col)
     }
@@ -424,13 +412,13 @@ impl Editor {
 
     // ── Selection ───────────────────────────────────────────────────────
 
-    /// The selected range, start first; `None` when nothing is selected.
+    /// Selection, start first; `None` if empty.
     pub fn selection(&self) -> Option<(Position, Position)> {
         let anchor = self.anchor.filter(|&a| a != self.cursor)?;
         Some((anchor.min(self.cursor), anchor.max(self.cursor)))
     }
 
-    /// How many chars are selected.
+    /// Selected char count.
     pub fn selected_chars(&self) -> usize {
         self.selection()
             .map_or(0, |(start, end)| self.idx(end) - self.idx(start))
@@ -440,8 +428,8 @@ impl Editor {
         self.anchor = None;
     }
 
-    /// Runs a cursor move. With `extend` (Shift held), the selection grows
-    /// or shrinks to the new cursor; without, it is dropped.
+    /// Runs a cursor move; `extend` (Shift) adjusts the selection, otherwise
+    /// drops it.
     pub fn motion(&mut self, extend: bool, f: impl FnOnce(&mut Self)) {
         if extend {
             self.anchor.get_or_insert(self.cursor);
@@ -451,7 +439,7 @@ impl Editor {
         f(self);
     }
 
-    /// Left arrow: without Shift, a selection collapses to its start.
+    /// Left; without Shift a selection collapses to its start.
     pub fn left(&mut self, extend: bool) {
         match self.selection() {
             Some((start, _)) if !extend => self.place(start),
@@ -459,7 +447,7 @@ impl Editor {
         }
     }
 
-    /// Right arrow: without Shift, a selection collapses to its end.
+    /// Right; without Shift a selection collapses to its end.
     pub fn right(&mut self, extend: bool) {
         match self.selection() {
             Some((_, end)) if !extend => self.place(end),
@@ -473,8 +461,7 @@ impl Editor {
         self.move_doc_end();
     }
 
-    /// Double-click: the word, run of spaces or run of punctuation at the
-    /// cursor.
+    /// Double click: the word, space run or punctuation run at the cursor.
     pub fn select_word(&mut self) {
         let chars: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
         if chars.is_empty() {
@@ -497,7 +484,7 @@ impl Editor {
         self.set_col(end);
     }
 
-    /// Triple-click: the whole line, with its line break.
+    /// Triple click: the line with its break.
     pub fn select_line(&mut self) {
         let line = self.cursor.line;
         self.anchor = Some(Position { line, col: 0 });
@@ -518,7 +505,7 @@ impl Editor {
         Position { line, col }
     }
 
-    /// The selection as a range of char indexes.
+    /// Selection as char indexes.
     pub fn selection_range(&self) -> Option<std::ops::Range<usize>> {
         self.selection()
             .map(|(start, end)| self.idx(start)..self.idx(end))
@@ -528,8 +515,7 @@ impl Editor {
         self.selection_range().map(|range| self.buffer.slice(range))
     }
 
-    /// The word (letters, digits, `_`) the cursor is in or at an edge of,
-    /// as a range of char indexes.
+    /// Char range of the word (letters, digits, `_`) at the cursor.
     pub fn word_range_at_cursor(&self) -> Option<std::ops::Range<usize>> {
         let chars: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
         let is_word = |c: &char| char_class(*c) == 0;
@@ -546,9 +532,8 @@ impl Editor {
         (start < end).then(|| line_start + start..line_start + end)
     }
 
-    /// Word highlight (`editor.occurrencesHighlight`): every occurrence of
-    /// the word the cursor is in or at an edge of, as a whole word; none
-    /// with a selection, or in a file too large to scan on each move.
+    /// Whole-word occurrences of the word at the cursor; none with a selection
+    /// or in very large files.
     pub fn word_occurrences(&mut self) -> &[std::ops::Range<usize>] {
         let word = self
             .word_range_at_cursor()
@@ -577,9 +562,8 @@ impl Editor {
         }
     }
 
-    /// Puts the cursor, the selection and the view back as they were.
-    /// Whether the next render scrolls the cursor into view (and centers
-    /// it): kept while another group draws the same document.
+    /// Whether the next render follows (and centers) the cursor, carried while
+    /// another group draws the document.
     pub fn follow_flags(&self) -> (bool, bool) {
         (self.follow_cursor, self.center_cursor)
     }
@@ -589,6 +573,7 @@ impl Editor {
         self.center_cursor = center;
     }
 
+    /// Restores cursor, selection and view.
     pub fn restore_view(&mut self, state: ViewState) {
         let clamp = |p: Position, ed: &Self| {
             let line = p.line.min(ed.last_line());
@@ -606,8 +591,8 @@ impl Editor {
         self.follow_cursor = false;
     }
 
-    /// Puts the cursor at a line and column (counted from 0, clamped to the
-    /// text), centered in the view if it was out of it.
+    /// Moves the cursor to 0-based `line`, `col` (clamped), centering if off
+    /// screen.
     pub fn go_to(&mut self, line: usize, col: usize) {
         self.anchor = None;
         self.cursor.line = line.min(self.last_line());
@@ -615,9 +600,7 @@ impl Editor {
         self.center_cursor = true;
     }
 
-    /// Selects a range of char indexes, the cursor at its end. When the
-    /// cursor ends up out of view, the view centers on it, as VS Code
-    /// reveals a match.
+    /// Selects a char range, cursor at its end, centering if off screen.
     pub fn select_range(&mut self, range: std::ops::Range<usize>) {
         self.anchor = Some(self.position_of(range.start));
         self.cursor = self.position_of(range.end);
@@ -625,15 +608,15 @@ impl Editor {
         self.center_cursor = true;
     }
 
-    /// Puts the cursor at `p`, dropping the selection.
+    /// Moves the cursor to `p`, dropping the selection.
     fn place(&mut self, p: Position) {
         self.anchor = None;
         self.cursor.line = p.line;
         self.set_col(p.col);
     }
 
-    /// Replaces the selection with `inserted`, as a new step of undo that
-    /// further edits of the same kind join. Returns whether there was one.
+    /// Replaces the selection with `inserted` as a new undo step that same-kind
+    /// edits join. Returns whether there was one.
     fn replace_selection(&mut self, kind: EditKind, inserted: &str) -> bool {
         let Some((start, end)) = self.selection() else {
             return false;
@@ -650,8 +633,8 @@ impl Editor {
         true
     }
 
-    /// The lines a selection covers for indenting: a selection ending at the
-    /// start of a line leaves that line out. Without one, the cursor's line.
+    /// Lines to indent: a selection ending at column 0 excludes that line;
+    /// without one, the cursor's.
     fn selected_lines(&self) -> std::ops::RangeInclusive<usize> {
         match self.selection() {
             Some((start, end)) if end.col == 0 && end.line > start.line => {
@@ -662,8 +645,7 @@ impl Editor {
         }
     }
 
-    /// Tab: indents the lines of a selection that spans lines; otherwise
-    /// inserts a tab (over a selection within one line).
+    /// Tab: indents a multi-line selection, else inserts a tab.
     pub fn indent(&mut self) {
         match self.selection() {
             Some((start, end)) if start.line != end.line => self.indent_lines(),
@@ -685,8 +667,7 @@ impl Editor {
         }
     }
 
-    /// "Indent Line": indents the selected lines, or the cursor's, by a tab
-    /// (empty lines left alone).
+    /// Indents the selected or cursor lines one level, skipping empty ones.
     pub fn indent_lines(&mut self) {
         let lines: Vec<usize> = self
             .selected_lines()
@@ -700,8 +681,8 @@ impl Editor {
         self.edit_lines(edits);
     }
 
-    /// Shift+Tab: removes one level of indentation (a tab, or up to a tab's
-    /// width of spaces) from the selected lines, or the cursor's line.
+    /// Shift+Tab: removes one level (a tab or up to a tab's width of spaces)
+    /// from the selected or cursor lines.
     pub fn outdent(&mut self) {
         let lines: Vec<usize> = self.selected_lines().collect();
         let buffer = &self.buffer;
@@ -737,14 +718,13 @@ impl Editor {
         self.edit_lines(edits);
     }
 
-    /// Makes `(line, col, n, text)` edits, each replacing `n` chars at a
-    /// column with `text`, as one step of undo. The cursor and the selection
-    /// move with the text after an edit; at the edit's own column they stay.
+    /// Applies `(line, col, n, text)` edits as one undo step. Cursor and
+    /// selection shift with text after an edit, but not at its column.
     fn edit_lines(&mut self, mut edits: Vec<(usize, usize, usize, String)>) {
         if edits.is_empty() {
             return;
         }
-        // Back to front, so the columns of those still to make hold.
+        // Back to front, so earlier columns stay valid.
         edits.sort_by_key(|edit| std::cmp::Reverse((edit.0, edit.1)));
         let before = self.cursor;
         let mut changes = Vec::new();
@@ -781,18 +761,16 @@ impl Editor {
         self.history.record_step(changes, before, self.cursor);
     }
 
-    /// Replaces ranges of char indexes, which must not overlap, as one
-    /// step of undo. The cursor moves with the text around it; inside a
-    /// replaced range, it goes to the end of the new text. Insertions at
-    /// the same place go in in their order, before a range replaced there,
-    /// as a language server's edits are meant.
+    /// Replaces non-overlapping char ranges as one undo step. The cursor moves
+    /// with surrounding text, or to the end of a replacement containing it.
+    /// Inserts at one spot keep their order, before a replacement there, as LSP
+    /// intends.
     pub fn replace_ranges(&mut self, edits: Vec<(std::ops::Range<usize>, String)>) {
         if edits.is_empty() {
             return;
         }
-        // Applied from the end, so each leaves the places of those before
-        // it alone: at one place, the replaced range first, then the
-        // insertions from the last.
+        // From the end. At one spot: the replacement first, then inserts last
+        // to first.
         let mut edits: Vec<_> = edits.into_iter().enumerate().collect();
         edits.sort_by_key(|(i, (range, _))| std::cmp::Reverse((range.start, range.end, *i)));
         let edits: Vec<_> = edits.into_iter().map(|(_, edit)| edit).collect();
@@ -829,9 +807,8 @@ impl Editor {
             .collect()
     }
 
-    /// Replaces lines `first..=last` (not the last one's break) with
-    /// `texts`, one per line, as one step of undo; the cursor and the
-    /// selection go `delta` lines down (or up).
+    /// Replaces lines `first..=last` (minus the last break) with `texts` as one
+    /// undo step, shifting cursor and selection by `delta` lines.
     fn rewrite_lines(&mut self, first: usize, last: usize, texts: &[String], delta: isize) {
         let before = self.cursor;
         let from = self.buffer.char_idx(first, 0);
@@ -854,8 +831,7 @@ impl Editor {
         self.history.record_step(vec![change], before, self.cursor);
     }
 
-    /// Alt+Up / Alt+Down: moves the selected lines, or the cursor's, past
-    /// the line above or below.
+    /// Alt+Up / Alt+Down: moves the selected or cursor lines.
     pub fn move_lines(&mut self, up: bool) {
         let (first, last) = self.selected_lines().into_inner();
         if up && first > 0 {
@@ -869,9 +845,8 @@ impl Editor {
         }
     }
 
-    /// Shift+Alt+Up / Shift+Alt+Down: copies the selected lines, or the
-    /// cursor's, above or below themselves; the selection stays with the
-    /// copy that is above or below.
+    /// Shift+Alt+Up / Down: duplicates the selected or cursor lines; the
+    /// selection follows the copy in that direction.
     pub fn copy_lines(&mut self, down: bool) {
         let (first, last) = self.selected_lines().into_inner();
         let texts = self.line_texts(first..=last);
@@ -880,8 +855,7 @@ impl Editor {
         self.rewrite_lines(first, last, &doubled, delta as isize);
     }
 
-    /// Ctrl+Shift+K: deletes the selected lines, or the cursor's, with their
-    /// line breaks. The cursor keeps its column.
+    /// Ctrl+Shift+K: deletes the selected or cursor lines, keeping the column.
     pub fn delete_lines(&mut self) {
         let (first, last) = self.selected_lines().into_inner();
         let before = self.cursor;
@@ -892,7 +866,7 @@ impl Editor {
             self.buffer.char_idx(last, 0) + self.buffer.line_len(last)
         };
         if last == self.last_line() && first > 0 {
-            // The last line has no break of its own: take the one before.
+            // The last line has no break: take the previous one.
             from = self
                 .buffer
                 .char_idx(first - 1, self.buffer.line_len(first - 1));
@@ -915,8 +889,7 @@ impl Editor {
         self.history.record_step(vec![change], before, self.cursor);
     }
 
-    /// Ctrl+Enter / Ctrl+Shift+Enter: a new line below or above the cursor's,
-    /// with its indentation, wherever the cursor is in it.
+    /// Ctrl+Enter / Ctrl+Shift+Enter: a new indented line below or above.
     pub fn insert_line(&mut self, below: bool) {
         let before = self.cursor;
         let line = self.cursor.line;
@@ -952,10 +925,9 @@ impl Editor {
         self.record(EditKind::Other, at, String::new(), inserted, before);
     }
 
-    /// Ctrl+/: comments out the selected lines, or the cursor's, with the
-    /// language's marker; if every one of them is commented, uncomments
-    /// them. Blank lines are left alone. Line markers go at the least
-    /// indentation of the lines, block markers around each line's text.
+    /// Ctrl+/: toggles comments on the selected or cursor lines, skipping
+    /// blanks. Line markers go at the least indentation, block markers around
+    /// each line.
     pub fn toggle_comment(&mut self) {
         let Some(comment) = self.comment else {
             return;
@@ -1023,8 +995,7 @@ impl Editor {
 
     // ── Clipboard ───────────────────────────────────────────────────────
 
-    /// What Ctrl+C copies: the selection, or without one the cursor's whole
-    /// line with its line break.
+    /// Ctrl+C: the selection, or the whole line with its break.
     pub fn copy(&self) -> Clip {
         match self.selection() {
             Some((start, end)) => Clip {
@@ -1045,8 +1016,7 @@ impl Editor {
         }
     }
 
-    /// Ctrl+X: copies as [`Editor::copy`] does, then removes it. Without a
-    /// selection the whole line goes, and the cursor keeps its column.
+    /// Ctrl+X: copies, then removes. A whole line keeps the column.
     pub fn cut(&mut self) -> Clip {
         let clip = self.copy();
         if self.replace_selection(EditKind::Other, "") {
@@ -1056,7 +1026,7 @@ impl Editor {
         let line = self.cursor.line;
         let (mut from, to) = self.line_range(line);
         if line == self.last_line() && line > 0 {
-            // The last line has no break of its own: take the one before it.
+            // The last line has no break: take the previous one.
             from = self
                 .buffer
                 .char_idx(line - 1, self.buffer.line_len(line - 1));
@@ -1071,9 +1041,8 @@ impl Editor {
         clip
     }
 
-    /// Pastes as one step of undo, line breaks converted to the file's own.
-    /// A whole line copied without a selection goes in above the cursor's
-    /// line; anything else at the cursor, over the selection.
+    /// Pastes as one undo step with the file's line breaks. Whole-line clips go
+    /// above the cursor line; others at the cursor or over the selection.
     pub fn paste(&mut self, clip: &Clip) {
         let lf = clip.text.replace("\r\n", "\n").replace('\r', "\n");
         let text = match self.buffer.line_ending() {
@@ -1101,7 +1070,7 @@ impl Editor {
         }
     }
 
-    /// The chars of a line with its line break.
+    /// A line's char range with its break.
     fn line_range(&self, line: usize) -> (usize, usize) {
         let from = self.buffer.char_idx(line, 0);
         let to = if line < self.last_line() {
@@ -1114,9 +1083,8 @@ impl Editor {
 
     // ── Words ───────────────────────────────────────────────────────────
 
-    /// Where Ctrl+Left goes: past spaces, then to the start of the word (or
-    /// run of punctuation) before the cursor; from a line's start, to the
-    /// end of the line before.
+    /// Ctrl+Left target: past spaces to the start of the previous word or
+    /// punctuation run; from line start, the previous line's end.
     fn word_left_position(&self) -> Position {
         let Position { line, col } = self.cursor;
         if col == 0 {
@@ -1142,9 +1110,8 @@ impl Editor {
         Position { line, col: i }
     }
 
-    /// Where Ctrl+Right goes: past spaces, then to the end of the word (or
-    /// run of punctuation) after the cursor; from a line's end, to the start
-    /// of the next line.
+    /// Ctrl+Right target: past spaces to the end of the next word or
+    /// punctuation run; from line end, the next line's start.
     fn word_right_position(&self) -> Position {
         let Position { line, col } = self.cursor;
         let chars: Vec<char> = self.buffer.line_chars(line).collect();
@@ -1183,8 +1150,7 @@ impl Editor {
         self.set_col(target.col);
     }
 
-    /// Ctrl+Backspace: deletes back to where Ctrl+Left goes (or the
-    /// selection).
+    /// Ctrl+Backspace: deletes to the Ctrl+Left target (or the selection).
     pub fn delete_word_left(&mut self) {
         if self.replace_selection(EditKind::Backspace, "") {
             return;
@@ -1209,7 +1175,7 @@ impl Editor {
         );
     }
 
-    /// Ctrl+Delete: deletes up to where Ctrl+Right goes (or the selection).
+    /// Ctrl+Delete: deletes to the Ctrl+Right target (or the selection).
     pub fn delete_word_right(&mut self) {
         if self.replace_selection(EditKind::Delete, "") {
             return;
@@ -1287,20 +1253,19 @@ impl Editor {
         self.set_col(self.current_line_len());
     }
 
-    /// Ctrl+Home: the start of the document.
+    /// Ctrl+Home.
     pub fn move_doc_start(&mut self) {
         self.cursor.line = 0;
         self.set_col(0);
     }
 
-    /// Ctrl+End: the end of the document.
+    /// Ctrl+End.
     pub fn move_doc_end(&mut self) {
         self.cursor.line = self.last_line();
         self.set_col(self.current_line_len());
     }
 
-    /// Places the cursor at a cell of the viewport, e.g. from a mouse click.
-    /// With `extend` (a drag, or Shift held) the selection reaches there.
+    /// Places the cursor at a viewport cell; `extend` (drag or Shift) selects.
     pub fn click(&mut self, row: usize, cell: usize, extend: bool) {
         if extend {
             self.anchor.get_or_insert(self.cursor);
@@ -1308,7 +1273,7 @@ impl Editor {
             self.anchor = None;
         }
         self.sync_folds();
-        // A row below the text: its last one's.
+        // Below the text: the last row.
         if let Some(r) = self.view_rows.get(row).or(self.view_rows.last()).copied() {
             self.cursor.line = r.line.min(self.last_line());
             let col = self.col_on_row(&r, cell);
@@ -1332,13 +1297,9 @@ impl Editor {
         self.buffer.char_idx(self.cursor.line, self.cursor.col)
     }
 
-    /// Inserts a char; `'\t'` inserts a real tab (VS Code's `insertSpaces: false`).
-    /// A closing bracket typed first on a line takes the indentation of the
-    /// line its opening one is on.
-    ///
-    /// Brackets and quotes close themselves where text does not follow, and
-    /// wrap a selection; typing a closing one where it already stands
-    /// steps over it.
+    /// Inserts a char (`'\t'` is a real tab). A closing bracket first on a line
+    /// takes its opener's line indent. Brackets and quotes auto-close before
+    /// non-text and wrap selections; typing an existing closer steps over it.
     pub fn insert_char(&mut self, c: char) {
         if let Some(close) = self.pair_of(c)
             && let Some((start, end)) = self.selection()
@@ -1386,10 +1347,9 @@ impl Editor {
         self.record(EditKind::Typing, at, String::new(), c.to_string(), before);
     }
 
-    /// Enter: the document's own line break (LF or CRLF), over the
-    /// selection. The new line keeps the indentation, one level more after
-    /// an opening bracket; between a pair of brackets the closing one goes
-    /// on a line of its own. Spaces after the cursor are dropped.
+    /// Enter: the document's line break, over the selection. Keeps indentation,
+    /// one more after an opener; between a pair the closer gets its own line.
+    /// Trailing spaces after the cursor go.
     pub fn insert_newline(&mut self) {
         let ending = self.buffer.line_ending().as_str();
         let before = self.cursor;
@@ -1405,7 +1365,7 @@ impl Editor {
             .rev()
             .find(|c| !c.is_whitespace())
             .and_then(|&c| closer_of(c));
-        // Spaces after the cursor (or the selection) go.
+        // Drop spaces after the cursor or selection.
         let rest: Vec<char> = self.buffer.line_chars(end.line).skip(end.col).collect();
         let spaces = rest.iter().take_while(|&&c| c == ' ' || c == '\t').count();
         let next = rest.get(spaces).copied();
@@ -1430,9 +1390,8 @@ impl Editor {
         self.record(EditKind::Other, from, removed, inserted, before);
     }
 
-    /// The char that closes `c` when typed in this file: brackets and
-    /// quotes, but `'` only in languages with comment markers, and not in
-    /// Rust (lifetimes) nor in Markdown and plain text (apostrophes).
+    /// Auto-closing pair for `c`: brackets and quotes; `'` only in languages
+    /// with comments, not Rust, Markdown or plain text.
     fn pair_of(&self, c: char) -> Option<char> {
         match c {
             '\'' => {
@@ -1445,8 +1404,8 @@ impl Editor {
         }
     }
 
-    /// Wraps the selection in `open` and `close`, keeping it selected; one
-    /// step of undo.
+    /// Wraps the selection in `open` and `close`, keeping it selected; one undo
+    /// step.
     fn surround(&mut self, start: Position, end: Position, open: char, close: char) {
         let before = self.cursor;
         let (from, to) = (self.idx(start), self.idx(end));
@@ -1479,9 +1438,8 @@ impl Editor {
         self.history.record_step(changes, before, self.cursor);
     }
 
-    /// Whether indentation is spaces here: the file's own way where it has
-    /// indented lines (`editor.detectIndentation`), else
-    /// `editor.insertSpaces`.
+    /// Spaces for indentation: the file's way if detected
+    /// (`editor.detectIndentation`), else `editor.insertSpaces`.
     pub fn indents_with_spaces(&self) -> bool {
         if let Some(spaces) = self.indent_spaces {
             return spaces;
@@ -1504,7 +1462,7 @@ impl Editor {
         settings.insert_spaces
     }
 
-    /// One level of indentation: a tab, or a tab's width of spaces.
+    /// One indent level.
     fn indent_unit(&self) -> String {
         if self.indents_with_spaces() {
             " ".repeat(text::tab_size())
@@ -1513,8 +1471,8 @@ impl Editor {
         }
     }
 
-    /// The indentation for closing bracket `c` typed with only indentation
-    /// before it on the line: that of the line its opening bracket is on.
+    /// Indent for closer `c` typed after only whitespace: its opener's line
+    /// indent.
     fn closing_indent(&self, c: char) -> Option<String> {
         let open = opener_of(c)?;
         let line: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
@@ -1522,7 +1480,7 @@ impl Editor {
         if before.is_empty() || !before.iter().all(|&c| c == ' ' || c == '\t') {
             return None;
         }
-        // Back from the cursor to the unmatched opening bracket.
+        // Back to the unmatched opener.
         let mut depth = 0usize;
         let first = self.cursor.line.saturating_sub(10_000);
         for l in (first..self.cursor.line).rev() {
@@ -1564,7 +1522,7 @@ impl Editor {
             _ => false,
         };
         let range = if empty_pair {
-            // Between an empty pair: both go.
+            // Inside an empty pair: delete both.
             let idx = self.cursor_idx();
             self.set_col(self.cursor.col - 1);
             idx - 1..idx + 1
@@ -1573,7 +1531,7 @@ impl Editor {
             self.set_col(self.cursor.col - 1);
             idx - 1..idx
         } else if self.cursor.line > 0 {
-            // Join with the previous line, removing its line break (1 or 2 chars).
+            // Join with the previous line (break is 1 or 2 chars).
             let prev = self.cursor.line - 1;
             let prev_len = self.buffer.line_len(prev);
             let start = self.buffer.char_idx(prev, prev_len);
@@ -1614,8 +1572,7 @@ impl Editor {
         self.record(EditKind::Delete, idx, removed, String::new(), self.cursor);
     }
 
-    /// Converts the document's line endings (VS Code's "Change End of Line
-    /// Sequence"), as one step of undo.
+    /// Converts line endings as one undo step.
     pub fn set_line_ending(&mut self, ending: LineEnding) {
         let previous = self.buffer.line_ending();
         if previous == ending {
@@ -1650,9 +1607,8 @@ impl Editor {
             .record(kind, change, before, self.cursor, Instant::now());
     }
 
-    /// Saves the file; undo can come back to this state as unmodified.
-    /// `files.trimTrailingWhitespace` and `files.insertFinalNewline` tidy
-    /// it first, as one step of undo.
+    /// Saves; undo can return here unmodified. Trims whitespace and adds a
+    /// final newline first (per settings) as one undo step.
     pub fn save(&mut self) -> std::io::Result<()> {
         self.tidy_for_save();
         self.buffer.save()?;
@@ -1693,15 +1649,13 @@ impl Editor {
         }
     }
 
-    /// Loads the file as another program left it, as one step of undo (undo
-    /// brings the text before back). Only what differs is replaced, so the
-    /// cursor, the view and the highlighting stay where they were.
+    /// Reloads from disk as one undo step, replacing only what differs so
+    /// cursor, view and highlighting stay.
     pub fn reload(&mut self) -> std::io::Result<()> {
         self.reload_as(None)
     }
 
-    /// Reopen with Encoding: the file read again in `encoding`, as one step
-    /// of undo.
+    /// Rereads in `encoding` as one undo step.
     pub fn reopen_with(&mut self, encoding: Encoding) -> std::io::Result<()> {
         self.reload_as(Some(encoding))
     }
@@ -1745,10 +1699,7 @@ impl Editor {
         Ok(())
     }
 
-    /// Saves to `path` from now on (Save As). The language is found again
-    /// from the new name; on failure the old path stays.
-    /// The file was renamed or moved: the tab follows it, highlighted for
-    /// its new name.
+    /// The file was renamed or moved: follow it and re-detect the language.
     pub fn moved_to(&mut self, path: PathBuf) {
         self.buffer.set_path(path);
         self.language = None;
@@ -1775,7 +1726,7 @@ impl Editor {
         Ok(())
     }
 
-    /// Reverts the last step. Returns whether there was one.
+    /// Undoes a step. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
         let Some(step) = self.history.undo() else {
             return false;
@@ -1786,7 +1737,7 @@ impl Editor {
         true
     }
 
-    /// Applies the last undone step again. Returns whether there was one.
+    /// Redoes a step. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
         let Some(step) = self.history.redo() else {
             return false;
@@ -1806,7 +1757,7 @@ impl Editor {
 
     // ── Indent guides ───────────────────────────────────────────────────
 
-    /// The width of a line's indentation in cells; `None` for a blank line.
+    /// Indent width in cells; `None` if blank.
     fn indent_width(&self, line: usize) -> Option<usize> {
         let mut width = 0;
         for c in self.buffer.line_chars(line) {
@@ -1820,10 +1771,8 @@ impl Editor {
         None
     }
 
-    /// The indentation guides run through. A blank line belongs to the
-    /// block it is in, as VS Code carries guides through blank lines: one
-    /// level past the smaller indentation of the lines around it, up to the
-    /// larger (none at the start or end of the file).
+    /// Guide depth. Blank lines continue guides: one level past the smaller
+    /// indent of their neighbours, up to the larger (none at file edges).
     pub fn guide_indent(&self, line: usize) -> usize {
         if let Some(width) = self.indent_width(line) {
             return width;
@@ -1843,9 +1792,8 @@ impl Editor {
         }
     }
 
-    /// The active indent guide (`editor.guides.highlightActiveIndentation`):
-    /// the innermost level of the block the cursor is in (or opens, on the
-    /// line before it), as its column in cells and the lines it runs down.
+    /// Active indent guide: the innermost block at (or opened just after) the
+    /// cursor, as cell column and line range.
     pub fn active_guide(&self) -> Option<(usize, std::ops::RangeInclusive<usize>)> {
         let line = self.cursor.line;
         let here = self.guide_indent(line);
@@ -1873,7 +1821,7 @@ impl Editor {
 
     // ── Brackets ────────────────────────────────────────────────────────
 
-    /// Whether the bracket at a place is code, not in a string or comment.
+    /// The bracket isn't in a string or comment.
     fn is_code_bracket(&self, line: usize, col: usize) -> bool {
         match self.highlighter.code_brackets(line) {
             Some(cols) => cols.binary_search(&col).is_ok(),
@@ -1887,8 +1835,8 @@ impl Editor {
         (bracket && self.is_code_bracket(p.line, p.col)).then_some(c)
     }
 
-    /// The partner of the bracket `c` at `at`: forward from an opening one,
-    /// back from a closing one, over brackets of its kind that are code.
+    /// Matching bracket for `c` at `at`, scanning code brackets forward or
+    /// back.
     fn partner(&self, at: Position, c: char) -> Option<Position> {
         let (open, close) = match (closer_of(c), opener_of(c)) {
             (Some(close), _) => (c, close),
@@ -1933,8 +1881,7 @@ impl Editor {
         None
     }
 
-    /// The bracket just before the cursor, or else just after it, and its
-    /// partner: the pair VS Code outlines. The opening one first.
+    /// Bracket before (else after) the cursor and its partner, opener first.
     pub fn bracket_pair(&self) -> Option<(Position, Position)> {
         let cursor = self.cursor;
         let before = cursor
@@ -1950,8 +1897,7 @@ impl Editor {
         None
     }
 
-    /// The innermost pair of brackets around the cursor, the opening one
-    /// first: the active pair, whose guide is drawn.
+    /// Innermost enclosing pair, opener first: the active pair for guides.
     pub fn enclosing_pair(&self) -> Option<(Position, Position)> {
         let mut depth = [0usize; 3];
         let kind = |c: char| match c {
@@ -1987,8 +1933,7 @@ impl Editor {
         None
     }
 
-    /// Ctrl+Shift+\: to the partner of the bracket at the cursor; away
-    /// from brackets, to the closing one of the pair around the cursor.
+    /// Ctrl+Shift+\: to the matching bracket, or the enclosing pair's closer.
     pub fn go_to_bracket(&mut self) {
         let target = match self.bracket_pair() {
             Some((open, close)) => {
@@ -2008,20 +1953,19 @@ impl Editor {
 
     // ── Viewport ────────────────────────────────────────────────────────
 
-    /// Scrolls the view by `delta` wheel steps without moving the cursor.
+    /// Text area height.
     pub fn viewport_height(&self) -> usize {
         self.viewport_height
     }
 
-    /// Scrolls so `line` is at the top, leaving the cursor where it is.
+    /// Scrolls `line` to the top without moving the cursor.
     pub fn scroll_to(&mut self, line: usize) {
         self.scroll_line = self.shown_line(line.min(self.last_line()));
         self.scroll_row = 0;
     }
 
-    /// Scrolls the view `columns` sideways (negative: left), leaving the
-    /// cursor where it is, no further than the widest line in view needs:
-    /// `widest`, or the editor's own. Wrapped lines need none.
+    /// Scrolls `columns` sideways without moving the cursor, limited by
+    /// `widest` (else the editor's own widest line). No-op when wrapped.
     pub fn scroll_sideways(&mut self, columns: isize, widest: Option<usize>) {
         if self.wrap {
             return;
@@ -2037,23 +1981,23 @@ impl Editor {
             text::scroll_sideways(self.scroll_vcol, columns, widest, self.viewport_width);
     }
 
-    /// A line's width in columns.
+    /// Line width in columns.
     pub fn line_width(&self, line: usize) -> usize {
         text::vcol_of(self.buffer.line_chars(line), self.buffer.line_len(line))
     }
 
+    /// Scrolls `delta` wheel steps without moving the cursor.
     pub fn scroll_wheel(&mut self, delta: isize) {
         self.sync_folds();
         let top = (self.scroll_line, self.scroll_row);
         (self.scroll_line, self.scroll_row) = self.step_rows(top, delta * WHEEL_LINES as isize);
     }
 
-    /// Called by the renderer with the text area size. Scrolls the cursor
-    /// into view if it moved since the last render.
+    /// Called with the text area size; scrolls to the cursor if it moved.
     pub fn prepare_view(&mut self, width: usize, height: usize) {
         self.viewport_width = width.max(1);
         self.viewport_height = height.max(1);
-        // The cursor is never in a fold: one it went into opens.
+        // Open any fold the cursor entered.
         self.sync_folds();
         self.reveal_line(self.cursor.line);
         self.scroll_line = self.shown_line(self.scroll_line.min(self.last_line()));
@@ -2068,8 +2012,7 @@ impl Editor {
         self.lay_out();
     }
 
-    /// Scrolls the cursor's row into view: to the nearest edge, or with
-    /// `center` (a jump) to the middle.
+    /// Scrolls the cursor row into view: to the nearest edge, or centered.
     fn follow(&mut self, center: bool) {
         let (w, h) = (self.viewport_width, self.viewport_height);
         let at = (
@@ -2099,15 +2042,13 @@ impl Editor {
     }
 }
 
-/// How lines are commented out in a buffer's language: by its file name, or
-/// for files known only by their first line, by the grammar found.
-/// The grammar for the file; none for a large one, which would take too
-/// long to parse.
+/// The file's grammar; none for large files.
 fn highlighter_for(buffer: &Buffer, first_line: &str) -> Highlighter {
     let path = buffer.path().filter(|_| !buffer.is_large());
     Highlighter::new(path, first_line)
 }
 
+/// Comment style by file name, else by the detected grammar.
 fn comment_for(buffer: &Buffer, highlighter: &Highlighter) -> Option<Comment> {
     buffer
         .path()
@@ -2115,7 +2056,7 @@ fn comment_for(buffer: &Buffer, highlighter: &Highlighter) -> Option<Comment> {
         .or_else(|| highlighter.syntax_name().and_then(language::comment))
 }
 
-/// The closing bracket of an opening one.
+/// Closer for an opener.
 fn closer_of(c: char) -> Option<char> {
     match c {
         '{' => Some('}'),
@@ -2129,7 +2070,7 @@ fn is_quote(c: char) -> bool {
     matches!(c, '"' | '\'' | '`')
 }
 
-/// The opening bracket of a closing one.
+/// Opener for a closer.
 fn opener_of(c: char) -> Option<char> {
     match c {
         '}' => Some('{'),
@@ -2139,8 +2080,7 @@ fn opener_of(c: char) -> Option<char> {
     }
 }
 
-/// Word chars (letters, digits, `_`), spaces and punctuation: a word move
-/// or a double-click covers a run of one of them.
+/// Char class (word, space, punctuation) for word moves and double clicks.
 fn char_class(c: char) -> u8 {
     if c.is_alphanumeric() || c == '_' {
         0
@@ -2151,7 +2091,7 @@ fn char_class(c: char) -> u8 {
     }
 }
 
-/// Applies a step's changes to `buffer`, or reverts them.
+/// Applies or reverts a step.
 fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
     let replace = |buffer: &mut Buffer, at: usize, old: &str, new: &str| {
         buffer.remove(at..at + old.chars().count());
@@ -2177,7 +2117,7 @@ mod tests {
 
     #[test]
     fn indentation_converts_both_ways_in_one_undo_step() {
-        // The tab size is 4 in tests.
+        // Tab size is 4 in tests.
         let text = "a\n\tb\n      c\n  \td\n";
         let mut ed = Editor::new(Buffer::from_str(text));
         assert_eq!(ed.convert_indentation(true), 2, "c's are spaces already");
@@ -2223,8 +2163,7 @@ mod tests {
         assert_eq!(ed.buffer.contents(), "xy", "one step of undo");
     }
 
-    /// Text without a line break gets LF, not the platform's own (CRLF on
-    /// Windows), so the expected texts hold everywhere.
+    /// LF for text without a break, so expectations hold on Windows.
     fn editor(text: &str) -> Editor {
         let mut buffer = Buffer::from_str(text);
         if !text.contains('\n') {
@@ -2259,7 +2198,7 @@ mod tests {
         }
         ed.insert_newline();
         ed.insert_char('é');
-        // An empty file gets the platform's line break.
+        // An empty file gets the platform break.
         let newline = crate::buffer::LineEnding::NATIVE.as_str();
         assert_eq!(ed.buffer.text(), format!("hi{newline}é"));
         assert_eq!(ed.cursor(), pos(1, 1));
@@ -2397,11 +2336,11 @@ mod tests {
         assert_eq!(ed.cell_of(0, 0), None, "the cursor's cell is off the view");
         ed.scroll_sideways(60, None);
         assert_eq!(ed.scroll_vcol(), 21, "to the end of the widest line");
-        // A move brings the cursor back into view.
+        // A move scrolls back to the cursor.
         ed.move_right();
         ed.prepare_view(10, 10);
         assert_eq!(ed.scroll_vcol(), 1);
-        // Wrapped, there is nothing to the side.
+        // Nothing to the side when wrapped.
         ed.set_wrap(true);
         ed.prepare_view(10, 10);
         ed.scroll_sideways(6, None);
@@ -2422,8 +2361,7 @@ mod tests {
 
     #[test]
     fn changes_stage_and_revert_one_at_a_time() {
-        // b changed, d added; the base's lines end in CRLF, its last has no
-        // line break.
+        // b changed, d added; base is CRLF without a final break.
         let base = "a\r\nb\r\nc\r\ne";
         let mut ed = editor("a\r\nB\r\nc\r\nd\r\ne");
         ed.set_git_base(Some(base.into()));
@@ -2527,7 +2465,7 @@ mod tests {
 
     #[test]
     fn line_ending_conversion_undoes_exactly() {
-        // Mixed endings: converting and undoing restores both.
+        // Mixed endings survive convert and undo.
         let mut ed = editor("a\r\nb\nc");
         ed.set_line_ending(LineEnding::Lf);
         assert_eq!(ed.buffer.text(), "a\nb\nc");
@@ -2635,12 +2573,11 @@ mod tests {
         ed.undo();
         assert_eq!(ed.buffer.text(), "a\n\nb\nc");
 
-        // Spaces count as indentation up to a tab's width; no selection:
-        // the cursor's line.
+        // Spaces up to a tab's width count; no selection: the cursor's line.
         let mut ed = editor("      x");
         ed.outdent();
         assert_eq!(ed.buffer.text(), "  x");
-        // A selection inside one line: Tab replaces it.
+        // Tab replaces a single-line selection.
         let mut ed = editor("abc");
         ed.right(true);
         ed.indent();
@@ -2685,7 +2622,7 @@ mod tests {
         assert_eq!(ed.buffer.text(), "one\none\ntwo\nthree");
         assert_eq!(ed.cursor(), pos(2, 1), "still on two, same column");
 
-        // Cutting the last line takes the break before it.
+        // Cutting the last line takes the break before.
         ed.motion(false, Editor::move_doc_end);
         let clip = ed.cut();
         assert_eq!(clip.text, "three\n");
@@ -2756,7 +2693,7 @@ mod tests {
         ed.motion(true, Editor::move_word_right);
         assert_eq!(ed.selection(), Some((pos(0, 0), pos(0, 4))));
 
-        // At a line's edge, the line break goes.
+        // At a line's edge the break goes.
         let mut ed = editor("ab\ncd");
         ed.motion(false, Editor::move_down);
         ed.delete_word_left();
@@ -2884,7 +2821,7 @@ mod tests {
         ed.undo();
         assert_eq!(ed.buffer.text(), "\tfn a() {}", "one step");
 
-        // Spaces after the cursor go; a file indented with spaces gets spaces.
+        // Trailing spaces go; spaces-indented files get spaces.
         let mut ed = editor("if x {   y\n  z");
         ed.click(0, 6, false);
         ed.insert_newline();
@@ -2931,7 +2868,7 @@ mod tests {
         ed.insert_char('"');
         assert_eq!(ed.buffer.text(), "a\"");
 
-        // Backspace between an empty pair takes both.
+        // Backspace in an empty pair deletes both.
         let mut ed = editor("");
         ed.insert_char('[');
         ed.backspace();

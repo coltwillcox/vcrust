@@ -1,29 +1,26 @@
-//! Undo and redo: the edits of a document, grouped into steps.
-//!
-//! A run of typing is one step, as is a run of Backspace or of Delete; Enter
-//! and other edits are steps of their own. A step ends when the cursor moves
-//! away, after a pause, on save and on undo.
+//! Undo and redo. Runs of typing, Backspace or Delete are one step each; other
+//! edits are their own. A step ends on cursor move, pause, save or undo.
 
 use std::time::{Duration, Instant};
 
 use crate::{buffer::LineEnding, editor::Position};
 
-/// A pause this long between edits starts a new step.
+/// A pause that starts a new step.
 const PAUSE: Duration = Duration::from_secs(1);
-/// Steps kept; the oldest are forgotten past this.
+/// Steps kept.
 const LIMIT: usize = 10_000;
 
-/// What made an edit, for grouping.
+/// Edit kind, for grouping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditKind {
     Typing,
     Backspace,
     Delete,
-    /// Never grouped: Enter, line ending conversion.
+    /// Never grouped.
     Other,
 }
 
-/// `removed` was replaced by `inserted` at char index `at`.
+/// `removed` replaced by `inserted` at char `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub at: usize,
@@ -32,22 +29,22 @@ pub struct Change {
 }
 
 impl Change {
-    /// Folds `next`, made right after this change by the same kind of edit,
-    /// into this one. Returns whether it could.
+    /// Merges `next`, a continuation of the same kind. Returns whether it
+    /// could.
     fn absorb(&mut self, next: &Change) -> bool {
         let inserted_end = self.at + self.inserted.chars().count();
         if next.removed.is_empty() && next.at == inserted_end && !self.inserted.is_empty() {
-            // Typing on (also after typing over a selection).
+            // Typing.
             self.inserted.push_str(&next.inserted);
         } else if self.inserted.is_empty()
             && next.inserted.is_empty()
             && next.at + next.removed.chars().count() == self.at
         {
-            // Backspace on.
+            // Backspace.
             self.removed.insert_str(0, &next.removed);
             self.at = next.at;
         } else if self.inserted.is_empty() && next.inserted.is_empty() && next.at == self.at {
-            // Delete on.
+            // Delete.
             self.removed.push_str(&next.removed);
         } else {
             return false;
@@ -63,7 +60,7 @@ pub struct Step {
     pub changes: Vec<Change>,
     pub cursor_before: Position,
     pub cursor_after: Position,
-    /// A line ending conversion: the endings before and after.
+    /// Line endings before and after a conversion.
     pub line_endings: Option<(LineEnding, LineEnding)>,
 }
 
@@ -72,15 +69,14 @@ pub struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
     next_id: u64,
-    /// The step on top when the document was last saved (0: none, as when
-    /// opened).
+    /// Step on top at last save (0: none).
     saved: u64,
-    /// Set when the next edit must start a new step.
+    /// The next edit starts a new step.
     sealed: bool,
 }
 
 impl History {
-    /// Records an edit, grouping it into the last step where it continues it.
+    /// Records an edit, merged into the last step if it continues it.
     pub fn record(
         &mut self,
         kind: EditKind,
@@ -120,7 +116,7 @@ impl History {
         });
     }
 
-    /// Records a line ending conversion, the whole text before and after.
+    /// Records a line ending conversion.
     pub fn record_line_endings(
         &mut self,
         change: Change,
@@ -139,8 +135,7 @@ impl History {
         });
     }
 
-    /// Adds changes that follow from the last step's (a snippet's mirrors
-    /// of what was typed) to it, so one undo takes them all.
+    /// Appends follow-on changes (snippet mirrors) to the last step.
     pub fn extend_last(&mut self, changes: Vec<Change>, cursor_after: Position) {
         match self.undo.last_mut() {
             Some(top) => {
@@ -151,7 +146,7 @@ impl History {
         }
     }
 
-    /// Records edits made together (indenting lines) as one step.
+    /// Records edits made together as one step.
     pub fn record_step(
         &mut self,
         changes: Vec<Change>,
@@ -185,7 +180,7 @@ impl History {
         self.sealed = false;
     }
 
-    /// Takes the last step to undo; the caller reverts its changes.
+    /// Pops a step to undo; the caller reverts it.
     pub fn undo(&mut self) -> Option<&Step> {
         let step = self.undo.pop()?;
         self.redo.push(step);
@@ -193,7 +188,7 @@ impl History {
         self.redo.last()
     }
 
-    /// Takes the last undone step to redo; the caller applies its changes.
+    /// Pops a step to redo; the caller applies it.
     pub fn redo(&mut self) -> Option<&Step> {
         let step = self.redo.pop()?;
         self.undo.push(step);
@@ -206,7 +201,7 @@ impl History {
         self.sealed = true;
     }
 
-    /// Whether the document is as it was last saved (or opened).
+    /// Whether unchanged since last save or open.
     pub fn is_saved(&self) -> bool {
         self.current() == self.saved
     }
@@ -272,11 +267,11 @@ mod tests {
         let mut history = History::default();
         let t = Instant::now();
         history.record(EditKind::Typing, insert(0, "a"), pos(0), pos(1), t);
-        // The cursor moved before this edit.
+        // Cursor moved.
         history.record(EditKind::Typing, insert(5, "b"), pos(5), pos(6), t);
-        // A pause.
+        // Pause.
         history.record(EditKind::Typing, insert(6, "c"), pos(6), pos(7), t + PAUSE);
-        // Another kind.
+        // Different kind.
         history.record(
             EditKind::Backspace,
             remove(6, "c"),
@@ -316,7 +311,7 @@ mod tests {
         history.redo();
         assert!(history.is_saved());
 
-        // A new edit drops what could be redone.
+        // A new edit clears redo.
         history.undo();
         history.record(EditKind::Other, insert(0, "\n"), pos(0), pos(0), t);
         assert!(history.redo().is_none());

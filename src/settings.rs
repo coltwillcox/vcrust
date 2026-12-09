@@ -1,6 +1,5 @@
-//! The settings file: `settings.json` in the platform's config directory,
-//! with VS Code's names where they apply. JSON with comments and trailing
-//! commas, as VS Code reads it. Saved, it applies at once.
+//! `settings.json` in the config dir, VS Code names where they apply, JSON with
+//! comments and trailing commas. Applies on save.
 
 #[cfg(not(test))]
 use std::sync::{LazyLock, RwLock};
@@ -20,96 +19,76 @@ mod jsonc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
-    /// `editor.tabSize`: a tab's width, and an indentation level in spaces.
+    /// Tab width and indent size.
     pub tab_size: usize,
-    /// `editor.insertSpaces`: Tab and indentation as spaces.
+    /// Indent with spaces.
     pub insert_spaces: bool,
-    /// `editor.detectIndentation`: a file indented with tabs or spaces
-    /// keeps to that, whatever `insertSpaces` says.
+    /// Follow a file's existing indentation.
     pub detect_indentation: bool,
     /// `editor.minimap.enabled`.
     pub minimap: bool,
-    /// `editor.lineNumbers`: `on`, `off` or `relative` (to the cursor's
-    /// line, which keeps its own number).
+    /// `on`, `off` or `relative`.
     pub line_numbers: String,
-    /// `editor.rulers`: columns to draw a line at.
+    /// Ruler columns.
     pub rulers: Vec<usize>,
-    /// `editor.renderWhitespace`: where spaces and tabs show as `·` and
-    /// `→`: `none`, `selection`, `boundary`, `trailing` or `all`.
+    /// Where to show `·` and `→`: `none`, `selection`, `boundary`, `trailing`
+    /// or `all`.
     pub render_whitespace: String,
-    /// `editor.cursorBlinking`: `blink`, `smooth`, `phase`, `expand` or
-    /// `solid`; a terminal's cursor only blinks or not.
+    /// `blink`, `smooth`, `phase`, `expand` or `solid`; terminals only blink or
+    /// not.
     pub cursor_blinking: String,
-    /// `editor.wordWrap` (`on` or `off`): long lines go on in the rows
-    /// below, at the view's edge.
+    /// `on` or `off`.
     pub word_wrap: bool,
     /// `editor.stickyScroll.enabled`: the first lines of the blocks the
     /// top of the view is in stay at the top.
     pub sticky_scroll: bool,
-    /// `files.trimTrailingWhitespace`: on save.
+    /// On save.
     pub trim_trailing_whitespace: bool,
-    /// `files.insertFinalNewline`: on save.
+    /// On save.
     pub insert_final_newline: bool,
-    /// `files.autoSave`: `off`, `onFocusChange` or `onWindowChange`
-    /// (`VCRUST_AUTOSAVE` wins).
+    /// `off`, `onFocusChange` or `onWindowChange` (`VCRUST_AUTOSAVE`
+    /// overrides).
     pub auto_save: String,
-    /// `git.blame.editorDecoration.enabled`: the current line's author and
-    /// date at its end.
+    /// Current line blame.
     pub blame: bool,
-    /// `editor.formatOnSave`: the language server formats on Ctrl+S.
+    /// Format on Ctrl+S.
     pub format_on_save: bool,
-    /// `git.confirmSync`: the sync item asks before it pulls and pushes.
+    /// Confirm before syncing.
     pub confirm_sync: bool,
-    /// `editor.quickSuggestions`: suggestions as words are typed (else
-    /// only on trigger characters and Ctrl+Space).
+    /// Suggest while typing (else only on trigger chars and Ctrl+Space).
     pub quick_suggestions: bool,
-    /// `scm.showHistoryGraph`: the Source Control view's Graph, under the
-    /// changes.
+    /// Source Control Graph.
     pub show_history_graph: bool,
-    /// `workbench.colorTheme`: a theme's name (one not known means the
-    /// first).
+    /// Theme name (unknown means the first).
     pub color_theme: String,
-    /// `files.exclude`: glob patterns left out of the explorer, Quick Open
-    /// and search, each `true` (in force) or not; VS Code's defaults with
-    /// settings.json's over them.
+    /// Globs hidden from explorer, Quick Open and search; settings.json's over
+    /// VS Code's defaults.
     pub files_exclude: serde_json::Map<String, Value>,
-    /// `workbench.editor.enablePreview`: files opened from the explorer
-    /// and search show in a preview tab (in italics), which the next one
-    /// takes, until it is kept. Off by default, unlike VS Code.
+    /// Preview tabs for explorer and search opens. Off by default.
     pub enable_preview: bool,
-    /// `vcrust.terminalBackground`: the terminal's own background shows
-    /// where the theme's would (VCRust's own setting).
+    /// Use the terminal's background instead of the theme's.
     pub terminal_background: bool,
-    /// `vcrust.outerFrame`: a line around the whole screen, as fm84's
-    /// (VCRust's own setting).
+    /// Border around the screen.
     pub outer_frame: bool,
-    /// `editor.hover.enabled` (`on` or `off`): the text's hover, its
-    /// problems and the language server's docs (Ctrl+K Ctrl+I shows it
-    /// anyway).
+    /// `on` or `off`: text hovers (Ctrl+K Ctrl+I still works).
     pub editor_hover: bool,
-    /// `vcrust.workbenchHovers`: every other hover: the buttons' tooltips,
-    /// the status bar's, the rows', the tabs', the commits'... (VCRust's
-    /// own setting).
+    /// Tooltips everywhere else.
     pub workbench_hovers: bool,
-    /// `editor.hover.delay`: how long the mouse rests on the text before
-    /// its hover shows, in milliseconds.
+    /// Text hover delay, ms.
     pub editor_hover_delay: u64,
-    /// `workbench.hover.delay`: the same for every other hover.
+    /// Other hovers' delay, ms.
     pub workbench_hover_delay: u64,
-    /// `editor.inlayHints.enabled` (`on` or `off`): the language server's
-    /// type and parameter hints between the text.
+    /// `on` or `off`.
     pub inlay_hints: bool,
-    /// `workbench.reduceMotion` (`auto`, `on` or `off`): `on` keeps the
-    /// welcome page's cassette still (a terminal cannot tell the system's
-    /// wish: `auto` moves).
+    /// `auto`, `on` or `off`; `on` stills the cassette (terminals can't read
+    /// the system preference).
     pub reduce_motion: String,
-    /// `vcrust.recentFolders`: how many recent folders the welcome page's
-    /// shelf shows (0: no shelf; VCRust's own setting).
+    /// Welcome shelf size (0: none).
     pub recent_folders: u64,
 }
 
 impl Default for Settings {
-    /// VCRust's own: tabs, as the user's VS Code has them.
+    /// Tabs by default.
     fn default() -> Self {
         Self {
             tab_size: 4,
@@ -146,7 +125,7 @@ impl Default for Settings {
     }
 }
 
-/// The groups of settings, as VS Code's Settings editor shows them.
+/// Settings editor groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     TextEditor,
@@ -168,28 +147,26 @@ impl Group {
     }
 }
 
-/// What a setting takes.
+/// A setting's value type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// `true` or `false`.
     Flag,
-    /// On or off, as VS Code writes it in words: `"on"` or `"off"`.
-    /// Shown and changed as a flag; another word (VS Code's own, such as
-    /// `bounded`) is kept, and means off.
+    /// `"on"` / `"off"`, shown as a flag; other words (e.g. `bounded`) are kept
+    /// and mean off.
     Switch { off: &'static str, on: &'static str },
-    /// A whole number from `min` to `max`.
+    /// An integer in `min..=max`.
     Number { min: u64, max: u64 },
-    /// A name, one of these as offered; others are kept (VS Code's own,
-    /// such as `afterDelay`, are no error) and mean the first.
+    /// One of these; others (e.g. `afterDelay`) are kept and mean the first.
     Choice(&'static [&'static str]),
-    /// Columns: a list of numbers, or of VS Code's `{"column": 80, ...}`.
+    /// Numbers, or VS Code's `{"column": 80, ...}`.
     Columns,
-    /// Glob patterns, each on or off: `{"**/.git": true}`.
+    /// `{"**/.git": true}`.
     Patterns,
 }
 
 impl Kind {
-    /// Whether a flag or a switch's `value` is on.
+    /// A flag or switch `value` is on.
     pub fn is_on(self, value: &Value) -> bool {
         match self {
             Self::Switch { on, .. } => value.as_str() == Some(on),
@@ -197,7 +174,7 @@ impl Kind {
         }
     }
 
-    /// A flag or a switch's value, on or off.
+    /// A flag or switch value.
     pub fn switched(self, value: bool) -> Value {
         match self {
             Self::Switch { off, on } => Value::from(if value { on } else { off }),
@@ -205,8 +182,7 @@ impl Kind {
         }
     }
 
-    /// `value` as the setting keeps it (columns as plain numbers), or
-    /// what it should have been.
+    /// `value` normalized (columns as numbers), or an error.
     pub fn check(self, value: &Value) -> Result<Value, String> {
         match self {
             Self::Flag => value
@@ -245,23 +221,21 @@ impl Kind {
     }
 }
 
-/// A setting: its name in settings.json, how the Settings editor shows
-/// it, what it takes, and the field of [`Settings`] it fills.
+/// A setting: key, display, kind, and [`Settings`] field.
 pub struct Spec {
     pub key: &'static str,
     pub group: Group,
-    /// As VS Code's Settings editor titles it.
+    /// Settings editor title.
     pub title: &'static str,
     pub description: &'static str,
     pub kind: Kind,
-    /// The setting's value in `settings`, as settings.json writes it.
+    /// Reads the value as settings.json writes it.
     pub get: fn(&Settings) -> Value,
-    /// Puts a value [`Kind::check`] took into `settings`.
+    /// Stores a [`Kind::check`]ed value.
     set: fn(&mut Settings, &Value),
 }
 
-/// Every setting VCRust reads, in the order the Settings editor and the
-/// template list them.
+/// All settings, in Settings editor and template order.
 pub static SPECS: &[Spec] = &[
     Spec {
         key: "editor.tabSize",
@@ -503,8 +477,7 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Patterns,
         get: |s| Value::Object(s.files_exclude.clone()),
         set: |s, v| {
-            // Over VS Code's defaults, as VS Code merges them: `false`
-            // takes one out.
+            // Merged over VS Code's defaults; `false` removes one.
             let mut patterns = crate::exclude::defaults();
             if let Some(map) = v.as_object() {
                 patterns.extend(map.clone());
@@ -559,14 +532,13 @@ pub static SPECS: &[Spec] = &[
     },
 ];
 
-/// The setting named `key`.
+/// The setting `key`.
 pub fn spec(key: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|spec| spec.key == key)
 }
 
-/// The file written by `Preferences: Open User Settings (JSON)` when there
-/// is none: every setting, at its default, commented out under its title
-/// and what it does, by group.
+/// Written by `Preferences: Open User Settings (JSON)` when missing: every
+/// setting commented out at its default, by group.
 pub fn template() -> String {
     let defaults = Settings::default();
     let mut text =
@@ -579,7 +551,7 @@ pub fn template() -> String {
         }
         text.push_str(&format!("\n    // {}: {}\n", spec.title, spec.description));
         let value = match (spec.kind, (spec.get)(&defaults)) {
-            // An empty list says nothing: an example says more.
+            // Show an example instead of an empty list.
             (Kind::Columns, Value::Array(columns)) if columns.is_empty() => "[80, 100]".into(),
             (_, value) => value.to_string(),
         };
@@ -602,13 +574,13 @@ pub fn template() -> String {
 static CURRENT: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::default())));
 
-/// The settings in force.
+/// Current settings.
 #[cfg(not(test))]
 pub fn current() -> Arc<Settings> {
     CURRENT.read().map(|s| Arc::clone(&s)).unwrap_or_default()
 }
 
-/// Puts settings in force.
+/// Applies settings.
 #[cfg(not(test))]
 pub fn apply(settings: Settings) {
     text::set_tab_size(settings.tab_size);
@@ -618,8 +590,8 @@ pub fn apply(settings: Settings) {
     }
 }
 
-// Tests run side by side, each on a thread of its own: settings one puts
-// in force are its own (the tab size stays everyone's: left alone).
+// Tests run in parallel threads with per-thread settings (except the shared tab
+// size).
 #[cfg(test)]
 thread_local! {
     static CURRENT: std::cell::RefCell<Arc<Settings>> = Default::default();
@@ -640,8 +612,7 @@ pub fn path() -> Option<PathBuf> {
     paths::config_dir().map(|dir| dir.join("settings.json"))
 }
 
-/// Reads the settings file: the defaults without one; an error names the
-/// line the JSON breaks on.
+/// Reads settings, or defaults without a file. Errors name the line.
 pub fn load(path: Option<&Path>) -> Result<Settings, String> {
     let Some(path) = path else {
         return Ok(Settings::default());
@@ -653,10 +624,8 @@ pub fn load(path: Option<&Path>) -> Result<Settings, String> {
     }
 }
 
-/// Sets `key` in settings.json to `value`, or takes it out (back to its
-/// default) with `None`, as VS Code's Settings editor does: the rest of
-/// the file, comments and all, stays as it is; without a file, it is made
-/// from the template. The settings the file now holds.
+/// Sets or (with `None`) removes `key`, preserving the rest of the file, or
+/// creates it from the template. Returns the new settings.
 pub fn write(path: &Path, key: &str, value: Option<&Value>) -> Result<Settings, String> {
     let spec = spec(key).ok_or_else(|| format!("No setting \"{key}\""))?;
     let value = value
@@ -668,7 +637,7 @@ pub fn write(path: &Path, key: &str, value: Option<&Value>) -> Result<Settings, 
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(err) => return Err(format!("Cannot read settings.json: {err}")),
     };
-    // A file in error is the user's to mend: it is not written over.
+    // Never overwrite a broken file.
     parse(&text).map_err(|err| format!("{err} (mend it to change settings)"))?;
     let text = if strip_jsonc(&text).trim().is_empty() {
         template()
@@ -682,8 +651,7 @@ pub fn write(path: &Path, key: &str, value: Option<&Value>) -> Result<Settings, 
     Ok(settings)
 }
 
-/// A value as settings.json writes it: lists with a space after their
-/// commas, `[80, 100]`.
+/// Lists with spaces: `[80, 100]`.
 fn json_text(value: &Value) -> String {
     match value {
         Value::Array(items) => {
@@ -694,8 +662,7 @@ fn json_text(value: &Value) -> String {
     }
 }
 
-/// Settings from a `settings.json`; names it does not know are left alone,
-/// a value of the wrong kind is an error.
+/// Parses settings; unknown keys are ignored, wrong types are errors.
 pub fn parse(text: &str) -> Result<Settings, String> {
     let json = strip_jsonc(text);
     if json.trim().is_empty() {
@@ -708,7 +675,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     };
     let mut settings = Settings::default();
     for (name, value) in &map {
-        // Names VCRust does not know (VS Code's others) are left alone.
+        // Ignore unknown keys.
         let Some(spec) = spec(name) else {
             continue;
         };
@@ -721,9 +688,8 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     Ok(settings)
 }
 
-/// JSON with comments (`//`, `/* */`) and trailing commas, as plain JSON:
-/// comments become spaces (line breaks kept, so errors name the right
-/// line), commas before `}` or `]` go.
+/// JSONC to JSON: comments become spaces (keeping lines for errors), trailing
+/// commas go.
 pub fn strip_jsonc(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -762,8 +728,8 @@ pub fn strip_jsonc(text: &str) -> String {
                 i += 2;
             }
             (',', _) => {
-                // A trailing comma: only whitespace or comments, then a
-                // closing bracket.
+                // Trailing comma: only whitespace or comments before a closing
+                // bracket.
                 let rest = strip_jsonc_tail(&chars[i + 1..]);
                 if !matches!(rest, Some('}' | ']')) {
                     out.push(',');
@@ -779,7 +745,7 @@ pub fn strip_jsonc(text: &str) -> String {
     out
 }
 
-/// The first char after whitespace and comments.
+/// First char after whitespace and comments.
 fn strip_jsonc_tail(chars: &[char]) -> Option<char> {
     let mut i = 0;
     while i < chars.len() {
@@ -850,8 +816,7 @@ mod tests {
             (spec.set)(&mut changed, &value);
             assert_eq!((spec.get)(&changed), value, "{} reads back", spec.key);
         }
-        // Every field (a new one fails to build here) took its change:
-        // each has a setting.
+        // Every field changed (new fields fail to build here).
         let Settings {
             tab_size,
             insert_spaces,
@@ -914,7 +879,7 @@ mod tests {
         assert_ne!(*outer_frame, defaults.outer_frame);
         assert_ne!(*files_exclude, defaults.files_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);
-        // And settings.json fills them as the table does.
+        // And settings.json fills them the same.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()
             .map(|spec| (spec.key.to_string(), (spec.get)(&changed)))
@@ -945,7 +910,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("settings.json");
 
-        // No file: the template, its line for the setting uncommented.
+        // No file: template with the line uncommented.
         let settings = write(&path, "editor.tabSize", Some(&Value::from(2))).unwrap();
         assert_eq!(settings.tab_size, 2);
         let text = fs::read_to_string(&path).unwrap();
@@ -962,7 +927,7 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"editor.rulers\": [80, 100],"), "{text}");
 
-        // Back to the default: the line goes, the rest stays.
+        // Reset: the line goes, the rest stays.
         let settings = write(&path, "editor.tabSize", None).unwrap();
         assert_eq!(settings.tab_size, Settings::default().tab_size);
         assert_eq!(settings.rulers, [80, 100]);
@@ -970,7 +935,7 @@ mod tests {
         assert!(!after.contains("\"editor.tabSize\": 2"), "{after}");
         assert_eq!(after.lines().count() + 1, text.lines().count());
 
-        // Wrong values, and a file in error, are refused.
+        // Invalid values and broken files are refused.
         let err = write(&path, "editor.tabSize", Some(&Value::from(0))).unwrap_err();
         assert!(err.contains("1 to 16"), "{err}");
         assert!(write(&path, "no.such", Some(&Value::from(1))).is_err());
@@ -982,7 +947,7 @@ mod tests {
             "{ \"editor.tabSize\": }"
         );
 
-        // A file of comments only is as none.
+        // Comments only: same as none.
         fs::write(&path, "// nothing yet\n").unwrap();
         write(&path, "editor.minimap.enabled", Some(&Value::from(false))).unwrap();
         let text = fs::read_to_string(&path).unwrap();
@@ -1004,7 +969,7 @@ mod tests {
             err.contains(r#""off", "onFocusChange", "onWindowChange""#),
             "{err}"
         );
-        // VS Code's own choices are kept: they mean off here.
+        // VS Code choices are kept and mean off.
         let settings = parse(r#"{"files.autoSave": "afterDelay"}"#).unwrap();
         assert_eq!(settings.auto_save, "afterDelay");
     }

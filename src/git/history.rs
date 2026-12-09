@@ -1,6 +1,5 @@
-//! The repository's history, for the Source Control Graph: the commits
-//! from `HEAD` and from its upstream, newest first, a page at a time,
-//! each with the branches and tags at it.
+//! History for the graph: commits from `HEAD` and its upstream, newest first,
+//! paged, with branches and tags.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -14,10 +13,10 @@ use gix::{
 
 use super::{ChangeKind, Repo, text_of};
 
-/// What a label at a commit names, as VS Code colors them.
+/// Label kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RefKind {
-    /// The branch checked out (or `HEAD`, detached).
+    /// Checked-out branch, or detached `HEAD`.
     Head,
     Branch,
     Remote,
@@ -34,49 +33,48 @@ pub struct RefLabel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
     pub id: ObjectId,
-    /// The first one is the parent its changes are against.
+    /// The first is the diff base.
     pub parents: Vec<ObjectId>,
     pub author: String,
     pub email: String,
-    /// When it was authored, in seconds since the epoch.
+    /// Author time, Unix seconds.
     pub seconds: i64,
-    /// The message's first line.
+    /// First message line.
     pub summary: String,
     pub message: String,
     pub refs: Vec<RefLabel>,
-    /// On the upstream, not yet pulled.
+    /// On the upstream, not pulled.
     pub incoming: bool,
 }
 
-/// Some of the history: `commits` from the `skip`th on.
+/// `commits` from the `skip`th.
 #[derive(Clone, Debug, Default)]
 pub struct Page {
     pub skip: usize,
     pub commits: Vec<Commit>,
-    /// Whether there are older ones.
+    /// Older commits exist.
     pub more: bool,
 }
 
-/// A file a commit changed, against its first parent.
+/// A file a commit changed, vs. its first parent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitFile {
-    /// Absolute, in the working tree (where it may no longer be).
+    /// Absolute in the working tree (may no longer exist).
     pub path: PathBuf,
-    /// Where a renamed file was.
+    /// Pre-rename path.
     pub old_path: Option<PathBuf>,
     pub kind: ChangeKind,
-    /// Its content before and after; `None` where it was not.
+    /// Before/after blobs; `None` if absent.
     pub old: Option<ObjectId>,
     pub new: Option<ObjectId>,
 }
 
-/// At most this many commits are marked incoming.
+/// Max commits marked incoming.
 const INCOMING_LIMIT: usize = 1000;
 
 impl Repo {
-    /// Up to `limit` commits from the `skip`th on, newest first: those
-    /// reachable from `HEAD` and from its upstream. Empty before the first
-    /// commit.
+    /// Up to `limit` commits from the `skip`th, newest first, reachable from
+    /// `HEAD` or its upstream. Empty before the first commit.
     pub fn log(&self, skip: usize, limit: usize) -> anyhow::Result<Page> {
         let repo = gix::open(&self.git_dir)?;
         let Ok(head) = repo.head_id() else {
@@ -135,8 +133,7 @@ impl Repo {
 }
 
 impl Repo {
-    /// The files `commit` changed against its first parent (the first
-    /// commit: everything it added), by path.
+    /// Files `commit` changed vs. its first parent (root: all), by path.
     pub fn commit_files(&self, commit: ObjectId) -> anyhow::Result<Vec<CommitFile>> {
         let repo = gix::open(&self.git_dir)?;
         let commit = repo.find_commit(commit)?;
@@ -151,7 +148,7 @@ impl Repo {
         Ok(files)
     }
 
-    /// The files of a tree diff's changes.
+    /// Files of a tree diff.
     fn files_of(&self, changes: Vec<ChangeDetached>) -> Vec<CommitFile> {
         changes
             .into_iter()
@@ -205,8 +202,7 @@ impl Repo {
             .collect()
     }
 
-    /// The files a stash holds: what it changed against the commit it was
-    /// made on, and the untracked files it took (`--include-untracked`).
+    /// A stash's files: changes vs. its base, plus untracked files.
     pub fn stash_files(&self, stash: ObjectId) -> anyhow::Result<Vec<CommitFile>> {
         let mut files = self.commit_files(stash)?;
         let repo = gix::open(&self.git_dir)?;
@@ -223,7 +219,7 @@ impl Repo {
         Ok(files)
     }
 
-    /// A blob's text; `None` if it is not text (UTF-8).
+    /// A blob's UTF-8 text, or `None`.
     pub fn blob_text(&self, id: ObjectId) -> anyhow::Result<Option<String>> {
         let repo = gix::open(&self.git_dir)?;
         let blob = repo.find_blob(id)?;
@@ -231,7 +227,7 @@ impl Repo {
     }
 }
 
-/// The checked-out branch's upstream's commit, when it has one fetched.
+/// The fetched upstream commit of the current branch.
 fn upstream_id(repo: &gix::Repository) -> anyhow::Result<Option<ObjectId>> {
     let Some(head) = repo.head_name()? else {
         return Ok(None);
@@ -248,8 +244,7 @@ fn upstream_id(repo: &gix::Repository) -> anyhow::Result<Option<ObjectId>> {
     Ok(Some(reference.peel_to_id()?.detach()))
 }
 
-/// The labels at each commit: the branch checked out first, then local
-/// branches, remote ones and tags, each by name.
+/// Labels per commit: current branch, local, remote, tags, each by name.
 fn labels(
     repo: &gix::Repository,
     head: ObjectId,
@@ -279,7 +274,7 @@ fn labels(
             _ => continue,
         };
         let short = name.shorten().to_string();
-        // A remote's `HEAD` only says which of its branches is the main one.
+        // Skip a remote's `HEAD`.
         if kind == RefKind::Remote && short.ends_with("/HEAD") {
             continue;
         }
@@ -305,8 +300,8 @@ mod tests {
     use super::*;
     use crate::git::ops::tests::{git_path, repo};
 
-    /// Runs git in `dir`, its commits dated `seconds` after a minute from
-    /// now (after the first commit: the order by date is the one meant).
+    /// Runs git in `dir`, dating commits `seconds` past a minute from now so
+    /// date order is deterministic.
     fn git(dir: &std::path::Path, seconds: u64, args: &[&str]) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -362,7 +357,7 @@ mod tests {
         assert_eq!(page.commits[3].email, "test@example.com");
         assert!(page.commits.iter().all(|c| !c.incoming));
 
-        // A page at a time.
+        // Paging.
         let page = repo.log(1, 2).unwrap();
         assert_eq!(summaries(&page), ["Side", "Second"]);
         assert!(page.more);
@@ -419,7 +414,7 @@ mod tests {
         let Some((repo, dir)) = repo("history-incoming") else {
             return;
         };
-        // The upstream: a clone a commit ahead, fetched back as `origin`.
+        // Upstream: a clone one commit ahead, fetched as `origin`.
         let other = dir.with_extension("upstream");
         let _ = fs::remove_dir_all(&other);
         git(&dir, 0, &["clone", "-q", ".", git_path(&other)]);
@@ -447,23 +442,22 @@ mod tests {
     }
 }
 
-/// A commit that changed a file, for its history.
+/// A commit in a file's history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileCommit {
     pub id: ObjectId,
     pub author: String,
-    /// When it was authored, in seconds since the epoch.
+    /// Author time, Unix seconds.
     pub seconds: i64,
     pub summary: String,
-    /// The file's path in that commit, absolute in the working tree.
+    /// Path in that commit, absolute.
     pub path: PathBuf,
-    /// Where it was before, when the commit renamed it there.
+    /// Path before a rename in this commit.
     pub old_path: Option<PathBuf>,
 }
 
 impl Repo {
-    /// The commits from `HEAD` that changed `file`, newest first, followed
-    /// across renames (`git log --follow`).
+    /// Commits from `HEAD` touching `file`, newest first, following renames.
     pub fn file_history(&self, file: &std::path::Path) -> Result<Vec<FileCommit>, String> {
         let relative = self
             .relative(file)
@@ -487,8 +481,8 @@ impl Repo {
         }))
     }
 
-    /// `file`'s text in `commit` (`None`: not there, or not text); with
-    /// `before`, in the commit's first parent.
+    /// `file`'s text in `commit`, or its first parent with `before`. `None` if
+    /// absent or not text.
     pub fn text_at(
         &self,
         commit: ObjectId,
@@ -516,7 +510,7 @@ impl Repo {
 
 use gix::bstr::ByteSlice;
 
-/// `git log --name-status` with each commit as `␞id␟author␟time␟summary`.
+/// Parses `git log --name-status` with `␞id␟author␟time␟summary` headers.
 fn parse_file_history(out: &str, absolute: impl Fn(&str) -> PathBuf) -> Vec<FileCommit> {
     let mut commits = Vec::new();
     for record in out.split('\u{1e}').filter(|r| !r.trim().is_empty()) {
@@ -528,7 +522,7 @@ fn parse_file_history(out: &str, absolute: impl Fn(&str) -> PathBuf) -> Vec<File
         let Ok(id) = ObjectId::from_hex(id.as_bytes()) else {
             continue;
         };
-        // The status line: `M\tpath`, `R096\told\tnew`.
+        // `M\tpath`, `R096\told\tnew`.
         let Some(status) = lines.find(|line| !line.trim().is_empty()) else {
             continue;
         };

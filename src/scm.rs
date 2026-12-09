@@ -1,8 +1,5 @@
-//! The Source Control view: the commit message input, then the list,
-//! "Merge Changes" (the files in conflict, when there are any), "Staged
-//! Changes" (when there are any) and "Changes", each file under its
-//! section, as in VS Code; then the "Stashes", each unfolding into its
-//! files.
+//! The Source Control view: message input, then Merge Changes, Staged Changes
+//! and Changes (when non-empty), then Stashes.
 
 use std::{collections::HashMap, path::PathBuf};
 
@@ -11,27 +8,24 @@ use crate::{
     git::{Change, ChangeKind, CommitFile, Snapshot, Stash},
 };
 
-/// The section of the stashes.
 pub const STASHES: &str = "Stashes";
 
-/// The section of the files in conflict.
 pub const MERGE_CHANGES: &str = "Merge Changes";
-/// The section of the staged files.
 pub const STAGED_CHANGES: &str = "Staged Changes";
 
-/// The files in conflict.
+/// Conflicted files.
 pub fn merge_changes(snapshot: &Snapshot) -> Vec<Change> {
     let conflict = |c: &&Change| c.kind == ChangeKind::Conflict;
     snapshot.unstaged.iter().filter(conflict).cloned().collect()
 }
 
-/// The working tree's changes but the files in conflict.
+/// Working tree changes, except conflicts.
 pub fn unmerged_changes(snapshot: &Snapshot) -> Vec<Change> {
     let other = |c: &&Change| c.kind != ChangeKind::Conflict;
     snapshot.unstaged.iter().filter(other).cloned().collect()
 }
 
-/// Mouse wheel step, in rows.
+/// Rows per wheel step.
 const WHEEL_ROWS: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,19 +38,19 @@ pub enum ScmRow {
         change: Change,
         staged: bool,
     },
-    /// A stash, its files listed under it when `expanded`.
+    /// A stash, with its files when `expanded`.
     Stash {
         stash: Stash,
         expanded: bool,
     },
-    /// A file a stash holds.
+    /// A stashed file.
     StashFile {
         stash: Stash,
         file: CommitFile,
     },
 }
 
-/// What a row is, to find it again when the list is made anew.
+/// Row identity, for reselecting after rebuilds.
 #[derive(PartialEq)]
 enum RowKey {
     File(PathBuf, bool),
@@ -79,13 +73,13 @@ impl ScmRow {
 pub struct ScmList {
     /// The commit message.
     pub message: Field,
-    /// Whether the keys go to the message (else to the list).
+    /// Keys go to the message, else the list.
     pub in_input: bool,
     rows: Vec<ScmRow>,
-    /// The changes' sections, as the last status made them.
+    /// Change sections from the last status.
     changes: Vec<ScmRow>,
     stashes: Vec<Stash>,
-    /// The files of the stashes unfolded.
+    /// Expanded stashes' files.
     stash_files: HashMap<gix::ObjectId, Vec<CommitFile>>,
     selected: Option<usize>,
     scroll: usize,
@@ -106,12 +100,11 @@ impl ScmList {
         self.selected
     }
 
-    /// Rebuilds the list, keeping the selected file selected if it is still
-    /// listed, or the selection near where it was.
+    /// Rebuilds from `snapshot`, keeping the selection.
     pub fn update(&mut self, snapshot: &Snapshot) {
         let mut rows = Vec::new();
         let merge = merge_changes(snapshot);
-        // A file in conflict is only a merge change, whatever its stages.
+        // Conflicted files are only merge changes.
         let staged: Vec<Change> = snapshot
             .staged
             .iter()
@@ -144,9 +137,7 @@ impl ScmList {
         self.rebuild();
     }
 
-    /// The rows anew, from the changes and the stashes, the selected one
-    /// still selected if it is still listed, or the selection near where
-    /// it was.
+    /// Rebuilds rows, keeping the selection or staying near it.
     fn rebuild(&mut self) {
         let previous = self.selected.and_then(|i| self.rows.get(i)?.key());
         let mut rows = self.changes.clone();
@@ -176,13 +167,13 @@ impl ScmList {
         self.selected = same.or_else(|| self.nearest_file(self.selected.unwrap_or(0)));
     }
 
-    /// Lists a stash's files under it.
+    /// Shows a stash's files.
     pub fn expand_stash(&mut self, stash: gix::ObjectId, files: Vec<CommitFile>) {
         self.stash_files.insert(stash, files);
         self.rebuild();
     }
 
-    /// Folds a stash's files away; the selection on one goes to the stash.
+    /// Hides a stash's files, moving the selection to it.
     pub fn collapse_stash(&mut self, stash: gix::ObjectId) {
         if let Some(ScmRow::StashFile { stash: s, .. }) =
             self.selected.and_then(|i| self.rows.get(i))
@@ -197,19 +188,19 @@ impl ScmList {
         self.rebuild();
     }
 
-    /// The selected row, if it is not a header.
+    /// Selected row, unless a header.
     pub fn selected_row(&self) -> Option<&ScmRow> {
         self.rows
             .get(self.selected?)
             .filter(|row| row.key().is_some())
     }
 
-    /// Whether a row can be selected: any but a header.
+    /// Any row but a header.
     fn is_file(&self, index: usize) -> bool {
         self.rows.get(index).is_some_and(|row| row.key().is_some())
     }
 
-    /// The file row at `index`, or the closest one after it, or before it.
+    /// File row at or after `index`, else before.
     fn nearest_file(&self, index: usize) -> Option<usize> {
         (index..self.rows.len())
             .find(|&i| self.is_file(i))
@@ -220,7 +211,7 @@ impl ScmList {
             })
     }
 
-    /// The selected file's change, and whether it is staged.
+    /// Selected file's change, and whether staged.
     pub fn selected_file(&self) -> Option<(Change, bool)> {
         match self.rows.get(self.selected?) {
             Some(ScmRow::File { change, staged }) => Some((change.clone(), *staged)),
@@ -228,7 +219,7 @@ impl ScmList {
         }
     }
 
-    /// The file at row `index` of the list, and whether it is staged.
+    /// File at row `index`, and whether staged.
     pub fn file_at(&self, index: usize) -> Option<(Change, bool)> {
         match self.rows.get(index) {
             Some(ScmRow::File { change, staged }) => Some((change.clone(), *staged)),
@@ -236,14 +227,12 @@ impl ScmList {
         }
     }
 
-    /// Whether the selection is on the list's first file: Up goes on to
-    /// the message input.
+    /// On the first file: Up goes to the message.
     pub fn at_first_file(&self) -> bool {
         self.selected.is_some() && self.selected == self.nearest_file(0)
     }
 
-    /// Whether the selection is on the list's last file (or there is no
-    /// file): Down goes on to the graph.
+    /// On the last file or none: Down goes to the graph.
     pub fn at_last_file(&self) -> bool {
         let last = (0..self.rows.len()).rev().find(|&i| self.is_file(i));
         last.is_none() || self.selected == last
@@ -257,7 +246,7 @@ impl ScmList {
         }
     }
 
-    /// Moves the selection by `delta` file rows, skipping section headers.
+    /// Moves `delta` file rows, skipping headers.
     pub fn move_selection(&mut self, delta: isize) {
         let files: Vec<usize> = (0..self.rows.len()).filter(|&i| self.is_file(i)).collect();
         let Some(last) = files.len().checked_sub(1) else {
@@ -278,8 +267,8 @@ impl ScmList {
         self.move_selection(pages * self.height as isize);
     }
 
-    /// Selects the row at a row of the viewport (not a header): whether
-    /// there was one.
+    /// Selects the row at viewport `row` unless a header. Returns whether it
+    /// did.
     pub fn click(&mut self, row: usize) -> bool {
         let index = self.scroll + row;
         if !self.is_file(index) {
@@ -289,7 +278,6 @@ impl ScmList {
         true
     }
 
-    /// The row at `index` of the list.
     /// A stash's files, once read.
     pub fn stash_files(&self, id: &gix::ObjectId) -> Option<&[CommitFile]> {
         self.stash_files.get(id).map(Vec::as_slice)
@@ -307,7 +295,7 @@ impl ScmList {
             .min(max);
     }
 
-    /// Called by the renderer with the list's height.
+    /// Called with the list height.
     pub fn prepare_view(&mut self, height: usize) {
         self.height = height.max(1);
         self.scroll = self.scroll.min(self.rows.len().saturating_sub(self.height));
@@ -315,7 +303,7 @@ impl ScmList {
             return;
         }
         if let Some(i) = self.selected {
-            // Keep a section's header in view along with its first file.
+            // Keep a section header visible with its first file.
             let top = if i > 0 && !self.is_file(i - 1) {
                 i - 1
             } else {
@@ -369,7 +357,7 @@ mod tests {
         list.move_selection(5);
         assert_eq!(list.selected_index(), Some(4));
 
-        // Without staged changes, only the Changes section is shown.
+        // Only Changes without staged changes.
         list.update(&snapshot(&[], &["/r/a", "/r/b"]));
         assert!(matches!(
             list.rows()[0],

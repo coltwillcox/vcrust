@@ -1,27 +1,25 @@
-//! Display-width math: maps char columns to terminal cell columns.
-//!
-//! Tabs expand to the next multiple of [`tab_size`], wide chars (CJK, most
-//! emoji) take two cells, combining marks take none. Control chars are shown
-//! as one replacement char.
+//! Display width: char columns to terminal cells. Tabs go to the next
+//! [`tab_size`] stop, wide chars take two cells, combining marks none, control
+//! chars one.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use unicode_width::UnicodeWidthChar;
 
-/// `editor.tabSize`: read for every tab drawn, so kept on its own.
+/// `editor.tabSize`, kept separately since every tab reads it.
 static TAB_SIZE: AtomicUsize = AtomicUsize::new(4);
 
 pub fn tab_size() -> usize {
     TAB_SIZE.load(Ordering::Relaxed)
 }
 
-// Settings put in force by the tests leave it alone.
+// Test settings don't touch it.
 #[cfg_attr(test, allow(dead_code))]
 pub fn set_tab_size(size: usize) {
     TAB_SIZE.store(size.clamp(1, 16), Ordering::Relaxed);
 }
 
-/// Cells taken by `c` when it starts at visual column `vcol`.
+/// Cells `c` takes at visual column `vcol`.
 pub fn char_width(c: char, vcol: usize) -> usize {
     if c == '\t' {
         let tab = tab_size();
@@ -31,22 +29,21 @@ pub fn char_width(c: char, vcol: usize) -> usize {
     }
 }
 
-/// Visual column where char column `col` starts.
+/// Visual column of char column `col`.
 pub fn vcol_of(chars: impl Iterator<Item = char>, col: usize) -> usize {
     chars
         .take(col)
         .fold(0, |vcol, c| vcol + char_width(c, vcol))
 }
 
-/// Char column whose boundary is nearest to visual column `target`. Past the
-/// end of the line, returns the line length.
+/// Char column nearest visual column `target`; the line length past the end.
 pub fn col_at_vcol(chars: impl Iterator<Item = char>, target: usize) -> usize {
     let mut vcol = 0;
     let mut count = 0;
     for (i, c) in chars.enumerate() {
         let width = char_width(c, vcol);
         if target < vcol + width {
-            // `target` is a cell inside this char: round to the nearer edge.
+            // Inside a char: round to the nearer edge.
             let offset = target - vcol;
             return if 2 * offset + 1 > width { i + 1 } else { i };
         }
@@ -56,9 +53,8 @@ pub fn col_at_vcol(chars: impl Iterator<Item = char>, target: usize) -> usize {
     count
 }
 
-/// The cells of a line between visual columns `start` and `start + width`,
-/// as a string ready to render. Tabs become spaces; wide chars cut by either
-/// edge become spaces.
+/// Cells between visual columns `start` and `start + width`; tabs and cut wide
+/// chars become spaces.
 #[cfg(test)]
 pub fn visible_text(chars: impl Iterator<Item = char>, start: usize, width: usize) -> String {
     visible_runs(chars.map(|c| (c, ())), start, width)
@@ -67,12 +63,8 @@ pub fn visible_text(chars: impl Iterator<Item = char>, start: usize, width: usiz
         .collect()
 }
 
-/// Like [`visible_text`], for chars that carry a tag (their style): returns
-/// the visible text as runs of chars with equal tags.
-/// A view's columns scrolled off to the left, moved `columns` (negative:
-/// back): no further right than shows the end of the widest line, of
-/// `widest` columns, in a view `width` wide (if already further, not
-/// further still).
+/// Horizontal scroll moved by `columns`, clamped so the end of the widest line
+/// (`widest`) stays in a `width` view. Never pushed further if already past.
 pub fn scroll_sideways(scroll: usize, columns: isize, widest: usize, width: usize) -> usize {
     let to = scroll.saturating_add_signed(columns);
     if columns > 0 {
@@ -127,7 +119,7 @@ mod tests {
 
     #[test]
     fn sideways_scrolls_stop_at_the_widest_line() {
-        // 30 columns in a view 10 wide: 21 shows the end, and its cell.
+        // Scroll 21 shows the end of 30 columns in a view of 10.
         assert_eq!(scroll_sideways(0, 6, 30, 10), 6);
         assert_eq!(scroll_sideways(18, 6, 30, 10), 21);
         assert_eq!(scroll_sideways(3, -6, 30, 10), 0);

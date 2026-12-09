@@ -1,5 +1,4 @@
-//! A one-line path prompt, as VS Code's quick input: Save As asks for a
-//! path there. Tab completes the name being typed from the folder it is in.
+//! A one-line path prompt (Save As). Tab completes names.
 
 use std::{
     fs,
@@ -8,19 +7,19 @@ use std::{
 
 use crate::field::Field;
 
-/// Completions shown under the input.
+/// Completions shown.
 pub const SHOWN: usize = 8;
 
 pub struct Prompt {
     pub title: String,
-    /// Whether there is text to type; without it, a choice among `matches`.
+    /// Text input; otherwise a choice among `matches`.
     pub input: bool,
     pub field: Field,
-    /// The names Tab can complete to, after an ambiguous Tab.
+    /// Candidates after an ambiguous Tab.
     pub matches: Vec<String>,
-    /// The match Tab put in last; Tab again puts in the next one.
+    /// Last candidate inserted; Tab cycles.
     pub chosen: Option<usize>,
-    /// The text before the name Tab is completing.
+    /// Text before the name being completed.
     stem: String,
 }
 
@@ -36,7 +35,7 @@ impl Prompt {
         }
     }
 
-    /// A choice among `options`, the first one chosen.
+    /// A choice among `options`, the first selected.
     pub fn choice(title: impl Into<String>, options: &[&str]) -> Self {
         let mut prompt = Self::new(title, "");
         prompt.input = false;
@@ -53,16 +52,15 @@ impl Prompt {
         }
     }
 
-    /// Typing ends the completion: the next Tab looks again.
+    /// Typing resets completion.
     pub fn edited(&mut self) {
         self.matches.clear();
         self.chosen = None;
     }
 
-    /// Tab: completes the last part of the path from the files in its
-    /// folder (relative paths are in `root`). One match goes in whole, a
-    /// folder with its separator; several go in as far as they agree, and
-    /// are listed; Tab again goes through them.
+    /// Tab: completes the last path part (relative to `root`). One match goes
+    /// in whole, folders with a separator; several fill their common prefix and
+    /// are listed, and Tab cycles them.
     pub fn complete(&mut self, root: &Path) {
         if let Some(chosen) = self.chosen {
             let next = (chosen + 1) % self.matches.len();
@@ -81,7 +79,7 @@ impl Prompt {
             .flatten()
             .filter_map(|entry| {
                 let file = entry.file_name().to_string_lossy().into_owned();
-                // Hidden files only when asked for with a leading dot.
+                // Hidden files only after a leading dot.
                 if !file.starts_with(name) || (file.starts_with('.') && !name.starts_with('.')) {
                     return None;
                 }
@@ -113,7 +111,7 @@ impl Prompt {
                 if common.len() > name.len() {
                     self.field = Field::new(format!("{dir}{common}"));
                 } else {
-                    // Nothing more in common: Tab again puts in the first.
+                    // No more common prefix: next Tab inserts the first.
                     self.chosen = Some(matches.len() - 1);
                 }
                 self.matches = matches;

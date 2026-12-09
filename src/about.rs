@@ -1,19 +1,16 @@
-//! What this VCRust is: its version, and (from `build.rs`) the commit it
-//! was built from and the Rust it was built with. Help: About shows it, as
-//! VS Code's dialog does, with where it runs, and copies it for a report.
+//! Version, commit and rustc (from `build.rs`), for Help: About and
+//! `--version`.
 
 use std::path::Path;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The commit, `db018cd 2026-12-06`; `None` built from a package rather
-/// than from git.
+/// `db018cd 2026-12-06`; `None` if not built from git.
 pub fn commit() -> Option<&'static str> {
     Some(env!("VCRUST_COMMIT")).filter(|commit| !commit.is_empty())
 }
 
-/// `vcrust --version`: `vcrust 0.10.0 (db018cd 2026-12-06)`, as rustc
-/// gives its own.
+/// `vcrust 0.10.0 (db018cd 2026-12-06)`.
 pub fn version_line() -> String {
     match commit() {
         Some(commit) => format!("vcrust {VERSION} ({commit})"),
@@ -21,23 +18,22 @@ pub fn version_line() -> String {
     }
 }
 
-/// The Rust VCRust was built with, `1.96.0` (empty where unknown).
+/// `1.96.0`, or empty.
 const RUST: &str = env!("VCRUST_RUSTC");
 
-/// The dialog's buttons, left to right.
+/// Left to right.
 pub const BUTTONS: [&str; 2] = ["Copy", "OK"];
 
-/// Help: About, while it shows.
+/// The Help: About dialog.
 pub struct About {
-    /// What it says, a labelled line each.
+    /// Labelled lines.
     pub lines: Vec<(&'static str, String)>,
-    /// The button `Enter` presses, by its index in [`BUTTONS`].
+    /// Index into [`BUTTONS`] for Enter.
     pub button: usize,
 }
 
 impl About {
-    /// What this VCRust is and where it runs: in a terminal with the kitty
-    /// keyboard protocol on (`kitty_keys`) or not.
+    /// Builds the dialog; `kitty_keys`: the kitty keyboard protocol is on.
     pub fn new(kitty_keys: bool) -> Self {
         let mut lines = vec![("Version", VERSION.to_string())];
         if let Some(commit) = commit() {
@@ -58,7 +54,7 @@ impl About {
         Self { lines, button: 1 }
     }
 
-    /// What Copy puts on the clipboard: `Version: 0.10.0`, a line each.
+    /// Copy's text, one `Label: value` per line.
     pub fn text(&self) -> String {
         let mut text: String = self
             .lines
@@ -69,7 +65,7 @@ impl About {
         text
     }
 
-    /// The button to the right (`forward`) or the left, around the ends.
+    /// Moves the button selection, wrapping.
     pub fn step(&mut self, forward: bool) {
         let len = BUTTONS.len();
         self.button = if forward {
@@ -86,8 +82,8 @@ pub fn repository() -> &'static str {
     url.strip_prefix("https://").unwrap_or(url)
 }
 
-/// The terminal's name (`TERM_PROGRAM`, else `TERM`), its colors and its
-/// keys: `kitty · true color · kitty keyboard`.
+/// `TERM_PROGRAM` or `TERM`, colors and keyboard, e.g. `kitty · true color ·
+/// kitty keyboard`.
 fn terminal(kitty_keys: bool) -> String {
     let var = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
     let mut parts = vec![
@@ -106,7 +102,7 @@ fn terminal(kitty_keys: bool) -> String {
     parts.join(" · ")
 }
 
-/// `path` with the home folder as `~`.
+/// `path` with `~` for home.
 fn tilde(path: &Path, home: Option<&Path>) -> String {
     match home.and_then(|home| path.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".into(),
@@ -126,7 +122,6 @@ mod tests {
         match commit() {
             Some(commit) => {
                 assert!(line.ends_with(&format!("({commit})")), "{line}");
-                // A short hash and a date.
                 let (hash, date) = commit.split_once(' ').unwrap();
                 assert!(hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit()));
                 assert_eq!(date.len(), 10, "{date}");

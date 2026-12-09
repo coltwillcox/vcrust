@@ -1,4 +1,4 @@
-//! The open folder and the documents open in it, in tab order.
+//! The open folder and its documents, in tab order.
 
 use std::{
     fs, io,
@@ -11,21 +11,20 @@ use crate::{
     editor::{Editor, ViewState},
 };
 
-/// A group's tabs as a session keeps them: each file and its view, and the
-/// active one.
+/// A group's saved tabs (file and view each) and active index.
 pub type GroupLayout = (Vec<(PathBuf, ViewState)>, Option<usize>);
 
-/// The most editor groups side by side (or stacked).
+/// Max editor groups.
 pub const MAX_GROUPS: usize = 4;
 
-/// What a tab shows.
+/// Tab content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Content {
-    /// A document, or with `diff` the document compared with git.
+    /// A document, or its git diff with `diff`.
     Doc { doc: usize, diff: Option<DiffKind> },
-    /// The Settings editor: one in the workspace.
+    /// The (single) Settings editor.
     Settings,
-    /// A file as a commit changed it, by its index in the commit diffs.
+    /// A commit's file change, by index into the commit diffs.
     Commit(usize),
 }
 
@@ -36,18 +35,14 @@ pub struct CommitTab {
     pub commit: gix::ObjectId,
 }
 
-/// A tab: what it shows in a group, with the group's own view of a
-/// document (kept while another tab or group has the focus).
+/// A tab, with the group's own view of its document.
 #[derive(Clone, Debug)]
 struct Tab {
     content: Content,
     view: Option<ViewState>,
-    /// When it was last activated, by the workspace's clock: closing the
-    /// active tab activates the most recently used one (VS Code's
-    /// `workbench.editor.focusRecentEditorAfterClose`).
+    /// Last activation time; closing the active tab activates the most recent.
     activated: u64,
-    /// A preview tab (`workbench.editor.enablePreview`): the next file
-    /// opened as a preview takes its place, until it is kept.
+    /// A preview tab, replaced by the next preview until kept.
     preview: bool,
 }
 
@@ -72,18 +67,18 @@ impl Tab {
     fn diff(&self) -> Option<DiffKind> {
         match self.content {
             Content::Doc { diff, .. } => diff,
-            // A commit's: [`Workspace::tab_diff`].
+            // Commit diffs: see [`Workspace::tab_diff`].
             Content::Settings | Content::Commit(_) => None,
         }
     }
 
-    /// Whether it shows `doc` as a document, not a diff.
+    /// Shows `doc` as a document, not a diff.
     fn is_doc(&self, doc: usize) -> bool {
         self.content == Content::Doc { doc, diff: None }
     }
 }
 
-/// An editor group: its tabs and the active one, as VS Code's.
+/// An editor group: tabs and the active one.
 #[derive(Clone, Debug, Default)]
 struct Group {
     tabs: Vec<Tab>,
@@ -92,15 +87,14 @@ struct Group {
 
 pub struct Workspace {
     root: PathBuf,
-    /// Every open document, once each: a file open in two groups is one
-    /// document, so edits in one show in the other.
+    /// Open documents, once each, shared across groups.
     docs: Vec<Editor>,
     groups: Vec<Group>,
     focused: usize,
-    /// Groups stacked top to bottom rather than side by side.
+    /// Groups stack vertically.
     stacked: bool,
     clock: u64,
-    /// The commit diff tabs' files and commits, each once.
+    /// Commit diff tabs' files and commits, deduplicated.
     commit_tabs: Vec<CommitTab>,
 }
 
@@ -117,12 +111,11 @@ impl Workspace {
         }
     }
 
-    /// Folder name shown in the title bar and sidebar.
+    /// Folder name for the title bar and sidebar.
     pub fn root_name(&self) -> String {
         match self.root.file_name() {
             Some(name) => name.to_string_lossy().into_owned(),
-            // A filesystem root such as `/` or `C:\`. On Windows the root
-            // was canonicalized to a verbatim path (`\\?\C:\`): hide that.
+            // A filesystem root (`/`, `C:\`); hide Windows' `\\?\` prefix.
             None => {
                 let path = self.root.display().to_string();
                 path.strip_prefix(r"\\?\")
@@ -136,7 +129,7 @@ impl Workspace {
         &self.root
     }
 
-    /// Every open document, in no particular order.
+    /// Open documents, unordered.
     pub fn docs(&self) -> &[Editor] {
         &self.docs
     }
@@ -159,15 +152,14 @@ impl Workspace {
         self.stacked
     }
 
-    /// The documents of a group's tabs, in tab order; `None` for the
-    /// Settings editor's.
+    /// A group's tab documents, in order; `None` for Settings.
     pub fn group_tabs(&self, group: usize) -> Vec<Option<usize>> {
         self.groups
             .get(group)
             .map_or_else(Vec::new, |g| g.tabs.iter().map(Tab::doc).collect())
     }
 
-    /// The active tab of a group.
+    /// A group's active tab.
     pub fn group_active(&self, group: usize) -> Option<usize> {
         self.groups.get(group)?.active
     }
@@ -177,7 +169,7 @@ impl Workspace {
         Some(&self.docs[g.tabs[g.active?].doc()?])
     }
 
-    /// Whether a group's active tab is the Settings editor.
+    /// A group's active tab is Settings.
     pub fn group_shows_settings(&self, group: usize) -> bool {
         self.groups
             .get(group)
@@ -185,13 +177,12 @@ impl Workspace {
             .is_some_and(|tab| tab.content == Content::Settings)
     }
 
-    /// Whether the focused group's active tab is the Settings editor.
+    /// The focused group's active tab is Settings.
     pub fn settings_active(&self) -> bool {
         self.group_shows_settings(self.focused)
     }
 
-    /// Shows the Settings editor: its tab wherever it is (focusing its
-    /// group), or a new one in the focused group.
+    /// Shows the Settings tab wherever it is, or opens it in the focused group.
     pub fn open_settings(&mut self) {
         for group in 0..self.groups.len() {
             let found = self.groups[group]
@@ -206,8 +197,8 @@ impl Workspace {
         self.add_tab(Content::Settings);
     }
 
-    /// The focused group's active tab keeps its view in its document; the
-    /// others in their tabs. Called around every change of either.
+    /// Saves views: the focused active tab's into its document, others into
+    /// their tabs. Called around every focus or tab change.
     fn leave(&mut self) {
         let g = &mut self.groups[self.focused];
         if let Some(active) = g.active {
@@ -238,10 +229,9 @@ impl Workspace {
         }
     }
 
-    /// Ctrl+\ (`stacked`: Ctrl+K Ctrl+\): a new group after the focused
-    /// one, showing its file as it is, and the focus there. Every group
-    /// then lies the way of the last split. The Settings editor, one in
-    /// the workspace, is not split.
+    /// Ctrl+\ (Ctrl+K Ctrl+\ stacked): a new group after the focused one
+    /// showing its file, and focuses it. All groups follow the last split's
+    /// direction. Settings isn't split.
     pub fn split(&mut self, stacked: bool) -> bool {
         if self.groups.len() >= MAX_GROUPS {
             return false;
@@ -265,9 +255,8 @@ impl Workspace {
         true
     }
 
-    /// Runs `f` on a group's active document as that group shows it: the
-    /// focused group's directly, another's with its own cursor and scroll
-    /// put in for the while.
+    /// Runs `f` on a group's active document with that group's cursor and
+    /// scroll.
     pub fn with_group<R>(&mut self, group: usize, f: impl FnOnce(&mut Editor) -> R) -> Option<R> {
         if group == self.focused {
             return self.active_mut().map(f);
@@ -286,8 +275,7 @@ impl Workspace {
         Some(result)
     }
 
-    /// The groups' tabs (files only: untitled tabs are not kept) and their
-    /// views, for the session.
+    /// Saved file tabs (untitled ones skipped) and views, for the session.
     pub fn layout(&mut self) -> Vec<GroupLayout> {
         self.leave();
         let layout = self
@@ -296,7 +284,7 @@ impl Workspace {
             .map(|g| {
                 let mut active = None;
                 let mut tabs = Vec::new();
-                // Diff tabs and the Settings editor are not kept.
+                // Skip diff and Settings tabs.
                 for (i, tab) in g.tabs.iter().enumerate() {
                     let Content::Doc { doc, diff: None } = tab.content else {
                         continue;
@@ -321,8 +309,8 @@ impl Workspace {
         layout
     }
 
-    /// Opens a session's groups and tabs, in place of the ones open; files
-    /// gone since are left out, and groups left empty.
+    /// Replaces open groups with a session's, skipping missing files and empty
+    /// groups.
     pub fn restore_layout(&mut self, layout: Vec<GroupLayout>, focused: usize, stacked: bool) {
         let mut groups = Vec::new();
         let mut focus = 0;
@@ -369,7 +357,7 @@ impl Workspace {
 
     // ── The focused group's tabs ────────────────────────────────────────
 
-    /// The active tab of the focused group.
+    /// Focused group's active tab.
     pub fn active_index(&self) -> Option<usize> {
         self.groups[self.focused].active
     }
@@ -378,14 +366,13 @@ impl Workspace {
         self.groups[self.focused].tabs.len()
     }
 
-    /// The document of a tab of the focused group.
+    /// A focused group tab's document.
     pub fn tab_doc(&self, tab: usize) -> Option<&Editor> {
         let tab = self.groups[self.focused].tabs.get(tab)?;
         Some(&self.docs[tab.doc()?])
     }
 
-    /// Whether the document of a tab of the focused group has another tab,
-    /// here or in another group: closing this one keeps it open.
+    /// Whether another tab shows this tab's document, so closing keeps it open.
     pub fn tab_shared(&self, tab: usize) -> bool {
         let Some(doc) = self.groups[self.focused].tabs.get(tab).and_then(Tab::doc) else {
             return false;
@@ -406,8 +393,8 @@ impl Workspace {
         }
     }
 
-    /// Shows a document: its tab in the focused group, or else in another
-    /// group (focusing it), or else a new tab in the focused group.
+    /// Shows `doc`: its tab in the focused group, else another group's
+    /// (focusing it), else a new tab.
     pub fn activate_doc(&mut self, doc: usize) {
         let is_doc = |t: &Tab| t.is_doc(doc);
         if let Some(tab) = self.groups[self.focused].tabs.iter().position(is_doc) {
@@ -422,7 +409,7 @@ impl Workspace {
         self.add_tab(Content::Doc { doc, diff: None });
     }
 
-    /// The diff a tab of `group` shows, if it is a diff tab.
+    /// The diff a tab shows, if any.
     pub fn tab_diff(&self, group: usize, tab: usize) -> Option<DiffKind> {
         let tab = self.groups.get(group)?.tabs.get(tab)?;
         match tab.content {
@@ -431,7 +418,7 @@ impl Workspace {
         }
     }
 
-    /// The file and commit of a commit diff tab.
+    /// A commit diff tab's file and commit.
     pub fn tab_commit(&self, group: usize, tab: usize) -> Option<&CommitTab> {
         match self.groups.get(group)?.tabs.get(tab)?.content {
             Content::Commit(i) => self.commit_tabs.get(i),
@@ -439,7 +426,7 @@ impl Workspace {
         }
     }
 
-    /// The file a diff tab active in `group` compares.
+    /// The file `group`'s active diff compares.
     pub fn group_diff_path(&self, group: usize) -> Option<PathBuf> {
         let g = self.groups.get(group)?;
         let active = g.active?;
@@ -455,8 +442,7 @@ impl Workspace {
         )
     }
 
-    /// Shows what `commit` changed in `path`: its tab in the focused group,
-    /// or a new one.
+    /// Shows `commit`'s change to `path`, reusing its tab.
     pub fn open_commit_diff(&mut self, path: &Path, commit: gix::ObjectId) {
         let tab = CommitTab {
             path: path.to_path_buf(),
@@ -480,17 +466,17 @@ impl Workspace {
         }
     }
 
-    /// The diff the active tab of `group` shows.
+    /// The diff `group`'s active tab shows.
     pub fn group_diff(&self, group: usize) -> Option<DiffKind> {
         self.tab_diff(group, self.groups.get(group)?.active?)
     }
 
-    /// The diff the active tab of the focused group shows.
+    /// The diff the focused active tab shows.
     pub fn active_diff(&self) -> Option<DiffKind> {
         self.group_diff(self.focused)
     }
 
-    /// Opens a diff of `path` in the focused group, or switches to it.
+    /// Opens or switches to a diff of `path`.
     pub fn open_diff(&mut self, path: &Path, kind: DiffKind) -> io::Result<()> {
         let doc = self.doc_for(path)?;
         let content = Content::Doc {
@@ -508,7 +494,7 @@ impl Workspace {
         Ok(())
     }
 
-    /// The document of `path`, opened if it is not.
+    /// `path`'s document, opening it if needed.
     fn doc_for(&mut self, path: &Path) -> io::Result<usize> {
         let path = &fs::canonicalize(path).or_else(|_| std::path::absolute(path))?;
         if let Some(doc) = self
@@ -522,8 +508,7 @@ impl Workspace {
         Ok(self.docs.len() - 1)
     }
 
-    /// A new tab in the focused group, at the end (VS Code's
-    /// `openPositioning: last`), activated.
+    /// Adds and activates a tab at the end of the focused group.
     fn add_tab(&mut self, content: Content) {
         self.leave();
         let g = &mut self.groups[self.focused];
@@ -532,10 +517,9 @@ impl Workspace {
         self.enter();
     }
 
-    /// Opens `path` in the focused group, or switches to its tab there
-    /// (kept, if it was a preview). A file open in another group gets a tab
-    /// here too, the same document. Paths are stored absolute, so the
-    /// explorer can find them in its tree.
+    /// Opens or switches to `path` in the focused group (keeping a preview).
+    /// Files open elsewhere share the document. Paths are absolute, matching
+    /// the explorer.
     pub fn open(&mut self, path: &Path) -> io::Result<()> {
         let doc = self.doc_for(path)?;
         match self.groups[self.focused]
@@ -552,11 +536,10 @@ impl Workspace {
         Ok(())
     }
 
-    /// Opens `path` to the side, as VS Code's explorer does: in the group
-    /// after the focused one, a new one when the focused is the last and
-    /// shows a file (and there is room for one). The focus goes along.
+    /// Opens `path` in the next group, creating one if the focused is last and
+    /// room allows. Focus follows.
     pub fn open_beside(&mut self, path: &Path) -> io::Result<()> {
-        // Read first: a file that cannot be leaves no empty group.
+        // Read first, so a failure leaves no empty group.
         self.doc_for(path)?;
         let next = self.focused + 1;
         if next < self.groups.len() {
@@ -575,12 +558,10 @@ impl Workspace {
         self.open(path)
     }
 
-    /// Opens `path` as a preview, as VS Code's explorer does: in the place
-    /// of the focused group's preview tab (its document closing if no
-    /// other tab shows it), else in a new preview tab. A tab it has
-    /// already is only switched to.
+    /// Opens `path` as a preview, replacing the focused group's preview tab
+    /// (closing its document if unshown). Existing tabs are just activated.
     pub fn open_preview(&mut self, path: &Path) -> io::Result<()> {
-        // Edits keep a preview: its document is never closed under them.
+        // Edited previews are kept, never closed.
         self.keep_edited();
         let doc = self.doc_for(path)?;
         let g = &self.groups[self.focused];
@@ -611,7 +592,7 @@ impl Workspace {
         Ok(())
     }
 
-    /// Whether a tab of `group` is a preview.
+    /// Whether a tab is a preview.
     pub fn tab_preview(&self, group: usize, tab: usize) -> bool {
         self.groups
             .get(group)
@@ -619,15 +600,14 @@ impl Workspace {
             .is_some_and(|t| t.preview)
     }
 
-    /// Keeps a tab of the focused group: no longer a preview.
+    /// Pins a focused group tab.
     pub fn keep(&mut self, tab: usize) {
         if let Some(t) = self.groups[self.focused].tabs.get_mut(tab) {
             t.preview = false;
         }
     }
 
-    /// Keeps the preview tabs whose documents were edited, as VS Code
-    /// does.
+    /// Pins previews whose documents were edited.
     pub fn keep_edited(&mut self) {
         let docs = &self.docs;
         for t in self.groups.iter_mut().flat_map(|g| &mut g.tabs) {
@@ -637,8 +617,7 @@ impl Workspace {
         }
     }
 
-    /// Opens a new untitled document, numbered with the lowest number no
-    /// open one has (`Untitled-1`, as VS Code numbers them).
+    /// Opens `Untitled-N` with the lowest free N.
     pub fn new_untitled(&mut self) {
         let number = (1..)
             .find(|&n| {
@@ -655,15 +634,15 @@ impl Workspace {
         });
     }
 
-    /// Where `typed` points: relative paths are in the root.
+    /// Resolves `typed` against the root.
     pub fn resolve(&self, typed: &str) -> PathBuf {
         let path =
             std::path::absolute(self.root.join(typed)).unwrap_or_else(|_| self.root.join(typed));
         fs::canonicalize(&path).unwrap_or(path)
     }
 
-    /// Saves the active document to `path`. Fails when another document
-    /// is that file.
+    /// Saves the active document to `path`. Fails if another document has that
+    /// file.
     pub fn save_active_as(&mut self, path: PathBuf) -> io::Result<()> {
         let Some(active) = self.active_doc() else {
             return Ok(());
@@ -678,10 +657,9 @@ impl Workspace {
         self.docs[active].save_as(path)
     }
 
-    /// Closes a tab of the focused group. Its document closes with its
-    /// last tab, unsaved changes discarded. Closing the active one
-    /// activates the most recently used of the rest; an emptied group
-    /// closes, unless it is the only one (`workbench.editor.closeEmptyGroups`).
+    /// Closes a focused group tab; the document closes with its last tab,
+    /// discarding changes. The most recent tab becomes active; an empty group
+    /// closes unless it's the only one.
     pub fn close(&mut self, tab: usize) {
         let focused = self.focused;
         if tab >= self.groups[focused].tabs.len() {
@@ -705,7 +683,7 @@ impl Workspace {
         self.enter();
     }
 
-    /// Closes document `doc` when no tab shows it any more.
+    /// Closes `doc` if no tab shows it.
     fn close_doc_if_unshown(&mut self, doc: usize) {
         let shown = self
             .groups
@@ -738,7 +716,7 @@ impl Workspace {
         self.active_doc().map(|i| &mut self.docs[i])
     }
 
-    /// Activates the next (`delta > 0`) or previous tab, wrapping.
+    /// Activates the next or previous tab, wrapping.
     pub fn cycle(&mut self, delta: isize) {
         if let Some(i) = self.active_index() {
             let len = self.tab_count() as isize;
@@ -751,8 +729,8 @@ impl Workspace {
     }
 }
 
-/// Whether two paths name the same file. Falls back to comparing the paths
-/// themselves when either does not exist yet.
+/// Whether two paths are the same file, comparing paths if either doesn't
+/// exist.
 fn same_file(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -782,7 +760,7 @@ mod tests {
         ws.open(&dir.join("b.txt")).unwrap();
         assert_eq!(ws.active().unwrap().buffer.name(), "b.txt");
 
-        // Same file through a different path: no new document.
+        // Same file, different path: no new document.
         ws.open(&dir.join(".").join("a.txt")).unwrap();
         assert_eq!(ws.active().unwrap().buffer.name(), "a.txt");
         assert_eq!(ws.docs.len(), 2);
@@ -910,7 +888,7 @@ mod tests {
         assert!(!ws.split(false), "not split");
         assert!(ws.tab_doc(1).is_none() && !ws.tab_shared(1));
 
-        // Opened again from another group: the one tab, focused.
+        // Reopened from another group: one tab, focused.
         ws.activate(0);
         assert!(ws.split(false));
         ws.open(&dir.join("b")).unwrap();
@@ -918,14 +896,14 @@ mod tests {
         assert_eq!((ws.focused_group(), ws.active_index()), (0, Some(1)));
         assert!(ws.group_shows_settings(0) && !ws.group_shows_settings(1));
 
-        // Documents and their views go on around it.
+        // Other documents and views are unaffected.
         ws.activate(0);
         ws.active_mut().unwrap().go_to(0, 1);
         ws.activate(1);
         ws.activate(0);
         assert_eq!(ws.active().unwrap().cursor().col, 1);
 
-        // Not kept in the session; closing it closes no document.
+        // Not saved in the session; closing it closes no document.
         let layout = ws.layout();
         assert_eq!(layout[0].0.len(), 1, "a only");
         ws.close(1);

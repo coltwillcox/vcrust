@@ -1,6 +1,5 @@
-//! Other folders worked in before, as VS Code's File: Open Recent
-//! (`Ctrl+R`): each opens in place of this one, VCRust starting over in it
-//! (`main` builds the app again, the terminal staying as it is).
+//! File: Open Recent (Ctrl+R). Opening a folder restarts the app in it (`main`
+//! rebuilds it).
 
 use std::{
     path::{Path, PathBuf},
@@ -13,8 +12,7 @@ use crate::{
     session::{self, Recent},
 };
 
-/// `path`, with the home folder as `~` (and on Windows without the
-/// verbatim `\\?\` the folders were canonicalized with).
+/// `path` with `~` for home, and without Windows' `\\?\` prefix.
 pub fn tilde(path: &Path) -> String {
     let path = &crate::fileops::without_verbatim(path);
     match crate::paths::home().and_then(|home| path.strip_prefix(&home).ok().map(Path::to_path_buf))
@@ -34,7 +32,7 @@ pub fn left_ago(recent: &Recent) -> String {
     crate::git::ago(secs(recent.left), secs(std::time::SystemTime::now()))
 }
 
-/// The branch checked out in `root`'s repository, if it is one's top.
+/// The checked-out branch, if `root` is a repository's top.
 fn branch_of(root: &Path) -> Option<String> {
     let head = std::fs::read_to_string(root.join(".git").join("HEAD")).ok()?;
     let branch = head.trim().strip_prefix("ref: refs/heads/")?;
@@ -42,7 +40,7 @@ fn branch_of(root: &Path) -> Option<String> {
 }
 
 impl App {
-    /// A tape's hover: where its folder is, when it was left, with what.
+    /// A tape's tooltip: folder, when left, and branch.
     pub(super) fn tape_tip(
         &self,
         at: ratatui::layout::Position,
@@ -62,7 +60,7 @@ impl App {
         Some((*area, lines))
     }
 
-    /// What the tape's menu was asked to do.
+    /// Runs a tape menu action.
     pub(super) fn tape_action(&mut self, action: crate::menu::TapeAction) {
         use crate::menu::TapeAction;
         let Some(root) = self.menu_tape.take() else {
@@ -100,7 +98,7 @@ impl App {
         }
     }
 
-    /// A press on a tape opens its folder.
+    /// Clicking a tape opens its folder.
     pub(super) fn press_tape(&mut self, at: ratatui::layout::Position) -> bool {
         let Some((_, root)) = self.view.tapes.iter().find(|(r, _)| r.contains(at)) else {
             return false;
@@ -109,7 +107,7 @@ impl App {
         true
     }
 
-    /// The other folders with a session, the last left first.
+    /// Other folders with a session, most recent first.
     pub fn recent_folders(&self) -> Vec<Recent> {
         self.state_dir
             .as_deref()
@@ -117,7 +115,7 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Ctrl+R: the folders to open, in Quick Open.
+    /// Ctrl+R: recent folders in Quick Open.
     pub(super) fn pick_recent_folder(&mut self) {
         let folders = self.recent_folders();
         if folders.is_empty() {
@@ -146,8 +144,7 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, "Open Recent", items));
     }
 
-    /// Opens `folder` in place of this one: VCRust ends here and starts
-    /// over there. With unsaved changes, only when asked twice.
+    /// Restarts the app in `folder`. With unsaved changes, asks twice.
     pub fn open_folder(&mut self, folder: PathBuf) {
         if folder == self.workspace.root() {
             self.message = Some("That folder is open".into());

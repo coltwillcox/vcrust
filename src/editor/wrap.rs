@@ -1,37 +1,34 @@
-//! The view, row by row. Each row shows a piece of a line: the whole line,
-//! or with word wrap (`editor.wordWrap`, Alt+Z, as VS Code's) as much of it
-//! as fits, the rest going on in the rows below from the line's own
-//! indentation, broken after a space where there is one. Drawing, the
-//! mouse and moving up and down all go by these rows.
+//! View rows. Each row is a whole line or, with word wrap (`editor.wordWrap`,
+//! Alt+Z), a piece of it, continued at its indent and broken after spaces.
+//! Drawing, mouse and vertical moves use rows.
 
 use super::{Editor, Position};
 use crate::text;
 
-/// A row of the view: the chars `start..end` of `line`, the first at visual
-/// column `vcol` of the line, drawn from column `x` of the view.
+/// Chars `start..end` of `line`, starting at visual column `vcol`, drawn at
+/// view column `x`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
     pub line: usize,
     pub start: usize,
     pub end: usize,
     pub vcol: usize,
-    /// The visual column `end` is at.
+    /// Visual column of `end`.
     pub end_vcol: usize,
     pub x: usize,
-    /// The line's last row, which also holds the place after its end.
+    /// The line's last row, holding the position past its end.
     pub last: bool,
 }
 
 impl Row {
-    /// Whether column `col` of the line is on this row (one at a break is
-    /// on the row after it).
+    /// Whether `col` is on this row (a break belongs to the next).
     fn holds(&self, col: usize) -> bool {
         col >= self.start && (col < self.end || self.last)
     }
 }
 
 impl Editor {
-    /// Word wrap on or off, for the next layout (a diff never wraps).
+    /// Sets wrap for the next layout (diffs never wrap).
     pub fn set_wrap(&mut self, wrap: bool) {
         if self.wrap != wrap {
             self.wrap = wrap;
@@ -40,12 +37,12 @@ impl Editor {
         }
     }
 
-    /// The rows of the view, as last laid out.
+    /// Rows as last laid out.
     pub fn view_rows(&self) -> &[Row] {
         &self.view_rows
     }
 
-    /// The rows `line` takes.
+    /// Rows of `line`.
     pub(super) fn pieces(&self, line: usize) -> Vec<Row> {
         let len = self.buffer.line_len(line);
         let width = self.viewport_width.max(1);
@@ -61,7 +58,7 @@ impl Editor {
             }];
         }
         let chars: Vec<char> = self.buffer.line_chars(line).collect();
-        // `vcols[i]` is where char `i` starts; `vcols[len]` the line's end.
+        // Start of each char; `vcols[len]` is the end.
         let mut vcols = Vec::with_capacity(len + 1);
         let mut vcol = 0;
         for &c in &chars {
@@ -69,15 +66,14 @@ impl Editor {
             vcol += text::char_width(c, vcol);
         }
         vcols.push(vcol);
-        // Rows after the first start at the line's indentation, unless it
-        // would leave them less than half the view.
+        // Continuation rows indent like the line, unless that leaves under half
+        // the view.
         let indent = chars
             .iter()
             .position(|c| !c.is_whitespace())
             .map_or(0, |i| vcols[i]);
         let indent = if indent * 2 > width { 0 } else { indent };
-        // Where an item ends: a char, or the cell after the line's end the
-        // cursor takes there.
+        // Item end: a char, or the cell past the line's end.
         let item_end = |i: usize| {
             if i < len {
                 vcols[i + 1]
@@ -106,9 +102,9 @@ impl Editor {
                 });
                 return rows;
             }
-            // At least a char a row, however narrow the view.
+            // At least one char per row.
             let fits = fits.max(start + 1).min(len.max(start + 1));
-            // After the last space with a word before it on the row.
+            // Break after the last space that follows a word.
             let word = (start..fits)
                 .rev()
                 .find(|&k| {
@@ -118,7 +114,7 @@ impl Editor {
                 .map(|k| k + 1);
             let end = word.unwrap_or(fits).min(len);
             if end <= start {
-                // Only the place after the end is left: a row of its own.
+                // Only the end position left: its own row.
                 rows.push(Row {
                     line,
                     start: len,
@@ -144,7 +140,7 @@ impl Editor {
         }
     }
 
-    /// Which of `line`'s rows column `col` is on.
+    /// Which row of `line` has `col`.
     pub(super) fn piece_of(&self, line: usize, col: usize) -> usize {
         let pieces = self.pieces(line);
         pieces
@@ -153,8 +149,7 @@ impl Editor {
             .unwrap_or(pieces.len() - 1)
     }
 
-    /// `(line, row of it)` moved `delta` rows, past the folds, stopping at
-    /// the ends.
+    /// `(line, row)` moved `delta` rows, skipping folds, clamped.
     pub(super) fn step_rows(&self, (line, row): (usize, usize), delta: isize) -> (usize, usize) {
         let (mut line, mut row) = (self.shown_line(line), row);
         let mut count = self.pieces(line).len();
@@ -181,8 +176,7 @@ impl Editor {
         (line, row)
     }
 
-    /// The row of the view `(line, row of it)` would be on from the top,
-    /// if it is in view.
+    /// View row of `(line, row)`, if visible.
     pub(super) fn row_in_view(&self, target: (usize, usize)) -> Option<usize> {
         if target < (self.scroll_line, self.scroll_row) {
             return None;
@@ -201,7 +195,7 @@ impl Editor {
         None
     }
 
-    /// Lays out the rows of the view from its top.
+    /// Lays out rows from the top.
     pub(super) fn lay_out(&mut self) {
         let mut rows = Vec::with_capacity(self.viewport_height);
         let mut line = Some(self.scroll_line);
@@ -218,8 +212,7 @@ impl Editor {
         self.view_rows = rows;
     }
 
-    /// Where on the view the cell at visual column `vcol` of `line` is,
-    /// as (row, column), if it shows.
+    /// (row, column) of `line`'s visual column `vcol`, if visible.
     pub fn cell_of(&self, line: usize, vcol: usize) -> Option<(usize, usize)> {
         let (i, row) = self
             .view_rows
@@ -230,15 +223,14 @@ impl Editor {
         (x < self.viewport_width).then_some((i, x))
     }
 
-    /// The column of `row`'s line a press at `cell` of it is at: on a row
-    /// broken further on, no further than its last char.
+    /// Column of a click at `cell`; on wrapped rows, at most the last char.
     pub(super) fn col_on_row(&self, row: &Row, cell: usize) -> usize {
         let vcol = row.vcol + cell.saturating_sub(row.x) + self.scroll_vcol;
         let col = text::col_at_vcol(self.buffer.line_chars(row.line), vcol).max(row.start);
         if row.last { col } else { col.min(row.end - 1) }
     }
 
-    /// The char at `cell` of `row` of the view, if there is one there.
+    /// The char at `row`, `cell`, if any.
     pub fn char_at(&self, row: usize, cell: usize) -> Option<Position> {
         let r = self.view_rows.get(row)?;
         let vcol = (r.vcol + cell + self.scroll_vcol).checked_sub(r.x)?;
@@ -249,8 +241,7 @@ impl Editor {
         (col < self.buffer.line_len(r.line)).then_some(Position { line: r.line, col })
     }
 
-    /// The cursor one row up or down (`delta` rows), at the column on
-    /// screen it went down from.
+    /// Moves `delta` rows, keeping the screen column.
     pub(super) fn move_rows(&mut self, delta: isize) {
         let cursor = self.cursor;
         let pieces = self.pieces(cursor.line);
@@ -301,10 +292,10 @@ mod tests {
                 (2, 0, 0, 0)
             ]
         );
-        // A word longer than a row is cut where the row ends.
+        // A word longer than a row is cut.
         let ed = editor("abcdefghij\n", 4, 10);
         assert_eq!(rows(&ed)[..3], [(0, 0, 4, 0), (0, 4, 8, 0), (0, 8, 10, 0)]);
-        // Without wrap, a line a row.
+        // Without wrap, a row per line.
         let mut ed = editor("    one two three four\n", 12, 10);
         ed.set_wrap(false);
         ed.prepare_view(12, 10);
@@ -321,7 +312,7 @@ mod tests {
     #[test]
     fn cells_and_clicks_go_by_rows() {
         let mut ed = editor("    one two three four\nx\n", 12, 10);
-        // `t` of `three` starts the third row, after the indentation.
+        // `three` starts row three, after the indent.
         assert_eq!(ed.cell_of(0, 12), Some((1, 4)));
         assert_eq!(ed.cell_of(0, 18), Some((2, 4)));
         assert_eq!(ed.char_at(2, 4).map(|p| p.col), Some(18));

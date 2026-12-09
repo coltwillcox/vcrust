@@ -1,5 +1,5 @@
-//! The Settings editor's tab: its keys, clicks and wheel. Each change goes
-//! to settings.json at once, through [`App::set_setting`].
+//! The Settings editor's input. Changes go straight to settings.json via
+//! [`App::set_setting`].
 
 use ratatui::{
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
@@ -14,21 +14,20 @@ use crate::{
     settings_editor::{SettingsEditor, modified, next_choice, typed_value},
 };
 
-/// Where the Settings editor drew its parts, for clicks.
+/// Click targets.
 #[derive(Clone, Debug, Default)]
 pub struct SettingsHits {
-    /// The whole editor: the wheel scrolls it.
+    /// Whole editor, for the wheel.
     pub area: Rect,
     pub search: Rect,
     /// `Edit in settings.json`.
     pub link: Rect,
-    /// Each setting shown: its lines, and its control.
+    /// Each setting's lines and control.
     pub settings: Vec<(Rect, usize, Rect)>,
 }
 
 impl App {
-    /// `Preferences: Open Settings` (Ctrl+,): the Settings editor, its
-    /// search box ready.
+    /// Ctrl+,: opens the Settings editor with the search focused.
     pub(super) fn open_settings_editor(&mut self) {
         self.workspace.open_settings();
         self.focus = Focus::Editor;
@@ -39,7 +38,7 @@ impl App {
         editor.invalid = None;
     }
 
-    /// A key while the Settings editor has the focus.
+    /// Keys in the Settings editor.
     pub(super) fn on_settings_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -48,7 +47,7 @@ impl App {
         editor.invalid = None;
         editor.follow = true;
 
-        // Typing a value: Enter takes it, Esc leaves it as it was.
+        // Editing a value: Enter accepts, Esc cancels.
         if let Some(field) = &mut editor.editing {
             match key.code {
                 KeyCode::Enter => {
@@ -105,7 +104,7 @@ impl App {
             KeyCode::Enter | KeyCode::Char(' ') => self.change_setting(true),
             KeyCode::Right if matches!(spec.kind, Kind::Choice(_)) => self.change_setting(true),
             KeyCode::Left if matches!(spec.kind, Kind::Choice(_)) => self.change_setting(false),
-            // Back to the default: out of settings.json.
+            // Reset to default.
             KeyCode::Delete | KeyCode::Backspace => {
                 if modified(spec, &current) {
                     self.set_setting(spec.key, None);
@@ -113,7 +112,7 @@ impl App {
                     self.message = Some(format!("{} is at its default", spec.title));
                 }
             }
-            // Typing in the list searches, as in VS Code.
+            // Typing in the list searches.
             KeyCode::Char(c) if !ctrl && !alt => {
                 editor.in_search = true;
                 editor.search.end();
@@ -124,9 +123,8 @@ impl App {
         }
     }
 
-    /// Changes the selected setting by its control: a flag turned over, a
-    /// choice to the next (`forward`) or the one before, a number or a
-    /// list of columns to type.
+    /// Changes the selected setting: toggles a flag, cycles a choice, or edits
+    /// a number or list.
     fn change_setting(&mut self, forward: bool) {
         let current = settings::current();
         let editor = &mut self.settings_editor;
@@ -145,9 +143,7 @@ impl App {
         }
     }
 
-    /// A press in the Settings editor: the search box, the link to the
-    /// file, a setting (its control changes it). Returns whether it was
-    /// on the editor.
+    /// A click in the Settings editor. Returns whether it hit it.
     pub(super) fn press_settings(&mut self, at: Position) -> bool {
         let hits = self.view.settings.clone();
         if !hits.area.contains(at) {
@@ -183,14 +179,14 @@ impl App {
         true
     }
 
-    /// The wheel over the Settings editor scrolls it, three lines a notch.
+    /// Scrolls three lines per notch.
     pub(super) fn scroll_settings(&mut self, at: Position, delta: isize) -> bool {
         if !self.view.settings.area.contains(at) {
             return false;
         }
         let editor: &mut SettingsEditor = &mut self.settings_editor;
         editor.scroll = editor.scroll.saturating_add_signed(delta * 3);
-        // Kept to the list by the next draw.
+        // Let the next draw clamp to the list.
         editor.follow = false;
         true
     }

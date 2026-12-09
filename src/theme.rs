@@ -1,10 +1,6 @@
-//! The color themes: every color the UI uses, by its role, one palette a
-//! theme (the per-file-type icon colors are `icons.rs`'s). The first is
-//! the "Synthwave x Fluoromachine & epic animations & contrast" VS Code
-//! theme (`themes/synthwave-x-fluoromachine.json` and `synthwave.css`).
-//!
-//! Syntax token colors follow the theme's `tokenColors` as repainted by the
-//! neon overrides in `synthwave-lowspec.css` (see `syntax.rs`).
+//! Color themes: every UI color by role, one palette per theme (file icon
+//! colors live in `icons.rs`). The first is the Synthwave x Fluoromachine VS
+//! Code theme, with tokens as recolored by `synthwave-lowspec.css`.
 
 use std::{env, sync::OnceLock};
 
@@ -14,53 +10,50 @@ const fn rgb(hex: u32) -> Color {
     Color::Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
-/// Every color the UI uses, by its role; one palette a theme. Their
-/// first, Synthwave, says where each comes from.
+/// Every UI color by role. Synthwave's values document their sources.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
-    /// As `workbench.colorTheme` and the theme picker name it.
+    /// Name for `workbench.colorTheme`.
     pub name: &'static str,
-    /// Dark text on a pale background: file icons are darkened to show.
+    /// Light background: file icons are darkened.
     pub light: bool,
-    /// `editor.background`, and every other panel background.
+    /// Editor and panel background.
     pub bg: Color,
-    /// Raised surfaces (inputs, the selected setting), and the bottom of
-    /// the editor's background gradient where the theme glows.
+    /// Raised surfaces, and the editor glow's bottom.
     pub surface: Color,
-    /// Whether the editor's background fades from `bg` to `surface`.
+    /// Editor background fades from `bg` to `surface`.
     pub glow: bool,
     /// `editor.foreground`.
     pub fg: Color,
-    /// Borders, line numbers, title bar text, quiet text.
+    /// Borders, line numbers, quiet text.
     pub border: Color,
-    /// Status bar text; the center of the border gradients.
+    /// Status bar text; border gradient center.
     pub accent: Color,
-    /// The cursor, badges, the logo.
+    /// Cursor, badges, logo.
     pub highlight: Color,
-    /// Links, the logo, informative text.
+    /// Links, logo, informative text.
     pub info: Color,
-    /// The active line number, badges, messages, the selected row.
+    /// Active line number, badges, messages, selected row.
     pub emphasis: Color,
-    /// Text that matters less: ignored files, incoming commits.
+    /// Ignored files, incoming commits.
     pub muted: Color,
-    /// The explorer's indent guides.
+    /// Explorer indent guides.
     pub indent_guide: Color,
-    /// Git decorations (`gitDecoration.*`).
+    /// `gitDecoration.*`.
     pub git_modified: Color,
     pub git_added: Color,
     pub git_deleted: Color,
     pub git_untracked: Color,
     pub git_conflict: Color,
-    /// The diff editor's backgrounds, and its filler rows' hatching.
+    /// Diff backgrounds and filler hatching.
     pub diff_inserted: Color,
     pub diff_removed: Color,
     pub diff_filler: Color,
-    /// Gutter change markers (`editorGutter.*Background`).
+    /// `editorGutter.*Background`.
     pub gutter_added: Color,
     pub gutter_modified: Color,
     pub gutter_deleted: Color,
-    /// Syntax tokens: comments, keywords, functions, numbers and types,
-    /// strings, separators, and behind invalid code.
+    /// Syntax tokens.
     pub comment: Color,
     pub keyword: Color,
     pub function: Color,
@@ -68,59 +61,57 @@ pub struct Palette {
     pub string: Color,
     pub quiet: Color,
     pub invalid_bg: Color,
-    /// Bracket pair colors by nesting depth, and a closing bracket without
-    /// an opening one.
+    /// Bracket pair colors by depth, and unmatched closers.
     pub brackets: [Color; 3],
     pub bracket_unexpected: Color,
-    /// Selected text, at [`SELECTION_ALPHA`] over the background.
+    /// At [`SELECTION_ALPHA`].
     pub selection: Color,
-    /// Find: the current match, the others (at [`FIND_HIGHLIGHT_ALPHA`]),
-    /// and matches in the minimap.
+    /// Current find match, others (at [`FIND_HIGHLIGHT_ALPHA`]), minimap
+    /// matches.
     pub find_match: Color,
     pub find_highlight: Color,
     pub minimap_find: Color,
-    /// Word highlight (at [`WORD_HIGHLIGHT_ALPHA`]), and in the minimap.
+    /// At [`WORD_HIGHLIGHT_ALPHA`], also in the minimap.
     pub word_highlight: Color,
     pub minimap_occurrence: Color,
     /// `editor.rulers`.
     pub ruler: Color,
-    /// Indent guides in the text, and the cursor's block's.
+    /// Text indent guides, active one too.
     pub indent_guide_text: Color,
     pub indent_guide_active: Color,
-    /// The bracket pair at the cursor, at [`BRACKET_MATCH_ALPHA`].
+    /// At [`BRACKET_MATCH_ALPHA`].
     pub bracket_match: Color,
-    /// Diagnostics by severity.
+    /// By severity.
     pub diagnostic_error: Color,
     pub diagnostic_warning: Color,
     pub diagnostic_info: Color,
     pub diagnostic_hint: Color,
-    /// "No results" and other errors in words.
+    /// Error text.
     pub error: Color,
-    /// The minimap slider (at [`MINIMAP_SLIDER_ALPHA`]), and the
-    /// scrollbars' thumb.
+    /// Minimap slider (at [`MINIMAP_SLIDER_ALPHA`]) and scrollbar thumbs.
     pub minimap_slider: Color,
     pub scroll_thumb: Color,
-    /// The terminal's cursor (OSC 12).
+    /// Terminal cursor (OSC 12).
     pub cursor: Color,
 }
 
 impl Palette {
-    /// The logo: the few letters after "VCR" change color gently.
+    /// Logo letters after "VCR".
     pub fn logo_gradient(&self) -> [Color; 2] {
         [self.info, self.highlight]
     }
 
-    /// Activity bar and section badges.
+    /// Badges.
     pub fn badge_gradient(&self) -> [Color; 2] {
         [self.emphasis, self.highlight]
     }
 
-    /// The current line, selected list rows, hovered tabs.
+    /// Current line, selected rows, hovered tabs.
     pub fn border_gradient(&self) -> [Color; 3] {
         [self.border, self.accent, self.border]
     }
 
-    /// The cursor's color as OSC 12 takes it: `#fc28a8`.
+    /// `#fc28a8`, for OSC 12.
     pub fn cursor_hex(&self) -> String {
         match self.cursor {
             Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
@@ -129,13 +120,12 @@ impl Palette {
     }
 }
 
-/// Synthwave: the Synthwave x Fluoromachine VS Code theme's colors, as repainted by
-/// its neon CSS; VS Code's defaults where it sets none.
+/// Synthwave x Fluoromachine with its neon CSS; VS Code defaults elsewhere.
 pub const SYNTHWAVE: Palette = Palette {
     name: "Synthwave",
     light: false,
     bg: rgb(0x000000),
-    // Bottom of the editor's background gradient (`#000000 65%` → `#3d0b43`).
+    // Glow bottom (`#000000 65%` → `#3d0b43`).
     surface: rgb(0x3d0b43),
     glow: true,
     fg: rgb(0xffffff),
@@ -144,29 +134,27 @@ pub const SYNTHWAVE: Palette = Palette {
     highlight: rgb(0xfc28a8),
     info: rgb(0x03edf9),
     emphasis: rgb(0xffd318),
-    // VS Code's default `gitDecoration.ignoredResourceForeground`.
+    // `gitDecoration.ignoredResourceForeground`.
     muted: rgb(0x8c8c8c),
-    // VS Code's default `tree.indentGuidesStroke`.
+    // `tree.indentGuidesStroke`.
     indent_guide: rgb(0x585858),
-    // VS Code's default git decoration colors.
+    // VS Code's git decoration colors.
     git_modified: rgb(0xe2c08d),
     git_added: rgb(0x81b88b),
     git_deleted: rgb(0xc74e39),
     git_untracked: rgb(0x73c991),
     git_conflict: rgb(0xe4676b),
-    // The theme's `diffEditor.inserted` / `removedTextBackground`
-    // (`#0beb9935`, `#fe445035`) over the background; filler rows hatched
-    // with `diffEditor.diagonalFill`.
+    // `diffEditor.inserted` / `removedTextBackground` (`#0beb9935`,
+    // `#fe445035`) over the background; `diffEditor.diagonalFill` hatching.
     diff_inserted: rgb(0x023223),
     diff_removed: rgb(0x350e0f),
     diff_filler: rgb(0x3a2a55),
-    // VS Code's default gutter change markers.
+    // VS Code's gutter colors.
     gutter_added: rgb(0x2ea043),
     gutter_modified: rgb(0x0078d4),
     gutter_deleted: rgb(0xf85149),
-    // `synthwave-lowspec.css` recolors the theme's token classes: comments
-    // orange, keywords cyan, functions yellow, numbers and types pink;
-    // strings take the theme's purple. `invalid` on the theme's `#F92672`.
+    // `synthwave-lowspec.css`: comments orange, keywords cyan, functions
+    // yellow, numbers and types pink, strings purple; `invalid` on `#F92672`.
     comment: rgb(0xff6a00),
     keyword: rgb(0x61e2ff),
     function: rgb(0xffcc00),
@@ -174,56 +162,54 @@ pub const SYNTHWAVE: Palette = Palette {
     string: rgb(0x743ad5),
     quiet: rgb(0x8f8f8f),
     invalid_bg: rgb(0xf92672),
-    // VS Code's default bracket pair colors (the theme sets none).
+    // VS Code's bracket pair colors.
     brackets: [rgb(0xffd700), rgb(0xda70d6), rgb(0x179fff)],
     bracket_unexpected: rgb(0xff1212),
-    // The neon CSS's `.selected-text { background-color: #ff008d55 }`.
+    // `.selected-text { background-color: #ff008d55 }`.
     selection: rgb(0xff008d),
-    // `editor.findMatchBackground`, `findMatchHighlightBackground`, and
-    // VS Code's default `minimap.findMatchHighlight`.
+    // `editor.findMatchBackground`, `findMatchHighlightBackground`,
+    // `minimap.findMatchHighlight`.
     find_match: rgb(0x6688cc),
     find_highlight: rgb(0xeeeeee),
     minimap_find: rgb(0xd18616),
-    // VS Code's default `editor.wordHighlightBackground` and
-    // `minimap.selectionOccurrenceHighlight`.
+    // `editor.wordHighlightBackground`, `minimap.selectionOccurrenceHighlight`.
     word_highlight: rgb(0x575757),
     minimap_occurrence: rgb(0x676767),
-    // VS Code's default `editorRuler.foreground`.
+    // `editorRuler.foreground`.
     ruler: rgb(0x5a5a5a),
-    // VS Code's default `editorIndentGuide.background1`, and the theme's
-    // `activeBackground1`.
+    // `editorIndentGuide.background1`, and `activeBackground1`.
     indent_guide_text: rgb(0x404040),
     indent_guide_active: rgb(0x505050),
-    // VS Code's default `editorBracketMatch.border`, as a tint.
+    // `editorBracketMatch.border`, as a tint.
     bracket_match: rgb(0x888888),
-    // VS Code's `editorError.foreground` and the others, a dim hint.
+    // `editorError.foreground` and kin; hints dim.
     diagnostic_error: rgb(0xf14c4c),
     diagnostic_warning: rgb(0xcca700),
     diagnostic_info: rgb(0x3794ff),
     diagnostic_hint: rgb(0x8f8f8f),
-    // VS Code's default `errorForeground`.
+    // `errorForeground`.
     error: rgb(0xf48771),
-    // `.minimap-slider` in the neon CSS: `#8400de` at 20%; the scrollbar
-    // slider `rgb(153, 99, 255)` at 50% over black.
+    // `.minimap-slider`: `#8400de` at 20%; scrollbar `rgb(153, 99, 255)` at 50%
+    // over black.
     minimap_slider: rgb(0x8400de),
     scroll_thumb: rgb(0x4c3280),
     cursor: rgb(0xfc28a8),
 };
 
-/// Selected text's opacity over the background.
+/// Selection opacity.
 pub const SELECTION_ALPHA: f32 = 0.33;
-/// Find matches other than the current one (`#eeeeee44`).
+/// Non-current matches (`#eeeeee44`).
 pub const FIND_HIGHLIGHT_ALPHA: f32 = 0x44 as f32 / 255.0;
-/// Word highlight (`#575757b8`).
+/// `#575757b8`.
 pub const WORD_HIGHLIGHT_ALPHA: f32 = 0xb8 as f32 / 255.0;
 pub const BRACKET_MATCH_ALPHA: f32 = 0.4;
 pub const MINIMAP_SLIDER_ALPHA: f32 = 0.2;
 
-/// Fraction of the editor height where the background gradient starts.
+/// Where the background gradient starts, as a fraction of height.
 pub const GLOW_START: f32 = 0.65;
 
-/// A theme's own colors, from which [`scheme`] makes the rest of its
-/// palette. `selection` is the selected text's background as it shows.
+/// A theme's base colors, expanded by [`scheme`]. `selection` is the visible
+/// selection color.
 struct Scheme {
     name: &'static str,
     light: bool,
@@ -250,7 +236,7 @@ struct Scheme {
     purple: u32,
 }
 
-/// `over` at `alpha` (of 255) over `base`.
+/// `over` at `alpha`/255 over `base`.
 const fn mix(base: u32, over: u32, alpha: u32) -> Color {
     const fn channel(base: u32, over: u32, alpha: u32, shift: u32) -> u32 {
         let (b, o) = ((base >> shift) & 0xff, (over >> shift) & 0xff);
@@ -261,8 +247,7 @@ const fn mix(base: u32, over: u32, alpha: u32) -> Color {
         | channel(base, over, alpha, 0))
 }
 
-/// The color that shows as `shown` at [`SELECTION_ALPHA`] (a third) over
-/// `base`, kept to what a color can be.
+/// The color showing as `shown` at [`SELECTION_ALPHA`] over `base`, clamped.
 const fn unmix(base: u32, shown: u32) -> Color {
     const fn channel(base: u32, shown: u32, shift: u32) -> u32 {
         let (b, s) = (
@@ -281,9 +266,9 @@ const fn unmix(base: u32, shown: u32) -> Color {
     rgb(channel(base, shown, 16) << 16 | channel(base, shown, 8) << 8 | channel(base, shown, 0))
 }
 
-/// A whole palette from a theme's own colors: git, diff and diagnostic
-/// colors from its reds, greens and blues; guides, rulers and highlights
-/// from its foreground over its background.
+/// Expands base colors into a palette: git, diff and diagnostics from reds,
+/// greens and blues; guides, rulers and highlights from foreground over
+/// background.
 const fn scheme(s: Scheme) -> Palette {
     Palette {
         name: s.name,
@@ -340,10 +325,9 @@ const fn scheme(s: Scheme) -> Palette {
     }
 }
 
-// The themes below follow fm84's: the first six its own, the rest each
-// scheme's published palette.
+// Themes as in fm84: six originals, then published schemes.
 
-/// A sunset over the highway: orange and hot pink, with teal for contrast.
+/// Sunset highway: orange and hot pink, teal contrast.
 pub const OUTRUN: Palette = Palette {
     glow: true,
     ..scheme(Scheme {
@@ -373,7 +357,7 @@ pub const OUTRUN: Palette = Palette {
     })
 };
 
-/// Pastels: lavender, mint and pink.
+/// Pastel lavender, mint and pink.
 pub const VAPORWAVE: Palette = Palette {
     glow: true,
     ..scheme(Scheme {
@@ -403,8 +387,7 @@ pub const VAPORWAVE: Palette = Palette {
     })
 };
 
-/// Plain and bright, for a washed-out screen or eyes that need the
-/// contrast.
+/// Plain and bright.
 pub const HIGH_CONTRAST: Palette = scheme(Scheme {
     name: "High Contrast",
     light: false,
@@ -431,8 +414,7 @@ pub const HIGH_CONTRAST: Palette = scheme(Scheme {
     purple: 0xff80ff,
 });
 
-/// Olive drab and khaki, with brass and an amber cursor: field kit at
-/// night.
+/// Olive drab and khaki, brass and amber.
 pub const MILITARY: Palette = scheme(Scheme {
     name: "Military",
     light: false,
@@ -459,8 +441,7 @@ pub const MILITARY: Palette = scheme(Scheme {
     purple: 0xa08cb4,
 });
 
-/// A starship console: orange, periwinkle, lavender and tan on black, red
-/// for alerts.
+/// Starship console: orange, periwinkle, lavender, tan on black; red alerts.
 pub const PICARD: Palette = scheme(Scheme {
     name: "Picard",
     light: false,
@@ -487,8 +468,7 @@ pub const PICARD: Palette = scheme(Scheme {
     purple: 0xcc99cc,
 });
 
-/// An arcade maze at night: blue walls on black, a yellow hero, and the
-/// four ghosts' red, pink, cyan and orange.
+/// Arcade maze: blue walls, yellow hero, red, pink, cyan and orange ghosts.
 pub const PACMAN: Palette = scheme(Scheme {
     name: "Pacman",
     light: false,
@@ -573,7 +553,7 @@ pub const NORD: Palette = scheme(Scheme {
     bg: 0x2e3440,
     surface: 0x3b4252,
     fg: 0xd8dee9,
-    // Lighter than Nord's polar night: line numbers read on it.
+    // Lighter than Nord's so line numbers read.
     border: 0x7b88a1,
     accent: 0x81a1c1,
     highlight: 0x88c0d0,
@@ -621,7 +601,7 @@ pub const GRUVBOX_DARK: Palette = scheme(Scheme {
 });
 
 pub const SOLARIZED_DARK: Palette = Palette {
-    // Solarized's text is soft: a softer current match keeps it legible.
+    // Softer current match for Solarized's soft text.
     find_match: mix(0x002b36, 0x268bd2, 0x50),
     ..scheme(Scheme {
         name: "Solarized Dark",
@@ -703,7 +683,7 @@ pub const CATPPUCCIN_MOCHA: Palette = scheme(Scheme {
 });
 
 pub const SOLARIZED_LIGHT: Palette = Palette {
-    // Solarized's text is soft: a softer current match keeps it legible.
+    // Softer current match for Solarized's soft text.
     find_match: mix(0xfdf6e3, 0x268bd2, 0x50),
     ..scheme(Scheme {
         name: "Solarized Light",
@@ -810,7 +790,7 @@ pub const GITHUB_LIGHT: Palette = scheme(Scheme {
     purple: 0x8250df,
 });
 
-/// The palettes, in fm84's order, the first one the default.
+/// In fm84's order; the first is the default.
 pub const PALETTES: &[&Palette] = &[
     &SYNTHWAVE,
     &OUTRUN,
@@ -832,7 +812,7 @@ pub const PALETTES: &[&Palette] = &[
     &GITHUB_LIGHT,
 ];
 
-/// The themes' names, as `workbench.colorTheme` takes them.
+/// Names for `workbench.colorTheme`.
 pub const NAMES: [&str; PALETTES.len()] = {
     let mut names = [""; PALETTES.len()];
     let mut i = 0;
@@ -843,14 +823,14 @@ pub const NAMES: [&str; PALETTES.len()] = {
     names
 };
 
-/// The palette called `name`, its case aside.
+/// Palette index by case-insensitive name.
 pub fn find(name: &str) -> Option<usize> {
     NAMES
         .iter()
         .position(|n| n.eq_ignore_ascii_case(name.trim()))
 }
 
-/// Puts a palette in force, by its index in [`PALETTES`].
+/// Applies palette `index`.
 pub fn set(index: usize) {
     #[cfg(not(test))]
     CURRENT.store(index, std::sync::atomic::Ordering::Relaxed);
@@ -858,8 +838,7 @@ pub fn set(index: usize) {
     CURRENT.with(|c| c.set(index));
 }
 
-/// Icon colors made for a dark background, darkened to show on a light
-/// one.
+/// Darkens dark-theme icon colors for light themes.
 pub fn readable(color: Color) -> Color {
     if palette().light {
         lerp(color, Color::Rgb(0, 0, 0), 0.35)
@@ -871,7 +850,7 @@ pub fn readable(color: Color) -> Color {
 #[cfg(not(test))]
 static CURRENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The palette in force, by its index in [`PALETTES`].
+/// Current palette index.
 #[cfg(not(test))]
 pub fn index() -> usize {
     CURRENT
@@ -879,8 +858,7 @@ pub fn index() -> usize {
         .min(PALETTES.len() - 1)
 }
 
-// Tests run side by side, each on a thread of its own: a theme one puts in
-// force is its own.
+// Per-thread theme for parallel tests.
 #[cfg(test)]
 thread_local! {
     static CURRENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -891,13 +869,12 @@ pub fn index() -> usize {
     CURRENT.with(|c| c.get()).min(PALETTES.len() - 1)
 }
 
-/// The palette in force.
+/// Current palette.
 pub fn palette() -> &'static Palette {
     PALETTES[index()]
 }
 
-/// Samples a multi-stop gradient at `t` in `0.0..=1.0`. Non-RGB stops are
-/// returned as-is.
+/// Samples a gradient at `t` in `0.0..=1.0`; non-RGB stops pass through.
 pub fn gradient(stops: &[Color], t: f32) -> Color {
     match stops {
         [] => Color::Reset,
@@ -920,8 +897,7 @@ pub fn lerp(a: Color, b: Color, t: f32) -> Color {
     }
 }
 
-/// Whether the terminal shows 24-bit color. Most do; macOS Terminal.app is
-/// the common exception, and gets the nearest 256-color palette entries.
+/// 24-bit color support. macOS Terminal.app lacks it and gets 256 colors.
 pub fn truecolor_supported() -> bool {
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(|| {
@@ -936,8 +912,7 @@ fn detect_truecolor(colorterm: Option<&str>, term_program: Option<&str>) -> bool
     matches!(colorterm, Some("truecolor" | "24bit")) || term_program != Some("Apple_Terminal")
 }
 
-/// Maps an RGB color to the nearest entry of the xterm 256-color palette
-/// (6x6x6 cube or grayscale ramp). Other colors are returned as-is.
+/// Nearest xterm 256-color entry for an RGB color; others pass through.
 pub fn to_ansi256(color: Color) -> Color {
     let Color::Rgb(r, g, b) = color else {
         return color;
@@ -993,7 +968,7 @@ mod tests {
         assert_eq!(to_ansi256(Color::Reset), Color::Reset);
     }
 
-    /// WCAG's contrast ratio between two colors, 1 to 21.
+    /// WCAG contrast ratio, 1 to 21.
     fn contrast(a: Color, b: Color) -> f32 {
         let luminance = |c: Color| {
             let Color::Rgb(r, g, b) = c else {
@@ -1043,7 +1018,7 @@ mod tests {
             ] {
                 check(p, what, color, p.bg, 2.5);
             }
-            // A light theme is pale, a dark one is not.
+            // Light themes are pale, dark ones not.
             assert_eq!(
                 p.light,
                 contrast(p.bg, Color::Rgb(0, 0, 0)) > 10.0,
@@ -1051,8 +1026,8 @@ mod tests {
                 p.name
             );
 
-            // Selected text shows, and reads (a little under the text's
-            // 4.5: Solarized's own is not much over it).
+            // Selected text stays readable (just under 4.5, like Solarized's
+            // own).
             let selected = lerp(p.bg, p.selection, SELECTION_ALPHA);
             check(p, "the selection shows", selected, p.bg, 1.15);
             check(p, "selected text", p.fg, selected, 4.0);
@@ -1076,7 +1051,7 @@ mod tests {
     fn mixes_and_unmixes() {
         assert_eq!(mix(0x000000, 0xffffff, 0x80), rgb(0x808080));
         assert_eq!(mix(0x102030, 0x102030, 0x55), rgb(0x102030));
-        // A third of `unmix` over the base shows as asked.
+        // `unmix` round-trips.
         let shown = lerp(rgb(0x282a36), unmix(0x282a36, 0x44475a), SELECTION_ALPHA);
         assert!(contrast(shown, rgb(0x44475a)) < 1.03, "{shown:?}");
         assert_eq!(unmix(0xffffff, 0x000000), rgb(0x000000), "kept to 0");

@@ -1,16 +1,11 @@
-//! Sticky scroll, as VS Code's (`editor.stickyScroll.enabled`): the first
-//! lines of the blocks the top of the view is in (a `fn`, an `impl`, a
-//! class) stay at the top as it scrolls, over the rows they cover. The
-//! blocks are the regions that fold: the language server's, else the
-//! brackets', else the indentation's.
+//! Sticky scroll (`editor.stickyScroll.enabled`): the first lines of the blocks
+//! enclosing the top of the view stay pinned. Blocks are fold regions.
 
 use super::{BRACKET_SCAN_LINES, Editor};
 
 impl Editor {
-    /// The lines to stick at the top of the view as last laid out,
-    /// outermost first, `max` at most: those of the blocks still open at
-    /// the first row they leave in sight, and begun above the view. A
-    /// block's last line coming up takes it away.
+    /// Lines to pin, outermost first, at most `max`: blocks begun above the
+    /// view and still open at the first visible row below them.
     pub fn sticky_lines(&self, max: usize) -> Vec<usize> {
         if self.buffer.is_large() {
             return Vec::new();
@@ -36,9 +31,8 @@ impl Editor {
         Vec::new()
     }
 
-    /// The first lines of the regions `line` is in below their first line,
-    /// outermost first. Going up from `line`, only a line indented less
-    /// than the last one found can begin another.
+    /// First lines of the regions enclosing `line`, outermost first. Walking
+    /// up, only a less-indented line can start one.
     fn enclosing(&self, line: usize) -> Vec<usize> {
         let mut chain = Vec::new();
         let mut bound = self.indent_of(line).unwrap_or(usize::MAX);
@@ -59,8 +53,7 @@ impl Editor {
         chain
     }
 
-    /// The visual column of `line`'s first char that is not blank; `None`
-    /// for a blank line.
+    /// Visual column of `line`'s first non-blank char; `None` if blank.
     fn indent_of(&self, line: usize) -> Option<usize> {
         let first = self
             .buffer

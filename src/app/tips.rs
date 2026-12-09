@@ -1,5 +1,4 @@
-//! Tooltips: what a button does, and its key, as VS Code's hovers on its
-//! icons say.
+//! Tooltips: what a button does, and its key.
 
 use ratatui::layout::{Position, Rect};
 
@@ -8,7 +7,7 @@ use std::path::Path;
 use super::{App, DiffButton, PanelButton, PeekButton, ScmButton};
 use crate::{commands::Command, find::Button, git::ChangeKind, icons::Activity, scm::ScmRow};
 
-/// A change in words, as VS Code's hovers on a decoration.
+/// A change kind in words.
 fn kind_words(kind: ChangeKind) -> &'static str {
     match kind {
         ChangeKind::Modified => "Modified",
@@ -20,12 +19,12 @@ fn kind_words(kind: ChangeKind) -> &'static str {
     }
 }
 
-/// `title`, with `command`'s key after it when it has one.
+/// `title` plus `command`'s key, if any.
 fn with_key(title: &str, command: Command) -> String {
     with_label(title, &command.key_label())
 }
 
-/// `title (key)`; just `title` without a key.
+/// `title (key)`, or `title` without a key.
 fn with_label(title: &str, key: &str) -> String {
     if key.is_empty() {
         title.to_string()
@@ -107,8 +106,7 @@ fn peek_tip(button: PeekButton) -> String {
 }
 
 impl App {
-    /// A status bar item's hover: what it shows in full, and what a click
-    /// does.
+    /// A status bar item's tooltip: full text and click action.
     pub(super) fn status_tip(&self, item: super::StatusItem) -> Vec<String> {
         use super::StatusItem;
         let snapshot = &self.git.snapshot;
@@ -193,7 +191,7 @@ impl App {
         }
     }
 
-    /// `path` from the workspace's folder.
+    /// `path` relative to the workspace.
     fn relative(&self, path: &Path) -> String {
         path.strip_prefix(self.workspace.root())
             .unwrap_or(path)
@@ -201,9 +199,7 @@ impl App {
             .to_string()
     }
 
-    /// The hover of the sidebar's row at `at`: a changed file's path and
-    /// change in words; an explorer entry's path, git status, or that git
-    /// ignores it.
+    /// Tooltip for the sidebar row at `at`: path and git status.
     pub(super) fn row_tip(&self, at: Position) -> Option<(Rect, Vec<String>)> {
         let list = self.view.sidebar_list;
         let shown = self.view.areas.sidebar.is_some_and(|s| s.contains(at));
@@ -301,8 +297,7 @@ impl App {
         Some((area, lines))
     }
 
-    /// A fold chevron's hover, in the focused editor's gutter: what a
-    /// click does to which lines.
+    /// A fold chevron's tooltip.
     pub(super) fn chevron_tip(&self, at: Position) -> Option<(Rect, Vec<String>)> {
         let text = self.view.groups.get(self.workspace.focused_group())?.text;
         let column = at.x + 2 == text.x || at.x + 1 == text.x;
@@ -324,8 +319,7 @@ impl App {
         Some((Rect::new(text.x - 2, at.y, 2, 1), tip))
     }
 
-    /// A problem's hover in the Problems view: its whole message, its
-    /// source and code, and where it is.
+    /// A problem's tooltip: message, source, code and location.
     pub(super) fn problem_tip(&self, at: Position) -> Option<(Rect, Vec<String>)> {
         let &(area, index) = self
             .view
@@ -343,7 +337,7 @@ impl App {
     pub(super) fn button_tip(&self, at: Position) -> Option<(Rect, String)> {
         let view = &self.view;
         let on = |rect: &Rect| rect.contains(at);
-        // The find widget and the peek lie over the editor: first.
+        // The find widget and peek overlay the editor, so check them first.
         if let Some(&(rect, button)) = view.find_hits.iter().find(|(r, _)| on(r)) {
             return find_tip(button).map(|tip| (rect, tip));
         }

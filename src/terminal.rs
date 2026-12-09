@@ -30,38 +30,32 @@ use ratatui::{
 
 use crate::theme;
 
-/// Set while the terminal is in editor mode, until it is restored.
+/// Set while the terminal is in editor mode.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-/// Whether the kitty keyboard flags were pushed, to pop them again.
+/// Kitty keyboard flags were pushed.
 static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
-/// The cursor's style as last set: 0 none yet, 1 a blinking bar, 2 a
-/// steady one.
+/// Last cursor style: 0 unset, 1 blinking bar, 2 steady bar.
 static CURSOR_BLINKING: AtomicU8 = AtomicU8::new(0);
-/// The thread that set the terminal up and draws on it.
+/// The drawing thread.
 static UI_THREAD: OnceLock<ThreadId> = OnceLock::new();
-/// Panics of other threads while the editor ran, told once it has ended.
+/// Other threads' panics, printed on exit.
 static THREAD_PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Puts the terminal in editor mode; restores it when dropped, or when the
-/// drawing thread panics, before the panic is told:
-/// - raw mode and the alternate screen
-/// - mouse capture, and focus reports (git is rechecked on focus)
-/// - bracketed paste, so a paste is one edit
-/// - the kitty keyboard protocol where supported, so keys like Ctrl+0 and
-///   Ctrl+1 are reported (most other terminals never send them)
-/// - the theme's blinking pink bar cursor (OSC 12; ignored where unsupported)
+/// Puts the terminal in editor mode, restored on drop or a drawing thread
+/// panic:
+/// - raw mode, alternate screen
+/// - mouse capture, focus reports (rechecks git)
+/// - bracketed paste
+/// - kitty keyboard protocol where supported (Ctrl+0, Ctrl+1...)
+/// - the theme's cursor color (OSC 12)
 ///
-/// A panic on another thread (git status, the search, a shell's output)
-/// leaves the terminal alone, as the editor goes on without that thread:
-/// its message would only scribble over the screen. It is printed once the
-/// terminal is back.
+/// Other threads' panics leave the terminal alone and print after restore.
 pub struct TerminalSession {
     keyboard_enhanced: bool,
 }
 
 impl TerminalSession {
-    /// Whether keys arrive by the kitty keyboard protocol, which tells
-    /// apart combinations legacy terminals send alike.
+    /// Keys arrive via the kitty keyboard protocol.
     pub fn keyboard_enhanced(&self) -> bool {
         self.keyboard_enhanced
     }
@@ -80,9 +74,9 @@ impl TerminalSession {
             }
         };
         let mut out = io::stdout();
-        // Must run before the input thread starts: it reads the reply from stdin.
+        // Before the input thread starts: reads the reply from stdin.
         let keyboard_enhanced = matches!(supports_keyboard_enhancement(), Ok(true));
-        // The rest is cosmetic or best effort: ignore write errors.
+        // Best effort from here: ignore errors.
         if keyboard_enhanced {
             KEYBOARD_ENHANCED.store(true, Ordering::SeqCst);
             let _ = execute!(
@@ -92,8 +86,7 @@ impl TerminalSession {
         }
         let _ = execute!(out, EnableMouseCapture, EnableFocusChange);
         set_cursor_blinking(&crate::settings::current().cursor_blinking);
-        // Pastes arrive whole, not as typed keys (unsupported on Windows,
-        // where the error is ignored).
+        // Unsupported on Windows; error ignored.
         let _ = execute!(out, EnableBracketedPaste);
         let _ =
             write!(out, "\x1b]12;{}\x07", theme::palette().cursor_hex()).and_then(|()| out.flush());
@@ -112,9 +105,8 @@ impl Drop for TerminalSession {
     }
 }
 
-/// `editor.cursorBlinking`: the terminal's bar cursor blinks, but for
-/// `solid`. A terminal blinks one way only, so VS Code's `smooth`, `phase`
-/// and `expand` blink as `blink` does.
+/// `editor.cursorBlinking`: blinks unless `solid` (terminals have one blink
+/// style).
 fn cursor_style(blinking: &str) -> (u8, SetCursorStyle) {
     match blinking {
         "solid" => (2, SetCursorStyle::SteadyBar),
@@ -122,8 +114,7 @@ fn cursor_style(blinking: &str) -> (u8, SetCursorStyle) {
     }
 }
 
-/// Sets the cursor's blinking as `editor.cursorBlinking` says, when it
-/// changed.
+/// Applies `editor.cursorBlinking` if changed.
 pub fn set_cursor_blinking(blinking: &str) {
     if !ACTIVE.load(Ordering::SeqCst) {
         return;
@@ -134,8 +125,8 @@ pub fn set_cursor_blinking(blinking: &str) {
     }
 }
 
-/// Undoes what `start` set up, once: a panic restores the terminal before
-/// the session is dropped, and the keyboard flags must not be popped twice.
+/// Undoes `start` once: panics restore before drop, and the keyboard flags must
+/// pop only once.
 fn restore() {
     if !ACTIVE.swap(false, Ordering::SeqCst) {
         return;
@@ -153,14 +144,13 @@ fn restore() {
     CURSOR_BLINKING.store(0, Ordering::SeqCst);
     let _ = execute!(out, DisableBracketedPaste);
     let _ = write!(out, "\x1b]112\x07").and_then(|()| out.flush());
-    // Raw mode first: leaving it has more effects than leaving the screen.
+    // Raw mode first.
     let _ = disable_raw_mode();
     let _ = execute!(out, LeaveAlternateScreen, Show);
 }
 
-/// Before the default hook prints a panic of the drawing thread, the
-/// terminal is restored, so the message lands on the normal screen in
-/// cooked mode. Other threads' panics are kept to print at the end.
+/// Restores the terminal before a drawing thread panic prints. Other threads'
+/// panics print at exit.
 fn install_panic_hook() {
     let ui_thread = *UI_THREAD.get_or_init(|| thread::current().id());
     let default = panic::take_hook();

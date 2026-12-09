@@ -1,5 +1,4 @@
-//! Where VCRust keeps its files, by each platform's custom: state (the
-//! sessions) and configuration (settings and keybindings).
+//! Platform folders for state (sessions) and config (settings, keybindings).
 
 use std::{env, path::PathBuf};
 
@@ -13,9 +12,8 @@ pub fn home() -> Option<PathBuf> {
     var("HOME").or_else(|| var("USERPROFILE"))
 }
 
-/// Linux and the BSDs: `$XDG_STATE_HOME/vcrust`, else
-/// `~/.local/state/vcrust`; macOS: `~/Library/Application Support/vcrust`;
-/// Windows: `%LOCALAPPDATA%\vcrust`.
+/// `$XDG_STATE_HOME/vcrust` or `~/.local/state/vcrust`; macOS
+/// `~/Library/Application Support/vcrust`; Windows `%LOCALAPPDATA%\vcrust`.
 pub fn state_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         var("LOCALAPPDATA")
@@ -27,9 +25,8 @@ pub fn state_dir() -> Option<PathBuf> {
     base.map(|base| base.join("vcrust"))
 }
 
-/// Linux and the BSDs: `$XDG_CONFIG_HOME/vcrust`, else `~/.config/vcrust`;
-/// macOS: `~/Library/Application Support/vcrust`; Windows:
-/// `%APPDATA%\vcrust`.
+/// `$XDG_CONFIG_HOME/vcrust` or `~/.config/vcrust`; macOS
+/// `~/Library/Application Support/vcrust`; Windows `%APPDATA%\vcrust`.
 pub fn config_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         var("APPDATA")
@@ -41,8 +38,7 @@ pub fn config_dir() -> Option<PathBuf> {
     base.map(|base| base.join("vcrust"))
 }
 
-/// Writes a file whole or not at all: to a temporary file beside it, then
-/// renamed over it.
+/// Writes via a temporary file renamed over `path`.
 pub fn write_atomically(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

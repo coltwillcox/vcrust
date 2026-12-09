@@ -1,8 +1,6 @@
-//! The clipboard: the system's where a display can be reached (arboard:
-//! X11 on Linux, AppKit on macOS, Win32 on Windows), else the terminal's via
-//! OSC 52, which also reaches across SSH. VCRust keeps its own copy too, to
-//! paste from where the system clipboard cannot be read, and to remember
-//! whether a copy was a whole line.
+//! The clipboard: the system's via arboard if reachable, else OSC 52 (works
+//! over SSH). A local copy covers unreadable clipboards and remembers
+//! whole-line copies.
 
 use std::io::{self, Write};
 
@@ -10,17 +8,15 @@ use std::io::{self, Write};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clip {
     pub text: String,
-    /// Copied without a selection: a whole line, which pastes above the
-    /// cursor's line, as in VS Code.
+    /// A whole line copied without a selection; pastes above the cursor line.
     pub linewise: bool,
 }
 
 pub struct Clipboard {
     system: Option<arboard::Clipboard>,
-    /// Whether the system clipboard was tried yet: connecting waits for the
-    /// first copy or paste.
+    /// Connecting waits for the first copy or paste.
     tried: bool,
-    /// Whether to fall back to OSC 52 (not in tests).
+    /// Fall back to OSC 52 (not in tests).
     osc52: bool,
     own: Option<Clip>,
 }
@@ -35,7 +31,7 @@ impl Clipboard {
         }
     }
 
-    /// Without the system clipboard or the terminal's: for tests.
+    /// No system or terminal clipboard, for tests.
     #[cfg(test)]
     pub fn detached() -> Self {
         Self {
@@ -64,8 +60,8 @@ impl Clipboard {
         self.own = Some(clip);
     }
 
-    /// The system clipboard's text, or VCRust's own copy where it cannot be
-    /// read. Text VCRust copied itself keeps its whole-line flag.
+    /// The system clipboard, or the local copy. Our own copies keep their
+    /// whole-line flag.
     pub fn paste(&mut self) -> Option<Clip> {
         let system = self.system().and_then(|system| system.get_text().ok());
         match (system, &self.own) {
@@ -79,8 +75,7 @@ impl Clipboard {
     }
 }
 
-/// Asks the terminal to put `text` on the system clipboard (OSC 52).
-/// Terminals that do not support it ignore it.
+/// Sets the system clipboard via OSC 52.
 fn write_osc52(text: &str) {
     let mut out = io::stdout();
     let _ = write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes())).and_then(|()| out.flush());

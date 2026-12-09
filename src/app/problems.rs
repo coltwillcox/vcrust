@@ -1,6 +1,5 @@
-//! The Problems view, in the panel beside the terminal, as VS Code's: every
-//! file's diagnostics under the file, errors first, narrowed by a filter
-//! typed into it and by severity.
+//! The Problems view: diagnostics by file, errors first, filtered by text and
+//! severity.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +8,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::{App, Focus, edit_field};
 use crate::lsp::{Diagnostic, Severity};
 
-/// The severities' places in [`crate::shell::Panel::problem_severities`].
+/// Index into [`crate::shell::Panel::problem_severities`].
 pub fn severity_index(severity: Severity) -> usize {
     match severity {
         Severity::Error => 0,
@@ -18,13 +17,13 @@ pub fn severity_index(severity: Severity) -> usize {
     }
 }
 
-/// A row of the Problems view.
+/// A Problems view row.
 pub enum ProblemRow<'a> {
     File {
         path: &'a Path,
         count: usize,
     },
-    /// A diagnostic, and its index among them all (what is selected).
+    /// A diagnostic and its overall index.
     Problem {
         diagnostic: &'a Diagnostic,
         index: usize,
@@ -32,9 +31,8 @@ pub enum ProblemRow<'a> {
 }
 
 impl App {
-    /// Every problem the view shows, file by file, each file's errors
-    /// first: of the severities shown, holding every word of the filter
-    /// (in its message, source, code or file; `!word`: holding it not).
+    /// Visible problems, by file, errors first: shown severities, matching
+    /// every filter word in message, source, code or file (`!word` excludes).
     fn problems(&self) -> Vec<(&Path, &Diagnostic)> {
         let filter = self.panel.problem_filter.text.to_lowercase();
         let words: Vec<&str> = filter.split_whitespace().collect();
@@ -65,14 +63,12 @@ impl App {
         list
     }
 
-    /// Whether problems there are, but the filter or the severities hide
-    /// them all.
+    /// Whether all problems are filtered out.
     pub fn problems_filtered_out(&self) -> bool {
         self.problems().is_empty() && self.lsp.all_diagnostics().values().any(|d| !d.is_empty())
     }
 
-    /// The Problems view's rows: each file, with the number of its
-    /// problems shown, then those problems.
+    /// Rows: each file with its count, then its problems.
     pub fn problem_rows(&self) -> Vec<ProblemRow<'_>> {
         let problems = self.problems();
         let mut rows = Vec::new();
@@ -88,7 +84,7 @@ impl App {
         rows
     }
 
-    /// Shows or hides a severity (0 errors, 1 warnings, 2 infos).
+    /// Toggles a severity (0 errors, 1 warnings, 2 infos).
     pub(super) fn toggle_problem_severity(&mut self, severity: usize) {
         if let Some(shown) = self.panel.problem_severities.get_mut(severity) {
             *shown = !*shown;
@@ -96,14 +92,13 @@ impl App {
         self.panel.problem_selected = 0;
     }
 
-    /// The problem at `index`, with its file.
+    /// Problem `index` and its file.
     pub(super) fn problem(&self, index: usize) -> Option<(PathBuf, Diagnostic)> {
         let (path, diagnostic) = self.problems().get(index).copied()?;
         Some((path.to_path_buf(), diagnostic.clone()))
     }
 
-    /// View: Toggle Problems (Ctrl+Shift+M): shown and focused; again,
-    /// hidden (the terminal, if any, comes back).
+    /// Ctrl+Shift+M: shows and focuses; again hides, restoring the terminal.
     pub(super) fn toggle_problems(&mut self) {
         if self.panel.visible && self.panel.problems && self.focus == Focus::Terminal {
             self.panel.problems = false;
@@ -118,10 +113,8 @@ impl App {
         self.panel.problem_selected = self.panel.problem_selected.min(last);
     }
 
-    /// The Problems view's keys: Up / Down choose, Enter opens the problem
-    /// (Space: and stays), Esc goes back to the editor. Typing filters
-    /// (`Ctrl+F` too: into the filter box); `Alt+E`, `Alt+W` and `Alt+I`
-    /// show or hide errors, warnings and infos.
+    /// Up / Down select, Enter opens (Space keeps focus), Esc returns. Typing
+    /// or Ctrl+F filters; Alt+E/W/I toggle severities.
     pub(super) fn on_problems_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -140,7 +133,7 @@ impl App {
         let panel = &mut self.panel;
         if panel.problem_filtering {
             match key.code {
-                // Esc: the filter cleared; the list again.
+                // Clear the filter.
                 KeyCode::Esc => {
                     panel.problem_filter = crate::field::Field::new("");
                     panel.problem_filtering = false;
@@ -162,7 +155,7 @@ impl App {
                 return;
             }
             KeyCode::Char('c' | 'C') if ctrl => return self.copy_problem_message(),
-            // Shift+F10 / the Menu key: the selected problem's menu.
+            // Shift+F10 / Menu: context menu.
             KeyCode::F(10) | KeyCode::Menu
                 if key.modifiers.contains(KeyModifiers::SHIFT) || key.code == KeyCode::Menu =>
             {
@@ -173,7 +166,7 @@ impl App {
                 }
                 return;
             }
-            // Typing starts the filter (Space opens, as before).
+            // Typing starts the filter (Space still opens).
             KeyCode::Char(c) if !ctrl && !alt && c != ' ' => {
                 panel.problem_filtering = true;
                 panel.problem_filter.end();
@@ -212,8 +205,7 @@ impl App {
         }
     }
 
-    /// Problems: Copy Message: the selected problem's, as VS Code copies
-    /// it.
+    /// Copies the selected problem's message.
     pub(super) fn copy_problem_message(&mut self) {
         let Some((_, diagnostic)) = self.problem(self.panel.problem_selected) else {
             return;
@@ -225,14 +217,14 @@ impl App {
         self.message = Some("Copied the problem's message".into());
     }
 
-    /// The selected problem's menu, at `at`; none without problems.
+    /// The selected problem's menu at `at`.
     pub(super) fn open_problem_menu(&mut self, at: (u16, u16)) {
         if self.problem(self.panel.problem_selected).is_some() {
             self.menu = Some(crate::menu::Menu::problem(at));
         }
     }
 
-    /// A right click on a problem's row: selected, its menu open.
+    /// Right click: select and open the menu.
     pub(super) fn right_click_problem(&mut self, index: usize, at: (u16, u16)) {
         self.focus = Focus::Terminal;
         self.panel.problem_filtering = false;
@@ -240,7 +232,7 @@ impl App {
         self.open_problem_menu(at);
     }
 
-    /// A click on a problem's row: selected and opened.
+    /// Click: select and open.
     pub(super) fn click_problem(&mut self, index: usize) {
         self.panel.problem_selected = index;
         if let Some((path, diagnostic)) = self.problem(index) {

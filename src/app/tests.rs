@@ -1,5 +1,4 @@
-//! The app driven as the terminal drives it: keys and mouse events in,
-//! the screen drawn to a test backend.
+//! App tests: key and mouse events in, screen out via a test backend.
 
 use std::{
     fs,
@@ -18,8 +17,8 @@ use ratatui::{
 use super::*;
 use crate::{git::Repo, scm_graph::Item};
 
-/// An app on a folder of its own, with nothing from the user's settings,
-/// keybindings or clipboard.
+/// An app on its own folder, isolated from user settings, keybindings and
+/// clipboard.
 struct Fixture {
     app: App,
     root: PathBuf,
@@ -27,31 +26,29 @@ struct Fixture {
     events: Receiver<AppEvent>,
 }
 
-/// `path` as git takes it: on Windows without the `\\?\` that
-/// `fs::canonicalize` puts before it, which Git for Windows refuses.
+/// `path` without the `\\?\` prefix Git for Windows rejects.
 fn git_path(path: &Path) -> String {
     let path = path.to_str().unwrap();
     path.strip_prefix(r"\\?\").unwrap_or(path).to_owned()
 }
 
-/// A `/`-separated relative path as the platform shows it.
+/// A `/`-separated relative path in platform form.
 fn native(path: &str) -> String {
     path.replace('/', std::path::MAIN_SEPARATOR_STR)
 }
 
 impl Fixture {
-    /// A folder named after the test, holding `files` (path, contents).
+    /// A folder named after the test, with `files` (path, contents).
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
         Self::build(name, files, false).unwrap()
     }
 
-    /// The same, a git repository with `files` committed; `None` where git
-    /// is not installed.
+    /// The same as a git repo with `files` committed; `None` without git.
     fn with_git(name: &str, files: &[(&str, &str)]) -> Option<Self> {
         Self::build(name, files, true)
     }
 
-    /// Runs git in the folder; whether it succeeded.
+    /// Runs git in the folder. Returns whether it succeeded.
     fn git(root: &Path, args: &[&str]) -> bool {
         Process::new("git")
             .args(args)
@@ -74,8 +71,7 @@ impl Fixture {
             if !Self::git(&root, &["init", "-q", "-b", "main"]) {
                 return None;
             }
-            // Files as written, whatever line endings git is set to check
-            // out (Windows runners convert to CRLF).
+            // Exact line endings, even on CRLF-converting runners.
             for args in [
                 ["config", "user.name", "Test"],
                 ["config", "user.email", "test@example.com"],
@@ -101,11 +97,9 @@ impl Fixture {
             tx,
         );
         app.clipboard = Clipboard::detached();
-        // No language servers but those a test starts.
+        // Only servers a test starts.
         app.lsp = crate::lsp::Lsp::new(root.clone(), app.tx.clone(), Vec::new());
-        // As if the settings and keybindings were just read: they are not
-        // read again.
-        // Settings of its own, written in its folder.
+        // Its own settings file, already read.
         app.settings_path = Some(root.join(".settings.json"));
         app.settings_stamp = stamp_of(app.settings_path.clone());
         app.keybindings_stamp = stamp_of(keybindings::path());
@@ -117,8 +111,7 @@ impl Fixture {
         })
     }
 
-    /// Handles the events of work on other threads (git) until `done`
-    /// holds; fails after a few seconds.
+    /// Handles background events until `done`; fails after a few seconds.
     fn wait_until(&mut self, what: &str, done: impl Fn(&App) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !done(&self.app) {
@@ -133,7 +126,7 @@ impl Fixture {
         self.root.join(name)
     }
 
-    /// The hover shown where the mouse rests at `at` (none: empty).
+    /// Hover lines at `at` (empty if none).
     fn hover_lines(&mut self, at: Position) -> Vec<String> {
         self.draw();
         self.mouse(MouseEventKind::Moved, at);
@@ -154,7 +147,7 @@ impl Fixture {
         self.terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     }
 
-    /// Draws until the visible lines are all highlighted.
+    /// Draws until highlighting finishes.
     fn draw(&mut self) {
         for _ in 0..100 {
             self.terminal
@@ -167,7 +160,7 @@ impl Fixture {
         panic!("highlighting never finished");
     }
 
-    /// The screen's text, a line per row, trailing spaces cut.
+    /// Screen text, one line per row, right-trimmed.
     fn screen(&mut self) -> String {
         self.draw();
         let buffer = self.terminal.backend().buffer();
@@ -233,7 +226,7 @@ impl Fixture {
         (cursor.line, cursor.col)
     }
 
-    /// Sets the file's indexed content, as a git status run would.
+    /// Sets the index content, as a status run would.
     fn set_git_base(&mut self, name: &str, base: &str) {
         let path = self.path(name);
         let snapshot = &mut self.app.git.snapshot;
@@ -249,7 +242,7 @@ impl Drop for Fixture {
     }
 }
 
-/// Where `needle` first shows on the screen.
+/// First screen position of `needle`.
 fn find_on(screen: &str, needle: &str) -> Option<Position> {
     screen.lines().enumerate().find_map(|(y, line)| {
         let byte = line.find(needle)?;
@@ -353,7 +346,7 @@ fn the_explorer_takes_keys_and_opens_files() {
         Some(main.as_path())
     );
 
-    // Typing goes to the editor now, Esc in the explorer comes back.
+    // Typing goes to the editor; Esc in the explorer returns.
     fx.type_text("x");
     assert!(fx.text().starts_with("xfn"));
     fx.key(
@@ -373,7 +366,7 @@ fn the_gear_opens_the_manage_menu() {
     let gear = Position::new(bar.x + 1, crate::ui::manage_row(bar).unwrap());
     assert_eq!(gear.y, bar.bottom() - 1, "at the bottom");
 
-    // Resting on it says what it is.
+    // Hovering shows a tooltip.
     fx.mouse(MouseEventKind::Moved, gear);
     fx.app.show_hover();
     assert_eq!(fx.app.hover.as_ref().unwrap().lines, ["Manage"]);
@@ -391,18 +384,18 @@ fn the_gear_opens_the_manage_menu() {
         assert!(screen.contains(item), "{item} in\n{screen}");
     }
     assert!(screen.contains("Ctrl+Shift+P"), "keys at the right");
-    // Its bottom row is the gear's, beside the bar.
+    // Its bottom is on the gear row.
     let menu = fx.app.view.menu;
     assert_eq!((menu.x, menu.bottom()), (bar.right(), gear.y + 1));
 
-    // Keys: other keys do nothing, Esc closes.
+    // Other keys do nothing; Esc closes.
     fx.type_text("x");
     assert!(fx.app.menu.is_some());
     assert_eq!(fx.text(), "a\n", "the file was not typed into");
     fx.press(KeyCode::Esc);
     assert!(fx.app.menu.is_none());
 
-    // Down, Down, Enter: the second item, past the line.
+    // Down, Down, Enter: the second item, past the separator.
     fx.click(gear);
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Down);
@@ -413,7 +406,7 @@ fn the_gear_opens_the_manage_menu() {
     assert_eq!(quick.mode(), crate::quick::Mode::Keys);
     fx.press(KeyCode::Esc);
 
-    // The mouse: resting selects, a click runs.
+    // Hovering selects, clicking runs.
     fx.click(gear);
     fx.screen();
     let palette = find_on(&fx.screen(), "Command Palette...").unwrap();
@@ -426,7 +419,7 @@ fn the_gear_opens_the_manage_menu() {
     );
     fx.press(KeyCode::Esc);
 
-    // A click elsewhere, the gear's too, only closes it.
+    // Clicking elsewhere, even the gear, only closes.
     fx.click(gear);
     fx.screen();
     fx.click(gear);
@@ -460,7 +453,7 @@ fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
     for name in ["Synthwave", "Dracula", "Nord"] {
         assert!(screen.contains(name), "{name} in\n{screen}");
     }
-    // Down shows the next theme at once; Esc goes back to the first.
+    // Down previews the next theme; Esc reverts.
     fx.press(KeyCode::Down);
     assert_eq!(theme::palette().name, "Outrun");
     fx.press(KeyCode::Esc);
@@ -483,7 +476,7 @@ fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
         "{written}"
     );
 
-    // Opened again, on it; another picker (Ctrl+P) gives it back.
+    // Reopened on it; another picker (Ctrl+P) reverts.
     fx.ctrl('k');
     fx.ctrl('t');
     let quick = fx.app.quick.as_ref().unwrap();
@@ -523,7 +516,7 @@ fn help_about_says_what_this_is_and_copies_it() {
     assert_eq!(fx.text(), "a\n");
     assert!(fx.app.about.is_some());
 
-    // Tab to Copy, Enter: on the clipboard, and closed.
+    // Tab to Copy, Enter: copied and closed.
     fx.press(KeyCode::Tab);
     fx.press(KeyCode::Enter);
     assert!(fx.app.about.is_none());
@@ -533,7 +526,7 @@ fn help_about_says_what_this_is_and_copies_it() {
         "{copied}"
     );
 
-    // Esc closes it; so does a click outside, not one inside.
+    // Esc or a click outside closes; a click inside doesn't.
     fx.app.run_command(Command::ShowAbout);
     fx.press(KeyCode::Esc);
     assert!(fx.app.about.is_none());
@@ -545,13 +538,13 @@ fn help_about_says_what_this_is_and_copies_it() {
     fx.click(Position::new(0, 0));
     assert!(fx.app.about.is_none(), "outside");
 
-    // A click on OK closes it.
+    // OK closes.
     fx.app.run_command(Command::ShowAbout);
     let ok = find_on(&fx.screen(), "[ OK ]").unwrap();
     fx.click(ok);
     assert!(fx.app.about.is_none());
 
-    // The gear's menu ends with it.
+    // Last in the gear menu.
     fx.screen();
     let bar = fx.app.view.areas.activity_bar;
     fx.click(Position::new(
@@ -573,7 +566,7 @@ fn the_wheel_scrolls_sideways() {
     assert!(fx.screen().contains("start"));
     let text = fx.app.view.groups[0].text;
     let at = Position::new(text.x + 5, text.y + 1);
-    // Shift+wheel, where the terminal has no sideways wheel.
+    // Shift+wheel scrolls sideways.
     fx.event(Event::Mouse(MouseEvent {
         kind: MouseEventKind::ScrollDown,
         column: at.x,
@@ -612,7 +605,7 @@ fn alt_z_wraps_long_lines() {
     );
     let screen = fx.screen();
     assert!(screen.contains("end"), "all of it shows:\n{screen}");
-    // The line is numbered once; its rows go on from its indentation.
+    // One number per line; continuation rows indent.
     let text = fx.app.view.groups[0].text;
     let row = |screen: &str, y: u16| screen.lines().nth(y as usize).unwrap().to_string();
     let first = row(&screen, text.y);
@@ -625,7 +618,7 @@ fn alt_z_wraps_long_lines() {
     let x = text.x as usize;
     assert_eq!(second.chars().skip(x).take(5).collect::<String>(), "    w");
 
-    // Down goes a row, not a line.
+    // Down moves a row, not a line.
     fx.press(KeyCode::Down);
     assert_eq!(fx.cursor().0, 0, "still the long line");
     fx.key(KeyCode::Char('z'), KeyModifiers::ALT);
@@ -655,7 +648,7 @@ fn the_terminal_background_shows_through() {
         .set_setting("vcrust.terminalBackground", Some(true.into()));
     assert_eq!(cell(&mut fx, 1), Color::Reset);
     assert_eq!(cell(&mut fx, bottom), Color::Reset, "no glow over it");
-    // What has a color of its own keeps it: the selection.
+    // The selection keeps its color.
     fx.ctrl('a');
     fx.draw();
     let p = theme::palette();
@@ -680,8 +673,7 @@ fn the_gear_leaves_a_terminal_too_short_for_it() {
 fn a_terminal_a_row_high_or_a_column_wide_draws_a_file() {
     let mut fx = Fixture::new("tiny", &[("a.rs", "fn main() {\n    let x = 1;\n}\n")]);
     fx.open("a.rs");
-    // The word at the cursor highlighted, a selection and the find widget:
-    // each paints over the text.
+    // Word highlight, selection and find each paint over the text.
     fx.key(KeyCode::Right, KeyModifiers::SHIFT);
     fx.ctrl('f');
     let sizes = (1..=12).flat_map(|w| (1..=6).map(move |h| (w, h)));
@@ -700,7 +692,7 @@ fn the_settings_editor_changes_settings_json() {
     let file = fx.app.settings_path.clone().unwrap();
     let written = || fs::read_to_string(&file).unwrap_or_default();
 
-    // Ctrl+, opens it in a tab of its own, typing in its search box.
+    // Ctrl+, opens a tab with search focused.
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
@@ -711,7 +703,7 @@ fn the_settings_editor_changes_settings_json() {
     let a = &fx.app.workspace.docs()[0];
     assert_eq!(a.buffer.contents(), "a\n", "no file was typed into");
 
-    // A flag: Space turns it over, at once in force and in the file.
+    // Flag: Space toggles, applied and saved.
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Char(' '));
     assert!(!settings::current().minimap);
@@ -721,12 +713,12 @@ fn the_settings_editor_changes_settings_json() {
         written()
     );
     assert!(fx.screen().contains("• Modified"));
-    // Delete takes it back to its default, out of the file.
+    // Delete resets, removing it from the file.
     fx.press(KeyCode::Delete);
     assert!(settings::current().minimap);
     assert!(!written().contains("\"editor.minimap.enabled\": "));
 
-    // A switch: a flag too, written in VS Code's words.
+    // Switch: a flag written as words.
     fx.press(KeyCode::Esc);
     fx.press(KeyCode::Esc);
     fx.type_text("word wrap");
@@ -748,7 +740,7 @@ fn the_settings_editor_changes_settings_json() {
         written()
     );
 
-    // A number: Enter, the value, Enter. One out of range is refused.
+    // Number: Enter, value, Enter. Out of range is refused.
     fx.press(KeyCode::Esc);
     fx.press(KeyCode::Esc);
     fx.type_text("tab size");
@@ -764,7 +756,7 @@ fn the_settings_editor_changes_settings_json() {
     assert_eq!(settings::current().tab_size, 2);
     assert!(written().contains("\"editor.tabSize\": 2,"));
 
-    // A choice: the arrows go through them.
+    // Choice: arrows cycle.
     fx.press(KeyCode::Esc);
     fx.press(KeyCode::Esc);
     fx.type_text("auto save");
@@ -775,11 +767,11 @@ fn the_settings_editor_changes_settings_json() {
     fx.press(KeyCode::Left);
     assert_eq!(settings::current().auto_save, "onWindowChange");
 
-    // The mouse: a click on a flag's control, on the search box.
+    // Mouse: a flag's control, the search box.
     fx.press(KeyCode::Esc);
     fx.press(KeyCode::Esc);
     fx.type_text("insert spaces");
-    // Its control is two lines under its title.
+    // Control two lines under the title.
     let title = find_on(&fx.screen(), "Insert Spaces").unwrap();
     fx.click(Position::new(title.x, title.y + 2));
     assert!(settings::current().insert_spaces);
@@ -788,7 +780,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.click(fx.app.view.settings.search.as_position());
     assert!(fx.app.settings_editor.in_search);
 
-    // The link opens the file; Ctrl+, comes back to the one tab.
+    // The link opens the file; Ctrl+, returns to the one tab.
     let link = find_on(&fx.screen(), "Edit in settings.json").unwrap();
     fx.click(link);
     assert_eq!(
@@ -802,7 +794,7 @@ fn the_settings_editor_changes_settings_json() {
         3,
         "a.txt, Settings, .settings.json"
     );
-    // And it closes as any tab.
+    // Closes like any tab.
     fx.ctrl('w');
     assert!(!fx.app.workspace.settings_active());
     assert_eq!(fx.app.workspace.tab_count(), 2);
@@ -857,7 +849,7 @@ fn alt_f5_goes_to_the_next_change() {
     assert_eq!(fx.cursor().0, 3, "println added");
 }
 
-// The mouse.
+// Mouse.
 
 #[test]
 fn clicks_in_the_text_place_the_cursor_and_select() {
@@ -869,7 +861,7 @@ fn clicks_in_the_text_place_the_cursor_and_select() {
     assert_eq!(fx.cursor(), (2, 4));
     assert_eq!(fx.app.workspace.active().unwrap().selection(), None);
 
-    // The second press on the same cell selects the word.
+    // Second press on the same cell selects the word.
     fx.click(at);
     let selection = fx.app.workspace.active().unwrap().selection().unwrap();
     assert_eq!(
@@ -880,7 +872,7 @@ fn clicks_in_the_text_place_the_cursor_and_select() {
         ((2, 4), (2, 7))
     );
 
-    // A drag selects from the press.
+    // Dragging selects.
     let end = find_on(&screen, "println").unwrap();
     fx.mouse(
         MouseEventKind::Down(MouseButton::Left),
@@ -931,7 +923,7 @@ fn the_wheel_scrolls_and_the_sidebar_edge_drags() {
     fx.mouse(MouseEventKind::Drag(MouseButton::Left), to);
     fx.mouse(MouseEventKind::Up(MouseButton::Left), to);
     assert_eq!(fx.app.layout.sidebar_width(), width + 5);
-    // The drag ended: moving on does not resize.
+    // After release, moving doesn't resize.
     fx.mouse(
         MouseEventKind::Drag(MouseButton::Left),
         Position::new(to.x + 5, to.y),
@@ -939,7 +931,7 @@ fn the_wheel_scrolls_and_the_sidebar_edge_drags() {
     assert_eq!(fx.app.layout.sidebar_width(), width + 5);
 }
 
-// The screen.
+// Screen.
 
 #[test]
 fn the_screen_shows_the_file_its_tab_and_the_status() {
@@ -948,9 +940,9 @@ fn the_screen_shows_the_file_its_tab_and_the_status() {
     fx.press(KeyCode::Down);
     let screen = fx.screen();
     assert!(find_on(&screen, "main.rs ×").is_some(), "the tab");
-    // The number, then the chevron of the region the line starts.
+    // Number, then the line's region chevron.
     assert!(find_on(&screen, "1 ▾ fn main() {").is_some(), "{screen}");
-    // Above the outer frame's bottom edge.
+    // Above the frame's bottom edge.
     let status = screen.lines().rev().nth(1).unwrap();
     assert!(status.contains("Ln 2, Col 1"), "{status}");
     assert!(status.contains("Rust"), "{status}");
@@ -959,7 +951,7 @@ fn the_screen_shows_the_file_its_tab_and_the_status() {
 #[test]
 fn the_outer_frame_goes_around_the_screen_joined_to_its_lines() {
     let mut fx = Fixture::new("outer-frame", &[("main.rs", RUST)]);
-    // Wide, so the caption leaves the sidebar's joint in sight.
+    // Wide enough to see the sidebar joint.
     fx.resize(200, 30);
     fx.open("main.rs");
     let screen = fx.screen();
@@ -970,13 +962,13 @@ fn the_outer_frame_goes_around_the_screen_joined_to_its_lines() {
         areas.sidebar.unwrap().right() as usize - 1,
     );
     let at = |row: usize, col: usize| lines[row].chars().nth(col).unwrap();
-    // The title on the top edge, between the corners.
+    // Title on the top edge.
     let top = lines[0];
     assert!(top.starts_with("┌ ▶ VCRUST ─"), "{top}");
     assert!(top.contains(" main.rs - "), "{top}");
     assert!(top.ends_with('┐'), "{top}");
     assert_eq!(at(0, sidebar), '┬', "the sidebar's border joins it");
-    // The sides, and the status bar's border joined to them.
+    // Sides, joined by the status border.
     let border = areas.status_border.y as usize;
     assert_eq!((at(1, 0), at(1, 199)), ('│', '│'));
     assert_eq!((at(border, 0), at(border, 199)), ('├', '┤'));
@@ -984,7 +976,7 @@ fn the_outer_frame_goes_around_the_screen_joined_to_its_lines() {
     let bottom = lines.last().unwrap();
     assert_eq!(*bottom, format!("└{}┘", "─".repeat(198)));
 
-    // Off: the workbench to the edges, as before.
+    // Off: edge to edge.
     fx.app.set_setting("vcrust.outerFrame", Some(false.into()));
     let screen = fx.screen();
     assert!(screen.starts_with(" ▶ VCRUST "), "{screen}");
@@ -1005,13 +997,13 @@ fn a_diff_shows_the_old_text_beside_the_new() {
     fx.app.open_diff(path, DiffKind::WorkingTree, true);
     let screen = fx.screen();
     assert!(screen.contains("main.rs (Working Tree)"));
-    // The changed lines face what they became; println has filler beside it.
+    // Changed lines face their replacements; println has filler.
     let row = |text: &str| screen.lines().find(|line| line.contains(text)).unwrap();
     assert!(row("let a = 0;").contains("let a = 1;"));
     assert!(row("let c = 3;").contains("let b = 2;"));
     assert!(row("println!").contains("╱╱╱"));
 
-    // Inline: removed lines, then added ones, each marked.
+    // Inline: removals then additions, marked.
     fx.app.diff_inline = true;
     let screen = fx.screen();
     let removed = find_on(&screen, "-     let a = 0;").unwrap();
@@ -1035,7 +1027,7 @@ fn clicks_in_a_diff_place_the_cursor_on_the_new_side() {
     fx.click(at);
     assert_eq!(fx.cursor(), (2, 4));
 
-    // A drag selects, past the filler row, down to the line dragged to.
+    // Dragging selects past filler to the target line.
     let end = find_on(&screen, "println").unwrap();
     fx.mouse(
         MouseEventKind::Down(MouseButton::Left),
@@ -1047,28 +1039,27 @@ fn clicks_in_a_diff_place_the_cursor_on_the_new_side() {
     assert_eq!((selection.0.line, selection.1.line), (2, 3));
     assert_eq!(fx.cursor(), (3, 4));
 
-    // Inline, the added line's row takes the click.
+    // Inline: the added row takes the click.
     fx.app.diff_inline = true;
     let screen = fx.screen();
     let at = find_on(&screen, "+     let a = 1;").unwrap();
     fx.click(Position::new(at.x + 6, at.y));
     assert_eq!(fx.cursor(), (1, 4));
 
-    // The old side has no cursor of its own: a click there goes to the
-    // new line facing it, at its start.
+    // Clicks on the old side go to the facing new line's start.
     fx.app.diff_inline = false;
     let screen = fx.screen();
     fx.click(find_on(&screen, "let c").unwrap());
     assert_eq!(fx.cursor(), (2, 0));
 
-    // A staged diff is read-only, its cursor not shown: clicks do nothing.
+    // Staged diffs are read-only and cursorless: clicks do nothing.
     fx.app.open_diff(path, DiffKind::Staged, true);
     let screen = fx.screen();
     fx.click(find_on(&screen, "let a = 0;").unwrap());
     assert_eq!(fx.cursor(), (2, 0));
 }
 
-// The session.
+// Session.
 
 #[test]
 fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
@@ -1113,7 +1104,7 @@ fn source_control_stages_commits_and_discards() {
     fx.app.refresh_git();
     fx.wait_until("the changes", |app| app.git.snapshot.unstaged.len() == 2);
 
-    // The list's first file is a.txt: + stages it.
+    // `+` stages the first file, a.txt.
     fx.key(
         KeyCode::Char('g'),
         KeyModifiers::CONTROL | KeyModifiers::SHIFT,
@@ -1126,7 +1117,7 @@ fn source_control_stages_commits_and_discards() {
     assert!(screen.contains("Staged Changes"), "{screen}");
     assert!(screen.contains("Message (Enter to commit on"), "{screen}");
 
-    // Typing in the list goes to the message; Enter commits the staged.
+    // Typing in the list goes to the message; Enter commits.
     fx.type_text("Fix b");
     assert!(fx.app.scm.in_input);
     fx.press(KeyCode::Enter);
@@ -1135,7 +1126,7 @@ fn source_control_stages_commits_and_discards() {
     assert_eq!(fx.app.scm.message.text, "", "the message is used up");
     assert_eq!(names(&fx.app.git.snapshot.unstaged), ["c.txt"]);
 
-    // Nothing staged: Enter offers to stage everything and commit it.
+    // Nothing staged: Enter offers to commit all.
     fs::write(fx.path("a.txt"), "a\nB\nmore\n").unwrap();
     fx.app.refresh_git();
     fx.wait_until("a.txt changed", |app| app.git.snapshot.unstaged.len() == 2);
@@ -1147,7 +1138,7 @@ fn source_control_stages_commits_and_discards() {
         app.git.snapshot.unstaged.is_empty() && app.message.as_deref() != Some("")
     });
 
-    // Delete discards a tracked file's changes, once confirmed.
+    // Delete discards after confirming.
     fs::write(fx.path("a.txt"), "changed\n").unwrap();
     fx.app.refresh_git();
     fx.wait_until("a.txt changed", |app| app.git.snapshot.unstaged.len() == 1);
@@ -1195,8 +1186,8 @@ fn the_graph_lists_the_commits_under_the_changes() {
     let changes = find_on(&screen, "c.txt").unwrap();
     assert!(changes.y < second.y, "under the changes");
 
-    // From the last file, Down goes on to the graph; Up from its first
-    // commit comes back.
+    // Down from the last file enters the graph; Up from its first commit
+    // returns.
     fx.press(KeyCode::Down);
     assert!(fx.app.graph.active);
     assert_eq!(fx.app.graph.selected_commit().unwrap().summary, "Second");
@@ -1211,7 +1202,7 @@ fn the_graph_lists_the_commits_under_the_changes() {
     fx.press(KeyCode::Tab);
     assert!(!fx.app.graph.active);
 
-    // A click selects a commit; its hover says all about it.
+    // Clicking selects a commit; its hover shows details.
     fx.click(first);
     assert!(fx.app.graph.active);
     assert_eq!(fx.app.graph.selected_commit().unwrap().summary, "First");
@@ -1233,7 +1224,7 @@ fn the_graph_lists_the_commits_under_the_changes() {
     assert_eq!(lines[3], "main, v1");
     assert_eq!(lines[5], "Why it was.");
 
-    // A new commit is read in; the heading folds it.
+    // New commits load; the heading folds.
     assert!(Fixture::git(&root, &["add", "c.txt"]));
     assert!(Fixture::git(&root, &["commit", "-qm", "Third"]));
     fx.app.refresh_git();
@@ -1248,14 +1239,14 @@ fn the_graph_lists_the_commits_under_the_changes() {
     let screen = fx.screen();
     assert!(!screen.contains("Third"), "{screen}");
     assert!(!fx.app.graph.active);
-    // Folded, it is at the bottom.
+    // Folded at the bottom.
     let folded = find_on(&screen, "Graph").unwrap();
     assert!(folded.y > heading.y, "{screen}");
     fx.click(folded);
     let screen = fx.screen();
     assert!(screen.contains("Third"), "{screen}");
 
-    // The palette: to the graph, and a commit's ID or message copied.
+    // Palette: focus graph, copy ID or message.
     fx.app.focus = Focus::Editor;
     fx.app.run_command(Command::FocusGraph);
     assert_eq!(fx.app.focus, Focus::Sidebar);
@@ -1273,7 +1264,7 @@ fn the_graph_lists_the_commits_under_the_changes() {
         "Second\n\nWhy it was."
     );
 
-    // Off, there is no graph; on again, it is read again.
+    // Off: no graph; on: reloaded.
     fx.app
         .set_setting("scm.showHistoryGraph", Some(false.into()));
     let screen = fx.screen();
@@ -1312,7 +1303,7 @@ fn a_commits_files_open_in_read_only_diffs() {
         KeyModifiers::CONTROL | KeyModifiers::SHIFT,
     );
 
-    // Enter lists a commit's files under it; Left folds them.
+    // Enter lists files; Left folds.
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Down);
     assert_eq!(fx.app.graph.selected(), Some(Item::Commit(1)));
@@ -1327,7 +1318,7 @@ fn a_commits_files_open_in_read_only_diffs() {
     fx.press(KeyCode::Down);
     assert_eq!(fx.app.graph.selected(), Some(Item::File(1, 0)));
 
-    // Enter on the file: what the commit changed, a.txt being gone.
+    // Enter on a file: its change (a.txt deleted).
     fx.press(KeyCode::Enter);
     assert_eq!(fx.app.focus, Focus::Editor);
     let id = fx.app.graph.commits[1].id.to_hex_with_len(7).to_string();
@@ -1335,14 +1326,14 @@ fn a_commits_files_open_in_read_only_diffs() {
     assert!(screen.contains(&format!("a.txt ({id})")), "{screen}");
     assert!(screen.contains("TWO"), "{screen}");
     assert!(fx.app.workspace.docs().is_empty(), "the file is not opened");
-    // Read-only: typing changes nothing.
+    // Read-only.
     fx.type_text("x");
     assert_eq!(
         fx.app.message.as_deref(),
         Some("This diff is read-only: open the file to edit it")
     );
 
-    // The deleted file's commit: all of it gone.
+    // Deleted in that commit.
     fx.app.focus = Focus::Sidebar;
     let screen = fx.screen();
     let removed = find_on(&screen, "Remove a").expect(&screen);
@@ -1354,7 +1345,7 @@ fn a_commits_files_open_in_read_only_diffs() {
     assert_eq!(fx.app.focus, Focus::Sidebar, "a click keeps the focus");
     let screen = fx.screen();
     assert_eq!(fx.app.workspace.tab_count(), 2, "{screen}");
-    // Closes as any tab.
+    // Closes like any tab.
     fx.app.focus = Focus::Editor;
     fx.ctrl('w');
     assert_eq!(fx.app.workspace.tab_count(), 1);
@@ -1372,7 +1363,7 @@ fn changes_stage_and_revert_from_the_gutter() {
         app.workspace.active().unwrap().git_base().is_some()
     });
 
-    // Ctrl+K Ctrl+Alt+S stages the change at the cursor, only that one.
+    // Ctrl+K Ctrl+Alt+S stages only the change at the cursor.
     fx.ctrl('k');
     fx.key(
         KeyCode::Char('s'),
@@ -1390,7 +1381,7 @@ fn changes_stage_and_revert_from_the_gutter() {
             == Some("ONE\ntwo\nthree\nfour\nfive\n")
     });
 
-    // The peek's Revert puts the indexed line back in place of the other.
+    // The peek's Revert restores the index line.
     let screen = fx.screen();
     let marker = find_on(&screen, "▎  FIVE").expect(&screen);
     fx.click(marker);
@@ -1416,7 +1407,7 @@ fn the_branch_picker_creates_and_switches_branches() {
     fx.app.refresh_git();
     fx.wait_until("the branch", |app| app.git.snapshot.branch.is_some());
 
-    // A click on the branch lists the branches; a name typed creates one.
+    // Branch click lists branches; typing a name creates one.
     let screen = fx.screen();
     let branch = find_on(&screen, "⎇ main").expect(&screen);
     fx.click(branch);
@@ -1434,7 +1425,7 @@ fn the_branch_picker_creates_and_switches_branches() {
         Some("Switched to a new branch 'feature'")
     );
 
-    // Picking one checks it out.
+    // Picking checks out.
     fx.app.run_command(Command::GitCheckout);
     fx.type_text("main");
     let quick = fx.app.quick.as_ref().unwrap();
@@ -1447,7 +1438,7 @@ fn the_branch_picker_creates_and_switches_branches() {
         app.git.snapshot.branch.as_deref() == Some("main")
     });
 
-    // Create Branch asks only for the name, and stays until one is typed.
+    // Create Branch only asks a name, and waits for one.
     fx.app.run_command(Command::GitCreateBranch);
     fx.press(KeyCode::Enter);
     assert!(fx.app.quick.is_some());
@@ -1469,7 +1460,7 @@ fn the_current_line_shows_its_blame() {
         app.workspace.active().unwrap().git_base().is_some()
     });
 
-    // A committed line: its author, when, and the commit's summary.
+    // Committed line: author, age, summary.
     fx.app.track_blame();
     assert_eq!(fx.app.blame_text(), None, "not before the cursor rests");
     fx.app.look_up_blame();
@@ -1479,7 +1470,7 @@ fn the_current_line_shows_its_blame() {
     let row = screen.lines().find(|l| l.contains("1   one")).unwrap();
     assert!(row.contains("one   Test, just now • First"), "{screen}");
 
-    // A changed one is the user's own.
+    // Changed line: uncommitted.
     fx.press(KeyCode::Down);
     fx.app.track_blame();
     assert_eq!(fx.app.blame_text(), None);
@@ -1499,7 +1490,7 @@ fn the_sync_item_counts_commits_and_syncs_them() {
     let screen = fx.screen();
     let item = find_on(&screen, "⟳ 2↓ 1↑").expect(&screen);
     assert!(screen.contains("⎇ main ⟳ 2↓ 1↑"), "{screen}");
-    // A click says what a sync will do, then does it.
+    // Sync click confirms, then syncs.
     fx.click(item);
     let prompt = fx.app.prompt.as_ref().expect("the confirmation");
     assert_eq!(
@@ -1510,14 +1501,14 @@ fn the_sync_item_counts_commits_and_syncs_them() {
     assert!(fx.app.prompt.is_none());
     fx.click(item);
     fx.press(KeyCode::Enter);
-    // (This folder is no repository: the sync has nowhere to run.)
+    // (Not a repository: nowhere to sync.)
     assert_eq!(
         fx.app.message.as_deref(),
         Some("The folder currently open doesn't have a git repository")
     );
 
-    // A click on a choice takes it, as Enter does; one in the prompt
-    // but on no choice leaves it open.
+    // Clicking a choice takes it; clicking elsewhere in the prompt doesn't
+    // close it.
     fx.app.message = None;
     fx.click(item);
     let title = find_on(&fx.screen(), "Pull 2 commits").unwrap();
@@ -1536,7 +1527,7 @@ fn the_sync_item_counts_commits_and_syncs_them() {
         Some("The folder currently open doesn't have a git repository")
     );
 
-    // Up to date: the icon alone.
+    // Up to date: icon only.
     fx.app.git.snapshot.upstream = Some(git::Upstream {
         name: "origin/main".into(),
         ahead: 0,
@@ -1546,7 +1537,7 @@ fn the_sync_item_counts_commits_and_syncs_them() {
     let screen = fx.screen();
     assert!(screen.contains("⎇ main ⟳  Ctrl+S"), "{screen}");
 
-    // No upstream, a remote to publish to: the Publish item.
+    // No upstream with a remote: Publish.
     fx.app.git.snapshot.upstream = None;
     fx.app.git.snapshot.publishable = true;
     let screen = fx.screen();
@@ -1556,7 +1547,7 @@ fn the_sync_item_counts_commits_and_syncs_them() {
 // Language servers.
 
 impl Fixture {
-    /// The mock language server for Rust files.
+    /// Mock server for Rust files.
     fn with_mock_lsp(mut self) -> Self {
         let tx = self.app.tx.clone();
         self.app.lsp =
@@ -1585,7 +1576,7 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
         app.lsp.diagnostics(&path).len() == 2
     });
 
-    // Squiggles in the severity's color, and the counts in the status bar.
+    // Colored squiggles; counts in the status bar.
     let screen = fx.screen();
     let bad = find_on(&screen, "bad();").expect(&screen);
     let cell = fx.cell_at(bad);
@@ -1601,7 +1592,7 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
     );
     assert!(screen.contains("⊗ 1 ⚠ 1"), "{screen}");
 
-    // The hover: the diagnostic, then what the server says.
+    // Hover: diagnostic, then server text.
     fx.app.hover = Some(Hover {
         target: HoverTarget::Text {
             path: path.clone(),
@@ -1633,7 +1624,7 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
         ]
     );
 
-    // F8: the next problem; F12: the definition; Shift+F12: references.
+    // F8 next problem, F12 definition, Shift+F12 references.
     fx.press(KeyCode::F(8));
     assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
     assert!(
@@ -1666,7 +1657,7 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
         crate::editor::Position { line: 2, col: 4 }
     );
 
-    // The Problems view lists them, and opens one.
+    // Problems lists and opens them.
     fx.key(
         KeyCode::Char('M'),
         KeyModifiers::CONTROL | KeyModifiers::SHIFT,
@@ -1693,7 +1684,7 @@ fn completion_signature_help_rename_and_format() {
         app.lsp.diagnostics(&path).is_empty() && app.lsp.active()
     });
 
-    // Typing a word asks for suggestions; they follow what is typed.
+    // Typing requests suggestions, filtered as you type.
     fx.app.workspace.active_mut().unwrap().go_to(2, 0);
     fx.type_text("p");
     fx.wait_until("the suggestions", |app| app.completion.is_some());
@@ -1704,14 +1695,14 @@ fn completion_signature_help_rename_and_format() {
         .collect();
     assert_eq!(shown, ["print", "println!"]);
     assert!(fx.screen().contains("fn print()"));
-    // Enter takes one: a snippet's text, the cursor at its first stop.
+    // Enter inserts a snippet, cursor at its first stop.
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Enter);
     assert!(fx.app.completion.is_none());
     assert_eq!(fx.line(2), "println!(\"\")}");
     assert_eq!(fx.app.workspace.active().unwrap().cursor().col, 10);
 
-    // `,` shows the signature, its second parameter active.
+    // `,` shows the signature, second parameter active.
     fx.app.workspace.active_mut().unwrap().go_to(1, 10);
     fx.type_text(",");
     fx.wait_until("the signature", |app| app.signature.is_some());
@@ -1728,8 +1719,7 @@ fn completion_signature_help_rename_and_format() {
         ed.buffer.line_chars(1).collect::<String>() == "    add(1,"
     });
 
-    // A rename answered after more typing is not made: its places are
-    // the text's before.
+    // A rename answered after more typing is dropped.
     fx.app.workspace.active_mut().unwrap().go_to(0, 4);
     fx.press(KeyCode::F(2));
     fx.app.prompt.as_mut().unwrap().field = crate::field::Field::new("start");
@@ -1743,7 +1733,7 @@ fn completion_signature_help_rename_and_format() {
     assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "main\n");
     fx.ctrl('z');
 
-    // F2 renames, here and in a file that is not open (on disk).
+    // F2 renames in open and unopened files.
     fx.app.workspace.active_mut().unwrap().go_to(0, 4);
     fx.press(KeyCode::F(2));
     assert_eq!(fx.app.prompt.as_ref().unwrap().field.text, "main");
@@ -1780,8 +1770,7 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
         app.lsp.diagnostics(&path).len() == 1
     });
 
-    // On a line the server has fixes for: a lightbulb in the gutter,
-    // with a hover that names its key.
+    // A lightbulb where fixes exist, with a hover naming its key.
     fx.app.workspace.active_mut().unwrap().go_to(1, 4);
     fx.app.track_code_actions();
     fx.wait_until("the lightbulb", |app| app.lightbulb_shown());
@@ -1795,8 +1784,7 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     assert_eq!(tip, ["Show Code Actions (Ctrl+.)"]);
     fx.app.hover = None;
 
-    // Ctrl+. lists them: the preferred quick fix first, then the rest
-    // (the disabled left out).
+    // Ctrl+. lists them: preferred fix first, disabled ones hidden.
     fx.key(KeyCode::Char('.'), KeyModifiers::CONTROL);
     fx.wait_until("the actions", |app| app.menu.is_some());
     let titles: Vec<&str> = fx
@@ -1810,7 +1798,7 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     assert!(screen.contains("Replace with good"), "{screen}");
     assert!(!screen.contains("Not here"));
 
-    // Enter makes the fix; one undo takes it back.
+    // Enter applies; one undo reverts.
     fx.press(KeyCode::Enter);
     assert!(fx.app.menu.is_none());
     assert_eq!(fx.line(1), "    good();");
@@ -1818,8 +1806,8 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     fx.key(KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert_eq!(fx.line(1), "    bad();");
 
-    // A click on the lightbulb lists them too; a command runs on the
-    // server, which sends its edit back.
+    // Lightbulb click lists them too; a command's edit comes back from the
+    // server.
     fx.app.sync_lsp();
     fx.app.track_code_actions();
     fx.wait_until("the lightbulb again", |app| app.lightbulb_shown());
@@ -1836,7 +1824,7 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     assert_eq!(fx.line(2), "    bad();");
     assert_eq!(fx.app.message.as_deref(), Some("Mark"));
 
-    // Where the server has none: no lightbulb, and Ctrl+. says so.
+    // None: no lightbulb, and Ctrl+. says so.
     fx.app.workspace.active_mut().unwrap().go_to(0, 0);
     fx.app.sync_lsp();
     fx.app.track_code_actions();
@@ -1858,7 +1846,7 @@ fn inlay_hints_go_between_the_text_out_of_the_cursors_way() {
     fx.app.sync_lsp();
     fx.wait_until("the hints", |app| app.inlay_hints.contains_key(&path));
 
-    // Faded, between the text: a type, a parameter's name (padded).
+    // Faded hints: a type, a padded parameter name.
     let screen = fx.screen();
     assert!(screen.contains("   let x: i32 = add(a: 1, 2);"), "{screen}");
     assert!(screen.contains("   let y: i32 = 3;"));
@@ -1871,7 +1859,7 @@ fn inlay_hints_go_between_the_text_out_of_the_cursors_way() {
         fx.cell_at(Position::new(text_area.x + 8, y)).bg
     );
 
-    // The cursor at a hint's char is before it; past it, after it.
+    // The cursor at a hint's char is before it; past it, after.
     fx.app.workspace.active_mut().unwrap().go_to(1, 9);
     fx.draw();
     assert_eq!(fx.terminal.get_cursor_position().unwrap(), hint);
@@ -1880,14 +1868,13 @@ fn inlay_hints_go_between_the_text_out_of_the_cursors_way() {
     let after = Position::new(text_area.x + 15, y);
     assert_eq!(fx.terminal.get_cursor_position().unwrap(), after);
 
-    // A click on a hint goes to its char; one after it, to the text there.
+    // Clicking a hint goes to its char; after it, to the text.
     fx.click(Position::new(text_area.x + 12, y));
     assert_eq!(fx.cursor(), (1, 9));
     fx.click(Position::new(text_area.x + 17, y));
     assert_eq!(fx.cursor(), (1, 12), "the `a` of `add`");
 
-    // Typing: the line being edited drops its hints till new ones come,
-    // the others stay.
+    // Editing hides the line's hints until new ones arrive; others stay.
     fx.app.workspace.active_mut().unwrap().go_to(1, 9);
     fx.type_text("z");
     let screen = fx.screen();
@@ -1910,8 +1897,7 @@ fn inlay_hints_go_between_the_text_out_of_the_cursors_way() {
 
 #[test]
 fn inlay_hints_come_again_when_the_server_says_they_changed() {
-    // The mock, as rust-analyzer still loading the project: no hints at
-    // first, then a refresh.
+    // Mock still loading: no hints, then a refresh.
     let text = "fn main() {\n    let x = 1; // loading\n}\n";
     let mut fx = Fixture::new("inlay-refresh", &[("a.rs", text)]).with_mock_lsp();
     fx.open("a.rs");
@@ -1934,12 +1920,12 @@ fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
     fx.app.sync_lsp();
     fx.wait_until("the symbols", |app| app.doc_symbols(&path).is_some());
 
-    // The breadcrumbs go on into the symbols the cursor is in.
+    // Breadcrumbs include symbols at the cursor.
     fx.app.workspace.active_mut().unwrap().go_to(2, 6);
     let screen = fx.screen();
     assert!(screen.contains("a.rs › S Point › · y"), "{screen}");
 
-    // The Outline: the tree, the cursor's symbol selected; Enter goes.
+    // Outline: tree with the cursor's symbol selected; Enter goes.
     fx.app.run_command(Command::ShowOutline);
     let screen = fx.screen();
     assert!(screen.contains(" OUTLINE"), "{screen}");
@@ -1955,7 +1941,7 @@ fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
         crate::editor::Position { line: 5, col: 3 }
     );
 
-    // Ctrl+Shift+O: the symbols in Quick Open, filtered by what is typed.
+    // Ctrl+Shift+O: filtered symbols.
     fx.key(
         KeyCode::Char('O'),
         KeyModifiers::CONTROL | KeyModifiers::SHIFT,
@@ -1980,7 +1966,7 @@ fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
         crate::editor::Position { line: 2, col: 4 }
     );
 
-    // An edit asks again; a click on a symbol's crumb goes to it.
+    // Edits refresh; clicking a symbol crumb goes there.
     fx.app.workspace.active_mut().unwrap().go_to(1, 4);
     fx.type_text("w");
     fx.app.sync_lsp();
@@ -2009,13 +1995,12 @@ fn folding_by_the_servers_ranges_chevrons_and_keys() {
         ed.fold_ranges_revision() == Some(ed.buffer.revision())
     });
     let _ = &path;
-    // The comment folds by the server's range: neither brackets nor
-    // indentation make one of it.
+    // The comment folds by the server's range only.
     let ed = fx.app.workspace.active().unwrap();
     assert_eq!(ed.fold_range(0), Some(1));
     assert_eq!(ed.fold_range(2), Some(4));
 
-    // A chevron for each region; a click on one folds it, `⋯` after it.
+    // Chevrons per region; clicking folds with `⋯`.
     let screen = fx.screen();
     let row = find_on(&screen, "fn main() {").expect(&screen);
     let chevron = Position::new(row.x - 2, row.y);
@@ -2026,15 +2011,15 @@ fn folding_by_the_servers_ranges_chevrons_and_keys() {
     assert!(!screen.contains("a();"));
     assert!(screen.contains("  6 "), "{screen}");
     assert_eq!(fx.cell_at(chevron).symbol(), "▸");
-    // Down from the folded line skips what it hides.
+    // Down skips hidden lines.
     fx.app.workspace.active_mut().unwrap().go_to(2, 0);
     fx.press(KeyCode::Down);
     assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 5);
     fx.click(chevron);
     assert!(fx.screen().contains("a();"));
 
-    // Ctrl+K Ctrl+0 folds all, Ctrl+K Ctrl+J unfolds all; Ctrl+Shift+[
-    // folds where the cursor is, Ctrl+Shift+] unfolds.
+    // Ctrl+K Ctrl+0 / Ctrl+J fold and unfold all; Ctrl+Shift+[ / ] at the
+    // cursor.
     fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Char('0'));
     let screen = fx.screen();
@@ -2082,7 +2067,7 @@ fn user_snippets_suggest_expand_and_take_tab_between_stops() {
     crate::snippet::TEST_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
     fx.open("a.rs");
 
-    // No language server: the prefix typed suggests the snippet.
+    // No server: the prefix suggests the snippet.
     fx.app.workspace.active_mut().unwrap().go_to(1, 4);
     fx.type_text("fo");
     let screen = fx.screen();
@@ -2091,8 +2076,8 @@ fn user_snippets_suggest_expand_and_take_tab_between_stops() {
         "{screen}"
     );
     fx.press(KeyCode::Enter);
-    // Indented as the line, the tab the file's four spaces; the first
-    // placeholder selected, its mirror filled.
+    // Indented like the line with the file's four spaces; first placeholder
+    // selected, mirror filled.
     assert_eq!(fx.line(1), "    for item in list {");
     assert_eq!(fx.line(2), "        item");
     assert_eq!(fx.line(3), "    }");
@@ -2122,12 +2107,12 @@ fn user_snippets_suggest_expand_and_take_tab_between_stops() {
     );
     fx.press(KeyCode::Tab);
     fx.press(KeyCode::Tab);
-    // At the end: Tab indents again, the snippet done.
+    // At the end, Tab indents again.
     let cursor = fx.app.workspace.active().unwrap().cursor();
     assert_eq!((cursor.line, cursor.col), (2, 9));
     assert!(!fx.app.workspace.active().unwrap().in_snippet());
 
-    // Insert Snippet: a choice stop shows its choices; variables filled.
+    // Insert Snippet: choices shown, variables filled.
     fx.app.workspace.active_mut().unwrap().go_to(5, 0);
     fx.app.run_command(Command::InsertSnippet);
     let labels: Vec<String> = fx
@@ -2148,7 +2133,7 @@ fn user_snippets_suggest_expand_and_take_tab_between_stops() {
     fx.press(KeyCode::Enter);
     assert_eq!(fx.line(5), "two = a");
 
-    // Configure Snippets opens the language's file.
+    // Configure Snippets opens the language file.
     fx.app.run_command(Command::ConfigureSnippets);
     let ed = fx.app.workspace.active().unwrap();
     assert_eq!(ed.buffer.path(), Some(dir.join("rust.json").as_path()));
@@ -2157,7 +2142,7 @@ fn user_snippets_suggest_expand_and_take_tab_between_stops() {
 
 // Sticky scroll.
 
-/// An `impl` holding a `fn` of `body` lines, then the closing brackets.
+/// An `impl` with a `fn` of `body` lines, then closers.
 fn nested_rust(body: usize) -> String {
     let mut text = String::from("impl A {\n    fn b() {\n");
     for i in 0..body {
@@ -2171,7 +2156,7 @@ fn nested_rust(body: usize) -> String {
 fn the_blocks_scrolled_past_stick_at_the_top() {
     let mut fx = Fixture::new("sticky", &[("a.rs", &nested_rust(60))]);
     fx.open("a.rs");
-    // Shown once, as opened (at the cursor), then scrolled.
+    // Shown once at the cursor, then scrolled.
     fx.draw();
     fx.app.workspace.active_mut().unwrap().scroll_to(20);
     let screen = fx.screen();
@@ -2195,13 +2180,12 @@ fn the_blocks_scrolled_past_stick_at_the_top() {
         .collect();
     assert_eq!(rows, [0, 1]);
 
-    // A click on one goes to it, the line at the top.
+    // Clicking one goes there, line at top.
     fx.click(Position::new(text.x + 6, text.y + 1));
     assert_eq!(fx.cursor(), (1, 4));
     assert_eq!(fx.app.workspace.active().unwrap().scroll_line(), 1);
 
-    // Its closing line coming up takes a block away (the cursor left
-    // above, out of view).
+    // A block's closing line scrolling up removes it.
     fx.draw();
     fx.app.workspace.active_mut().unwrap().scroll_to(61);
     fx.draw();
@@ -2214,7 +2198,7 @@ fn the_blocks_scrolled_past_stick_at_the_top() {
         .collect();
     assert_eq!(rows, [0], "the fn's `}}` is on the second row");
 
-    // Off, as VS Code's setting.
+    // Off.
     fx.app
         .set_setting("editor.stickyScroll.enabled", Some(false.into()));
     fx.app.workspace.active_mut().unwrap().scroll_to(20);
@@ -2257,7 +2241,7 @@ fn line_numbers_can_be_relative_or_off() {
     fx.app
         .set_setting("editor.lineNumbers", Some("relative".into()));
     let screen = fx.screen();
-    // The cursor's line keeps its number, the others count from it.
+    // Relative numbers; the cursor line keeps its own.
     assert!(find_on(&screen, "2 ▾ fn main() {").is_some(), "{screen}");
     assert!(find_on(&screen, "3   │   let b = 2;").is_some(), "{screen}");
     assert!(find_on(&screen, "1   │   println!").is_some(), "{screen}");
@@ -2301,7 +2285,7 @@ fn whitespace_shows_as_set() {
     fx.press(KeyCode::Right);
     assert_eq!(row(&mut fx, 0), "a  b c", "none without a selection");
 
-    // Where no `→` shows, the indent guide does.
+    // Where no `→`, the indent guide shows.
     for (mode, first, second) in [
         ("all", "a··b·c·", "→   x"),
         ("boundary", "a··b c·", "→   x"),
@@ -2354,7 +2338,7 @@ fn files_exclude_leaves_files_out_of_the_explorer_and_quick_open() {
     );
     assert!(quick_finds(&mut fx, "x.js"));
 
-    // Over the defaults: `false` brings one back.
+    // `false` re-shows a default.
     fx.app.set_setting(
         "files.exclude",
         Some(serde_json::json!({"**/node_modules": true, "**/.git": false})),
@@ -2373,7 +2357,7 @@ fn files_exclude_leaves_files_out_of_the_explorer_and_quick_open() {
 fn the_explorer_opens_previews_that_the_next_one_takes() {
     let files = [("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")];
     let mut fx = Fixture::new("preview", &files);
-    // Off by default: on, for the previews.
+    // Off by default: enable previews.
     fx.app
         .set_setting("workbench.editor.enablePreview", Some(true.into()));
     let click = |fx: &mut Fixture, name: &str| {
@@ -2392,18 +2376,18 @@ fn the_explorer_opens_previews_that_the_next_one_takes() {
     };
     click(&mut fx, "a.txt");
     assert_eq!(tabs(&mut fx), [("a.txt".into(), true)]);
-    // In italics.
+    // Italic.
     let screen = fx.screen();
     let at = find_on(&screen, "a.txt ×").unwrap();
     let cell = fx.terminal.backend().buffer()[(at.x, at.y)].clone();
     assert!(cell.modifier.contains(ratatui::style::Modifier::ITALIC));
 
-    // The next takes its place, and the document goes.
+    // The next replaces it and its document closes.
     click(&mut fx, "b.txt");
     assert_eq!(tabs(&mut fx), [("b.txt".into(), true)]);
     assert_eq!(fx.app.workspace.docs().len(), 1);
 
-    // Edited, it is kept: the next opens beside it.
+    // Edited: kept; the next opens beside.
     fx.app.focus = Focus::Editor;
     fx.type_text("x");
     click(&mut fx, "c.txt");
@@ -2412,7 +2396,7 @@ fn the_explorer_opens_previews_that_the_next_one_takes() {
         [("b.txt".into(), false), ("c.txt".into(), true)]
     );
 
-    // Kept by Ctrl+K Enter, or a double click in the explorer.
+    // Kept by Ctrl+K Enter or an explorer double click.
     fx.ctrl('k');
     fx.press(KeyCode::Enter);
     assert_eq!(tabs(&mut fx)[1], ("c.txt".into(), false));
@@ -2422,7 +2406,7 @@ fn the_explorer_opens_previews_that_the_next_one_takes() {
     fx.click(row);
     assert_eq!(tabs(&mut fx)[2], ("a.txt".into(), false), "double-clicked");
 
-    // Off, the default: each file a tab of its own.
+    // Off: one tab per file.
     fx.app.set_setting("workbench.editor.enablePreview", None);
     assert!(!crate::settings::current().enable_preview);
     fx.app.workspace.close(2);
@@ -2462,7 +2446,7 @@ fn the_wheel_scrolls_the_tab_bar() {
     assert!(!shown(&mut fx, "file-00.txt"));
     let at = Position::new(start.area.x + 2, start.area.y);
 
-    // Up goes toward the first, a tab a step; the active one stays.
+    // Up scrolls toward the first tab; the active one stays.
     for _ in 0..start.first {
         fx.mouse(MouseEventKind::ScrollUp, at);
     }
@@ -2472,14 +2456,14 @@ fn the_wheel_scrolls_the_tab_bar() {
     fx.mouse(MouseEventKind::ScrollUp, at);
     assert_eq!(bar(&mut fx).first, 0, "no further");
 
-    // Down (or right), no further than the last tab whole.
+    // Down stops when the last tab is whole.
     for _ in 0..20 {
         fx.mouse(MouseEventKind::ScrollRight, at);
     }
     assert_eq!(bar(&mut fx).first, start.max_first);
     assert!(shown(&mut fx, "file-11.txt"));
 
-    // Another tab active: the bar goes to it.
+    // Activating a tab scrolls to it.
     for _ in 0..start.first {
         fx.mouse(MouseEventKind::ScrollUp, at);
     }
@@ -2515,12 +2499,12 @@ fn the_problems_view_filters_by_typing_and_by_severity() {
     assert_eq!(shown(&mut fx), ["bad call", "meh value", "meh value"]);
     assert!(fx.screen().contains("Filter (Ctrl+F)"));
 
-    // Typing filters, the file's count with it.
+    // Typing filters, with counts.
     fx.type_text("meh");
     assert_eq!(shown(&mut fx), ["meh value", "meh value"]);
     let screen = fx.screen();
     assert!(screen.contains(" 2 "), "{screen}");
-    // `!word`: those without it; by source and file too.
+    // `!word` excludes; source and file match too.
     fx.press(KeyCode::Esc);
     assert!(fx.app.panel.problem_filter.text.is_empty(), "Esc clears it");
     fx.type_text("!meh");
@@ -2538,7 +2522,7 @@ fn the_problems_view_filters_by_typing_and_by_severity() {
     fx.press(KeyCode::Esc);
     assert_eq!(fx.app.focus, Focus::Terminal, "Esc in the filter stays");
 
-    // Alt+W hides the warnings; a click on the errors' toggle hides those.
+    // Alt+W hides warnings; the errors toggle hides errors.
     fx.key(KeyCode::Char('w'), KeyModifiers::ALT);
     assert_eq!(shown(&mut fx), ["bad call"]);
     let toggle = fx
@@ -2576,19 +2560,19 @@ fn the_outline_sorts_and_follows_the_cursor_or_not() {
     assert_eq!(names(&mut fx), ["Point", "x", "y", "main"]);
     assert!(fx.screen().contains("⇅ Position"));
 
-    // By name, case aside; by kind (a function before a struct).
+    // By name (case-insensitive); by kind (function before struct).
     fx.app.run_command(Command::OutlineSortByName);
     assert_eq!(names(&mut fx), ["main", "Point", "x", "y"]);
     fx.app.run_command(Command::OutlineSortByCategory);
     assert_eq!(names(&mut fx), ["main", "Point", "x", "y"]);
-    // The header's button goes through them.
+    // The header button cycles.
     let screen = fx.screen();
     let button = find_on(&screen, "⇅ Category").expect(&screen);
     fx.click(button);
     assert_eq!(fx.app.outline.sort, crate::app::OutlineSort::Position);
     assert_eq!(names(&mut fx), ["Point", "x", "y", "main"]);
 
-    // Following the cursor, or not.
+    // Follow cursor on and off.
     fx.app.focus = Focus::Editor;
     fx.app.workspace.active_mut().unwrap().go_to(6, 4);
     fx.draw();
@@ -2598,7 +2582,7 @@ fn the_outline_sorts_and_follows_the_cursor_or_not() {
     fx.draw();
     assert_eq!(fx.app.outline.selected, 3, "left where it was");
 
-    // Kept in the session.
+    // Saved in the session.
     fx.app.run_command(Command::OutlineSortByName);
     let session = fx.app.session();
     assert_eq!(session.outline_follow_cursor, Some(false));
@@ -2631,7 +2615,7 @@ fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
             .any(|c| c.kind == ChangeKind::Conflict)
     });
 
-    // Its own section in Source Control; Enter opens the file itself.
+    // Own section; Enter opens the file.
     fx.app.run_command(Command::ShowSourceControl);
     let screen = fx.screen();
     assert!(screen.contains("Merge Changes"), "{screen}");
@@ -2642,7 +2626,7 @@ fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
     let ed = fx.app.workspace.active().unwrap();
     assert!(ed.buffer.path().unwrap().ends_with("a.txt"));
 
-    // The actions over the conflict, its sides told apart.
+    // Actions above the conflict; sides colored.
     let screen = fx.screen();
     assert!(
         screen.contains("(Current Change)   Accept Current Change | Accept Incoming Change"),
@@ -2653,7 +2637,7 @@ fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
     let theirs = find_on(&screen, "theirs").unwrap();
     assert_ne!(fx.cell_at(ours).bg, fx.cell_at(theirs).bg);
 
-    // A click accepts a side; undo brings the conflict back.
+    // Clicking accepts a side; undo restores.
     let accept = find_on(&screen, "Accept Incoming Change").unwrap();
     fx.click(accept);
     assert_eq!(fx.line(1), "theirs");
@@ -2661,7 +2645,7 @@ fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
     fx.key(KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert_eq!(fx.app.workspace.active().unwrap().conflicts().len(), 1);
 
-    // The commands: Compare Changes, then Accept Both from inside it.
+    // Compare Changes, then Accept Both from inside.
     fx.app.run_command(Command::MergeCompare);
     assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::Conflicts));
     let screen = fx.screen();
@@ -2674,7 +2658,7 @@ fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
     assert_eq!(fx.line(1), "ours");
     assert_eq!(fx.line(2), "theirs");
 
-    // Staging the file resolves it.
+    // Staging resolves.
     fx.app.run_command(Command::Save);
     fx.app.run_command(Command::GitStage);
     fx.wait_until("resolved", |app| {
@@ -2708,7 +2692,7 @@ fn a_files_history_follows_its_renames_and_opens_each_change() {
     let screen = fx.screen();
     assert!(screen.contains("Add two"), "{screen}");
 
-    // A commit before the rename: the file under its old name.
+    // Before the rename: old name.
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Enter);
     let Some(DiffKind::Commit(id)) = fx.app.workspace.active_diff() else {
@@ -2719,7 +2703,7 @@ fn a_files_history_follows_its_renames_and_opens_each_change() {
     let screen = fx.screen();
     assert!(screen.contains("a.txt ("), "{screen}");
 
-    // The first commit: everything added.
+    // First commit: all added.
     fx.open("b.txt");
     fx.app.run_command(Command::GitViewFileHistory);
     fx.press(KeyCode::Down);
@@ -2730,7 +2714,7 @@ fn a_files_history_follows_its_renames_and_opens_each_change() {
     };
     assert_eq!(fx.app.commit_texts[&(fx.path("a.txt"), id)].0, "");
 
-    // Not committed: no history.
+    // Uncommitted: no history.
     fs::write(fx.path("new.txt"), "n\n").unwrap();
     fx.open("new.txt");
     fx.app.run_command(Command::GitViewFileHistory);
@@ -2753,7 +2737,7 @@ fn a_graph_commits_menu_asks_then_reverts_branches_and_checks_out() {
     fx.wait_until("the history", |app| app.graph.commits.len() == 3);
     fx.app.run_command(Command::FocusGraph);
 
-    // A right click on a commit: its menu, there.
+    // Right click: the commit's menu.
     let screen = fx.screen();
     let add_b = find_on(&screen, "Add b").expect(&screen);
     fx.mouse(MouseEventKind::Down(MouseButton::Right), add_b);
@@ -2770,7 +2754,7 @@ fn a_graph_commits_menu_asks_then_reverts_branches_and_checks_out() {
     let revert = find_on(&screen, " Revert ").expect(&screen);
     assert_eq!(revert.y, add_b.y + 1 + 5, "under the click");
 
-    // Each is asked first: Esc leaves it, the first choice runs it.
+    // Each confirms: Esc cancels, the first choice runs.
     fx.click(Position::new(revert.x + 1, revert.y));
     assert!(fx.app.menu.is_none());
     let screen = fx.screen();
@@ -2787,7 +2771,7 @@ fn a_graph_commits_menu_asks_then_reverts_branches_and_checks_out() {
     assert_eq!(fx.app.graph.commits[0].summary, "Revert \"Add b\"");
     assert!(!fx.path("b.txt").exists());
 
-    // Shift+F10 on the first commit; Create Branch... asks the name.
+    // Shift+F10 on the first commit; Create Branch asks a name.
     fx.app.graph.active = true;
     while fx.app.graph.selected_commit().unwrap().summary != "First" {
         fx.press(KeyCode::Down);
@@ -2805,7 +2789,7 @@ fn a_graph_commits_menu_asks_then_reverts_branches_and_checks_out() {
     });
     assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "a\n");
 
-    // Checkout (Detached), from the palette: on no branch.
+    // Detached checkout from the palette.
     fx.wait_until("the branch's history", |app| app.graph.commits.len() == 1);
     fx.app.run_command(Command::FocusGraph);
     fx.app.run_command(Command::GitCheckoutDetached);
@@ -2829,7 +2813,7 @@ fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
     fx.app.refresh_git();
     fx.wait_until("the changes", |app| app.git.snapshot.unstaged.len() == 2);
 
-    // Git: Stash asks a message; the changes go, untracked ones too.
+    // Git: Stash asks a message; changes go, untracked too.
     fx.app.run_command(Command::GitStash);
     assert!(fx.screen().contains("Stash message"));
     fx.type_text("Half done");
@@ -2840,7 +2824,7 @@ fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
     assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "a\n");
     assert!(!fx.path("new.txt").exists());
 
-    // Under Stashes in Source Control; → lists its files, one opens.
+    // Listed under Stashes; → shows files, one opens.
     fx.app.run_command(Command::ShowSourceControl);
     fx.app.scm.in_input = false;
     let screen = fx.screen();
@@ -2860,7 +2844,7 @@ fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
     let texts = &fx.app.commit_texts[&(fx.path("a.txt"), stash)];
     assert_eq!(texts, &("a\n".to_string(), "a\nb\n".to_string()));
 
-    // Apply keeps it; a second stash; Pop takes the newest back.
+    // Apply keeps it; Pop takes the newest.
     fx.app.run_command(Command::GitStashApply);
     assert_eq!(fx.app.quick.as_ref().unwrap().items.len(), 1);
     fx.press(KeyCode::Enter);
@@ -2882,11 +2866,11 @@ fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
         app.git.snapshot.stashes.len() == 1 && app.git.snapshot.unstaged.len() == 2
     });
 
-    // A stash's drop button asks first.
+    // Drop confirms.
     fx.app.run_command(Command::ShowSourceControl);
     fx.app.scm.in_input = false;
     fx.press(KeyCode::End);
-    // Still unfolded: ← from its last file folds it, on the stash.
+    // ← from its last file folds it.
     fx.press(KeyCode::Left);
     assert!(matches!(
         fx.app.scm.selected_row(),
@@ -2910,7 +2894,7 @@ fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
     fx.wait_until("dropped", |app| app.git.snapshot.stashes.is_empty());
     assert!(!fx.screen().contains("Stashes"));
 
-    // Nothing to stash, nothing to pick.
+    // Nothing to stash or pick.
     fx.app.run_command(Command::GitStashDrop);
     assert!(fx.app.message.as_deref().unwrap().contains("no stashes"));
 }
@@ -2922,12 +2906,12 @@ fn conflicts_have_keys_a_status_item_and_marks() {
     let mut fx = Fixture::new("conflict-keys", &[("a.txt", &text)]);
     fx.open("a.txt");
 
-    // The status bar counts them; a click goes to the next one.
+    // Status count; click goes to the next.
     let screen = fx.screen();
     let item = find_on(&screen, "⇄ 2 conflicts").expect(&screen);
     fx.click(item);
     assert_eq!(fx.cursor(), (1, 0));
-    // Alt+F8 / Shift+Alt+F8: the next and previous, round the end.
+    // Alt+F8 / Shift+Alt+F8, wrapping.
     fx.key(KeyCode::F(8), KeyModifiers::ALT);
     assert_eq!(fx.cursor(), (7, 0));
     fx.key(KeyCode::F(8), KeyModifiers::ALT);
@@ -2935,7 +2919,7 @@ fn conflicts_have_keys_a_status_item_and_marks() {
     fx.key(KeyCode::F(8), KeyModifiers::ALT | KeyModifiers::SHIFT);
     assert_eq!(fx.cursor(), (7, 0));
 
-    // The sides in the scrollbar and the minimap.
+    // Sides in scrollbar and minimap.
     fx.draw();
     let buf = fx.terminal.backend().buffer().clone();
     use ratatui::style::Color;
@@ -2946,7 +2930,7 @@ fn conflicts_have_keys_a_status_item_and_marks() {
     assert!(colors.contains(&Color::Rgb(0x40, 0xc8, 0xae)), "teal marks");
     assert!(colors.contains(&Color::Rgb(0x40, 0xa6, 0xff)), "blue marks");
 
-    // Ctrl+K I: the incoming change; Ctrl+K C, Ctrl+K B the others.
+    // Ctrl+K I incoming; C current, B both.
     fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Char('i'));
     assert_eq!(fx.line(7), "theirs");
@@ -2971,7 +2955,7 @@ fn the_history_has_a_button_a_key_and_the_blame_opens_its_commit() {
         app.workspace.active().unwrap().git_base().is_some()
     });
 
-    // The history button right of a tracked file's tabs.
+    // History button for tracked files.
     fx.draw();
     let button = fx
         .app
@@ -2993,7 +2977,7 @@ fn the_history_has_a_button_a_key_and_the_blame_opens_its_commit() {
     assert!(fx.app.quick.is_some());
     fx.press(KeyCode::Esc);
 
-    // A click on the blame: its commit's change to the file.
+    // Blame click: the commit's change.
     fx.app.track_blame();
     fx.app.look_up_blame();
     fx.wait_until("the commit", |app| app.blame_text().is_some());
@@ -3006,7 +2990,7 @@ fn the_history_has_a_button_a_key_and_the_blame_opens_its_commit() {
     let texts = &fx.app.commit_texts[&(fx.path("a.txt"), id)];
     assert_eq!(texts, &(String::new(), "one\ntwo\n".to_string()));
 
-    // On a changed line: the file's own changes.
+    // Changed line: working changes.
     fx.app.run_command(Command::CloseEditor);
     fx.press(KeyCode::Down);
     fx.app.track_blame();
@@ -3069,21 +3053,21 @@ fn the_sections_buttons_and_keys_stash_and_pop() {
         Position::new(rect.x + 1, rect.y)
     };
 
-    // The Changes header's stash button asks the message.
+    // Changes header stash asks a message.
     let stash = button(&mut fx, super::source_control::ScmButton::Stash);
     fx.click(stash);
     assert!(fx.screen().contains("Stash message"));
     fx.press(KeyCode::Enter);
     fx.wait_until("the stash", |app| app.git.snapshot.stashes.len() == 1);
 
-    // The Stashes header's pop button pops the newest.
+    // Stashes header pop pops the newest.
     let pop = button(&mut fx, super::source_control::ScmButton::PopLatestStash);
     fx.click(pop);
     fx.wait_until("popped", |app| {
         app.git.snapshot.stashes.is_empty() && app.git.snapshot.unstaged.len() == 1
     });
 
-    // Ctrl+K Ctrl+Z stashes; Ctrl+K Ctrl+Shift+Z picks one to pop.
+    // Ctrl+K Ctrl+Z stashes; with Shift picks one to pop.
     fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
     fx.key(KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert!(fx.screen().contains("Stash message"));
@@ -3120,17 +3104,17 @@ fn arrows_show_and_scroll_the_tabs_out_of_sight() {
     let cell = |fx: &Fixture, at: Rect| fx.terminal.backend().buffer()[(at.x, at.y)].clone();
     assert_eq!(cell(&fx, left).symbol(), "‹");
     assert_eq!(cell(&fx, right).symbol(), "›");
-    // At the end: tabs out of sight to the left only.
+    // At the end: tabs hidden on the left only.
     assert_eq!(cell(&fx, left).fg, crate::theme::palette().info);
     assert_eq!(cell(&fx, right).fg, crate::theme::palette().border);
 
-    // ‹ scrolls a tab back, › a tab on.
+    // ‹ and › scroll a tab.
     fx.click(Position::new(left.x, left.y));
     assert_eq!(bar(&mut fx).first, start.first - 1);
     assert_eq!(cell(&fx, right).fg, crate::theme::palette().info);
     fx.click(Position::new(right.x, right.y));
     assert_eq!(bar(&mut fx).first, start.first);
-    // Not onto a tab: the active one stays.
+    // Off a tab: active stays.
     assert_eq!(fx.app.workspace.active_index(), Some(11));
 }
 
@@ -3141,7 +3125,7 @@ fn a_right_click_in_the_text_opens_the_editors_menu() {
     let screen = fx.screen();
     let three = find_on(&screen, "three").unwrap();
 
-    // The cursor goes where it was clicked; the menu opens under it.
+    // Cursor moves to the click; the menu opens there.
     fx.mouse(MouseEventKind::Down(MouseButton::Right), three);
     assert_eq!(fx.cursor(), (1, 0));
     let menu = fx.app.menu.as_ref().expect("the editor's menu");
@@ -3156,7 +3140,7 @@ fn a_right_click_in_the_text_opens_the_editors_menu() {
     ] {
         assert!(screen.contains(item), "{item}: {screen}");
     }
-    // Its items run their commands: Copy, then Paste.
+    // Items run commands: Copy, then Paste.
     fx.press(KeyCode::Esc);
     fx.key(KeyCode::Char('a'), KeyModifiers::CONTROL);
     let one = find_on(&fx.screen(), "one").unwrap();
@@ -3172,7 +3156,7 @@ fn a_right_click_in_the_text_opens_the_editors_menu() {
     assert!(fx.app.menu.is_none());
     assert_eq!(fx.app.clipboard.paste().unwrap().text, "one two\nthree\n");
 
-    // Shift+F10: under the cursor.
+    // Shift+F10: at the cursor.
     fx.press(KeyCode::Right);
     fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
     assert!(fx.app.menu.as_ref().unwrap().anchor.is_some());
@@ -3213,7 +3197,7 @@ fn a_changed_files_menu_opens_stages_and_unstages_it() {
     choose(&mut fx, "Open Changes");
     assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::WorkingTree));
 
-    // Staged: its menu unstages.
+    // Staged: unstage.
     fx.app.run_command(Command::ShowSourceControl);
     right_click(&mut fx);
     choose(&mut fx, "Stage Changes");
@@ -3268,7 +3252,7 @@ fn a_tabs_menu_closes_others_copies_and_reveals() {
         fx.click(at);
     };
 
-    // A right click activates the tab and opens its menu.
+    // Right click activates the tab and opens its menu.
     right_click_tab(&mut fx, "b.txt");
     assert_eq!(fx.app.workspace.active_index(), Some(1));
     let screen = fx.screen();
@@ -3284,7 +3268,7 @@ fn a_tabs_menu_closes_others_copies_and_reveals() {
     choose(&mut fx, "Close to the Right");
     assert_eq!(tabs(&fx), ["a.txt", "b.txt"]);
 
-    // Close Others keeps a tab with unsaved changes.
+    // Close Others keeps unsaved tabs.
     fx.open("c.txt");
     fx.type_text("y");
     fx.open("a.txt");
@@ -3303,7 +3287,7 @@ fn a_tabs_menu_closes_others_copies_and_reveals() {
     assert_eq!(fx.app.focus, Focus::Sidebar);
     assert_eq!(fx.app.sidebar_view, Activity::Explorer);
 
-    // Ctrl+K W: Close All (the unsaved one stays).
+    // Ctrl+K W: Close All (unsaved stays).
     fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Char('w'));
     assert_eq!(tabs(&fx), ["c.txt"]);
@@ -3334,7 +3318,7 @@ fn an_explorer_entrys_menu_copies_pastes_and_opens_to_the_side() {
         fx.click(at);
     };
 
-    // A folder's: no Open to the Side, no history; nothing opened or folded.
+    // Folder: no Open to the Side or history; nothing opens or folds.
     right_click(&mut fx, "dir");
     let screen = fx.screen();
     for item in [
@@ -3352,7 +3336,7 @@ fn an_explorer_entrys_menu_copies_pastes_and_opens_to_the_side() {
     assert!(fx.app.workspace.active().is_none());
     fx.press(KeyCode::Esc);
 
-    // Copy a file, paste it into the folder.
+    // Copy a file, paste into the folder.
     right_click(&mut fx, "a.txt");
     assert!(fx.screen().contains("View File History"));
     choose(&mut fx, "Copy");
@@ -3360,13 +3344,13 @@ fn an_explorer_entrys_menu_copies_pastes_and_opens_to_the_side() {
     choose(&mut fx, "Paste");
     assert_eq!(fs::read_to_string(fx.path("dir/a.txt")).unwrap(), "a\n");
 
-    // Copy Path: the entry's, not the editor's.
+    // Copy Path: the entry's.
     right_click(&mut fx, "a.txt");
     choose(&mut fx, "Copy Path");
     let path = fx.path("a.txt").display().to_string();
     assert_eq!(fx.app.clipboard.paste().unwrap().text, path);
 
-    // Open to the Side: a group of its own, made once, then reused.
+    // Open to the Side: a new group once, then reused.
     right_click(&mut fx, "a.txt");
     choose(&mut fx, "Open to the Side");
     assert_eq!(fx.app.workspace.group_count(), 1, "nothing shown: no split");
@@ -3378,7 +3362,7 @@ fn an_explorer_entrys_menu_copies_pastes_and_opens_to_the_side() {
     assert_eq!(fx.app.focus, Focus::Editor);
     fx.app.workspace.focus_group(0);
     fx.app.run_command(Command::ShowExplorer);
-    // a.txt is the last row; above it, dir/b.txt.
+    // a.txt last; dir/b.txt above.
     fx.press(KeyCode::Up);
     fx.key(KeyCode::Enter, KeyModifiers::CONTROL);
     assert_eq!(fx.app.workspace.group_count(), 2, "the next group, reused");
@@ -3413,7 +3397,7 @@ fn a_problems_menu_goes_to_it_and_copies_its_message() {
         fx.click(at);
     };
 
-    // A right click selects the row, opening nothing.
+    // Right click selects without opening.
     let meh = row(&fx, 1);
     fx.mouse(MouseEventKind::Down(MouseButton::Right), meh);
     assert_eq!(fx.app.panel.problem_selected, 1);
@@ -3427,7 +3411,7 @@ fn a_problems_menu_goes_to_it_and_copies_its_message() {
     assert_eq!(fx.app.focus, Focus::Editor);
     assert_eq!(fx.cursor().0, 1);
 
-    // Shift+F10 in the view; Ctrl+C copies too.
+    // Shift+F10; Ctrl+C copies too.
     fx.app.run_command(Command::ToggleProblems);
     fx.press(KeyCode::Down);
     fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
@@ -3467,13 +3451,13 @@ fn source_controls_title_commits_refreshes_and_opens_its_menu() {
         assert_eq!(button(&fx, which).y, title_y, "on the title row");
     }
 
-    // ↻ reads the repository again.
+    // ↻ refreshes.
     fs::write(fx.path("a.txt"), "b\n").unwrap();
     let refresh = button(&fx, |b| *b == ScmButton::Refresh);
     fx.click(refresh);
     fx.wait_until("the change", |app| app.git.snapshot.unstaged.len() == 1);
 
-    // ⋯: the view's menu, under it.
+    // ⋯ opens the view menu.
     let more = button(&fx, |b| matches!(b, ScmButton::More(..)));
     fx.click(more);
     let menu = fx.app.menu.as_ref().expect("the menu");
@@ -3534,7 +3518,7 @@ fn the_graph_headings_buttons_fetch_pull_and_push() {
         assert_eq!(at(&fx, button).y, refresh.y, "on the heading");
     }
 
-    // ↑ pushes the new commit.
+    // ↑ pushes.
     let push = at(&fx, ScmButton::GraphPush);
     fx.click(push);
     let count = |dir: &Path| {
@@ -3574,7 +3558,7 @@ fn the_search_titles_buttons_refresh_clear_and_collapse() {
     };
     use crate::search::Action;
 
-    // Collapse All: the files only; again, everything.
+    // Collapse All: files only; again, everything.
     let collapse = at(&fx, Action::CollapseAll);
     fx.click(collapse);
     assert_eq!(fx.app.search.rows().len(), 2);
@@ -3582,7 +3566,7 @@ fn the_search_titles_buttons_refresh_clear_and_collapse() {
     fx.click(collapse);
     assert_eq!(fx.app.search.rows().len(), 5);
 
-    // Refresh: the files read again.
+    // Refresh rereads.
     fs::write(fx.path("b.txt"), "needle\nneedle\n").unwrap();
     let refresh = at(&fx, Action::Refresh);
     fx.click(refresh);
@@ -3590,7 +3574,7 @@ fn the_search_titles_buttons_refresh_clear_and_collapse() {
         !app.search.running && app.search.counts() == (4, 2)
     });
 
-    // Clear: no query, no results.
+    // Clear: no query or results.
     let clear = at(&fx, Action::Clear);
     fx.click(clear);
     assert!(fx.app.search.query.text.is_empty());
@@ -3657,7 +3641,7 @@ fn the_status_bars_position_and_hint_are_clickable() {
     assert_eq!(prompt.as_deref(), Some(":"), "Go to Line is open");
     fx.press(KeyCode::Esc);
 
-    // The hint: Ctrl+B sidebar toggles it; Ctrl+S save saves.
+    // Hint parts run: Ctrl+B toggles the sidebar, Ctrl+S saves.
     fx.app.message = None;
     let visible = fx.app.layout.sidebar_visible;
     let screen = fx.screen();
@@ -3672,7 +3656,7 @@ fn the_status_bars_position_and_hint_are_clickable() {
     fx.click(save);
     assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "xone\ntwo\n");
 
-    // Quit is the key's alone.
+    // Quit is key-only.
     fx.app.message = None;
     let screen = fx.screen();
     let quit = find_on(&screen, "Ctrl+Q").expect(&screen);
@@ -3691,7 +3675,7 @@ fn the_status_bars_language_and_indentation_pick() {
         fx.click(at);
     };
 
-    // The language: picked by typing, the status bar after it.
+    // Language: picked by typing.
     click_item(&mut fx, "Plain Text");
     let quick = fx.app.quick.as_ref().expect("the languages");
     assert_eq!(quick.items[0].label, "Plain Text", "the current one first");
@@ -3704,7 +3688,7 @@ fn the_status_bars_language_and_indentation_pick() {
     assert!(fx.app.quick.is_some(), "Ctrl+K M");
     fx.press(KeyCode::Esc);
 
-    // The indentation: its actions, the conversion one undo step.
+    // Indentation actions; conversion is one undo step.
     fx.app.message = None;
     click_item(&mut fx, "Tab Size: 4");
     fx.type_text("to spaces");
@@ -3713,7 +3697,7 @@ fn the_status_bars_language_and_indentation_pick() {
     assert_eq!(ed.buffer.contents(), "x\n    y\n");
     assert!(fx.screen().contains("Spaces: 4"));
 
-    // The tab size: editor.tabSize.
+    // Tab size.
     fx.app.message = None;
     click_item(&mut fx, "Spaces: 4");
     fx.type_text("tab display");
@@ -3739,17 +3723,17 @@ fn the_new_chord_keys_run_their_commands() {
     let ctrl = KeyModifiers::CONTROL;
     fx.open("a.txt");
 
-    // The minimap and the blame, as settings.
+    // Minimap and blame settings.
     let (minimap, blame) = (settings::current().minimap, settings::current().blame);
     chord(&mut fx, KeyCode::Char('m'), ctrl);
     chord(&mut fx, KeyCode::Char('b'), ctrl);
     assert_eq!(settings::current().minimap, !minimap);
     assert_eq!(settings::current().blame, !blame);
 
-    // Ctrl+K Ctrl+D: the changes.
+    // Ctrl+K Ctrl+D: changes.
     fs::write(fx.path("a.txt"), "b\n").unwrap();
     fx.app.refresh_git();
-    // The settings file is a change too: a.txt's is looked for.
+    // settings.json is a change too: find a.txt's.
     let a_changed = |app: &App| {
         app.git
             .snapshot
@@ -3766,7 +3750,7 @@ fn the_new_chord_keys_run_their_commands() {
     chord(&mut fx, KeyCode::Char('d'), ctrl);
     assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::WorkingTree));
 
-    // Ctrl+K Ctrl+Enter: commit what is staged, with the message typed.
+    // Ctrl+K Ctrl+Enter commits with the message.
     assert!(Fixture::git(&root, &["add", "a.txt"]));
     fx.app.refresh_git();
     fx.wait_until("staged", |app| app.git.snapshot.staged.len() == 1);
@@ -3782,13 +3766,13 @@ fn the_new_chord_keys_run_their_commands() {
         "Second"
     );
 
-    // Ctrl+K Ctrl+C: a conflict's sides compared.
+    // Ctrl+K Ctrl+C compares conflict sides.
     fs::write(fx.path("c.txt"), "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> b\n").unwrap();
     fx.open("c.txt");
     chord(&mut fx, KeyCode::Char('c'), ctrl);
     assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::Conflicts));
 
-    // Ctrl+K Ctrl+Shift+Up: push.
+    // Ctrl+K Ctrl+Shift+Up pushes.
     let bare = root.with_extension("bare");
     let _ = fs::remove_dir_all(&bare);
     let bare_path = &git_path(&bare);
@@ -3863,7 +3847,7 @@ fn buttons_say_what_they_do_and_their_keys() {
         .unwrap()
         .0;
     assert_eq!(fx.hover_lines(at(stage)), ["Stage Changes (+)"]);
-    // Another button: another hover, at once.
+    // Another button: its hover at once.
     let discard = fx
         .app
         .view
@@ -3885,7 +3869,7 @@ fn buttons_say_what_they_do_and_their_keys() {
         .unwrap()
         .0;
     assert_eq!(fx.hover_lines(at(case)), ["Match Case (Alt+C)"]);
-    // Not on a button: no tip.
+    // Off buttons: no tip.
     let input = fx
         .app
         .view
@@ -4033,7 +4017,7 @@ fn the_blame_says_its_commit_in_full() {
         Position::new(rect.x + 2, rect.y)
     };
 
-    // A committed line: the graph's whole commit, then what a click does.
+    // Committed line: the full commit, then the click action.
     let at = blame_at(&mut fx);
     let lines = fx.hover_lines(at);
     let commit = &fx.app.graph.commits[0];
@@ -4044,7 +4028,7 @@ fn the_blame_says_its_commit_in_full() {
         "Click to open what it did to the file"
     );
 
-    // A changed line.
+    // Changed line.
     fx.app.hover = None;
     fx.press(KeyCode::Down);
     let at = blame_at(&mut fx);
@@ -4071,13 +4055,13 @@ fn search_outline_and_problem_rows_say_them_whole() {
         Position::new(at.x + 1, at.y)
     };
 
-    // The Outline: the kind and the lines.
+    // Outline: kind and lines.
     fx.app.run_command(Command::ShowOutline);
     let point = row_of(&mut fx, "S Point");
     let lines = fx.hover_lines(point);
     assert_eq!(&lines[..2], ["Point", "struct, lines 1–3"]);
 
-    // The Problems view: the message, then where.
+    // Problems: message, then location.
     fx.app.run_command(Command::ToggleProblems);
     fx.draw();
     let row = fx.app.view.problem_rows[0].0;
@@ -4088,7 +4072,7 @@ fn search_outline_and_problem_rows_say_them_whole() {
     );
     assert_eq!(lines.last().unwrap(), "a.rs:6:5");
 
-    // Search: a match's whole line and place; a file's count.
+    // Search: full match line and place; file count.
     fx.app.run_command(Command::FindInFiles);
     fx.type_text("bad");
     fx.press(KeyCode::Enter);
@@ -4117,7 +4101,7 @@ fn a_stash_row_says_its_message_and_name() {
     fx.wait_until("the stash", |app| app.git.snapshot.stashes.len() == 1);
     fx.app.run_command(Command::ShowSourceControl);
     let screen = fx.screen();
-    // Cut short by its buttons: the hover has it whole.
+    // Truncated by buttons: the hover is complete.
     let at = find_on(&screen, ": half").expect(&screen);
     let lines = fx.hover_lines(Position::new(at.x + 1, at.y));
     assert!(lines[0].ends_with("half done"), "{lines:?}");
@@ -4137,7 +4121,7 @@ fn conflict_actions_chevrons_and_the_badge_say_what_they_are() {
     fx.wait_until("the change", |app| app.git.snapshot.change_count() == 1);
     fx.resize(200, 30);
 
-    // The badge's count, under the icon's name.
+    // Badge count under the icon name.
     fx.draw();
     let bar = fx.app.view.areas.activity_bar;
     let icon = (bar.y..bar.bottom())
@@ -4149,7 +4133,7 @@ fn conflict_actions_chevrons_and_the_badge_say_what_they_are() {
         .unwrap();
     assert_eq!(fx.hover_lines(icon), ["Source Control", "1 pending change"]);
 
-    // A conflict's action: its whole name and key.
+    // Conflict action: full name and key.
     fx.app.hover = None;
     fx.open("c.txt");
     fx.draw();
@@ -4163,7 +4147,7 @@ fn conflict_actions_chevrons_and_the_badge_say_what_they_are() {
     let at = Position::new(rect.x + 1, rect.y);
     assert_eq!(fx.hover_lines(at), ["Compare Changes (Ctrl+K Ctrl+C)"]);
 
-    // A fold chevron: what a click does to which lines.
+    // Fold chevron: action and lines.
     fx.app.hover = None;
     fx.open("a.rs");
     fx.draw();
@@ -4207,7 +4191,7 @@ fn settings_turn_the_hovers_off() {
         Some(HoverTarget::Text { .. })
     ));
 
-    // The workbench's off: the buttons say nothing; the text still does.
+    // Workbench hovers off: buttons silent, text still shows.
     fx.app
         .set_setting("vcrust.workbenchHovers", Some(false.into()));
     assert_eq!(target(&mut fx, split), None);
@@ -4216,7 +4200,7 @@ fn settings_turn_the_hovers_off() {
         Some(HoverTarget::Text { .. })
     ));
 
-    // The text's off too; Ctrl+K Ctrl+I shows it anyway.
+    // Text hovers off too; Ctrl+K Ctrl+I still works.
     fx.app
         .set_setting("editor.hover.enabled", Some("off".into()));
     assert_eq!(target(&mut fx, bad), None);
@@ -4276,28 +4260,28 @@ fn the_welcome_cassette_plays_unless_motion_is_reduced() {
     assert!(screen.contains("BE KIND, REWIND"), "{screen}");
     assert!(screen.contains("Ctrl+P  Go to file"));
     assert!(fx.app.view.welcome_animating);
-    // Rewound at first: all the tape on the left reel.
+    // Rewound: all tape on the left reel.
     assert!(screen.contains("╭───╮▄▄▄▄▄▄▄▄▄▄      ╭───╮"), "{screen}");
 
-    // Half way: half on each.
+    // Halfway.
     fx.app.welcome_since = Some(Instant::now() - Duration::from_secs(90));
     let screen = fx.screen();
     assert!(screen.contains("╭───╮▄▄▄▄▄      ▄▄▄▄▄╭───╮"), "{screen}");
 
-    // Kept still: rewound, and not drawn again.
+    // Still: rewound, no redraws.
     fx.app
         .set_setting("workbench.reduceMotion", Some("on".into()));
     let screen = fx.screen();
     assert!(screen.contains("╭───╮▄▄▄▄▄▄▄▄▄▄      ╭───╮"), "{screen}");
     assert!(!fx.app.view.welcome_animating);
 
-    // Too small: the one-line logo.
+    // Too small: one-line logo.
     fx.resize(40, 20);
     let screen = fx.screen();
     assert!(!screen.contains("BE KIND, REWIND"));
     assert!(screen.contains("Ctrl+Q  Eject"));
 
-    // A file open: no cassette, its clock stopped.
+    // A file open: no cassette, clock stopped.
     fx.resize(100, 30);
     fx.app.workspace.new_untitled();
     fx.draw();
@@ -4321,7 +4305,7 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
         .unwrap();
     }
 
-    // Ctrl+R: the other folder, not this one.
+    // Ctrl+R: the other folder only.
     fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
     let quick = fx.app.quick.as_ref().expect("Open Recent");
     assert_eq!(quick.list_title(), Some("Open Recent"));
@@ -4332,7 +4316,7 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
         "{screen}"
     );
 
-    // With unsaved changes, it takes asking twice.
+    // Unsaved changes: asks twice.
     fx.press(KeyCode::Esc);
     fx.open("a.txt");
     fx.type_text("x");
@@ -4346,7 +4330,7 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
             .unwrap()
             .starts_with("Unsaved changes!")
     );
-    // Edited since: asked again.
+    // Edited since: asks again.
     fx.type_text("y");
     fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Enter);
@@ -4386,7 +4370,7 @@ fn the_welcome_shelf_has_a_tape_per_recent_folder() {
     std::fs::write(roots[0].join(".git/HEAD"), "ref: refs/heads/topic\n").unwrap();
     fx.resize(100, 34);
 
-    // Under the cassette, a tape each.
+    // A tape per folder under the cassette.
     let screen = fx.screen();
     assert!(screen.contains("BE KIND, REWIND"));
     assert_eq!(fx.app.view.tapes.len(), 2, "{screen}");
@@ -4404,7 +4388,7 @@ fn the_welcome_shelf_has_a_tape_per_recent_folder() {
     assert!(row.starts_with("▐█ alpha  "), "{row}");
     assert!(row.ends_with(" █▌"), "{row}");
 
-    // Its hover: where, when, with what.
+    // Hover: where, when, branch.
     let tip = fx.hover_lines(Position::new(alpha.x + 4, alpha.y));
     assert_eq!(tip[0], crate::app::tilde(&roots[0]));
     assert!(tip[1].starts_with("Left "), "{tip:?}");
@@ -4417,13 +4401,13 @@ fn the_welcome_shelf_has_a_tape_per_recent_folder() {
     let tape = fx.app.view.tapes[0].0;
     assert!(tape.x > fx.app.view.editor_body.x + 44, "{tape:?}");
 
-    // Too short for both: the logo over the shelf.
+    // Too short: logo over the shelf.
     fx.resize(80, 20);
     let screen = fx.screen();
     assert!(!screen.contains("BE KIND, REWIND"));
     assert_eq!(fx.app.view.tapes.len(), 2, "{screen}");
 
-    // A click opens its folder.
+    // Click opens.
     let (alpha, _) = fx
         .app
         .view
@@ -4467,7 +4451,7 @@ fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
             .map(|(rect, _)| Position::new(rect.x + 4, rect.y))
     };
 
-    // A right click: its menu.
+    // Right click: menu.
     let at = tape_of(&fx, &roots[1]).unwrap();
     fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
     let screen = fx.screen();
@@ -4482,7 +4466,7 @@ fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
     assert_eq!(fx.app.message, Some(format!("Copied {copied}")));
     assert_eq!(fx.app.clipboard.paste().map(|c| c.text), Some(copied));
 
-    // Remove: off the shelf, and out of Open Recent.
+    // Remove: off the shelf and Open Recent.
     fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
     fx.press(KeyCode::End);
     fx.press(KeyCode::Enter);
@@ -4497,7 +4481,7 @@ fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
         .collect();
     assert!(!left.contains(&roots[1]) && left.len() == 2);
 
-    // vcrust.recentFolders: as many as it says; 0, no shelf.
+    // `vcrust.recentFolders` limits the shelf; 0 hides it.
     fx.app.set_setting("vcrust.recentFolders", Some(1.into()));
     fx.draw();
     assert_eq!(fx.app.view.tapes.len(), 1);

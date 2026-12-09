@@ -1,13 +1,11 @@
-//! A one-line text input: the Save As path, the find and replace boxes,
-//! Quick Open. The cursor counts chars.
+//! A one-line text input. The cursor counts chars.
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Field {
     pub text: String,
     /// In chars.
     pub cursor: usize,
-    /// The whole text is selected, as a box opened with text in it shows
-    /// it: typing replaces it, a move drops the selection.
+    /// All text selected: typing replaces it, moving drops it.
     pub all_selected: bool,
 }
 
@@ -21,7 +19,7 @@ impl Field {
         }
     }
 
-    /// Replaces the text, the cursor at its end, all of it selected.
+    /// Replaces the text and selects it all.
     pub fn set_selected(&mut self, text: impl Into<String>) {
         *self = Self::new(text);
         self.all_selected = !self.text.is_empty();
@@ -38,7 +36,7 @@ impl Field {
         self.text.chars().count()
     }
 
-    /// Typing over the selection replaces it: returns whether it was there.
+    /// Deletes the selection; returns whether there was one.
     fn take_selection(&mut self) -> bool {
         if std::mem::take(&mut self.all_selected) {
             self.text.clear();
@@ -48,8 +46,7 @@ impl Field {
         false
     }
 
-    /// Inserts at the cursor; line breaks and other control chars are left
-    /// out.
+    /// Inserts at the cursor, dropping control chars.
     pub fn insert(&mut self, text: &str) {
         self.take_selection();
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -85,8 +82,7 @@ impl Field {
         true
     }
 
-    /// Ctrl+Backspace: back to the start of the word before the cursor.
-    /// Returns whether anything was deleted.
+    /// Ctrl+Backspace. Returns whether anything was deleted.
     pub fn delete_word(&mut self) -> bool {
         if self.take_selection() {
             return true;

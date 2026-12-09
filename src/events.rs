@@ -1,6 +1,5 @@
-//! Everything the app reacts to arrives as an [`AppEvent`] on one channel.
-//! Terminal input is read on its own thread; the file watcher, and later
-//! background work such as git status, send to the same channel.
+//! All app input arrives as [`AppEvent`]s on one channel, from the input
+//! thread, watchers and background work.
 
 use std::{
     io,
@@ -24,40 +23,35 @@ use crate::{
 pub enum AppEvent {
     Input(Event),
     InputFailed(io::Error),
-    /// Files or folders were created, changed or removed.
     FilesChanged(Vec<PathBuf>),
-    /// A git status run finished.
     GitStatus(Result<Snapshot, String>),
-    /// A git operation (staging, a commit) finished.
+    /// Staging, commit, etc. finished.
     GitOp(OpDone),
-    /// The search in files found a file, or finished.
+    /// A search hit, or the end.
     Search(SearchEvent),
-    /// A shell in the terminal panel wrote output.
     ShellOutput,
-    /// A shell in the terminal panel ended.
     ShellExited(usize),
-    /// A language server's message, by the server's index.
+    /// A message from the server at this index.
     Lsp(usize, crate::lsp::Incoming),
-    /// A line's commit, for a gutter marker's hover.
+    /// A line's commit, for a tooltip.
     Blame {
         file: PathBuf,
         line: usize,
         result: Result<Option<LineCommit>, String>,
     },
-    /// A page of the history, for the Source Control Graph.
+    /// A history page for the graph.
     History {
-        /// Which read from the start it belongs to.
+        /// Which read it belongs to.
         generation: u64,
         result: Result<crate::git::Page, String>,
     },
 }
 
-/// Where the input thread sends: moved to a new channel when another
-/// folder opens, so what the old folder's threads still send is lost with
-/// its channel.
+/// Swapped to a new channel on folder switch, so old threads' sends are
+/// dropped.
 pub type InputSender = Arc<Mutex<Sender<AppEvent>>>;
 
-/// Creates the event channel and starts the terminal input thread.
+/// Creates the channel and starts the input thread.
 pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>, InputSender) {
     let (tx, rx) = mpsc::channel();
     let input_tx: InputSender = Arc::new(Mutex::new(tx.clone()));
@@ -65,8 +59,7 @@ pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>, InputSender) {
     thread::Builder::new()
         .name("input".into())
         .spawn(move || {
-            // Without this thread no key would ever arrive, Ctrl+Q included:
-            // should it panic, the app ends as when the input fails.
+            // Without this thread no key arrives, so a panic ends the app.
             let read = panic::catch_unwind(AssertUnwindSafe(|| read_input(&input_tx)));
             if read.is_err() {
                 let err = io::Error::other("reading the terminal's input panicked");
@@ -78,14 +71,14 @@ pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>, InputSender) {
     (tx, rx, input)
 }
 
-/// A new channel, the input thread's keys going to it from now on.
+/// Points the input thread at a new channel.
 pub fn reconnect(input: &InputSender) -> (Sender<AppEvent>, Receiver<AppEvent>) {
     let (tx, rx) = mpsc::channel();
     *input.lock().unwrap_or_else(|e| e.into_inner()) = tx.clone();
     (tx, rx)
 }
 
-/// Sends the terminal's input on until it fails or the app has exited.
+/// Forwards input until it fails or the app exits.
 fn read_input(tx: &InputSender) {
     let send = |event| {
         let tx = tx.lock().unwrap_or_else(|e| e.into_inner());
@@ -105,13 +98,12 @@ fn read_input(tx: &InputSender) {
     }
 }
 
-/// A file watcher that reports changes as [`AppEvent::FilesChanged`]. It
-/// watches nothing until told to; `None` if the platform watcher could not
-/// start.
+/// A watcher sending [`AppEvent::FilesChanged`]; watches nothing until told.
+/// `None` if unavailable.
 pub fn file_watcher(tx: Sender<AppEvent>) -> Option<Box<dyn Watcher>> {
     let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
-        // Access events (a file or folder being read, which listing a folder
-        // does) change nothing and would make every reload trigger another.
+        // Ignore access events: listing a folder causes them, which would loop
+        // reloads.
         if let Ok(event) = result
             && !matches!(event.kind, EventKind::Access(_))
             && !event.paths.is_empty()

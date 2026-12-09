@@ -1,6 +1,5 @@
-//! Find and replace in the active file, as VS Code's find widget: the
-//! matches of what is typed, the current one selected in the editor, with
-//! case, whole word and regex toggles (the regex crate, pure Rust).
+//! Find and replace in the active file, with case, whole word and regex
+//! toggles.
 
 use std::ops::Range;
 
@@ -8,30 +7,30 @@ use regex::{Regex, RegexBuilder};
 
 use crate::{editor::Editor, field::Field};
 
-/// VS Code stops counting and highlighting matches here.
+/// Match count and highlight cap, as VS Code.
 pub const LIMIT: usize = 19_999;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options {
-    /// Alt+C: match case.
+    /// Alt+C.
     pub case: bool,
-    /// Alt+W: whole words only.
+    /// Alt+W.
     pub word: bool,
-    /// Alt+R: the query is a regular expression.
+    /// Alt+R.
     pub regex: bool,
 }
 
-/// Which of the widget's inputs takes the typing.
+/// Input receiving typing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     Find,
     Replace,
 }
 
-/// What a click on the widget hits.
+/// Click targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
-    /// The chevron that shows or hides the replace row.
+    /// Replace row chevron.
     ToggleReplace,
     FindInput,
     ReplaceInput,
@@ -52,27 +51,24 @@ pub struct Find {
     pub options: Options,
     /// Whether the widget shows.
     pub visible: bool,
-    /// Whether the widget has the keys (else the text has them).
+    /// Widget has the keys, else the text.
     pub focused: bool,
-    /// Whether the replace row shows.
+    /// Replace row shown.
     pub replacing: bool,
     pub input: Option<Input>,
-    /// Where typing searches from: the selection's start when the widget
-    /// opened.
+    /// Search start: selection start when opened.
     origin: usize,
-    /// Char ranges of the matches, in order, in the text searched last.
+    /// Match char ranges, in order.
     matches: Vec<Range<usize>>,
-    /// The query does not compile as a regex.
+    /// Invalid regex.
     pub invalid: bool,
-    /// What `matches` were found for: the buffer revision, the query and
-    /// the options.
+    /// Key for `matches`: revision, query, options.
     searched: Option<(u64, String, Options)>,
 }
 
 impl Find {
-    /// Ctrl+F / Ctrl+H: shows the widget with the find input focused, its
-    /// text all selected. A selection within a line, or else the word at
-    /// the cursor, becomes the query (`seedSearchStringFromSelection`).
+    /// Ctrl+F / Ctrl+H: opens with the find input selected, seeded from a
+    /// single-line selection or the word at the cursor.
     pub fn open(&mut self, ed: &Editor, replacing: bool) {
         let word = ed.word_range_at_cursor();
         let seed = match ed.selection() {
@@ -106,7 +102,7 @@ impl Find {
         self.focused = false;
     }
 
-    /// The input with the keys.
+    /// Focused input.
     pub fn field(&mut self) -> &mut Field {
         match self.input {
             Some(Input::Replace) if self.replacing => &mut self.replacement,
@@ -114,7 +110,7 @@ impl Find {
         }
     }
 
-    /// Tab: the other input, when the replace row shows.
+    /// Tab: switches inputs when replacing.
     pub fn switch_input(&mut self) {
         self.input = match self.input {
             Some(Input::Find) if self.replacing => Some(Input::Replace),
@@ -122,8 +118,7 @@ impl Find {
         };
     }
 
-    /// The matches in `ed`'s text, searched again when the text, the query
-    /// or the options changed.
+    /// Matches in `ed`, recomputed when text, query or options change.
     pub fn matches(&mut self, ed: &Editor) -> &[Range<usize>] {
         let key = (ed.buffer.revision(), self.query.text.clone(), self.options);
         if self.searched.as_ref() != Some(&key) {
@@ -137,7 +132,7 @@ impl Find {
         &self.matches
     }
 
-    /// The match the editor has selected, if it has one selected.
+    /// The selected match, if any.
     pub fn current(&mut self, ed: &Editor) -> Option<usize> {
         let selected = ed.selection_range()?;
         let matches = self.matches(ed);
@@ -145,7 +140,7 @@ impl Find {
         (matches.get(i) == Some(&selected)).then_some(i)
     }
 
-    /// "3 of 17", "? of 17" when no match is selected, or "No results".
+    /// "3 of 17", "? of 17", or "No results".
     pub fn count(&mut self, ed: &Editor) -> String {
         let current = self.current(ed);
         let total = self.matches(ed).len();
@@ -162,8 +157,7 @@ impl Find {
         }
     }
 
-    /// After the query or an option changed: selects the first match from
-    /// where the search started, as VS Code does while typing.
+    /// After a query or option change: selects the first match from the origin.
     pub fn search_from_origin(&mut self, ed: &mut Editor) {
         let origin = self.origin;
         let matches = self.matches(ed);
@@ -177,9 +171,8 @@ impl Find {
         }
     }
 
-    /// Enter / F3, Shift+Enter / Shift+F3: selects the next match after
-    /// the selection (or the cursor), or the previous one, wrapping around.
-    /// Returns whether there was one.
+    /// Enter / F3, Shift+Enter / Shift+F3: next or previous match, wrapping.
+    /// Returns whether one exists.
     pub fn step(&mut self, ed: &mut Editor, forward: bool) -> bool {
         let here = ed
             .selection_range()
@@ -211,8 +204,7 @@ impl Find {
         true
     }
 
-    /// The replacement for the match at `range` (with `$1` and `$<name>`
-    /// groups filled in, in regex mode).
+    /// Replacement for a match, expanding groups in regex mode.
     fn replacement_for(&self, re: &Regex, text: &str, byte: usize) -> String {
         if !self.options.regex {
             return self.replacement.text.clone();
@@ -224,8 +216,8 @@ impl Find {
         out
     }
 
-    /// Enter in the replace input: replaces the selected match and selects
-    /// the next one; without a match selected, only selects the next.
+    /// Enter in replace: replaces the selected match and selects the next;
+    /// otherwise just selects the next.
     pub fn replace_one(&mut self, ed: &mut Editor) {
         let Some(i) = self.current(ed) else {
             self.step(ed, true);
@@ -240,7 +232,7 @@ impl Find {
         let with = self.replacement_for(&re, &text, byte);
         let after = range.start + with.chars().count();
         ed.replace_ranges(vec![(range, with)]);
-        // On from the replaced text.
+        // Continue after the replacement.
         let matches = self.matches(ed);
         let next = matches
             .iter()
@@ -253,8 +245,8 @@ impl Find {
         }
     }
 
-    /// Ctrl+Alt+Enter: replaces every match, as one undo step, those past
-    /// [`LIMIT`] too. Returns how many.
+    /// Ctrl+Alt+Enter: replaces all matches (past [`LIMIT`] too) as one undo
+    /// step. Returns the count.
     pub fn replace_all(&mut self, ed: &mut Editor) -> usize {
         let Ok(re) = build(&self.query.text, self.options) else {
             return 0;
@@ -276,8 +268,8 @@ impl Find {
     }
 }
 
-/// The regex for `query`: escaped unless it is one already; `^` and `$`
-/// match at line breaks, `\r\n` ones too.
+/// Regex for `query`, escaped unless regex mode; `^`/`$` match at line breaks
+/// including `\r\n`.
 fn build(query: &str, options: Options) -> Result<Regex, regex::Error> {
     let pattern = if options.regex {
         query.to_string()
@@ -291,10 +283,9 @@ fn build(query: &str, options: Options) -> Result<Regex, regex::Error> {
         .build()
 }
 
-/// A replacement as VS Code reads it, in the regex crate's terms: `$1` to
-/// `$99` a group however the text goes on (`$1foo` is group 1, then
-/// `foo`), `$0` and `$&` the whole match, `$<name>` a named group, `$$` a
-/// `$`, and any other `$` itself. `${1}` and `${name}` stay groups.
+/// Converts VS Code replacement syntax to the regex crate's: `$1`..`$99`
+/// (`$1foo` is group 1 then `foo`), `$0`/`$&` whole match, `$<name>`, `$$`;
+/// other `$`s are literal. `${1}`/`${name}` stay groups.
 fn expansion(replacement: &str) -> String {
     let mut out = String::with_capacity(replacement.len());
     let mut chars = replacement.chars().peekable();
@@ -345,8 +336,8 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// VS Code's whole word test: no word char runs on past either end of the
-/// match (an end that is not a word char itself is a boundary already).
+/// No word char continues past either end (non-word ends are already
+/// boundaries).
 fn is_whole_word(text: &str, start: usize, end: usize) -> bool {
     let matched = &text[start..end];
     let left = match (text[..start].chars().next_back(), matched.chars().next()) {
@@ -360,8 +351,7 @@ fn is_whole_word(text: &str, start: usize, end: usize) -> bool {
     left && right
 }
 
-/// The matches of `re` in `text`, as char ranges, at most `limit`; empty
-/// ones are skipped.
+/// Char ranges of `re` in `text`, at most `limit`, skipping empty ones.
 fn search(re: &Regex, text: &str, options: Options, limit: usize) -> Vec<Range<usize>> {
     let mut matches = Vec::new();
     let (mut chars, mut byte) = (0, 0);
@@ -387,7 +377,7 @@ fn byte_of(text: &str, char_idx: usize) -> usize {
         .map_or(text.len(), |(i, _)| i)
 }
 
-/// The byte offsets of ascending char offsets, in one pass.
+/// Byte offsets of ascending char offsets, in one pass.
 fn byte_offsets(text: &str, chars: impl Iterator<Item = usize>) -> impl Iterator<Item = usize> {
     let mut indices = text
         .char_indices()

@@ -1,19 +1,16 @@
-//! Merge conflicts, as VS Code's merge-conflict extension finds them: a
-//! `<<<<<<<` line, the current change, an optional `|||||||` line with
-//! the common base (diff3), a `=======` line, the incoming change, and a
-//! `>>>>>>>` line. Each can be resolved by keeping either side or both.
+//! Merge conflicts: `<<<<<<<`, current, optional `|||||||` base (diff3),
+//! `=======`, incoming, `>>>>>>>`. Resolved by keeping either side or both.
 
 use std::ops::Range;
 
 use super::Editor;
 
-/// A conflict's marker lines; between them, its sides.
+/// Marker line numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Conflict {
     /// The `<<<<<<<` line.
     pub start: usize,
-    /// The `|||||||` line, when git wrote the base (`merge.conflictStyle
-    /// diff3`).
+    /// Present with `merge.conflictStyle diff3`.
     pub base: Option<usize>,
     /// The `=======` line.
     pub separator: usize,
@@ -22,28 +19,28 @@ pub struct Conflict {
 }
 
 impl Conflict {
-    /// The lines of the current change (ours: `HEAD`).
+    /// Current change lines (`HEAD`).
     pub fn current(&self) -> Range<usize> {
         self.start + 1..self.base.unwrap_or(self.separator)
     }
 
-    /// The lines of the common base, if written.
+    /// Base lines, if written.
     pub fn base_lines(&self) -> Range<usize> {
         self.base.map_or(0..0, |base| base + 1..self.separator)
     }
 
-    /// The lines of the incoming change (theirs).
+    /// Incoming change lines.
     pub fn incoming(&self) -> Range<usize> {
         self.separator + 1..self.end
     }
 
-    /// Whether `line` is one of its lines, markers included.
+    /// Whether `line` is in it, markers included.
     pub fn contains(&self, line: usize) -> bool {
         (self.start..=self.end).contains(&line)
     }
 }
 
-/// Which side a conflict keeps.
+/// Side to keep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolution {
     Current,
@@ -51,16 +48,14 @@ pub enum Resolution {
     Both,
 }
 
-/// What a conflict's action over it does, as VS Code's CodeLens offers
-/// them.
+/// A conflict's CodeLens actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConflictAction {
     Accept(Resolution),
     Compare,
 }
 
-/// Whether `line` is a marker: seven of `c`, then the end or a space (for
-/// `=======`, nothing after it).
+/// Seven `c`s, then the end or a space (`=======` must end there).
 fn is_marker(line: &str, c: char) -> bool {
     let line = line.trim_end_matches(['\n', '\r']);
     let Some(rest) = line.strip_prefix(&c.to_string().repeat(7)) else {
@@ -73,7 +68,7 @@ fn is_marker(line: &str, c: char) -> bool {
     }
 }
 
-/// The conflicts of `lines`, in order; an unfinished one is none.
+/// Conflicts in `lines`; unterminated ones are dropped.
 pub fn find(lines: impl Iterator<Item = String>) -> Vec<Conflict> {
     let mut found = Vec::new();
     let mut open: Option<(usize, Option<usize>, Option<usize>)> = None;
@@ -102,24 +97,23 @@ pub fn find(lines: impl Iterator<Item = String>) -> Vec<Conflict> {
 }
 
 impl Editor {
-    /// The document's conflicts (none in a large file).
+    /// The document's conflicts (none for large files).
     pub fn conflicts(&self) -> Vec<Conflict> {
         if self.buffer.is_large() {
             return Vec::new();
         }
-        // A marker is told by its first chars: seven, then a space or the
-        // line's end (`\r\n` included).
+        // Check markers by their first chars.
         let lines =
             (0..self.buffer.len_lines()).map(|l| self.buffer.line_chars(l).take(9).collect());
         find(lines)
     }
 
-    /// The conflict `line` is in.
+    /// The conflict containing `line`.
     pub fn conflict_at(&self, line: usize) -> Option<Conflict> {
         self.conflicts().into_iter().find(|c| c.contains(line))
     }
 
-    /// The text of lines `lines`, line breaks and all.
+    /// Text of `lines`, with line breaks.
     fn lines_text(&self, lines: Range<usize>) -> String {
         if lines.is_empty() {
             return String::new();
@@ -129,7 +123,7 @@ impl Editor {
         self.buffer.slice(from..to)
     }
 
-    /// Where `line` starts; past the last line, the end of the text.
+    /// Start of `line`; past the last line, the end.
     fn line_start_or_end(&self, line: usize) -> usize {
         if line >= self.buffer.len_lines() {
             self.buffer.len_chars()
@@ -138,7 +132,7 @@ impl Editor {
         }
     }
 
-    /// What `conflict` becomes under `resolution`.
+    /// `conflict`'s text under `resolution`.
     fn resolved(&self, conflict: &Conflict, resolution: Resolution) -> String {
         match resolution {
             Resolution::Current => self.lines_text(conflict.current()),
@@ -149,8 +143,7 @@ impl Editor {
         }
     }
 
-    /// The edit resolving `conflict`: its lines, markers and all, as the
-    /// side kept.
+    /// Edit replacing `conflict`, markers included, with the kept side.
     fn resolution_edit(
         &self,
         conflict: &Conflict,
@@ -161,7 +154,7 @@ impl Editor {
         (from..to, self.resolved(conflict, resolution))
     }
 
-    /// Resolves the conflict `at_line` is in, as one undo step. Whether
+    /// Resolves the conflict at `at_line` as one undo step. Returns whether
     /// there was one.
     pub fn resolve_conflict(&mut self, at_line: usize, resolution: Resolution) -> bool {
         let Some(conflict) = self.conflict_at(at_line) else {
@@ -172,8 +165,7 @@ impl Editor {
         true
     }
 
-    /// Resolves every conflict alike, as one undo step. How many there
-    /// were.
+    /// Resolves all conflicts as one undo step. Returns how many.
     pub fn resolve_all_conflicts(&mut self, resolution: Resolution) -> usize {
         let conflicts = self.conflicts();
         let edits: Vec<_> = conflicts
@@ -184,8 +176,7 @@ impl Editor {
         conflicts.len()
     }
 
-    /// The whole text with every conflict resolved alike: the sides of
-    /// Compare Changes.
+    /// Text with all conflicts resolved alike, for Compare Changes.
     pub fn text_resolved(&self, resolution: Resolution) -> String {
         let mut text = String::new();
         let mut line = 0;
@@ -231,7 +222,7 @@ mod tests {
         assert_eq!(conflict.base_lines(), 3..4);
         assert_eq!(conflict.incoming(), 5..6);
 
-        // Not markers: too few, more after `=======`, unfinished.
+        // Not markers: too short, text after `=======`, unterminated.
         assert!(
             editor("<<<<<< a\n=======\n>>>>>>> b\n")
                 .conflicts()
@@ -278,7 +269,7 @@ mod tests {
         assert_eq!(ed.resolve_all_conflicts(Resolution::Incoming), 2);
         assert_eq!(ed.buffer.contents(), "a\ntheirs\nb\na\ntheirs\nb\n");
 
-        // At the end of the file, without a last line break.
+        // At end of file without a trailing newline.
         let mut ed = editor("<<<<<<< a\nx\n=======\ny\n>>>>>>> b");
         ed.resolve_conflict(0, Resolution::Both);
         assert_eq!(ed.buffer.contents(), "x\ny\n");

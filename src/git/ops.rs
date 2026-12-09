@@ -1,7 +1,5 @@
-//! What VCRust writes to the repository, as VS Code does it: by running the
-//! `git` binary, so hooks, signing and the user's configuration apply as
-//! they do on the command line. Operations run one at a time, in order, on
-//! a thread of their own; each one's outcome comes back as an app event.
+//! Repository writes, via the `git` binary so hooks, signing and config apply.
+//! Operations run in order on one thread; each result is an app event.
 
 use std::{
     io::Write,
@@ -17,57 +15,51 @@ use std::{
 use super::Repo;
 use crate::events::AppEvent;
 
-/// An operation on the repository.
+/// A repository operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
-    /// Files' changes into the index (a deleted file's deletion too).
+    /// Stages files (deletions too).
     Stage(Vec<PathBuf>),
-    /// Files' staged changes out of the index, back to `HEAD`.
+    /// Resets files' index entries to `HEAD`.
     Unstage(Vec<PathBuf>),
-    /// Tracked files back to their indexed content; untracked ones to the
-    /// trash.
+    /// Restores tracked files from the index; trashes untracked ones.
     Discard {
         tracked: Vec<PathBuf>,
         untracked: Vec<PathBuf>,
     },
-    /// A file's indexed content set to `content`: some of its changes
-    /// staged, from the gutter.
+    /// Sets a file's index content (partial stage from the gutter).
     StageContent { path: PathBuf, content: Vec<u8> },
-    /// A commit of the staged changes; with `stage_all`, every change is
-    /// staged first.
+    /// Commits the index; `stage_all` stages everything first.
     Commit { message: String, stage_all: bool },
-    /// The branch `name` checked out; a remote one (`origin/main`) through
-    /// a new local branch that tracks it.
+    /// Checks out `name`; a remote branch via a new tracking branch.
     Checkout { name: String, remote: bool },
-    /// A new branch at `HEAD` (or at the commit `at`), checked out.
+    /// Creates and checks out a branch at `HEAD` or `at`.
     CreateBranch { name: String, at: Option<String> },
-    /// A commit checked out, on no branch.
+    /// Detached checkout.
     CheckoutDetached(String),
-    /// A commit's changes applied as a new commit on the branch (`merge`:
-    /// a merge commit's, against its first parent).
+    /// Cherry-picks (`merge`: against the first parent).
     CherryPick { id: String, merge: bool },
-    /// A new commit undoing a commit's changes.
+    /// Reverts a commit.
     Revert { id: String, merge: bool },
-    /// The changes, untracked files included, put away in a new stash
-    /// (`message`: its own, else git's `WIP on main: ...`).
+    /// Stashes, untracked included (`message`, else git's default).
     Stash { message: String },
-    /// `stash@{index}` applied to the working tree; `pop`: then dropped.
+    /// Applies `stash@{index}`; `pop` drops it after.
     StashApply { index: usize, pop: bool },
-    /// `stash@{index}` deleted.
+    /// Drops `stash@{index}`.
     StashDrop(usize),
-    /// The branch's commits pushed to its upstream; without one, published.
+    /// Pushes to the upstream, or publishes.
     Push,
-    /// The upstream's commits pulled into the branch.
+    /// Pulls from the upstream.
     Pull,
-    /// The remotes' commits fetched.
+    /// Fetches all remotes.
     Fetch,
-    /// Pull, then push, as VS Code's sync; without an upstream, publish.
+    /// Pull then push; publishes without an upstream.
     Sync,
-    /// The branch pushed to the remote and made to track it there.
+    /// Pushes and sets the upstream.
     Publish,
 }
 
-/// What is done with a stash.
+/// Stash action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StashAction {
     Pop,
@@ -75,7 +67,7 @@ pub enum StashAction {
     Drop,
 }
 
-/// What an operation was, for the app to follow up on its outcome.
+/// Operation kind, for follow-up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpKind {
     Stage,
@@ -83,7 +75,7 @@ pub enum OpKind {
     Discard,
     Commit,
     Checkout,
-    /// Talking to a remote: push, pull, fetch.
+    /// Push, pull, fetch.
     Remote,
 }
 
@@ -106,7 +98,7 @@ impl Op {
         }
     }
 
-    /// What it is doing, while it does it (a remote is slow).
+    /// Progress text for slow remote operations.
     pub fn progress(&self) -> Option<&'static str> {
         Some(match self {
             Self::Push => "Pushing...",
@@ -119,14 +111,14 @@ impl Op {
     }
 }
 
-/// An operation's outcome: what to say in the status bar, or why it failed.
+/// Status bar message, or error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpDone {
     pub kind: OpKind,
     pub result: Result<String, String>,
 }
 
-/// Starts the thread that runs operations; it ends with the app.
+/// Starts the operation thread; it ends with the app.
 pub(super) fn start(repo: Arc<Repo>, tx: Sender<AppEvent>) -> Sender<Op> {
     let (ops, queue) = mpsc::channel::<Op>();
     thread::Builder::new()
@@ -144,7 +136,7 @@ pub(super) fn start(repo: Arc<Repo>, tx: Sender<AppEvent>) -> Sender<Op> {
     ops
 }
 
-/// Runs `op`; the message to show, or the error.
+/// Runs `op`. Returns the message or error.
 pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
     match op {
         Op::Stage(paths) => {
@@ -154,8 +146,7 @@ pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
         }
         Op::Unstage(paths) => {
             let relative = relative_paths(repo, &paths)?;
-            // Before the first commit there is no HEAD to reset to: the
-            // files leave the index instead.
+            // No HEAD before the first commit: remove from the index instead.
             if git(repo, &["rev-parse", "--verify", "-q", "HEAD"], &[], None).is_ok() {
                 git(repo, &["reset", "-q", "HEAD", "--"], &relative, None)?;
             } else {
@@ -177,8 +168,7 @@ pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
         Op::StageContent { path, content } => {
             let relative = relative_paths(repo, std::slice::from_ref(&path))?;
             let relative = &relative[0];
-            // The mode the index has for it (executable or not), else a
-            // plain file's.
+            // The index's mode (executable or not), else a plain file's.
             let listed = git(
                 repo,
                 &["ls-files", "-s", "--"],
@@ -325,7 +315,7 @@ pub fn run(repo: &Repo, op: Op) -> Result<String, String> {
     }
 }
 
-/// The branch's upstream (`origin/main`), if it has one.
+/// The upstream (`origin/main`), if any.
 fn upstream_of(repo: &Repo) -> Option<String> {
     let args = [
         "rev-parse",
@@ -341,8 +331,7 @@ fn no_upstream() -> String {
     "The branch has no upstream branch: publish it first".into()
 }
 
-/// Pushes the branch to its remote (`origin`, or the only one) and makes it
-/// track the branch there, as VS Code's Publish Branch.
+/// Pushes to `origin` (or the only remote) and sets the upstream.
 fn publish(repo: &Repo) -> Result<String, String> {
     let branch = git(repo, &["symbolic-ref", "-q", "--short", "HEAD"], &[], None)
         .map_err(|_| "Not on a branch: check one out to publish it".to_string())?;
@@ -363,9 +352,8 @@ fn publish(repo: &Repo) -> Result<String, String> {
     Ok(format!("Published '{branch}' to {remote}"))
 }
 
-/// Runs a git command that talks to a remote. ssh is told never to ask
-/// (a passphrase, a host key): it would ask on this very terminal, under
-/// the editor. An agent, a credential helper or a known host is needed.
+/// Runs a remote git command. ssh must not prompt (it would draw under the
+/// editor), so an agent, credential helper or known host is required.
 fn remote_git(repo: &Repo, args: &[&str]) -> Result<String, String> {
     let ssh = std::env::var("GIT_SSH_COMMAND")
         .ok()
@@ -378,12 +366,12 @@ fn remote_git(repo: &Repo, args: &[&str]) -> Result<String, String> {
     git_env(repo, args, &[], None, &[("GIT_SSH_COMMAND", &ssh)])
 }
 
-/// A commit's short ID, as git shows it.
+/// Short commit ID.
 fn short(id: &str) -> &str {
     &id[..id.len().min(7)]
 }
 
-/// A cherry-pick or revert that stopped on conflicts says where they are.
+/// Mentions where a stopped cherry-pick or revert conflicts.
 fn conflicted(err: String, what: &str) -> String {
     if err.contains("conflict") {
         format!(
@@ -394,8 +382,8 @@ fn conflicted(err: String, what: &str) -> String {
     }
 }
 
-/// Runs `git args... paths...` in the working tree, with `input` on its
-/// stdin. Its output, or its error message.
+/// Runs `git args... paths...` in the working tree with `input` on stdin.
+/// Returns output or error.
 pub(super) fn git(
     repo: &Repo,
     args: &[&str],
@@ -405,7 +393,7 @@ pub(super) fn git(
     git_env(repo, args, paths, input, &[])
 }
 
-/// [`git`], with `env` set for it.
+/// [`git`] with `env`.
 fn git_env(
     repo: &Repo,
     args: &[&str],
@@ -413,22 +401,21 @@ fn git_env(
     input: Option<&[u8]>,
     env: &[(&str, &str)],
 ) -> Result<String, String> {
-    // Paths are files, never patterns, whatever chars they hold.
+    // Paths are literal, never patterns.
     let mut all = vec!["--literal-pathspecs"];
     all.extend(args);
     git_command(repo, &all, paths, input, env)
 }
 
-/// `git stash`, which takes no paths: under `--literal-pathspecs`,
-/// `--include-untracked` leaves the untracked files where they are (its
-/// clean's own `:/` is taken as a file's name).
+/// `git stash` without `--literal-pathspecs`, which breaks
+/// `--include-untracked`.
 fn git_stash(repo: &Repo, args: &[&str]) -> Result<String, String> {
     let mut all = vec!["stash"];
     all.extend(args);
     git_command(repo, &all, &[], None, &[])
 }
 
-/// Runs `git args... paths...` as it is.
+/// Runs `git args... paths...` as is.
 fn git_command(
     repo: &Repo,
     args: &[&str],
@@ -442,8 +429,7 @@ fn git_command(
         .args(args)
         .args(paths)
         .current_dir(&repo.workdir)
-        // Never ask for a password or open an editor: there is no terminal
-        // to do it on.
+        // No prompts or editors: there is no terminal.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
         .stdin(if input.is_some() {
@@ -470,7 +456,7 @@ fn git_command(
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
-    // Git's own words, a hook's included, on one line.
+    // Git's message, hooks' included, on one line.
     let stderr = String::from_utf8_lossy(&output.stderr);
     let words: Vec<&str> = stderr
         .lines()
@@ -483,7 +469,7 @@ fn git_command(
     })
 }
 
-/// The paths as git names them, relative to the working tree.
+/// Paths relative to the working tree.
 fn relative_paths(repo: &Repo, paths: &[PathBuf]) -> Result<Vec<String>, String> {
     paths
         .iter()
@@ -515,16 +501,13 @@ pub(crate) mod tests {
     use super::*;
     use crate::git::Upstream;
 
-    /// `path` as git takes it: without Windows' verbatim prefix
-    /// (`\\?\C:\`), which canonical paths carry and git reads as a host
-    /// name, or cannot make a folder at.
+    /// `path` without Windows' `\\?\` prefix, which git misreads.
     pub fn git_path(path: &Path) -> &str {
         let path = path.to_str().unwrap();
         path.strip_prefix(r"\\?\").unwrap_or(path)
     }
 
-    /// A repository with one commit of `a.txt` (`a\n`), in a folder of its
-    /// own; `None` where git is not installed.
+    /// A fresh repo with one commit of `a.txt` (`a\n`); `None` without git.
     pub fn repo(name: &str) -> Option<(Repo, PathBuf)> {
         let dir = std::env::temp_dir().join(format!("vcrust-git-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -532,8 +515,7 @@ pub(crate) mod tests {
         let dir = fs::canonicalize(&dir).unwrap();
         let run = |args: &[&str]| Command::new("git").args(args).current_dir(&dir).output();
         run(&["init", "-q", "-b", "main"]).ok()?;
-        // Files as written, whatever line endings git is set to check out
-        // (Windows runners convert to CRLF).
+        // Exact line endings, even on CRLF-converting runners.
         for args in [
             ["config", "user.name", "Test"],
             ["config", "user.email", "test@example.com"],
@@ -602,7 +584,7 @@ pub(crate) mod tests {
         assert_eq!(fs::read_to_string(&a).unwrap(), "a\n");
         assert_eq!(staged(&repo), (vec![], vec!["c.txt".into()]));
 
-        // Committing everything stages the untracked file too.
+        // Stage-all includes untracked files.
         run(
             &repo,
             Op::Commit {
@@ -684,7 +666,7 @@ pub(crate) mod tests {
             String::from_utf8(out.stdout).unwrap().trim().to_string()
         };
         let first = git(&["rev-parse", "HEAD"]);
-        // On a branch of its own, a commit to pick onto main.
+        // A feature commit to pick onto main.
         git(&["checkout", "-q", "-b", "feature"]);
         fs::write(dir.join("b.txt"), "b\n").unwrap();
         git(&["add", "b.txt"]);
@@ -718,7 +700,7 @@ pub(crate) mod tests {
         assert_eq!(git(&["log", "-1", "--format=%s"]), "Revert \"Add b\"");
         assert!(!dir.join("b.txt").exists());
 
-        // A branch at a commit, then the commit itself, on no branch.
+        // A branch at a commit, then a detached checkout.
         let branch = Op::CreateBranch {
             name: "old".into(),
             at: Some(first.clone()),
@@ -733,7 +715,7 @@ pub(crate) mod tests {
         );
         assert_eq!(git(&["branch", "--show-current"]), "");
 
-        // A pick that conflicts stops, saying where to resolve it.
+        // A conflicting pick stops and says where.
         git(&["checkout", "-q", "main"]);
         fs::write(dir.join("b.txt"), "other\n").unwrap();
         git(&["add", "b.txt"]);
@@ -781,7 +763,7 @@ pub(crate) mod tests {
         assert_eq!(messages[1], "On main: Half done");
         assert_eq!(stashes[1].name(), "stash@{1}");
 
-        // Its files: the changed and the untracked ones, each with its text.
+        // Changed and untracked files, with text.
         let files = repo.stash_files(stashes[1].id).unwrap();
         let kinds: Vec<_> = files.iter().map(|f| (name(&f.path), f.kind)).collect();
         assert_eq!(
@@ -865,7 +847,7 @@ pub(crate) mod tests {
         git_in(&clone, &["fetch", "-q"]);
         assert_eq!((upstream().ahead, upstream().behind), (1, 2));
 
-        // A branch without one has no sync item.
+        // No upstream: no sync item.
         git_in(&clone, &["checkout", "-q", "-b", "local"]);
         assert_eq!(repo.snapshot(&[]).unwrap().upstream, None);
         fs::remove_dir_all(&clone).unwrap();
@@ -894,16 +876,16 @@ pub(crate) mod tests {
             &parent,
             &["clone", "-q", "--bare", &name(&work), &name(&bare)],
         );
-        // Merges on pull, whatever the user's own `pull.rebase` says.
+        // Merge on pull regardless of user config.
         git_in(&work, &["config", "pull.rebase", "false"]);
 
-        // No remote: nothing to publish to.
+        // No remote: nothing to publish.
         assert!(!repo.snapshot(&[]).unwrap().publishable);
         assert!(run(&repo, Op::Push).unwrap_err().contains("no remote"));
         git_in(&work, &["remote", "add", "origin", git_path(&bare)]);
         assert!(repo.snapshot(&[]).unwrap().publishable);
         assert!(run(&repo, Op::Pull).unwrap_err().contains("no upstream"));
-        // Push without an upstream publishes.
+        // Push without upstream publishes.
         assert_eq!(
             run(&repo, Op::Push),
             Ok("Published 'main' to origin".into())
@@ -938,7 +920,7 @@ pub(crate) mod tests {
         assert_eq!(run(&repo, Op::Pull), Ok("Pulled from origin/main".into()));
         assert_eq!((upstream().ahead, upstream().behind), (0, 0));
 
-        // Both sides moved: sync merges theirs and pushes ours.
+        // Diverged: sync merges and pushes.
         theirs("Theirs again");
         git_in(
             &work,

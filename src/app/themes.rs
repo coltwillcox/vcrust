@@ -1,6 +1,5 @@
-//! Preferences: Color Theme (Ctrl+K Ctrl+T), as VS Code's: the themes in
-//! Quick Open, each shown as it is chosen. Enter keeps it (in
-//! settings.json, as `workbench.colorTheme`); Esc goes back.
+//! Color Theme picker (Ctrl+K Ctrl+T): previews each theme; Enter saves it to
+//! `workbench.colorTheme`, Esc reverts.
 
 use serde_json::Value;
 
@@ -10,11 +9,11 @@ use crate::{
     theme,
 };
 
-/// The picker's title, which tells it from other lists.
+/// Identifies the picker among Quick Open lists.
 const TITLE: &str = "Select Color Theme";
 
 impl App {
-    /// Opens the picker on the theme in force.
+    /// Opens the picker on the current theme.
     pub(super) fn pick_theme(&mut self) {
         let items = theme::PALETTES
             .iter()
@@ -32,12 +31,12 @@ impl App {
         quick.selected = theme::index();
         self.prompt = None;
         self.quick = Some(quick);
-        // Opened again over itself: still back to the first one.
+        // Reopening still reverts to the original theme.
         self.theme_preview.get_or_insert(theme::index());
     }
 
-    /// After every event: the theme chosen in the picker is shown; the
-    /// picker gone other than by Enter, the theme before is again.
+    /// Called after every event: previews the selection, or reverts once the
+    /// picker closes without Enter.
     pub(super) fn preview_theme(&mut self) {
         let Some(before) = self.theme_preview else {
             return;
@@ -60,7 +59,7 @@ impl App {
         }
     }
 
-    /// Enter on a theme: it stays, written to settings.json.
+    /// Enter: keeps the theme and saves it.
     pub(super) fn keep_theme(&mut self, index: usize) {
         self.theme_preview = None;
         theme::set(index);

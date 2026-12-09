@@ -1,6 +1,5 @@
-//! The Source Control Graph, under the changes as in VS Code: its heading,
-//! then a commit a row, the lanes at the left, then the branches and tags
-//! at the commit, its summary and its author.
+//! The Source Control Graph: a heading, then a row per commit with lanes, refs,
+//! summary and author.
 
 use ratatui::{
     Frame,
@@ -19,7 +18,7 @@ use crate::{
     theme,
 };
 
-/// The lanes' colors, in turn.
+/// Lane colors, cycled.
 fn lanes() -> [Color; 6] {
     let p = theme::palette();
     [
@@ -32,11 +31,10 @@ fn lanes() -> [Color; 6] {
     ]
 }
 
-/// The rows the changes above leave the graph: with commits to show, at
-/// least half of `height`, or all the changes do not take; folded, its
-/// heading. The changes' height, then the graph's with its heading.
+/// Splits `height` between changes and graph: the graph gets at least half when
+/// it has commits, only its heading when folded.
 pub(super) fn split(app: &App, height: u16) -> (u16, u16) {
-    // Off (`scm.showHistoryGraph`): the changes alone.
+    // `scm.showHistoryGraph` off.
     if !crate::settings::current().show_history_graph {
         return (height, 0);
     }
@@ -53,7 +51,7 @@ pub(super) fn split(app: &App, height: u16) -> (u16, u16) {
     (changes, height - changes)
 }
 
-/// The heading in `heading`, the commits in `area`.
+/// Draws the heading and the commits.
 pub(super) fn render_graph(
     frame: &mut Frame,
     app: &mut App,
@@ -80,8 +78,8 @@ pub(super) fn render_graph(
         heading,
     );
     app.view.scm_hits.push((heading, ScmButton::GraphHeading));
-    // Its buttons, right to left as VS Code's: refresh, then (with room)
-    // push, pull and fetch. Ahead of the heading: found first.
+    // Buttons right to left: refresh, then push, pull, fetch if they fit. Added
+    // before the heading so they win clicks.
     let buttons = [
         (icons.refresh(), ScmButton::GraphRefresh, 12),
         (icons.remote(Remote::Push), ScmButton::GraphPush, 24),
@@ -124,7 +122,7 @@ pub(super) fn render_graph(
     }
     let graph = &app.graph;
     let active = focused && graph.active;
-    // The lanes take a third of the row at most.
+    // Lanes take at most a third of the row.
     let lanes_room = (area.width as usize / 3).max(3);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -138,7 +136,7 @@ pub(super) fn render_graph(
         let selected = graph.selected() == Some(item);
         let commit = &graph.commits[item.commit()];
         let row = &graph.rows[item.commit()];
-        // Under an expanded commit, its lanes go on down by its files.
+        // Lanes continue past an expanded commit's files.
         let below;
         let cells = match item {
             Item::Commit(_) => &row.cells,
@@ -239,7 +237,7 @@ pub(super) fn render_graph(
             ));
         }
         frame.render_widget(Line::from(spans), line);
-        // The selected commit's menu button, at the row's end.
+        // The selected commit's menu button.
         if selected && line.width > 4 {
             let rect = Rect::new(line.right() - 4, y, 3, 1);
             frame.render_widget(

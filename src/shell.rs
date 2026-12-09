@@ -1,6 +1,5 @@
-//! The integrated terminal: shells in pseudo terminals (`portable-pty`,
-//! ConPTY on Windows), their output read on threads of their own and parsed
-//! by `vt100` into the screen the panel below the editors shows.
+//! The integrated terminal: shells in ptys (`portable-pty`), read on their own
+//! threads and parsed by `vt100`.
 
 use std::{
     io::{self, Read, Write},
@@ -19,26 +18,26 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::events::AppEvent;
 
-/// Lines kept above the screen, for scrolling back.
+/// Scrollback lines.
 const SCROLLBACK: usize = 5000;
 
-/// One shell and its screen.
+/// A shell and its screen.
 pub struct Shell {
     pub id: usize,
-    /// The program, as the tab shows it: `bash`, `pwsh`.
+    /// Tab name: `bash`, `pwsh`.
     pub name: String,
     parser: Arc<Mutex<vt100::Parser>>,
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
-    /// Set by the reader when it told the app of new output, cleared when
-    /// the app drew it: a burst of output is one event.
+    /// Set when the reader signals output, cleared when drawn, so a burst is
+    /// one event.
     unseen: Arc<AtomicBool>,
     size: (u16, u16),
 }
 
 impl Shell {
-    /// Starts the user's shell (`$SHELL`, `%COMSPEC%`) in `dir`.
+    /// Starts `$SHELL` / `%COMSPEC%` in `dir`.
     fn spawn(id: usize, dir: &Path, size: (u16, u16), tx: Sender<AppEvent>) -> io::Result<Self> {
         let (rows, cols) = (size.0.max(1), size.1.max(1));
         let pair = native_pty_system()
@@ -58,7 +57,7 @@ impl Shell {
             .slave
             .spawn_command(command)
             .map_err(io::Error::other)?;
-        // Only the shell holds the other end now, so reading ends with it.
+        // So reading ends when the shell does.
         drop(pair.slave);
         let name = shell_name();
         let killer = child.clone_killer();
@@ -107,8 +106,7 @@ impl Shell {
         })
     }
 
-    /// Sends typed or pasted bytes to the shell, back at the bottom of the
-    /// screen.
+    /// Sends input and scrolls to the bottom.
     pub fn write(&mut self, bytes: &[u8]) {
         if let Ok(mut parser) = self.parser.lock() {
             parser.screen_mut().set_scrollback(0);
@@ -117,7 +115,7 @@ impl Shell {
         let _ = self.writer.flush();
     }
 
-    /// Pasted text, marked as a paste when the program asked for that.
+    /// Pastes, bracketed if the program asked.
     pub fn paste(&mut self, text: &str) {
         let bracketed = self.with_screen(|screen| screen.bracketed_paste());
         let text = text.replace("\r\n", "\r").replace('\n', "\r");
@@ -128,7 +126,7 @@ impl Shell {
         }
     }
 
-    /// Fits the shell's screen to `rows` by `cols`.
+    /// Resizes to `rows` by `cols`.
     pub fn resize(&mut self, rows: u16, cols: u16) {
         let (rows, cols) = (rows.max(1), cols.max(1));
         if self.size == (rows, cols) {
@@ -146,7 +144,7 @@ impl Shell {
         });
     }
 
-    /// Scrolls back `lines` (negative: forward), as far as kept.
+    /// Scrolls back `lines` (negative: forward).
     pub fn scroll(&mut self, lines: isize) {
         if let Ok(mut parser) = self.parser.lock() {
             let screen = parser.screen_mut();
@@ -155,13 +153,13 @@ impl Shell {
         }
     }
 
-    /// Reads the screen as it is now.
+    /// Reads the current screen.
     pub fn with_screen<T>(&self, f: impl FnOnce(&vt100::Screen) -> T) -> T {
         let parser = self.parser.lock().unwrap_or_else(|err| err.into_inner());
         f(parser.screen())
     }
 
-    /// The output was drawn: the next output sends an event again.
+    /// Output was drawn; the next output signals again.
     pub fn seen(&self) {
         self.unseen.store(false, Ordering::Release);
     }
@@ -177,7 +175,7 @@ fn nonzero(n: u16) -> NonZeroU16 {
     NonZeroU16::new(n).unwrap_or(NonZeroU16::MIN)
 }
 
-/// The default shell's program name, without folders or `.exe`.
+/// Default shell name, without path or `.exe`.
 fn shell_name() -> String {
     let program = if cfg!(windows) {
         std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())
@@ -189,22 +187,20 @@ fn shell_name() -> String {
         .map_or(program.clone(), |stem| stem.to_string_lossy().into_owned())
 }
 
-/// The terminal panel: its shells, one shown at a time.
+/// The terminal panel: its shells, one shown.
 pub struct Panel {
     pub shells: Vec<Shell>,
     pub active: usize,
     pub visible: bool,
-    /// The Problems view shows rather than the terminal.
+    /// Show the Problems view instead.
     pub problems: bool,
-    /// The problem selected, among every file's, and the first row shown.
+    /// Selected problem, and first visible row.
     pub problem_selected: usize,
     pub problem_scroll: usize,
-    /// The Problems view's filter: words each problem's message, source,
-    /// code or file holds (`!word`: does not), typed while `filtering`.
+    /// Filter words (`!word` excludes), typed while `filtering`.
     pub problem_filter: crate::field::Field,
     pub problem_filtering: bool,
-    /// Which severities the Problems view shows: errors, warnings, and
-    /// infos (hints with them).
+    /// Shown severities: errors, warnings, infos (with hints).
     pub problem_severities: [bool; 3],
     next_id: usize,
     tx: Sender<AppEvent>,
@@ -227,7 +223,7 @@ impl Panel {
         }
     }
 
-    /// Starts a shell in `dir`, shown and active.
+    /// Starts a shell in `dir` and shows it.
     pub fn create(&mut self, dir: &Path, size: (u16, u16)) -> io::Result<()> {
         let shell = Shell::spawn(self.next_id, dir, size, self.tx.clone())?;
         self.next_id += 1;
@@ -241,15 +237,14 @@ impl Panel {
         self.shells.get_mut(self.active)
     }
 
-    /// Ends the active shell, closing its tab.
+    /// Kills the active shell.
     pub fn kill_active(&mut self) {
         if self.active < self.shells.len() {
             self.remove(self.active);
         }
     }
 
-    /// A shell ended (exited, or killed): its tab closes; the panel closes
-    /// with the last one.
+    /// A shell ended: close its tab, and the panel with the last.
     pub fn exited(&mut self, id: usize) {
         if let Some(index) = self.shells.iter().position(|shell| shell.id == id) {
             self.remove(index);
@@ -266,7 +261,7 @@ impl Panel {
         }
     }
 
-    /// Tab labels, as VS Code's terminal tabs: `1: bash`.
+    /// Tab labels: `1: bash`.
     pub fn labels(&self) -> Vec<String> {
         self.shells
             .iter()
@@ -276,13 +271,12 @@ impl Panel {
     }
 }
 
-/// The bytes a terminal sends for `key` (`application_cursor`: the program
-/// asked for `ESC O` arrows, as full-screen programs do).
+/// Bytes a terminal sends for `key`; `application_cursor` uses `ESC O` arrows.
 pub fn key_bytes(key: KeyEvent, application_cursor: bool) -> Option<Vec<u8>> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-    // xterm's modifier parameter: 1 plus Shift 1, Alt 2, Ctrl 4.
+    // xterm modifier: 1 + Shift 1, Alt 2, Ctrl 4.
     let modifier = 1 + u8::from(shift) + 2 * u8::from(alt) + 4 * u8::from(ctrl);
     let esc_prefixed = |bytes: &[u8]| {
         let mut out = Vec::with_capacity(bytes.len() + 1);
@@ -387,7 +381,7 @@ mod tests {
         assert_eq!(key_bytes(key(KeyCode::CapsLock, none), false), None);
     }
 
-    /// POSIX shell arithmetic: `cmd.exe` would not expand it.
+    /// POSIX arithmetic; `cmd.exe` won't expand it.
     #[cfg(unix)]
     #[test]
     fn a_shell_runs_and_its_tab_closes_when_it_exits() {
@@ -401,7 +395,7 @@ mod tests {
             .write(b"echo vcrust$((6*7))\rexit\r");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let (mut exited, mut contents) = (None, String::new());
-        // The output may still be read after the shell exited.
+        // Output may arrive after exit.
         while (exited.is_none() || !contents.contains("vcrust42"))
             && std::time::Instant::now() < deadline
         {

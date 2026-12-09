@@ -1,8 +1,8 @@
-//! Language modes, named as in VS Code's status bar.
+//! Language modes, named as in VS Code.
 
 use std::path::Path;
 
-/// The language of a file, from its name or extension.
+/// A file's language, from its name or extension.
 pub fn language_name(path: &Path) -> &'static str {
     let name = path
         .file_name()
@@ -59,8 +59,7 @@ pub fn language_name(path: &Path) -> &'static str {
     }
 }
 
-/// The languages to pick from (Change Language Mode), each with a file
-/// name it is found by, which picks its grammar.
+/// Pickable languages, each with a file name that selects its grammar.
 pub const LANGUAGES: &[(&str, &str)] = &[
     ("Batch", "a.bat"),
     ("C", "a.c"),
@@ -102,7 +101,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("YAML", "a.yaml"),
 ];
 
-/// A file name `language` is found by.
+/// A file name for `language`.
 pub fn sample_name(language: &str) -> Option<&'static str> {
     LANGUAGES
         .iter()
@@ -110,8 +109,7 @@ pub fn sample_name(language: &str) -> Option<&'static str> {
         .map(|&(_, sample)| sample)
 }
 
-/// A language's identifier, as VS Code names it in `languageId`s and its
-/// snippet files (`rust.json`).
+/// A language's `languageId`, as used by LSP and snippet files.
 pub fn language_id(language: &str) -> String {
     match language {
         "C++" => "cpp".into(),
@@ -137,8 +135,7 @@ pub enum Comment {
     Block(&'static str, &'static str),
 }
 
-/// The comment markers of a language, by its name here or syntect's (for
-/// files known only by their first line, as scripts).
+/// A language's comment markers, by its name or syntect's.
 pub fn comment(language: &str) -> Option<Comment> {
     Some(match language {
         "Rust" | "Go" | "JavaScript" | "JavaScript JSX" | "TypeScript" | "TypeScript JSX"

@@ -1,10 +1,7 @@
-//! Syntax highlighting: Sublime Text grammars (syntect, with bat's extra
-//! syntaxes from two-face) run by a pure-Rust regex engine, colored with the
-//! theme's token colors, plus VS Code's bracket pair colorization.
-//!
-//! Highlighting is lazy and incremental: lines are highlighted only as far as
-//! the view needs, the state at each line start is kept, and an edit
-//! restarts from the line it changed.
+//! Syntax highlighting: Sublime grammars (syntect, plus bat's via two-face) on
+//! a pure-Rust regex engine, themed token colors, and bracket pair colors. Lazy
+//! and incremental: only as far as the view needs, with checkpointed states;
+//! edits restart from the changed line.
 
 use std::{path::Path, str::FromStr, sync::LazyLock, time::Instant};
 
@@ -19,8 +16,7 @@ use syntect::{
 use crate::{buffer::Buffer, theme};
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
-/// Each palette's token colors, as syntect takes them, and what styles a
-/// line's scopes with them.
+/// Token colors per palette, in syntect's form.
 static THEMES: LazyLock<Vec<Theme>> =
     LazyLock::new(|| theme::PALETTES.iter().map(|p| token_theme(p)).collect());
 static STYLERS: LazyLock<Vec<highlighting::Highlighter<'static>>> =
@@ -32,15 +28,13 @@ static SCOPES: LazyLock<[Scope; 2]> = LazyLock::new(|| {
     ]
 });
 
-/// Longer lines are not highlighted (VS Code's
-/// `editor.maxTokenizationLineLength`).
+/// Longer lines are not highlighted (`editor.maxTokenizationLineLength`).
 const MAX_LINE_CHARS: usize = 20_000;
 
-/// Parser states are kept at every this many lines: an edit re-highlights
-/// from the checkpoint before it, and memory stays small.
+/// Checkpoint interval: edits re-highlight from the prior checkpoint.
 const CHECKPOINT_LINES: usize = 16;
 
-/// A scope selector with its foreground, background and font style.
+/// Scope selector, foreground, background, font style.
 type Rule = (
     &'static str,
     Option<Color>,
@@ -48,8 +42,7 @@ type Rule = (
     Option<FontStyle>,
 );
 
-/// The theme's `tokenColors` with the colors and italics of
-/// `synthwave-lowspec.css`, which restyles them by color class.
+/// The theme's `tokenColors`, styled as `synthwave-lowspec.css` does.
 fn token_theme(p: &theme::Palette) -> Theme {
     const NONE: Option<FontStyle> = None;
     const PLAIN: Option<FontStyle> = Some(FontStyle::empty());
@@ -139,9 +132,8 @@ fn token_theme(p: &theme::Palette) -> Theme {
         ("markup.italic.markdown", Some(p.fg), None, ITALIC),
         ("meta.separator.markdown", Some(p.quiet), None, NONE),
     ];
-    // Sublime's Rust grammar files `fn`, `let`, `struct` and `impl` (and
-    // primitive types, which share the scope) under `storage.type`; VS Code's
-    // grammar calls them keywords.
+    // Sublime scopes `fn`, `let`, `struct`, `impl` and primitives as
+    // `storage.type`; VS Code calls them keywords.
     let rust_keywords = ("source.rust storage.type", Some(p.keyword), None, BOLD);
     let extra = [
         (
@@ -186,8 +178,7 @@ fn from_syntect(color: highlighting::Color) -> Color {
     Color::Rgb(color.r, color.g, color.b)
 }
 
-/// Only what the theme sets: the default foreground and the editor's
-/// background glow show through elsewhere.
+/// Only what the theme sets; the rest shows through.
 fn to_style(modifier: StyleModifier) -> Style {
     let mut style = Style::new();
     if let Some(fg) = modifier.foreground {
@@ -210,41 +201,39 @@ fn to_style(modifier: StyleModifier) -> Style {
     style
 }
 
-/// A stretch of a line's chars in one style.
+/// A run of chars in one style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Run {
     pub len: usize,
     pub style: Style,
 }
 
-/// The parser state at the start of a line.
+/// Parser state at a line start.
 #[derive(Clone)]
 struct LineState {
     parse: ParseState,
     scopes: ScopeStack,
-    /// Open brackets, for bracket pair colors.
+    /// Open brackets, for pair colors.
     depth: usize,
 }
 
 pub struct Highlighter {
     syntax: Option<&'static SyntaxReference>,
-    /// `checkpoints[k]` is the state at the start of line
-    /// `k * CHECKPOINT_LINES`, for every such line highlighted so far.
+    /// State at line `k * CHECKPOINT_LINES`, for lines highlighted so far.
     checkpoints: Vec<LineState>,
-    /// The state at the start of the first line not highlighted yet.
+    /// State at the first unhighlighted line.
     next: Option<LineState>,
     lines: Vec<Vec<Run>>,
-    /// For each highlighted line, the columns of its brackets that are code
-    /// (not in strings or comments), for bracket matching.
+    /// Per line, columns of code brackets (not in strings or comments), for
+    /// matching.
     brackets: Vec<Vec<usize>>,
-    /// The palette the lines were styled with: another theme, and they are
-    /// styled again.
+    /// Palette used; a theme change restyles.
     palette: usize,
 }
 
 impl Highlighter {
-    /// Picks the grammar from the file name, then the extension, then the
-    /// first line (`#!/bin/sh`, `<?xml`). Without one, nothing is highlighted.
+    /// Picks the grammar by file name, extension, then first line (`#!/bin/sh`,
+    /// `<?xml`). None: no highlighting.
     pub fn new(path: Option<&Path>, first_line: &str) -> Self {
         let syntaxes: &'static SyntaxSet = &SYNTAXES;
         let name = path.and_then(Path::file_name).and_then(|n| n.to_str());
@@ -272,26 +261,24 @@ impl Highlighter {
         }
     }
 
-    /// The grammar's name, as `Rust` or `Bourne Again Shell (bash)`.
+    /// Grammar name, e.g. `Rust`.
     pub fn syntax_name(&self) -> Option<&str> {
         self.syntax.map(|syntax| syntax.name.as_str())
     }
 
-    /// The columns of a line's brackets that are code: `None` where it is
-    /// not known (the line is not highlighted yet, or there is no grammar,
-    /// and then every bracket counts).
+    /// Code bracket columns; `None` if unknown (not yet highlighted or no
+    /// grammar: all brackets count).
     pub fn code_brackets(&self, line: usize) -> Option<&[usize]> {
         self.syntax?;
         self.brackets.get(line).map(Vec::as_slice)
     }
 
-    /// The styled runs of a highlighted line.
+    /// Runs of a highlighted line.
     pub fn line(&self, line: usize) -> Option<&[Run]> {
         self.lines.get(line).map(Vec::as_slice)
     }
 
-    /// Forgets lines from `line` on (they changed), back to the checkpoint
-    /// at or before it.
+    /// Forgets lines from `line`, back to the checkpoint at or before it.
     pub fn invalidate_from(&mut self, line: usize) {
         if line >= self.lines.len() {
             return;
@@ -303,11 +290,10 @@ impl Highlighter {
         self.next = self.checkpoints.get(k).cloned();
     }
 
-    /// Highlights lines up to `end` (exclusive), stopping at `deadline`.
-    /// Returns whether `end` was reached.
+    /// Highlights up to `end` (exclusive) until `deadline`. Returns whether
+    /// done.
     pub fn highlight_until(&mut self, buffer: &Buffer, end: usize, deadline: Instant) -> bool {
-        // Another theme: every line styled again (the parser's states do
-        // not depend on it).
+        // Theme changed: restyle (parser states don't depend on it).
         if self.palette != theme::index() {
             self.palette = theme::index();
             self.invalidate_from(0);
@@ -321,8 +307,7 @@ impl Highlighter {
             let (runs, brackets) = match highlight_line(&mut state, buffer, line) {
                 Some(line) => line,
                 None => {
-                    // The grammar failed (an unsupported regex, most likely):
-                    // show the file plain.
+                    // Grammar failed (likely an unsupported regex): show plain.
                     self.syntax = None;
                     self.checkpoints.clear();
                     self.lines.clear();
@@ -344,8 +329,8 @@ impl Highlighter {
     }
 }
 
-/// Highlights one line, advancing `state` past it: its runs, and the
-/// columns of its code brackets. `None` if the grammar fails.
+/// Highlights a line, advancing `state`: runs and code bracket columns. `None`
+/// on grammar failure.
 fn highlight_line(
     state: &mut LineState,
     buffer: &Buffer,
@@ -406,7 +391,7 @@ fn highlight_line(
     Some((runs, brackets))
 }
 
-/// Bracket pair colorization: `()`, `[]` and `{}` colored by nesting depth.
+/// Colors `()`, `[]`, `{}` by depth.
 fn bracket_style(c: char, depth: &mut usize, style: Style) -> Style {
     match c {
         '(' | '[' | '{' => {
@@ -439,7 +424,7 @@ mod tests {
         (hl, buffer)
     }
 
-    /// The style of each char of a line.
+    /// Style per char of a line.
     fn styles(hl: &Highlighter, line: usize) -> Vec<Style> {
         hl.line(line)
             .unwrap()
@@ -463,7 +448,7 @@ mod tests {
     fn another_theme_styles_the_lines_again() {
         let (mut hl, buffer) = highlight("a.rs", "// one\nfn two() {}\n");
         assert_eq!(hl.lines.len(), 3);
-        // As if the lines were styled with another palette.
+        // Pretend another palette.
         hl.palette = usize::MAX;
         hl.lines[0].clear();
         let deadline = Instant::now() + Duration::from_secs(10);

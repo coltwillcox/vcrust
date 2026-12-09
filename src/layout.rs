@@ -1,4 +1,4 @@
-//! Splits the screen into VS Code's workbench parts.
+//! Splits the screen into workbench parts.
 //!
 //! ```text
 //! title bar
@@ -7,9 +7,8 @@
 //! status bar
 //! ```
 //!
-//! With the outer frame (`vcrust.outerFrame`, as fm84's) a line runs around
-//! the whole screen: the title bar is written on its top edge, and the rest
-//! sits a cell in from the sides and the bottom.
+//! With `vcrust.outerFrame` a border surrounds everything and the title sits on
+//! its top edge.
 
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -23,7 +22,7 @@ const DEFAULT_SIDEBAR_WIDTH: u16 = 30;
 /// User-controlled layout settings.
 pub struct LayoutState {
     pub sidebar_visible: bool,
-    /// Includes the sidebar's right border.
+    /// Including its right border.
     sidebar_width: u16,
 }
 
@@ -48,21 +47,20 @@ impl LayoutState {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Areas {
-    /// The whole screen, when the outer frame is drawn around it.
+    /// The whole screen, when framed.
     pub frame: Option<Rect>,
     pub title: Rect,
     pub activity_bar: Rect,
-    /// `None` when hidden, or when the terminal is too narrow for it.
+    /// `None` when hidden or too narrow.
     pub sidebar: Option<Rect>,
     pub editor: Rect,
-    /// The full-width line above the status bar (`statusBar.border`).
+    /// The line above the status bar.
     pub status_border: Rect,
     pub status: Rect,
 }
 
 impl Areas {
-    /// The parts of `area`; with `framed`, inside the outer frame (unless
-    /// the screen is too small to spare it).
+    /// Parts of `area`; `framed` insets them unless the screen is too small.
     pub fn compute(area: Rect, state: &LayoutState, framed: bool) -> Self {
         let framed = framed && area.width >= 3 && area.height >= 5;
         let [title, body] =
@@ -109,15 +107,15 @@ impl Areas {
         }
     }
 
-    /// The sidebar's right border column: drag it to resize.
+    /// The draggable right border of the sidebar.
     pub fn sidebar_border(&self) -> Option<Rect> {
         self.sidebar
             .map(|s| Rect::new(s.right().saturating_sub(1), s.y, 1, s.height))
     }
 }
 
-/// The terminal panel's share of the editor part: the bottom third (at
-/// least a header and five lines), when the editors keep room too.
+/// The terminal panel takes the bottom third (header plus at least five lines)
+/// when the editor still fits.
 pub fn split_panel(editor: Rect) -> (Rect, Option<Rect>) {
     let height = (editor.height / 3).max(6);
     if editor.height < height + 6 {

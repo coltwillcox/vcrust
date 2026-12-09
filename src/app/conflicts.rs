@@ -1,5 +1,4 @@
-//! Merge conflicts in the editor, as VS Code's merge-conflict extension
-//! has them: each conflict's actions over its `<<<<<<<` line, and the
+//! Merge conflicts in the editor: actions over each `<<<<<<<` line, and the
 //! `Merge Conflict:` commands.
 
 use super::App;
@@ -9,8 +8,7 @@ use crate::{
 };
 
 impl App {
-    /// Accepts a side of the conflict the cursor is in, or of every
-    /// conflict in the file (`all`).
+    /// Accepts a side of the conflict at the cursor, or of all conflicts.
     pub(super) fn accept_conflict(&mut self, resolution: Resolution, all: bool) {
         let Some(ed) = self.workspace.active_mut() else {
             return;
@@ -24,8 +22,7 @@ impl App {
         }
     }
 
-    /// The next (or previous) conflict's `<<<<<<<` line, from the cursor,
-    /// round the file's end.
+    /// Moves to the next or previous conflict, wrapping around.
     pub(super) fn go_to_conflict(&mut self, next: bool) {
         let Some(ed) = self.workspace.active_mut() else {
             return;
@@ -48,8 +45,7 @@ impl App {
         }
     }
 
-    /// Compare Changes: every conflict's current change against its
-    /// incoming one, in a diff tab.
+    /// Diffs every conflict's current change against its incoming one.
     pub(super) fn compare_conflicts(&mut self) {
         let Some(ed) = self.workspace.active() else {
             return;
@@ -64,7 +60,7 @@ impl App {
         self.open_diff(path, DiffKind::Conflicts, true);
     }
 
-    /// A click on a conflict's action, in the focused group's editor.
+    /// A click on a conflict action.
     pub(super) fn press_conflict_action(&mut self, at: ratatui::layout::Position) -> bool {
         let group = self.workspace.focused_group();
         let Some(&(_, _, line, action)) = self

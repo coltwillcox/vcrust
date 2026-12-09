@@ -1,26 +1,24 @@
-//! A menu, as VS Code's: a box of commands to pick one from, the mouse or
-//! the arrows and Enter, Esc to close. The gear at the bottom of the
-//! activity bar opens the Manage menu.
+//! Popup menus: mouse or arrows and Enter, Esc closes.
 
 use crate::commands::Command;
 
-/// A line of a menu.
+/// A menu line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
-    /// What the menu says, and the command it runs.
+    /// Label and command.
     Item {
         label: &'static str,
         command: Command,
     },
-    /// A code action: its index among the app's choices, which say what.
+    /// A code action, by index into the app's list.
     Action(usize),
-    /// Something to do to a tape of the welcome page's shelf.
+    /// An action on a welcome page tape.
     Tape(TapeAction),
     /// A line between groups of items.
     Separator,
 }
 
-/// What a tape's menu does to its folder.
+/// Tape menu actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TapeAction {
     Open,
@@ -41,16 +39,14 @@ impl TapeAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Menu {
     pub entries: Vec<Entry>,
-    /// The item the arrows are on: `None` until they or the mouse go to
-    /// one, as in VS Code.
+    /// Arrow selection; `None` until the keys or mouse pick one.
     pub selected: Option<usize>,
-    /// Where a context menu opens (its top left corner); `None`: the
-    /// gear's, over it.
+    /// Top left of a context menu; `None` above the gear.
     pub anchor: Option<(u16, u16)>,
 }
 
 impl Menu {
-    /// The gear's: the ways into VCRust's configuration.
+    /// The gear's Manage menu.
     pub fn manage() -> Self {
         let item = |label, command| Entry::Item { label, command };
         Self {
@@ -72,7 +68,7 @@ impl Menu {
         }
     }
 
-    /// A tape's on the welcome page's shelf.
+    /// A welcome page tape's menu.
     pub fn tape(at: (u16, u16)) -> Self {
         Self {
             entries: vec![
@@ -86,7 +82,7 @@ impl Menu {
         }
     }
 
-    /// The editor's, as VS Code's context menu in the text.
+    /// The editor context menu.
     pub fn editor(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };
         Self {
@@ -109,8 +105,7 @@ impl Menu {
         }
     }
 
-    /// A changed file's in Source Control: staged, its staged changes';
-    /// in conflict, no discarding (git refuses it).
+    /// A changed file's menu; `conflict` disables discard.
     pub fn change(at: (u16, u16), staged: bool, conflict: bool) -> Self {
         let item = |label, command| Entry::Item { label, command };
         let mut entries = vec![
@@ -135,8 +130,7 @@ impl Menu {
         }
     }
 
-    /// A tab's, as VS Code's (`file`: one of a file, which can be copied,
-    /// revealed and looked back through).
+    /// A tab's menu; `file` adds path, reveal and history items.
     pub fn tab(at: (u16, u16), file: bool) -> Self {
         let item = |label, command| Entry::Item { label, command };
         let mut entries = vec![
@@ -162,8 +156,7 @@ impl Menu {
         }
     }
 
-    /// An explorer entry's, as VS Code's (`dir`: a folder's, which has
-    /// nothing to open nor a history).
+    /// An explorer entry's menu; `dir` drops open and history.
     pub fn explorer(at: (u16, u16), dir: bool) -> Self {
         let item = |label, command| Entry::Item { label, command };
         let mut entries = vec![
@@ -200,7 +193,7 @@ impl Menu {
         }
     }
 
-    /// A problem's, in the Problems view.
+    /// A problem's menu.
     pub fn problem(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };
         Self {
@@ -213,8 +206,7 @@ impl Menu {
         }
     }
 
-    /// Source Control's `⋯`, as VS Code's view menu: pull, push, branches,
-    /// stashes.
+    /// Source Control `⋯` menu.
     pub fn source_control(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };
         Self {
@@ -238,7 +230,7 @@ impl Menu {
         }
     }
 
-    /// A graph commit's, as VS Code's context menu on a commit.
+    /// A graph commit's menu.
     pub fn commit(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };
         Self {
@@ -257,7 +249,7 @@ impl Menu {
         }
     }
 
-    /// The command of the item at `index`; `None` on a separator.
+    /// Command at `index`; `None` for separators.
     pub fn command(&self, index: usize) -> Option<Command> {
         match self.entries.get(index)? {
             Entry::Item { command, .. } => Some(*command),
@@ -265,7 +257,7 @@ impl Menu {
         }
     }
 
-    /// The code action at `index`, if it is one.
+    /// Code action at `index`, if any.
     pub fn action(&self, index: usize) -> Option<usize> {
         match self.entries.get(index)? {
             Entry::Action(i) => Some(*i),
@@ -273,12 +265,12 @@ impl Menu {
         }
     }
 
-    /// The selected code action.
+    /// Selected code action.
     pub fn chosen_action(&self) -> Option<usize> {
         self.action(self.selected?)
     }
 
-    /// The tape action at `index`, if it is one.
+    /// Tape action at `index`, if any.
     pub fn tape_action(&self, index: usize) -> Option<TapeAction> {
         match self.entries.get(index)? {
             Entry::Tape(action) => Some(*action),
@@ -286,32 +278,32 @@ impl Menu {
         }
     }
 
-    /// The selected tape action.
+    /// Selected tape action.
     pub fn chosen_tape_action(&self) -> Option<TapeAction> {
         self.tape_action(self.selected?)
     }
 
-    /// Whether the entry at `index` can be picked.
+    /// Whether `index` is selectable.
     fn pickable(&self, index: usize) -> bool {
         self.command(index).is_some()
             || self.action(index).is_some()
             || self.tape_action(index).is_some()
     }
 
-    /// The selected item's command.
+    /// Selected command.
     pub fn chosen(&self) -> Option<Command> {
         self.command(self.selected?)
     }
 
-    /// Selects the item at `index`, if it is one.
+    /// Selects `index` if selectable.
     pub fn select(&mut self, index: usize) {
         if self.pickable(index) {
             self.selected = Some(index);
         }
     }
 
-    /// The next item down (`forward`) or up, past separators, around the
-    /// ends; from none, the first or the last.
+    /// Moves down or up, skipping separators, wrapping; from none, first or
+    /// last.
     pub fn step(&mut self, forward: bool) {
         let len = self.entries.len();
         let mut at = match (self.selected, forward) {
@@ -332,7 +324,7 @@ impl Menu {
         }
     }
 
-    /// The first item (`first`) or the last.
+    /// Selects the first or last item.
     pub fn select_end(&mut self, first: bool) {
         self.selected = None;
         self.step(first);

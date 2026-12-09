@@ -1,6 +1,5 @@
-//! A language server's process and the JSON-RPC it speaks over stdio: each
-//! message a `Content-Length` header and a JSON body. A thread writes what
-//! is sent, in order; another reads what comes, each message an app event.
+//! A language server process speaking JSON-RPC over stdio. One thread writes,
+//! another reads and sends each message as an app event.
 
 use std::{
     io::{self, BufRead, BufReader, Write},
@@ -14,24 +13,23 @@ use serde_json::Value;
 
 use crate::events::AppEvent;
 
-/// What a server's reader thread reports.
+/// What a reader thread reports.
 #[derive(Debug)]
 pub enum Incoming {
-    /// A message: a response, a notification, or a request of the server's.
+    /// A response, notification or server request.
     Message(Value),
-    /// The server ended (or its output could not be read any more).
+    /// The server exited or its output closed.
     Exited,
 }
 
-/// A running server: its process, and where messages to it go.
+/// A running server.
 pub struct Process {
     child: Child,
     out: Sender<Value>,
 }
 
 impl Process {
-    /// Starts `command` in `root`; its messages come as [`AppEvent::Lsp`]
-    /// with `server`.
+    /// Starts `command` in `root`; messages arrive as [`AppEvent::Lsp`].
     pub fn spawn(
         command: &str,
         args: &[String],
@@ -47,13 +45,13 @@ impl Process {
                 .current_dir(root)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                // Servers log there; nobody would read it.
+                // Server logs are unused.
                 .stderr(Stdio::null())
                 .spawn()
         };
         let mut child = match start(command) {
-            // npm installs its servers on Windows as `.cmd` scripts, which
-            // are only found by their full name.
+            // On Windows npm installs servers as `.cmd`, found only by full
+            // name.
             Err(err) if err.kind() == io::ErrorKind::NotFound && cfg!(windows) => {
                 start(&format!("{command}.cmd"))?
             }
@@ -97,7 +95,7 @@ impl Process {
 }
 
 impl Drop for Process {
-    /// Asks the server to exit, then makes sure it does.
+    /// Sends `exit`, then kills.
     fn drop(&mut self) {
         self.send(serde_json::json!({"jsonrpc": "2.0", "method": "exit"}));
         let _ = self.child.kill();
@@ -105,9 +103,8 @@ impl Drop for Process {
     }
 }
 
-/// Reads one message: headers up to a blank line, then the body their
-/// `Content-Length` gives. Lines before a header that are not one (a server
-/// printing to stdout) are skipped. `None` at the end of the stream.
+/// Reads one message. Non-header lines (stray stdout) are skipped. `None` at
+/// end of stream.
 pub fn read_message(reader: &mut impl BufRead) -> Option<Value> {
     loop {
         let mut length = None;
@@ -132,7 +129,7 @@ pub fn read_message(reader: &mut impl BufRead) -> Option<Value> {
         }
         let mut body = vec![0; length?];
         reader.read_exact(&mut body).ok()?;
-        // A body that is not JSON is skipped, as a stray line would be.
+        // Skip non-JSON bodies.
         if let Ok(message) = serde_json::from_slice(&body) {
             return Some(message);
         }

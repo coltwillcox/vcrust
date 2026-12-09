@@ -1,6 +1,5 @@
-//! The mouse: presses on buttons and tabs, in the sidebar and the editor;
-//! drags that select text, move the minimap's slider, resize the sidebar
-//! or move an entry in the explorer; the wheel.
+//! Mouse: clicks, drags (text selection, minimap slider, sidebar resize,
+//! explorer moves) and the wheel.
 
 use std::time::Instant;
 
@@ -12,11 +11,11 @@ use ratatui::{
 use super::{App, DOUBLE_CLICK, DiffButton, Focus, PeekButton, TabHit};
 use crate::{diff::DiffKind, icons::Activity, minimap, search::Row, ui};
 
-/// Sideways wheel step, in columns.
+/// Columns per sideways wheel step.
 const WHEEL_COLUMNS: isize = 6;
 
 impl App {
-    /// Returns whether the screen needs a redraw.
+    /// Returns whether to redraw.
     pub(super) fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
         let at = Position::new(mouse.column, mouse.row);
         if self.menu.is_some() {
@@ -28,8 +27,7 @@ impl App {
         if mouse.kind == MouseEventKind::Moved {
             return self.hover_at(at);
         }
-        // Anything else the mouse does closes a hover; a press, the
-        // popups too.
+        // Any other mouse action closes a hover; a press closes popups too.
         self.hover = None;
         if matches!(mouse.kind, MouseEventKind::Down(_)) {
             self.completion = None;
@@ -38,7 +36,7 @@ impl App {
         if self.quick.is_some() {
             return self.on_quick_mouse(mouse, at);
         }
-        // As VS Code's quick input, the prompt closes on a click elsewhere.
+        // A click elsewhere closes the prompt.
         if self.prompt.is_some() {
             if !matches!(mouse.kind, MouseEventKind::Down(_)) {
                 return false;
@@ -63,8 +61,8 @@ impl App {
             }
             MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
             MouseEventKind::Up(MouseButton::Left) => self.release(),
-            // Shift+wheel scrolls sideways, as in VS Code, where the
-            // terminal sends no sideways wheel of its own.
+            // Shift+wheel scrolls sideways, as terminals send no horizontal
+            // wheel.
             MouseEventKind::ScrollLeft => self.scroll_sideways(at, -1),
             MouseEventKind::ScrollRight => self.scroll_sideways(at, 1),
             MouseEventKind::ScrollUp if mouse.modifiers.contains(KeyModifiers::SHIFT) => {
@@ -75,20 +73,18 @@ impl App {
             }
             MouseEventKind::ScrollUp => self.scroll_wheel(at, -1),
             MouseEventKind::ScrollDown => self.scroll_wheel(at, 1),
-            // Plain mouse moves arrive constantly: never redraw for them.
+            // Never redraw for plain moves.
             _ => false,
         }
     }
 
-    /// The mouse while the menu is open: resting on an item selects it, a
-    /// click runs it; a click elsewhere closes the menu (the gear's
-    /// included), and does nothing else.
+    /// Menu open: hovering selects, clicking runs; a click outside only closes.
     fn on_menu_mouse(&mut self, mouse: MouseEvent, at: Position) -> bool {
         let rect = self.view.menu;
         let Some(menu) = &mut self.menu else {
             return false;
         };
-        // Inside the border: the entry on that row.
+        // The entry on that row, inside the border.
         let entry = (rect.contains(at) && at.y > rect.y && at.y + 1 < rect.bottom())
             .then(|| (at.y - rect.y - 1) as usize);
         match mouse.kind {
@@ -121,8 +117,8 @@ impl App {
         }
     }
 
-    /// The mouse over Help: About: resting on a button chooses it, a click
-    /// presses it; a click outside closes it, and does nothing else.
+    /// About open: hovering selects a button, clicking presses; a click outside
+    /// only closes.
     fn on_about_mouse(&mut self, mouse: MouseEvent, at: Position) -> bool {
         let button = self
             .view
@@ -154,8 +150,8 @@ impl App {
         }
     }
 
-    /// The wheel over a tab bar scrolls it a tab a step (down or right:
-    /// toward the last), as VS Code's, the active tab left as it is.
+    /// Wheel over a tab bar scrolls a tab per step, without changing the active
+    /// tab.
     fn scroll_tabs(&mut self, at: Position, delta: isize) -> bool {
         let Some(bar) = self
             .view
@@ -167,8 +163,7 @@ impl App {
             return false;
         };
         let active = self.workspace.group_active(bar.group);
-        // From where the last step left it: a burst of steps comes before
-        // the next draw.
+        // Continue from the last step: several can come before a draw.
         let from = match self.tab_scroll.get(bar.group).copied().flatten() {
             Some((first, at)) if at == active => first,
             _ => bar.first,
@@ -180,7 +175,7 @@ impl App {
         true
     }
 
-    /// A press on a tab bar's `‹` or `›` scrolls it a tab.
+    /// `‹` / `›` scroll the tab bar.
     fn press_tab_arrow(&mut self, at: Position) -> bool {
         let hit = self.view.tab_bars.iter().find_map(|bar| {
             let (left, right) = bar.arrows?;
@@ -199,7 +194,7 @@ impl App {
         }
     }
 
-    /// Whether a press at `at` is the second of a double click on it.
+    /// Whether this press completes a double click.
     fn double_press(&mut self, at: Position) -> bool {
         let now = Instant::now();
         let double = self
@@ -217,7 +212,7 @@ impl App {
             .copied()
     }
 
-    /// A left press. Returns whether to redraw.
+    /// Left press. Returns whether to redraw.
     fn press(&mut self, at: Position, modifiers: KeyModifiers, close_armed: Option<usize>) -> bool {
         if self.press_tab_arrow(at) || self.press_button(at, close_armed) || self.press_tape(at) {
             return true;
@@ -240,7 +235,7 @@ impl App {
         } else if areas.editor.contains(at) {
             let ctrl = modifiers.contains(KeyModifiers::CONTROL);
             let pressed = self.press_editor_area(at, modifiers.contains(KeyModifiers::SHIFT));
-            // Ctrl+click: to the definition of what was clicked.
+            // Ctrl+click: go to definition.
             if ctrl && self.text_at(at).is_some() {
                 self.selecting_text = false;
                 self.go_to_definition();
@@ -251,9 +246,8 @@ impl App {
         }
     }
 
-    /// A left press on a split button, a tab, a button of the Search view,
-    /// the explorer or the find widget, a status bar item or a breadcrumb.
-    /// Returns whether it was on one.
+    /// Left press on a split button, tab, view or widget button, status item or
+    /// breadcrumb. Returns whether it hit one.
     fn press_button(&mut self, at: Position, close_armed: Option<usize>) -> bool {
         let view = &self.view;
         let on = |rect: &ratatui::layout::Rect| rect.contains(at);
@@ -268,7 +262,7 @@ impl App {
                 self.close_tab(tab.index, close_armed);
             } else {
                 self.workspace.activate(tab.index);
-                // A double click keeps a preview, as in VS Code.
+                // Double click pins a preview.
                 if self.double_press(at) {
                     self.workspace.keep(tab.index);
                 }
@@ -302,8 +296,7 @@ impl App {
         } else if let Some(&(_, group, symbol)) = view.symbol_crumbs.iter().find(|(r, ..)| on(r)) {
             self.click_symbol_crumb(group, symbol);
         } else if let Some((_, path)) = view.breadcrumbs.iter().find(|(r, _)| on(r)) {
-            // VS Code opens a picker; showing the place in the explorer
-            // serves the same purpose here.
+            // Revealing in the explorer instead of a picker.
             let path = path.clone();
             self.explorer.reveal(&path);
             self.show_explorer();
@@ -313,7 +306,7 @@ impl App {
         true
     }
 
-    /// A middle press closes the tab under it.
+    /// Middle press closes the tab.
     fn middle_press(&mut self, at: Position, close_armed: Option<usize>) -> bool {
         let Some(tab) = self.tab_at(at) else {
             return false;
@@ -325,7 +318,7 @@ impl App {
         true
     }
 
-    /// A right click: on a graph commit, its menu. Elsewhere nothing.
+    /// Right click: a graph commit's menu.
     fn right_press(&mut self, at: Position) -> bool {
         let menu_at = (at.x, at.y + 1);
         if let Some((_, root)) = self.view.tapes.iter().find(|(r, _)| r.contains(at)) {
@@ -384,15 +377,15 @@ impl App {
         true
     }
 
-    /// The menu of the entry selected in the explorer, at `at`.
+    /// The selected explorer entry's menu at `at`.
     pub(super) fn open_explorer_menu(&mut self, at: (u16, u16)) {
         if let Some(entry) = self.explorer.selected_entry() {
             self.menu = Some(crate::menu::Menu::explorer(at, entry.is_dir));
         }
     }
 
-    /// A right click in an editor's text: the cursor goes there (a
-    /// selection stays, to copy or cut), and the editor's menu opens.
+    /// Right click in text: moves the cursor (keeping a selection) and opens
+    /// the editor menu.
     fn right_press_text(&mut self, at: Position, menu_at: (u16, u16)) -> bool {
         self.focus_group_at(at);
         self.focus = Focus::Editor;
@@ -408,15 +401,13 @@ impl App {
         true
     }
 
-    /// A press in the sidebar focuses it; on a row of its list, a single
-    /// click opens it, as in VS Code, and keeps the focus in the sidebar.
+    /// Focuses the sidebar; a single click on a row opens it, keeping focus.
     fn press_sidebar(&mut self, at: Position) {
         self.focus = Focus::Sidebar;
         let graph = self.view.graph_list;
         if self.sidebar_view == Activity::SourceControl && graph.contains(at) {
             self.scm.in_input = false;
-            // A single click opens, as in the changes: a commit's files,
-            // a file's diff (the focus stays here).
+            // Single click opens: a commit's files, a file's diff.
             if let Some(item) = self.graph.click((at.y - graph.y) as usize) {
                 self.open_graph_item(item, false);
             }
@@ -446,7 +437,7 @@ impl App {
                     .explorer
                     .selected_entry()
                     .map(|entry| entry.path.clone());
-                // A click opens a preview, a double click keeps it.
+                // Click previews, double click pins.
                 match opened {
                     Some(path) if self.double_press(at) => self.open_file(path, false),
                     Some(path) => self.open_file_preview(path, false),
@@ -456,10 +447,8 @@ impl App {
         }
     }
 
-    /// A press in the editor part: the peek's and a diff's buttons, a
-    /// gutter marker, the minimap, or the text. Returns whether to redraw.
-    /// A press in the prompt: a choice clicked is taken, as Enter takes
-    /// it; a completion clicked is put in, as Tab does.
+    /// Click in the prompt: takes a choice like Enter, or inserts a completion
+    /// like Tab.
     fn press_prompt(&mut self, at: Position) {
         let Some(&(_, index)) = self
             .view
@@ -477,7 +466,7 @@ impl App {
             prompt.chosen = Some(index);
             self.on_prompt_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         } else {
-            // Tab puts in the one after the chosen.
+            // Tab inserts the one after the chosen.
             let len = prompt.matches.len();
             prompt.chosen = Some((index + len - 1) % len);
             self.on_prompt_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
@@ -534,8 +523,8 @@ impl App {
         true
     }
 
-    /// A left drag: of the minimap's slider, the sidebar's edge, a
-    /// selection, or an explorer entry. Returns whether to redraw.
+    /// Left drag: slider, sidebar edge, selection or explorer entry. Returns
+    /// whether to redraw.
     fn drag(&mut self, at: Position) -> bool {
         if let Some(grab) = self.minimap_grab {
             self.drag_minimap(at, grab);
@@ -554,8 +543,8 @@ impl App {
         }
     }
 
-    /// An explorer entry dragged: the folder it would go into, never its
-    /// own or one inside it, is highlighted. Returns whether that changed.
+    /// Dragging an entry highlights the target folder (never itself or a
+    /// descendant). Returns whether that changed.
     fn drag_entry(&mut self, at: Position) -> bool {
         let Some(source) = &self.explorer_drag else {
             return false;
@@ -575,8 +564,8 @@ impl App {
         changed
     }
 
-    /// The left button released: a dragged entry drops into its folder,
-    /// and every drag ends. Returns whether to redraw.
+    /// Release: drops a dragged entry and ends drags. Returns whether to
+    /// redraw.
     fn release(&mut self) -> bool {
         let dropped = match (self.explorer_drag.take(), self.drop_target.take()) {
             (Some(source), Some(dir)) => {
@@ -592,8 +581,8 @@ impl App {
         dropped
     }
 
-    /// The wheel over the sidebar's list or an editor group. Returns
-    /// whether to redraw.
+    /// Wheel over the sidebar list or an editor group. Returns whether to
+    /// redraw.
     fn scroll_wheel(&mut self, at: Position, delta: isize) -> bool {
         if self.scroll_tabs(at, delta) {
             return true;
@@ -634,8 +623,7 @@ impl App {
             .is_some()
     }
 
-    /// The sideways wheel over an editor or a diff: `delta` steps right
-    /// (negative: left).
+    /// Sideways wheel over an editor or diff; `delta` positive is right.
     fn scroll_sideways(&mut self, at: Position, delta: isize) -> bool {
         if self.scroll_tabs(at, delta) {
             return true;
@@ -650,7 +638,7 @@ impl App {
             let Some(doc) = self.diffs.get_mut(&key) else {
                 return false;
             };
-            // Only the working tree's diff scrolls with the editor.
+            // Only the working tree diff scrolls with the editor.
             if key.1 != DiffKind::WorkingTree {
                 let empty = crate::buffer::Buffer::from_str("");
                 doc.scroll_sideways(columns, &empty);
@@ -669,8 +657,7 @@ impl App {
             .is_some()
     }
 
-    /// A press on the slider grabs it; elsewhere the slider jumps to center
-    /// on the press, and stays grabbed there, as in VS Code.
+    /// Grabs the slider, or centers it on the press and grabs it.
     fn press_minimap(&mut self, at: Position) {
         let top = self.view.minimap_top as isize;
         let Some(ed) = self.workspace.active() else {
@@ -699,7 +686,7 @@ impl App {
         ed.scroll_to(minimap::scroll_for_slider(line - grab, total, capacity));
     }
 
-    /// A press on the lightbulb shows the code actions at the cursor.
+    /// Shows code actions.
     fn press_lightbulb(&mut self, at: Position) -> bool {
         if !self.view.lightbulb.is_some_and(|r| r.contains(at)) {
             return false;
@@ -708,7 +695,7 @@ impl App {
         true
     }
 
-    /// A press on the line's blame opens its commit's change to the file.
+    /// Opens the blamed commit's change.
     fn press_blame(&mut self, at: Position) -> bool {
         if !self.view.blame.is_some_and(|r| r.contains(at)) {
             return false;
@@ -717,8 +704,7 @@ impl App {
         true
     }
 
-    /// A press on a sticky line goes to it, as VS Code's: the cursor at its
-    /// first char that is not blank, the line at the top of the view.
+    /// Goes to a sticky line: cursor at its first non-blank, line at the top.
     fn press_sticky(&mut self, at: Position) -> bool {
         let group = self.workspace.focused_group();
         let Some(&(_, _, line)) = self
@@ -742,9 +728,8 @@ impl App {
         true
     }
 
-    /// Clicks left of the text (on line numbers) go to the first visible column.
-    /// A press in the text: one click places the cursor (Shift: extends the
-    /// selection), a second selects the word, a third the line.
+    /// Press in text: click places (Shift extends), double selects a word,
+    /// triple the line. Line numbers go to the first visible column.
     fn press_editor(&mut self, at: Position, shift: bool) {
         if !self.view.editor_body.contains(at) {
             return;
@@ -768,9 +753,8 @@ impl App {
         }
     }
 
-    /// Places the cursor at a cell of the text (left of the text: its first
-    /// column). Outside the text, as while dragging past its edges, the
-    /// nearest cell.
+    /// Places the cursor at the nearest text cell (left of the text: first
+    /// column).
     fn click_editor(&mut self, at: Position, extend: bool) {
         let group = self.workspace.focused_group();
         if let Some(hit) = self.view.diff_hits.iter().find(|h| h.group == group) {

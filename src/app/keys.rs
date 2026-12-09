@@ -1,6 +1,5 @@
-//! Keys: whatever takes every key first (Quick Open, the prompt, the
-//! terminal, the user's keybindings, a chord), then the workbench's keys,
-//! then the focused part's.
+//! Key dispatch: overlays first (Quick Open, prompt, terminal, user bindings,
+//! chords), then workbench keys, then the focused part.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -63,8 +62,7 @@ impl App {
         }
     }
 
-    /// The open menu's keys: the arrows, Home and End go through its
-    /// items, Enter or Space runs one, Esc closes it. Others do nothing.
+    /// Menu: arrows, Home, End move; Enter or Space runs; Esc closes.
     fn on_menu_key(&mut self, key: KeyEvent) {
         let Some(menu) = &mut self.menu else {
             return;
@@ -91,8 +89,7 @@ impl App {
         }
     }
 
-    /// Help: About's keys: the arrows and Tab go between its buttons,
-    /// Enter or Space presses one, Esc closes it. Others do nothing.
+    /// About: arrows and Tab move; Enter or Space presses; Esc closes.
     fn on_about_key(&mut self, key: KeyEvent) {
         let Some(about) = &mut self.about else {
             return;
@@ -109,8 +106,7 @@ impl App {
         }
     }
 
-    /// A button of Help: About: Copy puts what it says on the clipboard;
-    /// either closes it, as VS Code's.
+    /// Copy copies the text; both buttons close.
     pub(super) fn press_about(&mut self, button: usize) {
         let Some(about) = self.about.take() else {
             return;
@@ -124,9 +120,7 @@ impl App {
         }
     }
 
-    /// The language features' keys in the editor: F12 to the definition,
-    /// Shift+F12 to the references, F2 renames, Ctrl+. shows the code
-    /// actions, Shift+Alt+F formats, F8 / Shift+F8 go through the problems.
+    /// Language keys: F12, Shift+F12, F2, Ctrl+., Shift+Alt+F, F8 / Shift+F8.
     fn on_language_key(&mut self, key: KeyEvent) -> bool {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -135,13 +129,12 @@ impl App {
             KeyCode::F(12) if shift => self.find_references(),
             KeyCode::F(12) => self.go_to_definition(),
             KeyCode::F(2) if !shift && !alt && !ctrl => self.rename_symbol(),
-            // Ctrl+. (kitty's keyboard protocol tells it from a plain `.`).
+            // Distinct from `.` with the kitty protocol.
             KeyCode::Char('.') if ctrl && !alt => self.quick_fix(),
-            // Alt+F8 / Shift+Alt+F8: the next / previous merge conflict.
+            // Next / previous merge conflict.
             KeyCode::F(8) if alt => self.go_to_conflict(!shift),
             KeyCode::F(8) => self.go_to_problem(!shift),
-            // Ctrl+Shift+[ and Ctrl+Shift+] (kitty: legacy terminals send
-            // Ctrl+[ as Esc).
+            // Ctrl+Shift+[ / ] (kitty only: legacy sends Ctrl+[ as Esc).
             KeyCode::Char('[' | '{') if ctrl && (shift || key.code == KeyCode::Char('{')) => {
                 self.run_command(crate::commands::Command::Fold)
             }
@@ -156,7 +149,7 @@ impl App {
         true
     }
 
-    /// Keys that work in every part. Returns whether the key was one.
+    /// Global keys. Returns whether handled.
     fn on_workbench_key(
         &mut self,
         key: KeyEvent,
@@ -167,25 +160,24 @@ impl App {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         match key.code {
-            // Ctrl+K starts a chord, as in VS Code: Ctrl+K S saves all.
-            // (Ctrl+Shift+K, which legacy terminals send as Ctrl+K, deletes
-            // lines; there it is Ctrl+K K.)
+            // Ctrl+K starts a chord. Legacy terminals send Ctrl+Shift+K as
+            // Ctrl+K; use Ctrl+K K there.
             KeyCode::Char('k') if ctrl && !shift => {
                 self.chord = true;
                 self.message =
                     Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
             }
             KeyCode::Char('q') if ctrl => self.quit(quit_armed),
-            // Not in the terminal panel, whose shell searches its history.
+            // Not in the terminal (shell history search).
             KeyCode::Char('r') if ctrl && !alt && self.focus != Focus::Terminal => {
                 self.pick_recent_folder()
             }
             KeyCode::Char('z' | 'Z') if alt && !ctrl => {
                 self.run_command(crate::commands::Command::ToggleWordWrap)
             }
-            // Alt+F5 / Shift+Alt+F5: the next / previous change.
+            // Next / previous change.
             KeyCode::F(5) if alt && self.focus == Focus::Editor => self.go_to_change(!shift),
-            // Shift+F10 / the Menu key: the editor's menu, under the cursor.
+            // Shift+F10 / Menu: editor menu at the cursor.
             KeyCode::F(10) | KeyCode::Menu
                 if self.focus == Focus::Editor
                     && (shift || key.code == KeyCode::Menu)
@@ -193,19 +185,18 @@ impl App {
             {
                 self.menu = Some(crate::menu::Menu::editor((cell.x, cell.y + 1)));
             }
-            // Ctrl+Shift+` (kitty) starts another shell; Ctrl+` (sent as
-            // Ctrl+Space by legacy terminals) shows or hides the panel.
+            // Ctrl+Shift+` (kitty) adds a shell; Ctrl+` (legacy: Ctrl+Space)
+            // toggles the panel.
             KeyCode::Char('`' | '~') if ctrl && shift => self.new_terminal(),
             KeyCode::Char('`' | ' ') if ctrl => self.toggle_terminal(),
-            // Ctrl+Shift+S needs the kitty protocol; Ctrl+Alt+S works
-            // everywhere.
+            // Ctrl+Shift+S needs kitty; Ctrl+Alt+S works anywhere.
             KeyCode::Char('s' | 'S') if ctrl && (alt || shift) => self.open_save_as(),
             KeyCode::Char('s') if ctrl => self.save(),
-            // The command palette; legacy terminals send Ctrl+Shift+P as
-            // Ctrl+P, where `>` typed in Quick Open (or F1) gets there.
+            // Legacy terminals send Ctrl+Shift+P as Ctrl+P; type `>` or press
+            // F1 there.
             KeyCode::Char('p' | 'P') if ctrl && shift => self.open_quick(">"),
             KeyCode::F(1) => self.open_quick(">"),
-            // VS Code's Ctrl+, (kitty): the Settings editor.
+            // Ctrl+, (kitty).
             KeyCode::Char(',') if ctrl => self.open_settings_editor(),
             KeyCode::Char('f' | 'F') if ctrl && shift => self.open_search(),
             KeyCode::Char('p') if ctrl && !alt => self.open_quick(""),
@@ -218,28 +209,25 @@ impl App {
             KeyCode::Left | KeyCode::Right if alt && !ctrl && !shift => {
                 self.navigate(key.code == KeyCode::Right);
             }
-            // Ctrl+Shift+E is VS Code's "show explorer".
+            // Ctrl+Shift+E.
             KeyCode::Char('0') if ctrl => self.show_explorer(),
             KeyCode::Char('e' | 'E') if ctrl && shift => self.show_explorer(),
-            // VS Code's "show source control" (needs the kitty protocol).
+            // Needs kitty.
             KeyCode::Char('g' | 'G') if ctrl && shift => self.show_view(Activity::SourceControl),
             KeyCode::Char('o' | 'O') if ctrl && shift => self.go_to_symbol(),
-            // VS Code's Problems (needs the kitty protocol, or the palette).
+            // Needs kitty, or use the palette.
             KeyCode::Char('m' | 'M') if ctrl && shift => self.toggle_problems(),
-            // Ctrl+1..3 focus that group (Ctrl+2 and Ctrl+3: kitty, as legacy
-            // terminals send them as Ctrl+Space and Esc); one past the last
-            // splits, as VS Code does.
+            // Ctrl+1..3 focus a group (2 and 3 need kitty); one past the last
+            // splits.
             KeyCode::Char(c @ '1'..='3') if ctrl => self.focus_group(c as usize - '1' as usize),
-            // Ctrl+\ (kitty: legacy terminals send it as Ctrl+4, the key
-            // to go to the bracket there).
+            // Ctrl+\ (kitty; legacy sends Ctrl+4, go to bracket).
             KeyCode::Char('\\') if ctrl && !shift => self.split(false),
             KeyCode::Char('w') if ctrl => {
                 if let Some(index) = self.workspace.active_index() {
                     self.close_tab(index, close_armed);
                 }
             }
-            // Ctrl+Tab and Ctrl+Shift+Tab need the kitty keyboard protocol;
-            // Ctrl+PgUp/PgDn work everywhere.
+            // Ctrl+Tab needs kitty; Ctrl+PgUp/PgDn work anywhere.
             KeyCode::PageUp | KeyCode::BackTab if ctrl => {
                 self.workspace.cycle(-1);
                 self.reveal_active();
@@ -248,7 +236,7 @@ impl App {
                 self.workspace.cycle(1);
                 self.reveal_active();
             }
-            // Alt+1..8 go to that tab, Alt+9 to the last one.
+            // Alt+1..8: that tab; Alt+9: the last.
             KeyCode::Char(c @ '1'..='9') if alt => {
                 let count = self.workspace.tab_count();
                 let index = match c {
@@ -263,7 +251,7 @@ impl App {
         true
     }
 
-    /// The explorer's tree, and its file operations.
+    /// Explorer navigation and file operations.
     fn on_explorer_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let ex = &mut self.explorer;
@@ -284,7 +272,7 @@ impl App {
             KeyCode::Char('v') if ctrl => self.paste_entry(),
             KeyCode::Char('z') if ctrl => self.undo_file_op(),
             KeyCode::Enter if ctrl => self.open_to_side(),
-            // Shift+F10 / the Menu key: the selected entry's menu.
+            // Shift+F10 / Menu: the entry's menu.
             KeyCode::F(10) | KeyCode::Menu
                 if key.modifiers.contains(KeyModifiers::SHIFT) || key.code == KeyCode::Menu =>
             {
@@ -294,8 +282,7 @@ impl App {
                     self.open_explorer_menu((list.x + 2, list.y + row + 1));
                 }
             }
-            // Enter opens and moves to the editor; Space opens and stays in
-            // the tree.
+            // Enter opens and focuses the editor; Space opens and stays.
             KeyCode::Enter | KeyCode::Char(' ') => {
                 if let Some(path) = ex.activate() {
                     self.open_file_preview(path, key.code == KeyCode::Enter);
@@ -305,8 +292,7 @@ impl App {
         }
     }
 
-    /// The editor: the peek and a staged diff take their keys first; the
-    /// rest edit the text or move the cursor.
+    /// Editor keys; the peek and staged diffs go first.
     fn on_editor_key(&mut self, key: KeyEvent) {
         if key.code == KeyCode::Esc && self.peek.take().is_some() {
             return;
@@ -328,7 +314,7 @@ impl App {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         match key.code {
-            // Ctrl+Shift+Z needs the kitty protocol; Ctrl+Y works everywhere.
+            // Ctrl+Shift+Z needs kitty; Ctrl+Y works anywhere.
             KeyCode::Char('z' | 'Z') if ctrl && shift => {
                 ed.redo();
             }
@@ -343,18 +329,15 @@ impl App {
             KeyCode::Down if alt && shift => ed.copy_lines(true),
             KeyCode::Up if alt => ed.move_lines(true),
             KeyCode::Down if alt => ed.move_lines(false),
-            // Ctrl+Shift+K (Ctrl+K K in legacy terminals). Legacy terminals
-            // send Ctrl+/ as Ctrl+7 (the same byte as Ctrl+_).
+            // Ctrl+Shift+K (legacy: Ctrl+K K). Legacy sends Ctrl+/ as Ctrl+7.
             KeyCode::Char('k' | 'K') if ctrl => ed.delete_lines(),
             KeyCode::Char('/' | '7') if ctrl => ed.toggle_comment(),
-            // Ctrl+Shift+\; legacy terminals send Ctrl+\ (with or without
-            // Shift) as the byte Ctrl+4 sends too.
+            // Ctrl+Shift+\ (legacy: Ctrl+4's byte).
             KeyCode::Char('\\' | '|') if ctrl && shift => ed.go_to_bracket(),
             KeyCode::Char('4') if ctrl => ed.go_to_bracket(),
-            // Ctrl+Enter needs the kitty protocol; others send Enter.
+            // Needs kitty.
             KeyCode::Enter if ctrl => ed.insert_line(!shift),
-            // Legacy terminals send Ctrl+Backspace as Ctrl+H; macOS habit is
-            // Option+Backspace.
+            // Legacy sends Ctrl+Backspace as Ctrl+H; Alt+Backspace for macOS.
             KeyCode::Backspace if ctrl || alt => ed.delete_word_left(),
             KeyCode::Char('h') if ctrl => ed.delete_word_left(),
             KeyCode::Delete if ctrl => ed.delete_word_right(),
@@ -374,7 +357,7 @@ impl App {
             KeyCode::Backspace => ed.backspace(),
             KeyCode::Delete => ed.delete(),
             KeyCode::Esc => ed.clear_selection(),
-            // Shift extends the selection with every move.
+            // Shift extends the selection.
             KeyCode::Left => ed.left(shift),
             KeyCode::Right => ed.right(shift),
             KeyCode::Up => ed.motion(shift, Editor::move_up),

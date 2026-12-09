@@ -1,6 +1,5 @@
-//! The Source Control Graph's commits: the history read a page at a time,
-//! read again from the start when `HEAD` or a branch or tag moves. An
-//! expanded commit lists the files it changed under it.
+//! Graph commits, read a page at a time and reread when refs move. Expanded
+//! commits list their files.
 
 use std::collections::HashMap;
 
@@ -11,14 +10,13 @@ use crate::{
     graph::{self, Row},
 };
 
-/// Commits read at a time.
+/// Commits per page.
 pub const PAGE: usize = 100;
 
-/// Mouse wheel step, in rows.
+/// Rows per wheel step.
 const WHEEL_ROWS: usize = 3;
 
-/// A row of the list: a commit, or a file of an expanded one (by their
-/// indexes).
+/// A commit row, or a file of an expanded one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Commit(usize),
@@ -36,11 +34,11 @@ impl Item {
 #[derive(Default)]
 pub struct GraphList {
     pub commits: Vec<Commit>,
-    /// Each commit's row of the graph.
+    /// Graph rows per commit.
     pub rows: Vec<Row>,
-    /// The files of the expanded commits.
+    /// Expanded commits' files.
     expanded: HashMap<ObjectId, Vec<CommitFile>>,
-    /// The keys go to the graph (else to the changes above it).
+    /// Keys go to the graph, not the changes.
     pub active: bool,
     /// Folded to its heading.
     pub collapsed: bool,
@@ -48,21 +46,19 @@ pub struct GraphList {
     scroll: usize,
     height: usize,
     follow_selection: bool,
-    /// Whether there are older commits to read.
+    /// More commits to read.
     pub more: bool,
-    /// A page is being read.
+    /// A page is loading.
     pub loading: bool,
-    /// The refs the commits were read for; `None` before the first read.
+    /// Refs the commits were read for; `None` before the first read.
     stamp: Option<u64>,
-    /// Counts the reads from the start: a page read for an older one is
-    /// dropped.
+    /// Read counter; pages from older reads are dropped.
     generation: u64,
 }
 
 impl GraphList {
-    /// After a status run, or the settings read: the history read again
-    /// if the refs moved. Not with the graph off (`scm.showHistoryGraph`):
-    /// then once it is on again.
+    /// After status or settings: rereads if refs moved. With
+    /// `scm.showHistoryGraph` off, waits until on.
     pub fn refs_changed(&mut self, stamp: u64, git: &Git) {
         if !crate::settings::current().show_history_graph {
             self.stamp = None;
@@ -76,7 +72,7 @@ impl GraphList {
         self.reload(git);
     }
 
-    /// The history read again from the start (the heading's refresh).
+    /// Rereads from the start.
     pub fn reload(&mut self, git: &Git) {
         if !git.has_repo() {
             return;
@@ -86,7 +82,7 @@ impl GraphList {
         git.history(self.generation, 0, PAGE);
     }
 
-    /// The next page, at the end of the list.
+    /// Reads the next page.
     pub fn load_more(&mut self, git: &Git) {
         if self.loading || !self.more {
             return;
@@ -95,12 +91,12 @@ impl GraphList {
         git.history(self.generation, self.commits.len(), PAGE);
     }
 
-    /// Whether it shows commits: on, open, with some read.
+    /// Enabled, open and non-empty.
     pub fn shows_commits(&self) -> bool {
         crate::settings::current().show_history_graph && !self.collapsed && !self.commits.is_empty()
     }
 
-    /// The list's rows: each commit, an expanded one's files under it.
+    /// Rows: commits, with expanded ones' files.
     pub fn items(&self) -> Vec<Item> {
         let mut items = Vec::with_capacity(self.commits.len());
         for (i, commit) in self.commits.iter().enumerate() {
@@ -118,7 +114,7 @@ impl GraphList {
             .is_some_and(|c| self.expanded.contains_key(&c.id))
     }
 
-    /// Lists `files` under a commit.
+    /// Shows `files` under a commit.
     pub fn expand(&mut self, commit: usize, files: Vec<CommitFile>) {
         if let Some(c) = self.commits.get(commit) {
             self.expanded.insert(c.id, files);
@@ -126,7 +122,7 @@ impl GraphList {
         }
     }
 
-    /// Folds a commit's files away; one of them selected, the commit is.
+    /// Hides a commit's files, moving the selection to it.
     pub fn collapse(&mut self, commit: usize) {
         if let Some(c) = self.commits.get(commit) {
             self.expanded.remove(&c.id);
@@ -148,12 +144,12 @@ impl GraphList {
         self.selected
     }
 
-    /// The selected commit, or the commit of the selected file.
+    /// Selected commit, or the selected file's commit.
     pub fn selected_commit(&self) -> Option<&Commit> {
         self.commits.get(self.selected?.commit())
     }
 
-    /// Selects the first commit, if nothing is.
+    /// Selects the first commit if none.
     pub fn enter(&mut self) {
         if self.selected.is_none() && !self.commits.is_empty() {
             self.selected = Some(Item::Commit(0));
@@ -162,8 +158,8 @@ impl GraphList {
         self.follow_selection = true;
     }
 
-    /// Moves the selection `delta` rows, kept to the list; whether it
-    /// moved (Up on the first one does not: it leaves the graph).
+    /// Moves the selection `delta`, clamped. Returns whether it moved (Up from
+    /// the first leaves the graph).
     pub fn move_selection(&mut self, delta: isize) -> bool {
         let items = self.items();
         let Some(last) = items.len().checked_sub(1) else {
@@ -188,7 +184,7 @@ impl GraphList {
         }
     }
 
-    /// Selects the row on a row of the viewport.
+    /// Selects the item at viewport `row`.
     pub fn click(&mut self, row: usize) -> Option<Item> {
         let item = self.item_at(row)?;
         self.selected = Some(item);
@@ -196,7 +192,7 @@ impl GraphList {
         Some(item)
     }
 
-    /// The row on a row of the viewport.
+    /// The item at viewport `row`.
     pub fn item_at(&self, row: usize) -> Option<Item> {
         self.items().get(self.scroll + row).copied()
     }
@@ -209,8 +205,7 @@ impl GraphList {
             .min(max);
     }
 
-    /// Called by the renderer with the list's height. Whether the rows
-    /// shown reach the end of what is read (the next page is wanted).
+    /// Called with the list height. Returns whether the next page is needed.
     pub fn prepare_view(&mut self, height: usize) -> bool {
         self.height = height.max(1);
         let items = self.items();
@@ -219,7 +214,7 @@ impl GraphList {
                 .selected
                 .and_then(|s| items.iter().position(|&i| i == s))
         {
-            // An expanded commit shows its files, as many as fit.
+            // Show as many of an expanded commit's files as fit.
             let mut bottom = i;
             if let Item::Commit(c) = items[i] {
                 while items.get(bottom + 1).is_some_and(|item| item.commit() == c)
@@ -238,15 +233,14 @@ impl GraphList {
         self.scroll + self.height >= items.len()
     }
 
-    /// A page read; whether it was taken (one for an older read is not).
+    /// Takes a page. Returns false for an older read.
     pub fn take(&mut self, generation: u64, page: Page) -> bool {
         if generation != self.generation {
             return false;
         }
         self.loading = false;
         if page.skip == 0 {
-            // The selected row stays selected, if its commit is still
-            // there; the files of those still there stay listed.
+            // Keep the selection and expanded files whose commits remain.
             let selected = self
                 .selected
                 .and_then(|item| Some((item, self.commits.get(item.commit())?.id)));
@@ -275,7 +269,7 @@ impl GraphList {
         true
     }
 
-    /// A read that failed: tried again on the next status run.
+    /// Retries on the next status run.
     pub fn failed(&mut self, generation: u64) {
         if generation == self.generation {
             self.loading = false;
@@ -343,7 +337,7 @@ mod tests {
         list.page(-1);
         assert_eq!(list.selected(), Some(Item::Commit(2)));
 
-        // A new read keeps the commit selected where it went.
+        // A reread keeps the selected commit.
         list.take(0, page(0, &[9, 1, 2, 3], false));
         assert_eq!(list.selected_commit(), Some(&commit(3)));
         list.take(0, page(0, &[8], false));
@@ -379,7 +373,7 @@ mod tests {
         assert_eq!(list.file(0, 1).unwrap().path, std::path::Path::new("b"));
         assert_eq!(list.selected_commit(), Some(&commit(1)));
 
-        // A new read keeps it expanded, the file selected.
+        // A reread keeps it expanded with the file selected.
         list.take(0, page(0, &[9, 1, 2, 3], false));
         assert_eq!(list.selected(), Some(Item::File(1, 1)));
         assert!(list.is_expanded(1));

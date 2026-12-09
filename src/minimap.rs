@@ -1,11 +1,6 @@
-//! The minimap, as configured in VS Code here: `renderCharacters: false`
-//! (blocks instead of letters) and `showSlider: always`.
-//!
-//! Each cell is a half block: its top half is one line, its bottom half the
-//! next, and it covers [`COLS_PER_CELL`] text columns. A half takes the most
-//! common token color of its columns, faded toward the background by how
-//! much of it is blank. A document taller than the minimap scrolls with the
-//! editor, proportionally, as in VS Code.
+//! The minimap: blocks, not letters, with the slider always shown. Each cell is
+//! two lines (half blocks) of [`COLS_PER_CELL`] columns, colored by the
+//! dominant token, faded by blankness. Tall documents scroll proportionally.
 
 use ratatui::{
     buffer::Buffer,
@@ -15,15 +10,14 @@ use ratatui::{
 
 use crate::{editor::Editor, text, theme};
 
-/// Cells across; with [`COLS_PER_CELL`] this covers 120 text columns
-/// (`editor.minimap.maxColumn`).
+/// Cells across; 120 text columns.
 pub const WIDTH: u16 = 15;
 const COLS_PER_CELL: usize = 8;
-/// The text area keeps at least this width; narrower editors hide the minimap.
+/// Narrower text areas hide the minimap.
 pub const MIN_TEXT_WIDTH: u16 = 40;
 
-/// Text marked in the minimap in a color of its own (find matches, the word under the cursor): a line
-/// and visual columns `from..to`.
+/// Highlighted text (find matches, word under cursor): a line and visual
+/// columns.
 pub struct Mark {
     pub line: usize,
     pub from: usize,
@@ -31,10 +25,10 @@ pub struct Mark {
     pub color: Color,
 }
 
-/// One half of a cell: a color and how much of the cell's columns it covers.
+/// A color and its coverage.
 type Half = Option<(Color, f32)>;
 
-/// The first line shown at the top of a minimap holding `capacity` lines.
+/// First line shown in a minimap of `capacity` lines.
 pub fn top_line(total: usize, capacity: usize, scroll: usize) -> usize {
     let max_top = total.saturating_sub(capacity);
     let max_scroll = total.saturating_sub(1);
@@ -44,27 +38,25 @@ pub fn top_line(total: usize, capacity: usize, scroll: usize) -> usize {
     scroll.min(max_scroll) * max_top / max_scroll
 }
 
-/// The editor scroll that puts the slider's top `slider_top` lines below the
-/// minimap's top: the inverse of [`top_line`].
+/// Editor scroll putting the slider at `slider_top`; inverse of [`top_line`].
 pub fn scroll_for_slider(slider_top: isize, total: usize, capacity: usize) -> usize {
     let slider_top = slider_top.max(0) as usize;
     let max_scroll = total.saturating_sub(1);
     let scroll = if total <= capacity {
         slider_top
     } else {
-        // The slider moves `capacity - 1` lines while the editor scrolls
-        // through `max_scroll`.
+        // The slider moves `capacity - 1` lines across `max_scroll`.
         slider_top * max_scroll / capacity.saturating_sub(1).max(1)
     };
     scroll.min(max_scroll)
 }
 
-/// The halves of one line, cell by cell.
+/// A line's halves, per cell.
 fn line_halves(
     chars: impl Iterator<Item = char>,
     styles: impl Iterator<Item = Style>,
 ) -> [Half; WIDTH as usize] {
-    // Per cell: the number of non-blank columns, and the colors seen.
+    // Per cell: non-blank count and colors.
     let mut cells: [(usize, Vec<(Color, usize)>); WIDTH as usize] = Default::default();
     let mut vcol = 0;
     for (c, style) in chars.zip(styles) {
@@ -93,8 +85,7 @@ fn line_halves(
     })
 }
 
-/// The color of a half over `base`: blank stays `base`, text shows at least
-/// faintly and fully when the cell is full.
+/// A half's color over `base`: blank is `base`, text at least faint.
 fn shade(base: Color, half: Half) -> Color {
     match half {
         Some((color, coverage)) => theme::lerp(base, color, 0.35 + 0.65 * coverage.min(1.0)),
@@ -102,14 +93,14 @@ fn shade(base: Color, half: Half) -> Color {
     }
 }
 
-/// Draws the minimap of `ed` into `area`, over the background already there,
-/// with `marks` (sorted by line) over the text. Returns the first line shown.
+/// Draws `ed`'s minimap with `marks` (sorted by line). Returns the first line
+/// shown.
 pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usize {
     let total = ed.buffer.len_lines();
     let capacity = area.height as usize * 2;
     let scroll = ed.scroll_line();
     let top = top_line(total, capacity, scroll);
-    // Over the lines the view shows, folded ones too.
+    // The slider spans the view, folded lines included.
     let shown = ed.shown_lines(ed.viewport_height());
     let slider = scroll..shown.last().map_or(scroll, |&last| last + 1);
 
@@ -146,8 +137,7 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
                 Color::Rgb(..) => cell.bg,
                 _ => theme::palette().bg,
             };
-            // The slider tints the lines in view
-            // (`.minimap-slider { background: #8400de33 }`).
+            // Slider tint.
             let base = |line: usize| {
                 if slider.contains(&line) {
                     theme::lerp(
@@ -173,9 +163,8 @@ mod tests {
 
     #[test]
     fn minimap_scrolls_proportionally() {
-        // Fits: never scrolls.
+        // Fits: no scroll.
         assert_eq!(top_line(30, 40, 20), 0);
-        // 1000 lines in a 100-line minimap.
         assert_eq!(top_line(1000, 100, 0), 0);
         assert_eq!(top_line(1000, 100, 999), 900);
         assert_eq!(top_line(1000, 100, 333), 300);
@@ -197,7 +186,7 @@ mod tests {
     fn halves_take_the_main_color_and_coverage() {
         let red = Color::Rgb(255, 0, 0);
         let blue = Color::Rgb(0, 0, 255);
-        // Cell 0: 3 red + 2 blue (5 of 8 columns); cell 1: one tab, blank.
+        // Cell 0: 3 red + 2 blue of 8; cell 1: a tab, blank.
         let line = "aaa bb  \t";
         let styles = [red, red, red, red, blue, blue, blue, blue, blue].map(|c| Style::new().fg(c));
         let halves = line_halves(line.chars(), styles.into_iter());

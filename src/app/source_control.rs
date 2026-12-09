@@ -1,7 +1,5 @@
-//! Source Control's actions, as VS Code's: staging, unstaging and
-//! discarding files from the Source Control view or the palette, staging
-//! and reverting single changes from the gutter's peek or the selection,
-//! and committing what is staged with the message typed in the view.
+//! Source Control actions: stage, unstage and discard files, stage and revert
+//! single changes, and commit.
 
 use std::path::PathBuf;
 
@@ -17,8 +15,7 @@ use crate::{
     scm_graph::Item,
 };
 
-/// The Source Control view's buttons, and its message input.
-/// What can be done with a commit of the graph.
+/// Source Control view click targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitAction {
     CheckoutDetached,
@@ -32,29 +29,28 @@ pub enum ScmButton {
     Input,
     Commit,
     StageAll,
-    /// The Merge Changes section's: stages (resolves) its files.
+    /// Stages (resolves) merge changes.
     StageAllMerge,
     UnstageAll,
     DiscardAll,
-    /// A file's buttons, by its row in the list.
+    /// File buttons, by list row.
     Stage(usize),
     Unstage(usize),
     Discard(usize),
-    /// The Changes section's: the changes into a new stash.
+    /// Stashes the changes.
     Stash,
-    /// The Stashes section's: pops the newest.
+    /// Pops the newest stash.
     PopLatestStash,
-    /// A stash's buttons, by its row in the list.
+    /// Stash buttons, by list row.
     StashApply(usize),
     StashPop(usize),
     StashDrop(usize),
-    /// The selected graph commit's `⋯`: its menu, under the button.
+    /// The selected graph commit's `⋯` menu.
     CommitMenu(u16, u16),
-    /// The view's title: reads the repository again; its menu, under the
-    /// button.
+    /// Title: refresh; menu.
     Refresh,
     More(u16, u16),
-    /// The graph's heading folds it; its button reads the history again.
+    /// Graph heading folds it; its button reloads history.
     GraphHeading,
     GraphRefresh,
     GraphFetch,
@@ -63,10 +59,9 @@ pub enum ScmButton {
 }
 
 impl App {
-    /// The Source Control view's keys. In the message input: typing, Enter
-    /// commits, Down goes to the list. In the list: `+` stages the selected
-    /// file, `-` unstages it, Delete discards its changes (once confirmed),
-    /// Up from the first file goes to the input and typing goes there too.
+    /// In the input: typing, Enter commits, Down to the list. In the list: `+`
+    /// stages, `-` unstages, Delete discards (confirmed), Up from the first
+    /// file or typing goes to the input.
     pub(super) fn on_scm_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -97,12 +92,12 @@ impl App {
             KeyCode::Up if scm.selected_file().is_none() || scm.at_first_file() => {
                 scm.in_input = true;
             }
-            // On to the graph.
+            // Into the graph.
             KeyCode::Tab if self.graph.shows_commits() => self.graph.enter(),
             KeyCode::Down if scm.at_last_file() && self.graph.shows_commits() => {
                 self.graph.enter();
             }
-            // Shift+F10 / the Menu key: the selected file's menu.
+            // Shift+F10 / Menu: the file's menu.
             KeyCode::F(10) | KeyCode::Menu
                 if key.modifiers.contains(KeyModifiers::SHIFT) || key.code == KeyCode::Menu =>
             {
@@ -145,7 +140,7 @@ impl App {
                     }
                 }
             },
-            // A stash: its files listed / folded.
+            // Toggle a stash's files.
             KeyCode::Right | KeyCode::Left => match scm.selected_row() {
                 Some(crate::scm::ScmRow::Stash { stash, .. }) => {
                     let id = stash.id;
@@ -166,14 +161,13 @@ impl App {
         }
     }
 
-    /// The graph's keys: Up and Down through the commits (Up from the
-    /// first one back to the changes), Tab back to the changes; typing
-    /// goes to the message, as from the changes.
+    /// Graph keys: Up / Down move (Up from the first returns), Tab returns;
+    /// typing goes to the message.
     fn on_graph_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-        // The context menu's keys: under the selected commit.
+        // Context menu under the selected commit.
         if (key.code == KeyCode::F(10) && shift) || key.code == KeyCode::Menu {
             if let Some(Item::Commit(c)) = self.graph.selected() {
                 let list = self.view.graph_list;
@@ -208,7 +202,7 @@ impl App {
                 graph.move_selection(isize::MAX);
             }
             KeyCode::Tab | KeyCode::BackTab => self.leave_graph(),
-            // A commit: its files listed or folded; a file: its diff.
+            // Toggle a commit's files, or open a file's diff.
             KeyCode::Enter | KeyCode::Char(' ') => {
                 if let Some(item) = graph.selected() {
                     self.open_graph_item(item, key.code == KeyCode::Enter);
@@ -237,8 +231,8 @@ impl App {
         }
     }
 
-    /// A commit's files listed or folded, or a file's diff opened (the
-    /// editor focused with `focus_editor`).
+    /// Toggles a commit's files or opens a file's diff (`focus_editor` focuses
+    /// it).
     pub(super) fn open_graph_item(&mut self, item: Item, focus_editor: bool) {
         match item {
             Item::Commit(c) => self.toggle_commit(c),
@@ -246,7 +240,7 @@ impl App {
         }
     }
 
-    /// Lists the files a commit changed under it, or folds them away.
+    /// Toggles a commit's files.
     fn toggle_commit(&mut self, commit: usize) {
         if self.graph.is_expanded(commit) {
             return self.graph.collapse(commit);
@@ -263,8 +257,7 @@ impl App {
         }
     }
 
-    /// What a commit changed in one of its files, in a read-only diff
-    /// tab: `main.rs (2776ab5)`.
+    /// Opens a commit's file change read-only: `main.rs (2776ab5)`.
     fn open_commit_file(&mut self, commit: usize, file: usize, focus_editor: bool) {
         let (Some(id), Some(file)) = (
             self.graph.commits.get(commit).map(|c| c.id),
@@ -275,8 +268,7 @@ impl App {
         self.open_change_of(id, &file, focus_editor);
     }
 
-    /// What `id` (a commit, a stash) did to `file`, in a read-only diff
-    /// tab, from the file's blobs.
+    /// Opens what `id` (commit or stash) did to `file`, read-only.
     pub(super) fn open_change_of(
         &mut self,
         id: gix::ObjectId,
@@ -309,10 +301,8 @@ impl App {
         }
     }
 
-    /// `Git: View File History` (VS Code's Timeline): the commits that
-    /// changed the active file (or the one selected in Source Control),
-    /// its renames followed, newest first; one opens what it did to the
-    /// file.
+    /// `Git: View File History`: commits touching the active (or selected)
+    /// file, following renames, newest first.
     pub(super) fn view_file_history(&mut self) {
         let Some(path) = self.git_target() else {
             self.message = Some("Open a file to see its history".into());
@@ -365,8 +355,7 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, &title, items));
     }
 
-    /// What `commit` did to `path` (named `old_path` before it, if it
-    /// renamed it), in a read-only diff tab.
+    /// Opens what `commit` did to `path` (`old_path` if renamed), read-only.
     pub(super) fn open_commit_path(
         &mut self,
         commit: gix::ObjectId,
@@ -382,7 +371,7 @@ impl App {
         let new = self.git.text_at(commit, path, false);
         match (old, new) {
             (Ok(old), Ok(new)) => {
-                // Not there (added, deleted): empty; there, not text: none.
+                // Missing: empty; not text: `None`.
                 let old = old.unwrap_or_default();
                 let new = new.unwrap_or_default();
                 self.commit_texts
@@ -399,8 +388,7 @@ impl App {
         }
     }
 
-    /// A graph commit's action, on the selected commit: each asked first
-    /// (a new branch, by its name), then run by git.
+    /// Runs a graph commit action, asking first where needed.
     pub(super) fn commit_action(&mut self, action: CommitAction) {
         let Some(commit) = self.graph.selected_commit() else {
             self.message = Some("Select a commit in the Source Control Graph first".into());
@@ -468,7 +456,7 @@ impl App {
         }
     }
 
-    /// Whether Source Control has the focus, on a file of its changes.
+    /// Source Control focused on a changed file.
     pub(super) fn scm_file_focused(&self) -> bool {
         self.focus == Focus::Sidebar
             && self.sidebar_view == Activity::SourceControl
@@ -477,7 +465,7 @@ impl App {
             && self.scm.selected_file().is_some()
     }
 
-    /// The menu of the selected changed file, at `at`.
+    /// The selected changed file's menu at `at`.
     pub(super) fn open_change_menu(&mut self, at: (u16, u16)) {
         if let Some((change, staged)) = self.scm.selected_file() {
             let conflict = change.kind == ChangeKind::Conflict;
@@ -485,16 +473,14 @@ impl App {
         }
     }
 
-    /// The menu of a graph commit's actions (a right click, `Shift+F10`),
-    /// at `at`.
+    /// A graph commit's menu at `at`.
     pub(super) fn open_commit_menu(&mut self, at: (u16, u16)) {
         if self.graph.selected_commit().is_some() {
             self.menu = Some(crate::menu::Menu::commit(at));
         }
     }
 
-    /// `Source Control: Focus on Graph View`: the graph, open, its
-    /// selected commit (or its first) taking the keys.
+    /// Opens the graph and focuses its selected (or first) commit.
     pub(super) fn focus_graph(&mut self) {
         if !crate::settings::current().show_history_graph {
             self.message = Some("The graph is off (scm.showHistoryGraph)".into());
@@ -507,8 +493,7 @@ impl App {
         self.graph.enter();
     }
 
-    /// `Git: Copy Commit ID` / `Git: Copy Commit Message`: the graph's
-    /// selected commit's.
+    /// Copies the selected commit's ID or message.
     pub(super) fn copy_commit(&mut self, message: bool) {
         let Some(commit) = self.graph.selected_commit() else {
             self.message = Some("Select a commit in the Source Control Graph first".into());
@@ -527,8 +512,7 @@ impl App {
         self.message = Some(format!("Copied the {what} of {short}"));
     }
 
-    /// From the graph up to the changes' last file, or to the message
-    /// without any.
+    /// Leaves the graph for the last changed file, or the message.
     fn leave_graph(&mut self) {
         self.graph.active = false;
         self.scm.move_selection(isize::MAX);
@@ -603,9 +587,7 @@ impl App {
         }
     }
 
-    /// The branch picker (the status bar's branch, `Git: Checkout to...`),
-    /// or with `create_only` just the new branch's name (`Git: Create
-    /// Branch...`).
+    /// The branch picker; `create_only` just asks a new branch name.
     pub(super) fn pick_branch(&mut self, create_only: bool) {
         self.branch_start = None;
         match self.git.branches() {
@@ -617,9 +599,7 @@ impl App {
         }
     }
 
-    /// The sync item clicked: the commits it counts, in words.
-    /// The sync item's click: as VS Code's `git.confirmSync`, what it will
-    /// do is said first (unless the setting is off).
+    /// Sync click: confirms first unless `git.confirmSync` is off.
     pub(super) fn confirm_sync(&mut self) {
         let Some(upstream) = &self.git.snapshot.upstream else {
             return;
@@ -662,8 +642,7 @@ impl App {
         }
     }
 
-    /// Queues an operation on the repository. One talking to a remote
-    /// says so while it runs, and waits for none before it.
+    /// Queues an operation. Remote ones show progress.
     pub(super) fn run_git(&mut self, op: Op) {
         let empty = match &op {
             Op::Stage(paths) | Op::Unstage(paths) => paths.is_empty(),
@@ -682,8 +661,8 @@ impl App {
         }
     }
 
-    /// An operation finished: its outcome in the status bar, git read
-    /// again. A commit empties the message input.
+    /// Operation finished: shows the result and rereads git. Commits clear the
+    /// message.
     pub(super) fn git_op_done(&mut self, done: OpDone) {
         if done.kind == OpKind::Remote {
             self.remote_busy = false;
@@ -700,9 +679,8 @@ impl App {
         self.refresh_git();
     }
 
-    /// The file the palette's Stage, Unstage and Discard act on: the one
-    /// selected in Source Control while it has the focus, else the active
-    /// file, with its changes.
+    /// Target for the palette's Stage, Unstage and Discard: the focused Source
+    /// Control file, else the active file.
     fn git_target(&self) -> Option<PathBuf> {
         if self.focus == Focus::Sidebar && self.sidebar_view == Activity::SourceControl {
             return self.scm.selected_file().map(|(change, _)| change.path);
@@ -741,8 +719,7 @@ impl App {
         self.ask_discard(changes);
     }
 
-    /// Asks before discarding: tracked files' changes are lost, untracked
-    /// files go to the trash.
+    /// Confirms discarding: tracked changes are lost, untracked files trashed.
     pub(super) fn ask_discard(&mut self, changes: Vec<Change>) {
         let title = match changes.as_slice() {
             [] => {
@@ -791,9 +768,8 @@ impl App {
         }
     }
 
-    /// Commits what is staged with the message typed in Source Control.
-    /// Nothing staged: offers to stage everything and commit it, as VS
-    /// Code's smart commit does.
+    /// Commits the staged changes. With nothing staged, offers to commit
+    /// everything.
     pub(super) fn commit(&mut self) {
         if !self.git.has_repo() {
             self.message = Some("The folder currently open doesn't have a git repository".into());
@@ -845,8 +821,8 @@ impl App {
         }
     }
 
-    /// The active file's changes to stage or revert: `index` (the peek's),
-    /// else those the selection touches.
+    /// Changes to stage or revert: `index` (the peek's), else those the
+    /// selection touches.
     fn hunks_for(&mut self, index: Option<usize>) -> Option<Vec<Hunk>> {
         let ed = self.workspace.active()?;
         if ed.git_base().is_none() {
@@ -867,9 +843,7 @@ impl App {
         Some(hunks)
     }
 
-    /// Stages changes of the active file (Stage Selected Ranges, or the
-    /// peek's Stage Change): the index gets them, the rest of the file as
-    /// it was, saved or not.
+    /// Stages changes of the active file, leaving the rest of the index as is.
     pub(super) fn stage_hunks(&mut self, index: Option<usize>) {
         let Some(hunks) = self.hunks_for(index) else {
             return;
@@ -889,8 +863,7 @@ impl App {
         }
     }
 
-    /// Puts the indexed lines back in place of changes of the active file
-    /// (Revert Selected Ranges, or the peek's Revert Change).
+    /// Reverts changes of the active file to the index.
     pub(super) fn revert_hunks(&mut self, index: Option<usize>) {
         if self.refuse_read_only() {
             return;
