@@ -1909,6 +1909,23 @@ fn inlay_hints_go_between_the_text_out_of_the_cursors_way() {
 }
 
 #[test]
+fn inlay_hints_come_again_when_the_server_says_they_changed() {
+    // The mock, as rust-analyzer still loading the project: no hints at
+    // first, then a refresh.
+    let text = "fn main() {\n    let x = 1; // loading\n}\n";
+    let mut fx = Fixture::new("inlay-refresh", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the hints after the refresh", |app| {
+        let ed = app.workspace.active().unwrap();
+        app.inlay_hints.contains_key(&path)
+            && crate::app::hints_for(&app.inlay_hints, ed).is_some_and(|(h, _)| !h.is_empty())
+    });
+    assert!(fx.screen().contains("   let x: i32 = 1; // loading"));
+}
+
+#[test]
 fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
     let text = "struct Point {\n    x: i32,\n    y: i32,\n}\n\nfn main() {\n    let p = 1;\n}\n";
     let mut fx = Fixture::new("lsp-symbols", &[("a.rs", text)]).with_mock_lsp();

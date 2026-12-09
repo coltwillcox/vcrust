@@ -22,6 +22,9 @@ pub struct FileHints {
     revision: u64,
     lines: usize,
     hints: Vec<InlayHint>,
+    /// The server said they changed: shown till new ones come, but asked
+    /// for again.
+    stale: bool,
 }
 
 /// The hints to show in `ed`: all of them, or (`Some(line)`) all but that
@@ -50,7 +53,7 @@ impl App {
             || self
                 .inlay_hints
                 .get(path)
-                .is_some_and(|h| h.revision == revision)
+                .is_some_and(|h| h.revision == revision && !h.stale)
             || !self.lsp.has_server(path)
             || self.lsp.capability(path, "inlayHintProvider").is_none()
             || self
@@ -105,7 +108,19 @@ impl App {
                 revision,
                 lines,
                 hints,
+                stale: false,
             },
         );
+    }
+
+    /// The server's hints changed (it has loaded the project, say): the
+    /// shown files' are asked for again, those asked for already too, as
+    /// their answers may be of before.
+    pub(super) fn inlay_hints_changed(&mut self) {
+        for hints in self.inlay_hints.values_mut() {
+            hints.stale = true;
+        }
+        self.lsp.cancel(|r| matches!(r, Request::InlayHints { .. }));
+        self.refresh_symbols();
     }
 }

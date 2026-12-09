@@ -370,6 +370,10 @@ pub enum Update {
     Message(String),
     /// Progress shown in the status bar changed.
     Progress,
+    /// The server's inlay hints changed (`workspace/inlayHint/refresh`:
+    /// it has loaded the project, say): every file's are to be asked for
+    /// again.
+    InlayHintsRefresh,
     /// The server asks for a workspace edit to be made (after a code
     /// action's command, say).
     ApplyEdit {
@@ -761,9 +765,14 @@ impl Lsp {
                     | "client/unregisterCapability"
                     | "window/showMessageRequest"
                     | "workspace/diagnostic/refresh"
-                    | "workspace/inlayHint/refresh"
                     | "workspace/semanticTokens/refresh"
                     | "workspace/codeLens/refresh" => Value::Null,
+                    "workspace/inlayHint/refresh" => {
+                        server.process.send(json!({
+                            "jsonrpc": "2.0", "id": id, "result": null,
+                        }));
+                        return vec![Update::InlayHintsRefresh];
+                    }
                     // Made by the app, as one undo step per open file.
                     "workspace/applyEdit" => {
                         let params = &message["params"];
@@ -938,6 +947,8 @@ fn client_capabilities() -> Value {
             "workspaceEdit": {"documentChanges": true},
             "applyEdit": true,
             "executeCommand": {},
+            // Servers tell when their hints change only if asked to.
+            "inlayHint": {"refreshSupport": true},
         },
         "textDocument": {
             "synchronization": {"didSave": true, "dynamicRegistration": false},
@@ -1142,6 +1153,11 @@ pub mod mock {
         let mut reader = BufReader::new(std::io::stdin());
         let mut texts = std::collections::HashMap::<String, String>::new();
         let mut root = std::path::PathBuf::new();
+        // As rust-analyzer before it has loaded the project: a file that
+        // says `loading` gets no hints the first time, then a refresh (to a
+        // client that takes them).
+        let mut loaded = false;
+        let mut refresh = false;
         while let Some(message) = rpc::read_message(&mut reader) {
             let method = message["method"].as_str().unwrap_or_default().to_string();
             let params = &message["params"];
@@ -1153,6 +1169,8 @@ pub mod mock {
             let result = match method.as_str() {
                 "initialize" => {
                     root = uri_to_path(params["rootUri"].as_str().unwrap()).unwrap();
+                    refresh =
+                        params["capabilities"]["workspace"]["inlayHint"]["refreshSupport"] == true;
                     json!({"capabilities": {
                         "positionEncoding": "utf-16",
                         "textDocumentSync": 1,
@@ -1217,6 +1235,14 @@ pub mod mock {
                 // `add(`.
                 "textDocument/inlayHint" => {
                     let text = texts.get(&uri).cloned().unwrap_or_default();
+                    if text.contains("loading") && !std::mem::replace(&mut loaded, true) {
+                        send(json!({"jsonrpc": "2.0", "id": message["id"], "result": []}));
+                        if refresh {
+                            send(json!({"jsonrpc": "2.0", "id": 901,
+                                        "method": "workspace/inlayHint/refresh"}));
+                        }
+                        continue;
+                    }
                     let mut hints = Vec::new();
                     for (line, content) in text.lines().enumerate() {
                         if let Some(at) = content.find("let ") {

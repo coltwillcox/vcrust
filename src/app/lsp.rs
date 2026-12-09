@@ -188,6 +188,7 @@ impl App {
             redraw = true;
             match update {
                 Update::Diagnostics | Update::Progress => {}
+                Update::InlayHintsRefresh => self.inlay_hints_changed(),
                 Update::Message(text) => self.message = Some(text),
                 Update::ApplyEdit {
                     edit,
