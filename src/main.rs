@@ -105,7 +105,12 @@ fn main() -> anyhow::Result<()> {
         (tx, rx) = events::reconnect(&input);
         workspace = Workspace::new(folder);
         files_given = false;
-        let _ = terminal.clear();
+        // A blank screen, all of which the next folder draws. Not
+        // `Terminal::clear`: it asks the terminal where the cursor is, and
+        // the input thread takes the answer, so it waits out crossterm's
+        // two seconds for one (and then clears nothing).
+        let _ = ratatui::backend::Backend::clear(terminal.backend_mut());
+        terminal.swap_buffers();
     }
 }
 
