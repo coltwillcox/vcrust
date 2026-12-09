@@ -1071,18 +1071,22 @@ fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     fx.ctrl('b');
     fx.key(KeyCode::Char('2'), KeyModifiers::ALT);
     fx.key(KeyCode::Char('1'), KeyModifiers::ALT);
+    fx.app.graph.collapsed = true;
     let session = fx.app.session();
     assert_eq!(session.groups[0].tabs.len(), 2);
+    assert!(session.graph_collapsed);
 
     fx.ctrl('w');
     fx.ctrl('w');
     fx.ctrl('b');
+    fx.app.graph.collapsed = false;
     assert_eq!(fx.app.workspace.tab_count(), 0);
     fx.app.apply_session(session);
     assert_eq!(fx.app.workspace.tab_count(), 2);
     assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.txt");
     assert_eq!(fx.cursor(), (1, 1));
     assert!(!fx.app.layout.sidebar_visible);
+    assert!(fx.app.graph.collapsed);
 }
 
 // Source Control.

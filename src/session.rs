@@ -1,4 +1,4 @@
-//! Session restore: tabs, cursors, scroll, sidebar and expanded folders, saved
+//! Session restore: tabs, cursors, scroll, sidebar and folded views, saved
 //! per folder as `sessions/<hash>.json` in the state dir.
 
 use std::{
@@ -30,6 +30,8 @@ pub struct Session {
     pub outline_follow_cursor: Option<bool>,
     /// `position` (or empty), `name` or `category`.
     pub outline_sort: String,
+    /// The Source Control Graph is folded to its heading.
+    pub graph_collapsed: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

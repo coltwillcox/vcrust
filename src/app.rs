@@ -1960,10 +1960,11 @@ impl App {
             recent: self.recent.clone(),
             outline_follow_cursor: Some(self.outline.follow_cursor),
             outline_sort: self.outline.sort.name().into(),
+            graph_collapsed: self.graph.collapsed,
         }
     }
 
-    /// Restores tabs, cursors, sidebar and expanded folders.
+    /// Restores tabs, cursors, sidebar and folded views.
     pub fn restore_session(&mut self) {
         if let Some(session) = Session::load(self.workspace.root()) {
             self.apply_session(session);
@@ -2002,6 +2003,7 @@ impl App {
         self.explorer.restore_expanded(session.expanded);
         self.outline.follow_cursor = session.outline_follow_cursor.unwrap_or(true);
         self.outline.sort = OutlineSort::from_name(&session.outline_sort);
+        self.graph.collapsed = session.graph_collapsed;
         self.recent = session.recent.into_iter().filter(|p| p.is_file()).collect();
         self.reveal_active();
         self.refresh_git();
