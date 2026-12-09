@@ -1,6 +1,8 @@
 //! The minimap: blocks, not letters, with the slider always shown. Each cell is
 //! two lines (half blocks) of [`COLS_PER_CELL`] columns, colored by the
 //! dominant token, faded by blankness. Tall documents scroll proportionally.
+//! Marks (matches, problems, conflicts, git changes) go over the text, rulers
+//! under it.
 
 use ratatui::{
     buffer::Buffer,
@@ -12,12 +14,12 @@ use crate::{editor::Editor, text, theme};
 
 /// Cells across; 120 text columns.
 pub const WIDTH: u16 = 15;
-const COLS_PER_CELL: usize = 8;
+pub const COLS_PER_CELL: usize = 8;
 /// Narrower text areas hide the minimap.
 pub const MIN_TEXT_WIDTH: u16 = 40;
 
-/// Highlighted text (find matches, word under cursor): a line and visual
-/// columns.
+/// Highlighted text (find matches, word under cursor) or a git change: a
+/// line and visual columns.
 pub struct Mark {
     pub line: usize,
     pub from: usize,
@@ -103,6 +105,7 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
     // The slider spans the view, folded lines included.
     let shown = ed.shown_lines(ed.viewport_height());
     let slider = scroll..shown.last().map_or(scroll, |&last| last + 1);
+    let rulers = crate::settings::current().rulers.clone();
 
     let halves = |line: usize| -> [Half; WIDTH as usize] {
         if line >= total {
@@ -114,6 +117,12 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
             .flat_map(|run| std::iter::repeat_n(run.style, run.len))
             .chain(std::iter::repeat(Style::new()));
         let mut halves = line_halves(ed.buffer.line_chars(line), styles);
+        // Rulers, faint, where the line is blank.
+        for &column in &rulers {
+            if let Some(half @ None) = halves.get_mut(column / COLS_PER_CELL) {
+                *half = Some((theme::palette().ruler, 0.0));
+            }
+        }
         let first = marks.partition_point(|mark| mark.line < line);
         for mark in marks[first..].iter().take_while(|mark| mark.line == line) {
             let cells = mark.from / COLS_PER_CELL..mark.to.div_ceil(COLS_PER_CELL);

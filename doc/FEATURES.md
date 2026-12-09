@@ -60,7 +60,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Matching brackets** - the pair at the cursor tinted, the guide of the pair around it drawn, Ctrl+Shift+\ to jump between them
 - **Sticky scroll** - the first lines of the blocks you are scrolled into (a `fn`, an `impl`, a class) stay at the top of the editor, numbered; a click goes to one. `editor.stickyScroll.enabled` turns it off
 - **Word wrap** - Alt+Z (or `"editor.wordWrap": "on"`): lines longer than the editor is wide go on in the rows below, broken after a space, from their own indentation; the line is numbered once, and Up / Down go a row at a time
-- **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll; `View: Toggle Minimap` hides it
+- **Minimap** - blocks in the code's colors, the slider always shown; click or drag it to scroll; find matches, the word under the cursor, errors and warnings, conflicts and git changes marked on it (changes as a bar on its left edge, in the gutter's colors), `editor.rulers` faint behind the code; `View: Toggle Minimap` hides it
 - **Undo / redo** - a run of typing is one step; undoing back to the saved text clears the REC badge
 - **Selection** - Shift with any move, mouse drag, double-click a word, triple-click a line, Ctrl+A; typing replaces it, Tab and Shift+Tab indent and outdent its lines; in the neon CSS's pink
 - **Multiple cursors** - `Ctrl+D` adds the next match, `Ctrl+Shift+L` every match, `Ctrl+Alt+↑` / `↓` a cursor above or below, `Alt`+click one anywhere; typing, deleting, moves and the clipboard go at each, undone as one step; `Esc` goes back to one

@@ -3024,7 +3024,9 @@ fn render_editor(
             ),
         };
         marks.extend(lsp::minimap_marks(ed, diagnostics, lines.clone()));
-        marks.extend(conflict_minimap_marks(&conflicts, lines));
+        marks.extend(conflict_minimap_marks(&conflicts, lines.clone()));
+        // Last, so nothing covers them.
+        marks.extend(git_minimap_marks(ed.line_markers(), lines));
         marks.sort_by_key(|mark| mark.line);
         minimap::render(frame.buffer_mut(), minimap_area, ed, &marks)
     };
@@ -3058,6 +3060,33 @@ fn conflict_side_color(conflict: &crate::editor::Conflict, line: usize) -> Optio
     } else {
         None
     }
+}
+
+/// Git changes in the minimap: a bar in its first column, in the gutter's
+/// colors, as VS Code draws them.
+fn git_minimap_marks(
+    markers: &[Option<LineMarker>],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    let palette = theme::palette();
+    let lines = lines.start.min(markers.len())..lines.end.min(markers.len());
+    markers[lines.clone()]
+        .iter()
+        .zip(lines)
+        .filter_map(|(marker, line)| {
+            let color = match (*marker)? {
+                LineMarker::Added => palette.gutter_added,
+                LineMarker::Modified => palette.gutter_modified,
+                LineMarker::DeletedAbove | LineMarker::DeletedBelow => palette.gutter_deleted,
+            };
+            Some(minimap::Mark {
+                line,
+                from: 0,
+                to: minimap::COLS_PER_CELL,
+                color,
+            })
+        })
+        .collect()
 }
 
 /// Conflict sides in the minimap.

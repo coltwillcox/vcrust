@@ -1110,6 +1110,32 @@ fn multiple_cursors_from_keys_and_alt_click() {
     assert_eq!(fx.text(), "let x = x + 1;-\nfoo-\nbar-\n");
 }
 
+// Minimap.
+
+#[test]
+fn the_minimap_marks_git_changes_and_rulers() {
+    let mut fx = Fixture::new("minimap-marks", &[("a.txt", "a\nnew\nb\n")]);
+    fx.open("a.txt");
+    fx.set_git_base("a.txt", "a\nb\n");
+    settings::apply(settings::Settings {
+        rulers: vec![16],
+        ..Default::default()
+    });
+    fx.draw();
+    let map = fx.app.view.minimap;
+    assert!(!map.is_empty());
+    let palette = crate::theme::palette();
+    // Line 2 (added) is the first row's lower half, in the first column.
+    let first = fx.cell_at(Position::new(map.x, map.y));
+    assert_eq!(first.bg, palette.gutter_added, "{first:?}");
+    assert_ne!(first.fg, palette.gutter_added, "line 1 is unchanged");
+    // Column 16 is the third cell: the ruler, the lines being short.
+    let ruler = fx.cell_at(Position::new(map.x + 2, map.y + 1));
+    let past = fx.cell_at(Position::new(map.x + 3, map.y + 1));
+    let faint = crate::theme::lerp(past.fg, palette.ruler, 0.35);
+    assert_eq!((ruler.fg, ruler.bg), (faint, faint), "{ruler:?}");
+}
+
 // Session.
 
 #[test]
