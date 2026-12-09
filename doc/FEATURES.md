@@ -92,5 +92,6 @@ Everything VCRust does, by part. The keys for each are in
 
 ## 🖥️ Terminal
 - **Kitty keyboard protocol** where the terminal speaks it, for keys like Ctrl+0 and Ctrl+Shift+G
+- **AltGr on Windows** - characters typed with AltGr (`@`, `{`, `€`...) type, though Windows reports them as Ctrl+Alt; Ctrl+Alt with a letter stays a shortcut
 - **256-color fallback** for terminals without true color, such as macOS Terminal.app
 - **Nerd Font icons**, or `VCRUST_ICONS=plain` for none

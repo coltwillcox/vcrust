@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-09
+
 ### ✨ Added
 - **Markdown preview** - `Ctrl+Alt+V` (`Markdown: Open Preview`) previews a Markdown file in a tab, `Ctrl+K V` (`... to the Side`) or the button right of its tabs beside it: headings, emphasis, links, lists and task lists, quotes, tables, rules and code blocks highlighted by their language, in the theme's colors, wrapped to the tab and following every edit. HTML shows its text and an image its alt text; arrows, pages, `Home`, `End` and the wheel scroll it, and the same keys go back to the file
 
