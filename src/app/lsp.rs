@@ -263,7 +263,23 @@ impl App {
                     self.pick_location("References", locations, encoding);
                 }
             }
-            Request::Rename { name, .. } => self.apply_rename(&result, encoding, &name),
+            Request::Rename {
+                path,
+                name,
+                revision,
+            } => {
+                // Typed on meanwhile: the edits would land where the
+                // names were.
+                let changed = self
+                    .doc_index(&path)
+                    .is_some_and(|i| self.workspace.docs()[i].buffer.revision() != revision);
+                if changed {
+                    self.message =
+                        Some("Rename: the file changed meanwhile, nothing was renamed".into());
+                } else {
+                    self.apply_rename(&result, encoding, &name);
+                }
+            }
             Request::CodeActions { spot, pick } => {
                 self.code_actions_came(spot, pick, &result, encoding)
             }
@@ -471,6 +487,7 @@ impl App {
         let request = Request::Rename {
             path: path.clone(),
             name,
+            revision: ed.buffer.revision(),
         };
         self.lsp
             .request(&path, "textDocument/rename", params, request);

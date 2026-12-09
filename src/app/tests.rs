@@ -1728,6 +1728,21 @@ fn completion_signature_help_rename_and_format() {
         ed.buffer.line_chars(1).collect::<String>() == "    add(1,"
     });
 
+    // A rename answered after more typing is not made: its places are
+    // the text's before.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 4);
+    fx.press(KeyCode::F(2));
+    fx.app.prompt.as_mut().unwrap().field = crate::field::Field::new("start");
+    fx.press(KeyCode::Enter);
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.type_text("x");
+    fx.wait_until("the stale rename", |app| {
+        app.message.as_deref() == Some("Rename: the file changed meanwhile, nothing was renamed")
+    });
+    assert_eq!(fx.line(0), "xfn main() {");
+    assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "main\n");
+    fx.ctrl('z');
+
     // F2 renames, here and in a file that is not open (on disk).
     fx.app.workspace.active_mut().unwrap().go_to(0, 4);
     fx.press(KeyCode::F(2));

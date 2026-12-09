@@ -252,9 +252,11 @@ pub enum Request {
     References {
         path: PathBuf,
     },
+    /// `revision`: the document's when asked, its edits meant for it.
     Rename {
         path: PathBuf,
         name: String,
+        revision: u64,
     },
     /// Suggestions for the word starting at `line`, char `col`.
     Completion {
