@@ -261,6 +261,38 @@ impl Highlighter {
         }
     }
 
+    /// Highlights `code` in the language a code fence names (`rust`, `sh`,
+    /// `json`): runs per line. `None` without a grammar for it.
+    pub fn code(language: &str, code: &str) -> Option<Vec<Vec<Run>>> {
+        let token = language.split([' ', ',', '{']).next().unwrap_or_default();
+        let syntax = SYNTAXES
+            .find_syntax_by_token(token)
+            .filter(|syntax| syntax.name != "Plain Text")?;
+        let start = LineState {
+            parse: ParseState::new(syntax),
+            scopes: ScopeStack::new(),
+            depth: 0,
+        };
+        let mut highlighter = Self {
+            syntax: Some(syntax),
+            checkpoints: vec![start.clone()],
+            next: Some(start),
+            lines: Vec::new(),
+            brackets: Vec::new(),
+            palette: theme::index(),
+        };
+        let buffer = Buffer::from_str(code);
+        let lines = buffer.len_lines();
+        let deadline = Instant::now() + std::time::Duration::from_millis(200);
+        highlighter.highlight_until(&buffer, lines, deadline);
+        highlighter.syntax?;
+        Some(
+            (0..lines)
+                .map(|line| highlighter.line(line).unwrap_or_default().to_vec())
+                .collect(),
+        )
+    }
+
     /// Grammar name, e.g. `Rust`.
     pub fn syntax_name(&self) -> Option<&str> {
         self.syntax.map(|syntax| syntax.name.as_str())

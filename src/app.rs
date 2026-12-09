@@ -204,6 +204,8 @@ pub struct View {
     pub problem_rows: Vec<(Rect, usize)>,
     /// Editor groups, in order.
     pub groups: Vec<GroupHit>,
+    /// Markdown previews drawn: group, rows shown and lines in all.
+    pub markdown_pages: Vec<(usize, usize, usize)>,
     /// Split buttons per group.
     pub split_buttons: Vec<(Rect, usize)>,
     /// Drawn diffs, their buttons, and the peek.
@@ -477,6 +479,8 @@ pub struct App {
     pub panel: Panel,
     /// Diff tab states by file and kind.
     pub diffs: HashMap<(PathBuf, DiffKind), DiffDoc>,
+    /// Markdown previews as last rendered.
+    pub markdown_cache: crate::ui::markdown_view::MarkdownCache,
     /// Inline diffs.
     pub diff_inline: bool,
     /// The peeked change.
@@ -616,6 +620,7 @@ impl App {
         let mut app = Self {
             panel: Panel::new(tx.clone()),
             diffs: HashMap::new(),
+            markdown_cache: Vec::new(),
             diff_inline: false,
             peek: None,
             remote_busy: false,
@@ -1180,6 +1185,8 @@ impl App {
             Command::OpenChanges => self.open_changes(),
             Command::OpenFileOfDiff => self.open_file_of_diff(),
             Command::ToggleInlineDiff => self.diff_inline = !self.diff_inline,
+            Command::MarkdownPreview => self.open_markdown_preview(false),
+            Command::MarkdownPreviewToSide => self.open_markdown_preview(true),
             Command::NextChange => self.go_to_change(true),
             Command::PreviousChange => self.go_to_change(false),
             Command::NewTerminal => self.new_terminal(),
@@ -1335,6 +1342,59 @@ impl App {
             Command::OutdentLine => ed.outdent(),
             _ => {}
         }
+    }
+
+    /// Ctrl+Shift+V: previews the active Markdown file (`beside`: Ctrl+K V,
+    /// in the next group); in a preview, back to its file.
+    fn open_markdown_preview(&mut self, beside: bool) {
+        if self.workspace.markdown_active() {
+            return self.close_markdown_preview();
+        }
+        let markdown = self
+            .workspace
+            .active()
+            .is_some_and(|ed| ed.language() == "Markdown");
+        if !markdown {
+            self.message = Some("Open a Markdown file to preview it".into());
+            return;
+        }
+        self.workspace.open_markdown(beside);
+        self.focus = Focus::Editor;
+    }
+
+    /// From a preview back to its file, wherever it is shown.
+    fn close_markdown_preview(&mut self) {
+        let group = self.workspace.focused_group();
+        let doc = self
+            .workspace
+            .active_index()
+            .and_then(|tab| self.workspace.tab_markdown(group, tab));
+        if let Some(doc) = doc {
+            self.workspace.activate_doc(doc);
+        }
+    }
+
+    /// Keys in a preview: arrows, pages, Home and End scroll.
+    pub(super) fn on_markdown_key(&mut self, key: KeyEvent) {
+        let group = self.workspace.focused_group();
+        let Some(&(_, rows, lines)) = self.view.markdown_pages.iter().find(|p| p.0 == group) else {
+            return;
+        };
+        let Some((_, scroll)) = self.workspace.group_markdown(group) else {
+            return;
+        };
+        let page = rows.saturating_sub(1).max(1) as isize;
+        let scroll = match key.code {
+            KeyCode::Up => scroll.saturating_sub(1),
+            KeyCode::Down => scroll + 1,
+            KeyCode::PageUp => scroll.saturating_add_signed(-page),
+            KeyCode::PageDown | KeyCode::Char(' ') => scroll.saturating_add_signed(page),
+            KeyCode::Home => 0,
+            KeyCode::End => lines,
+            _ => return,
+        };
+        self.workspace
+            .set_markdown_scroll(group, scroll.min(lines.saturating_sub(rows)));
     }
 
     /// Ctrl+P (Ctrl+G opens with `:`).
@@ -3021,6 +3081,7 @@ impl App {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
+            KeyCode::Char('v' | 'V') if !ctrl => self.run_command(Command::MarkdownPreviewToSide),
             // Stash; with Shift (kitty), pop.
             KeyCode::Char('z' | 'Z')
                 if ctrl

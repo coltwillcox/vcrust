@@ -21,6 +21,7 @@ mod keybindings;
 mod language;
 mod layout;
 mod lsp;
+mod markdown;
 mod menu;
 mod minimap;
 mod navigation;

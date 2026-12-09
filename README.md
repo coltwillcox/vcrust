@@ -97,6 +97,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 
 - **221 languages** highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap
 - **Multiple cursors** - `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑` / `↓`, `Alt`+click
+- **Markdown preview** - `Ctrl+Shift+V`, or `Ctrl+K V` beside the file, following its edits
 - **Find and replace** with case, whole word and regex; snippets, word wrap, line editing as in VS Code
 - **Fast on big files** - highlighting only as far as you look; encodings and line endings kept as they were
 

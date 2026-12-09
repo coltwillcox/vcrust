@@ -623,6 +623,12 @@ impl App {
             }
             return true;
         }
+        if let Some((_, scroll)) = self.workspace.group_markdown(group) {
+            // Clamped when drawn.
+            let scroll = scroll.saturating_add_signed(delta * 3);
+            self.workspace.set_markdown_scroll(group, scroll);
+            return true;
+        }
         self.workspace
             .with_group(group, |ed| ed.scroll_wheel(delta))
             .is_some()

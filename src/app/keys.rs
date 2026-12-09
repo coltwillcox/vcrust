@@ -40,6 +40,9 @@ impl App {
         if self.focus == Focus::Editor && self.workspace.settings_active() {
             return self.on_settings_key(key);
         }
+        if self.focus == Focus::Editor && self.workspace.markdown_active() {
+            return self.on_markdown_key(key);
+        }
         if self.focus == Focus::Editor && self.on_find_key(key) {
             return;
         }
@@ -327,6 +330,10 @@ impl App {
                 ed.redo();
             }
             KeyCode::Char('a') if ctrl => ed.select_all(),
+            // Ctrl+Shift+V (kitty; legacy terminals send Ctrl+V, a paste).
+            KeyCode::Char('v' | 'V') if ctrl && shift => {
+                self.run_command(crate::commands::Command::MarkdownPreview)
+            }
             // Multiple cursors. Ctrl+Shift+Up / Down as VS Code on Linux, where
             // the desktop often takes Ctrl+Alt+arrows.
             KeyCode::Up if carets && ctrl && (alt || shift) => ed.add_caret_vertical(true),

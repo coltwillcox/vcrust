@@ -112,6 +112,8 @@ pub enum Command {
     OpenChanges,
     OpenFileOfDiff,
     ToggleInlineDiff,
+    MarkdownPreview,
+    MarkdownPreviewToSide,
     NextChange,
     PreviousChange,
     GitCommit,
@@ -177,7 +179,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 155] = [
+    pub const ALL: [Self; 157] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -195,6 +197,8 @@ impl Command {
         Self::OpenChanges,
         Self::OpenFileOfDiff,
         Self::ToggleInlineDiff,
+        Self::MarkdownPreview,
+        Self::MarkdownPreviewToSide,
         Self::NextChange,
         Self::PreviousChange,
         Self::GitCommit,
@@ -439,6 +443,8 @@ impl Command {
             Self::OpenChanges => "Git: Open Changes",
             Self::OpenFileOfDiff => "Git: Open File",
             Self::ToggleInlineDiff => "Toggle Inline View",
+            Self::MarkdownPreview => "Markdown: Open Preview",
+            Self::MarkdownPreviewToSide => "Markdown: Open Preview to the Side",
             Self::NextChange => "Go to Next Change",
             Self::PreviousChange => "Go to Previous Change",
             Self::GitCommit => "Git: Commit",
@@ -601,6 +607,8 @@ impl Command {
             Self::KeepEditor => "Ctrl+K Enter",
             Self::OpenSettingsJson | Self::OpenKeybindings | Self::KillTerminal => "",
             Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
+            Self::MarkdownPreview => "Ctrl+Shift+V",
+            Self::MarkdownPreviewToSide => "Ctrl+K V",
             Self::NextChange => "Alt+F5",
             Self::PreviousChange => "Shift+Alt+F5",
             Self::ToggleTerminal => "Ctrl+`",
@@ -756,6 +764,8 @@ impl Command {
             Self::OpenChanges => "git.openChange",
             Self::OpenFileOfDiff => "git.openFile",
             Self::ToggleInlineDiff => "toggle.diff.renderSideBySide",
+            Self::MarkdownPreview => "markdown.showPreview",
+            Self::MarkdownPreviewToSide => "markdown.showPreviewToSide",
             Self::NextChange => "workbench.action.editor.nextChange",
             Self::PreviousChange => "workbench.action.editor.previousChange",
             Self::GitCommit => "git.commit",

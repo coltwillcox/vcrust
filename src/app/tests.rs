@@ -1110,6 +1110,72 @@ fn multiple_cursors_from_keys_and_alt_click() {
     assert_eq!(fx.text(), "let x = x + 1;-\nfoo-\nbar-\n");
 }
 
+// Markdown preview.
+
+#[test]
+fn the_markdown_preview_renders_follows_edits_and_scrolls() {
+    let mut text = String::from("# Notes\n\nSome **bold** text.\n\n");
+    for i in 0..60 {
+        text.push_str(&format!("- item {i}\n"));
+    }
+    let mut fx = Fixture::new("markdown", &[("a.md", &text), ("b.txt", "b\n")]);
+    fx.resize(120, 30);
+
+    // Not Markdown: a word why.
+    fx.open("b.txt");
+    fx.app.run_command(Command::MarkdownPreview);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Open a Markdown file to preview it")
+    );
+
+    // Ctrl+K V: beside the file, rendered.
+    fx.open("a.md");
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('v'));
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert!(fx.app.workspace.markdown_active());
+    let screen = fx.screen();
+    assert!(screen.contains("Preview a.md"), "{screen}");
+    assert!(screen.contains("━━━━━━"), "the heading's rule: {screen}");
+    assert!(screen.contains("• item 0"), "{screen}");
+
+    // Edits in the file show at once.
+    fx.app.workspace.focus_group(0);
+    fx.app.workspace.active_mut().unwrap().go_to(0, 7);
+    fx.type_text(" and more");
+    let screen = fx.screen();
+    assert!(screen.contains("Notes and more"), "{screen}");
+
+    // Keys and the wheel scroll it, no further than the end.
+    fx.app.workspace.focus_group(1);
+    fx.draw();
+    fx.press(KeyCode::End);
+    let screen = fx.screen();
+    assert!(screen.contains("• item 59"), "{screen}");
+    assert!(!screen.contains("• item 0 "), "{screen}");
+    let text_before = fx.app.workspace.docs()[0].buffer.contents();
+    fx.type_text("x");
+    assert_eq!(
+        fx.app.workspace.docs()[0].buffer.contents(),
+        text_before,
+        "read-only"
+    );
+    fx.press(KeyCode::Home);
+    assert!(fx.screen().contains("• item 0"));
+    let area = fx.app.view.groups[1].area;
+    fx.mouse(
+        MouseEventKind::ScrollDown,
+        Position::new(area.x + 5, area.y + 5),
+    );
+    assert_eq!(fx.app.workspace.group_markdown(1).unwrap().1, 3);
+
+    // Ctrl+Shift+V in the preview: back to the file.
+    fx.app.run_command(Command::MarkdownPreview);
+    assert!(!fx.app.workspace.markdown_active());
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.md");
+}
+
 // Minimap.
 
 #[test]

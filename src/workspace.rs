@@ -26,6 +26,8 @@ enum Content {
     Settings,
     /// A commit's file change, by index into the commit diffs.
     Commit(usize),
+    /// A Markdown document's preview: read-only, following its edits.
+    Markdown(usize),
 }
 
 /// A commit diff tab's file and commit.
@@ -44,6 +46,8 @@ struct Tab {
     activated: u64,
     /// A preview tab, replaced by the next preview until kept.
     preview: bool,
+    /// A Markdown preview's first row shown.
+    scroll: usize,
 }
 
 impl Tab {
@@ -53,13 +57,22 @@ impl Tab {
             view: None,
             activated: 0,
             preview: false,
+            scroll: 0,
         }
     }
 
-    /// Its document, as a document or a diff.
+    /// Its document, as a document or a diff: what editing keys reach.
     fn doc(&self) -> Option<usize> {
         match self.content {
             Content::Doc { doc, .. } => Some(doc),
+            Content::Settings | Content::Commit(_) | Content::Markdown(_) => None,
+        }
+    }
+
+    /// The document it shows, a preview's included: what keeps it open.
+    fn shown_doc(&self) -> Option<usize> {
+        match self.content {
+            Content::Doc { doc, .. } | Content::Markdown(doc) => Some(doc),
             Content::Settings | Content::Commit(_) => None,
         }
     }
@@ -68,7 +81,7 @@ impl Tab {
         match self.content {
             Content::Doc { diff, .. } => diff,
             // Commit diffs: see [`Workspace::tab_diff`].
-            Content::Settings | Content::Commit(_) => None,
+            Content::Settings | Content::Commit(_) | Content::Markdown(_) => None,
         }
     }
 
@@ -195,6 +208,68 @@ impl Workspace {
             }
         }
         self.add_tab(Content::Settings);
+    }
+
+    /// The document a tab previews as Markdown.
+    pub fn tab_markdown(&self, group: usize, tab: usize) -> Option<usize> {
+        match self.groups.get(group)?.tabs.get(tab)?.content {
+            Content::Markdown(doc) => Some(doc),
+            _ => None,
+        }
+    }
+
+    /// The document `group`'s active tab previews, and the preview's scroll.
+    pub fn group_markdown(&self, group: usize) -> Option<(&Editor, usize)> {
+        let g = self.groups.get(group)?;
+        let tab = g.tabs.get(g.active?)?;
+        match tab.content {
+            Content::Markdown(doc) => Some((&self.docs[doc], tab.scroll)),
+            _ => None,
+        }
+    }
+
+    /// The focused group's active tab is a Markdown preview.
+    pub fn markdown_active(&self) -> bool {
+        self.group_markdown(self.focused).is_some()
+    }
+
+    /// Sets `group`'s active preview's scroll.
+    pub fn set_markdown_scroll(&mut self, group: usize, scroll: usize) {
+        if let Some(g) = self.groups.get_mut(group)
+            && let Some(tab) = g.active.and_then(|active| g.tabs.get_mut(active))
+            && matches!(tab.content, Content::Markdown(_))
+        {
+            tab.scroll = scroll;
+        }
+    }
+
+    /// Previews the active document as Markdown, in a tab of the focused
+    /// group (`beside`: of the next group), reusing one that shows it.
+    /// Returns whether there was a document.
+    pub fn open_markdown(&mut self, beside: bool) -> bool {
+        let Some(doc) = self.active_doc() else {
+            return false;
+        };
+        let content = Content::Markdown(doc);
+        if beside {
+            let next = self.focused + 1;
+            if next < self.groups.len() {
+                self.focus_group(next);
+            } else if self.groups.len() < MAX_GROUPS {
+                self.leave();
+                self.groups.insert(next, Group::default());
+                self.focused = next;
+            }
+        }
+        match self.groups[self.focused]
+            .tabs
+            .iter()
+            .position(|t| t.content == content)
+        {
+            Some(tab) => self.activate(tab),
+            None => self.add_tab(content),
+        }
+        true
     }
 
     /// Saves views: the focused active tab's into its document, others into
@@ -667,7 +742,7 @@ impl Workspace {
         }
         self.leave();
         let g = &mut self.groups[focused];
-        let closed = g.tabs.remove(tab).doc();
+        let closed = g.tabs.remove(tab).shown_doc();
         g.active = match g.active {
             Some(active) if active == tab => (0..g.tabs.len()).max_by_key(|&i| g.tabs[i].activated),
             Some(active) if active > tab => Some(active - 1),
@@ -689,13 +764,13 @@ impl Workspace {
             .groups
             .iter()
             .flat_map(|g| &g.tabs)
-            .any(|t| t.doc() == Some(doc));
+            .any(|t| t.shown_doc() == Some(doc));
         if shown {
             return;
         }
         self.docs.remove(doc);
         for t in self.groups.iter_mut().flat_map(|g| &mut g.tabs) {
-            if let Content::Doc { doc: other, .. } = &mut t.content
+            if let Content::Doc { doc: other, .. } | Content::Markdown(other) = &mut t.content
                 && *other > doc
             {
                 *other -= 1;

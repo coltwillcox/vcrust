@@ -20,6 +20,7 @@ pub mod cassette;
 mod diff;
 mod graph_view;
 mod lsp;
+pub mod markdown_view;
 mod settings_view;
 
 use diff::{render_diff, render_peek};
@@ -1532,6 +1533,7 @@ fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.breadcrumbs.clear();
     app.view.symbol_crumbs.clear();
     app.view.groups.clear();
+    app.view.markdown_pages.clear();
     app.view.split_buttons.clear();
     app.view.editor_body = Rect::default();
     app.view.editor_text = Rect::default();
@@ -1598,6 +1600,19 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     if app.workspace.group_shows_settings(group) {
         let focused = group == app.workspace.focused_group() && app.focus == Focus::Editor;
         settings_view::render_settings(frame, app, breadcrumbs.union(body), focused);
+        app.view.groups.push(GroupHit {
+            area,
+            ..GroupHit::default()
+        });
+        return;
+    }
+    // A Markdown preview: the document rendered, no breadcrumbs.
+    if app.workspace.group_markdown(group).is_some() {
+        let body = breadcrumbs.union(body);
+        let lines = markdown_view::render_markdown(frame, app, group, body);
+        app.view
+            .markdown_pages
+            .push((group, body.height as usize, lines));
         app.view.groups.push(GroupHit {
             area,
             ..GroupHit::default()
@@ -1902,7 +1917,7 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
         .into_iter()
         .map(|doc| doc.map(|doc| &all[doc]))
         .collect();
-    // No document: a commit file or Settings.
+    // No document: a commit file, a Markdown preview or Settings.
     let names: Vec<String> = docs
         .iter()
         .enumerate()
@@ -1914,7 +1929,10 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
-                (None, None) => "Settings".into(),
+                (None, None) => match app.workspace.tab_markdown(group, tab) {
+                    Some(doc) => format!("Preview {}", all[doc].buffer.name()),
+                    None => "Settings".into(),
+                },
             },
         )
         .collect();
@@ -2008,8 +2026,10 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         let doc = tab_docs[i].map(|doc| &app.workspace.docs()[doc]);
         let is_active = active == Some(i);
         let mut spans = vec![Span::raw(" ")];
-        let commit = app.workspace.tab_commit(group, i).is_some();
-        if doc.is_none() && !commit {
+        // A commit file or a preview: the file's icon; Settings: the gear.
+        let file = app.workspace.tab_commit(group, i).is_some()
+            || app.workspace.tab_markdown(group, i).is_some();
+        if doc.is_none() && !file {
             if let Some(gear) = app.icons.settings_tab() {
                 spans.push(Span::styled(
                     format!("{gear} "),
