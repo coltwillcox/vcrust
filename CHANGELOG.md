@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
 ### 🐛 Fixed
 - 🗄️ **Open Recent** - switching folders stalled for two seconds; it is immediate now
 

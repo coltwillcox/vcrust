@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.14.1** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.15.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -245,7 +245,7 @@ vcrust ~/code/project      # that folder, as you left it
 vcrust src/main.rs a.toml  # the current directory, with two files open
 vcrust ~/code/p ~/code/p/README.md   # a folder and a file in it
 vcrust --help              # usage
-vcrust --version           # vcrust 0.14.1 (a6881e7 2026-12-06), its commit when built from git
+vcrust --version           # vcrust 0.15.0 (a6881e7 2026-12-06), its commit when built from git
 ```
 
 📖 `man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`.
@@ -348,5 +348,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.14.1 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.15.0 ▄▀▄▀▄▀</code>
 </p>

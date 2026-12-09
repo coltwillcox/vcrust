@@ -136,7 +136,7 @@ use `Ctrl+Alt+F` there).
 | *typing* | Edit the query; the first match from where the search started is selected |
 | `Enter` / `F3` | Next match, wrapping around |
 | `Shift+Enter` / `Shift+F3` | Previous match (*kitty*; or click `↑`) |
-| `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression |
+| `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression (kept with the session) |
 | `Tab` | Go between the find and replace inputs |
 | `Enter` *(in replace)* | Replace the selected match and go to the next |
 | `Ctrl+Alt+Enter` | Replace all, as one undo step (past the 19,999 the count stops at too); `$1` and `${name}` in regex mode |
@@ -270,7 +270,7 @@ respected) as you type; a selection within a line becomes the query.
 | Key | Action |
 |-----|--------|
 | *typing* | Edit the query, in the input; in the results, typing goes back to it |
-| `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression |
+| `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression (kept with the session) |
 | `Enter` *(in the input)* | Search again |
 | `↓` *(in the input)* | Go to the results |
 | `↑` `↓` | Move; up from the first row goes back to the input |
@@ -403,7 +403,8 @@ A diff shows the old text left and the new right, a changed line facing
 what it became, or inline: the removed lines over the added ones. The
 buttons right of its tabs go to the previous and next change (`↑` `↓`, as
 `Shift+Alt+F5` and `Alt+F5`), open the file and switch to inline (or
-`Git: Open File` and `Toggle Inline View` in the palette); `Git: Open
+`Git: Open File` and `Toggle Inline View` in the palette; the layout is
+kept with the session); `Git: Open
 Changes` diffs the active file. In `name (Working Tree)` the right side is
 the file: keys edit it as anywhere. `name (Index)` shows staged changes and
 is read-only: arrows and pages scroll it, as in `name (2776ab5)`, what a
@@ -444,7 +445,8 @@ bar, and listed in the Problems view: `↑` `↓` choose, `Enter` opens one
 (`Ctrl+F` goes into the filter box in its header): problems with each
 word in their message, source, code or file, `!word` those without it;
 `Esc` clears the filter. `Alt+E`, `Alt+W` and `Alt+I` (or a click on the
-counts beside the box) show or hide the errors, warnings and infos. `Ctrl+C`
+counts beside the box) show or hide the errors, warnings and infos, kept
+with the session. `Ctrl+C`
 copies the selected problem's message; `Shift+F10`, the Menu key or a right
 click opens its menu (Go to Problem, Copy Message). Settings:
 `editor.formatOnSave` (off) formats on `Ctrl+S`, `editor.quickSuggestions`
@@ -499,7 +501,7 @@ panel.
 | Gutter chevron | Fold or unfold the region starting on that line |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
-| Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it, its `↻` reads it again, and (in a sidebar wide enough) its `⇩` `↓` `↑` fetch, pull and push |
+| Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it (kept with the session), its `↻` reads it again, and (in a sidebar wide enough) its `⇩` `↓` `↑` fetch, pull and push |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Quick Fix, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |
 | Problems view | Click a problem to open it; rest on one for its whole message, source, code and place; right click for its menu: Go to Problem, Copy Message |
 | Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |
