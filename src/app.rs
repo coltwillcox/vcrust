@@ -108,6 +108,10 @@ pub enum DiffButton {
     /// Alt+F5 / Shift+Alt+F5.
     NextChange,
     PreviousChange,
+    /// A Markdown file's preview, beside it.
+    Preview,
+    /// From a preview to its file.
+    PreviewSource,
 }
 
 /// A drawn diff: new side text area and the new line per row (`None`: filler or
@@ -1344,9 +1348,9 @@ impl App {
         }
     }
 
-    /// Ctrl+Shift+V: previews the active Markdown file (`beside`: Ctrl+K V,
+    /// Ctrl+Alt+V: previews the active Markdown file (`beside`: Ctrl+K V,
     /// in the next group); in a preview, back to its file.
-    fn open_markdown_preview(&mut self, beside: bool) {
+    pub(super) fn open_markdown_preview(&mut self, beside: bool) {
         if self.workspace.markdown_active() {
             return self.close_markdown_preview();
         }
@@ -1363,7 +1367,7 @@ impl App {
     }
 
     /// From a preview back to its file, wherever it is shown.
-    fn close_markdown_preview(&mut self) {
+    pub(super) fn close_markdown_preview(&mut self) {
         let group = self.workspace.focused_group();
         let doc = self
             .workspace
@@ -1374,8 +1378,15 @@ impl App {
         }
     }
 
-    /// Keys in a preview: arrows, pages, Home and End scroll.
+    /// Keys in a preview: arrows, pages, Home and End scroll; Ctrl+Alt+V goes
+    /// back to the file.
     pub(super) fn on_markdown_key(&mut self, key: KeyEvent) {
+        let ctrl_alt = key
+            .modifiers
+            .contains(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        if ctrl_alt && matches!(key.code, KeyCode::Char('v' | 'V')) {
+            return self.close_markdown_preview();
+        }
         let group = self.workspace.focused_group();
         let Some(&(_, rows, lines)) = self.view.markdown_pages.iter().find(|p| p.0 == group) else {
             return;
@@ -3825,6 +3836,7 @@ fn key_changes_text(key: KeyEvent) -> bool {
         KeyCode::PageUp | KeyCode::PageDown | KeyCode::Esc => false,
         KeyCode::Up | KeyCode::Down => alt && !ctrl,
         KeyCode::Char('a' | 'c' | '4' | '\\' | '|') if ctrl => false,
+        KeyCode::Char('v' | 'V') if ctrl && alt => false,
         KeyCode::Char(_) if ctrl || alt => {
             matches!(
                 key.code,

@@ -607,7 +607,7 @@ impl Command {
             Self::KeepEditor => "Ctrl+K Enter",
             Self::OpenSettingsJson | Self::OpenKeybindings | Self::KillTerminal => "",
             Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
-            Self::MarkdownPreview => "Ctrl+Shift+V",
+            Self::MarkdownPreview => "Ctrl+Alt+V",
             Self::MarkdownPreviewToSide => "Ctrl+K V",
             Self::NextChange => "Alt+F5",
             Self::PreviousChange => "Shift+Alt+F5",

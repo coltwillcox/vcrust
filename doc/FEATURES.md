@@ -14,7 +14,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Session restore** - a folder reopens as you left it: tabs, cursors, scroll, sidebar, open folders, the graph folded or not, and the Problems, diff, Find and Search toggles
 - **Open Recent** - `Ctrl+R` lists the other folders worked in, the last left first, and opens one in place of the current, as it was left
 - **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step
-- **Markdown preview** - `Ctrl+Shift+V` (or `Ctrl+K V` beside the file): headings, emphasis, links, lists and task lists, quotes, tables, rules and code blocks highlighted by their language, in the theme's colors, wrapped to the tab and following every edit; HTML shows its text and an image its alt text
+- **Markdown preview** - `Ctrl+Alt+V` (or `Ctrl+K V`, or the button right of the tabs, beside the file): headings, emphasis, links, lists and task lists, quotes, tables, rules and code blocks highlighted by their language, in the theme's colors, wrapped to the tab and following every edit; HTML shows its text and an image its alt text
 - **Breadcrumbs** - the path to the file; click a folder to find it in the explorer
 - **Hovers** - full paths over tabs and breadcrumbs; the commit and author over a gutter marker
 - **Integrated terminal** - Ctrl+\` opens your shell in a panel below the editors; several, each in a tab

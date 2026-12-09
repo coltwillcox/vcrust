@@ -1983,25 +1983,28 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         // Diff buttons, right to left: inline, open file, next and previous
         // change; history for tracked files.
         let mut right = button.x;
-        let kinds: &[DiffButton] = if app.workspace.group_diff(group).is_some() {
-            &[
+        // Right to left.
+        let editor = app.workspace.group_editor(group);
+        let mut kinds = Vec::new();
+        if app.workspace.group_diff(group).is_some() {
+            kinds.extend([
                 DiffButton::ToggleInline,
                 DiffButton::OpenFile,
                 DiffButton::NextChange,
                 DiffButton::PreviousChange,
-            ]
-        } else if app.git.has_repo()
-            && app
-                .workspace
-                .group_editor(group)
-                .is_some_and(|ed| ed.git_base().is_some())
-        {
-            &[DiffButton::History]
+            ]);
+        } else if app.workspace.group_markdown(group).is_some() {
+            kinds.push(DiffButton::PreviewSource);
         } else {
-            &[]
-        };
+            if editor.is_some_and(|ed| ed.language() == "Markdown") {
+                kinds.push(DiffButton::Preview);
+            }
+            if app.git.has_repo() && editor.is_some_and(|ed| ed.git_base().is_some()) {
+                kinds.push(DiffButton::History);
+            }
+        }
         {
-            for &kind in kinds {
+            for kind in kinds {
                 let label = app.icons.diff_button(kind);
                 let width = label.width() as u16 + 2;
                 right = right.saturating_sub(width);

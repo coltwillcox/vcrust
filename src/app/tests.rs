@@ -1170,10 +1170,38 @@ fn the_markdown_preview_renders_follows_edits_and_scrolls() {
     );
     assert_eq!(fx.app.workspace.group_markdown(1).unwrap().1, 3);
 
-    // Ctrl+Shift+V in the preview: back to the file.
-    fx.app.run_command(Command::MarkdownPreview);
+    // Ctrl+Alt+V in the preview: back to the file; again, the preview.
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    fx.key(KeyCode::Char('v'), ctrl_alt);
     assert!(!fx.app.workspace.markdown_active());
     assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.md");
+    fx.key(KeyCode::Char('v'), ctrl_alt);
+    assert!(fx.app.workspace.markdown_active());
+    assert_eq!(fx.app.workspace.focused_group(), 0, "in its own group");
+
+    // The buttons: the file's opens the preview beside it, the preview's goes
+    // back to the file.
+    let button = |fx: &mut Fixture, kind: DiffButton| {
+        fx.draw();
+        let found = fx.app.view.diff_buttons.iter().find(|(_, _, b)| *b == kind);
+        found.map(|&(rect, group, _)| (Position::new(rect.x, rect.y), group))
+    };
+    let (at, group) = button(&mut fx, DiffButton::PreviewSource).expect("the preview's button");
+    assert_eq!(group, 0);
+    fx.click(at);
+    assert!(!fx.app.workspace.markdown_active());
+    assert!(
+        button(&mut fx, DiffButton::PreviewSource).is_some(),
+        "group 1 still previews"
+    );
+    fx.app.workspace.focus_group(1);
+    fx.app
+        .workspace
+        .close(fx.app.workspace.active_index().unwrap());
+    let (at, _) = button(&mut fx, DiffButton::Preview).expect("the file's button");
+    fx.click(at);
+    assert!(fx.app.workspace.markdown_active());
+    assert_eq!(fx.app.workspace.focused_group(), 1, "beside the file");
 }
 
 // Minimap.

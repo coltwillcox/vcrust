@@ -506,6 +506,8 @@ impl App {
                 DiffButton::History => self.view_file_history(),
                 DiffButton::NextChange => self.go_to_change(true),
                 DiffButton::PreviousChange => self.go_to_change(false),
+                DiffButton::Preview => self.open_markdown_preview(true),
+                DiffButton::PreviewSource => self.close_markdown_preview(),
             }
             return true;
         }

@@ -160,6 +160,10 @@ impl IconSet {
             (Self::Nerd, DiffButton::PreviousChange) => "\u{eaa1}", // cod-arrow_up
             (Self::Plain, DiffButton::NextChange) => "↓",
             (Self::Plain, DiffButton::PreviousChange) => "↑",
+            (Self::Nerd, DiffButton::Preview) => "\u{eb2f}", // cod-open_preview
+            (Self::Plain, DiffButton::Preview) => "md",
+            (Self::Nerd, DiffButton::PreviewSource) => "\u{ea94}", // cod-go_to_file
+            (Self::Plain, DiffButton::PreviewSource) => "open",
         }
     }
 

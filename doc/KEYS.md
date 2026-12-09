@@ -34,7 +34,7 @@ opens the file.
 | `Ctrl+K Ctrl+M` | Show / hide the minimap (*kitty*: legacy terminals send `Ctrl+M` as `Enter`) |
 | `Ctrl+K Ctrl+B` | Show / hide the blame at the cursor's line |
 | `Ctrl+K Ctrl+D` | Open the active file's changes (`Git: Open Changes`) |
-| `Ctrl+Shift+V` / `Ctrl+K V` | Preview the Markdown file in a tab, or beside it (`Markdown: Open Preview`, `... to the Side`); in a preview, back to the file. `Ctrl+Shift+V` needs *kitty*, and kitty's own paste key unbound; `Ctrl+K V` works anywhere |
+| `Ctrl+Alt+V` / `Ctrl+K V` | Preview the Markdown file in a tab, or beside it (`Markdown: Open Preview`, `... to the Side`, or the preview button right of a Markdown file's tabs); in a preview, back to the file |
 | `Ctrl+K Ctrl+Enter` | Commit, from anywhere, with the message typed in Source Control (*kitty*) |
 | `Ctrl+K Ctrl+Shift+Down` / `Ctrl+K Ctrl+Shift+Up` | Pull / push |
 | `Ctrl+K Enter` | Keep the preview tab (in italics) open: the next file opened from the explorer or search no longer takes its place |
@@ -196,7 +196,7 @@ and is read-only.
 |-----|--------|
 | `↑` `↓` / `PageUp` `PageDown` (`Space`) | Scroll a line / a page |
 | `Home` / `End` | The top / the end |
-| `Ctrl+Shift+V` / `Ctrl+K V` | Back to the file |
+| `Ctrl+Alt+V` / `Ctrl+K V` | Back to the file (or the button right of its tabs) |
 | Wheel | Scroll three lines |
 
 ## 🎯 Go to line
@@ -521,6 +521,7 @@ panel.
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click; right click for its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Reveal in Explorer View, View File History |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
+| Preview button (left of it, on a Markdown file) | Open the file's preview beside it; on a preview, back to the file |
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer, a symbol to go to it; rest on a folder or file for its full path |
 | Outline | Click a symbol to go to it |

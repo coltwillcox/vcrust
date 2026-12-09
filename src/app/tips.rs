@@ -80,6 +80,8 @@ fn diff_tip(button: DiffButton) -> String {
         DiffButton::History => with_key("View File History", Command::GitViewFileHistory),
         DiffButton::NextChange => with_key("Next Change", Command::NextChange),
         DiffButton::PreviousChange => with_key("Previous Change", Command::PreviousChange),
+        DiffButton::Preview => with_key("Open Preview to the Side", Command::MarkdownPreviewToSide),
+        DiffButton::PreviewSource => with_key("Open File", Command::MarkdownPreview),
     }
 }
 
