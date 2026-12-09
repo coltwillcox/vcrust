@@ -39,7 +39,7 @@ opens the file.
 | `Ctrl+K Enter` | Keep the preview tab (in italics) open: the next file opened from the explorer or search no longer takes its place |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
-| `Ctrl+R` | Open Recent (or click a tape on the welcome page's shelf, or right-click it to copy its path or remove it): the other folders worked in, the last left first; `Enter` opens one in place of this one, as it was left (with unsaved changes, pick it again to leave them). Not in the terminal panel, whose shell searches its history with it |
+| `Ctrl+R` | Open Recent (or click a tape on the welcome page's shelf, or right-click it to copy its path or remove it): the other folders worked in, the last left first; `Enter` opens one in place of this one, as it was left (with unsaved changes, pick it again, with no edit between, to leave them). Not in the terminal panel, whose shell searches its history with it |
 | `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |
 | `Ctrl+B` | Show / hide the sidebar |
 | ``Ctrl+` `` | Show the terminal panel and move there (with a shell, the first time); there, hide it. Legacy terminals send it as `Ctrl+Space`, which works too |
@@ -139,7 +139,7 @@ use `Ctrl+Alt+F` there).
 | `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression |
 | `Tab` | Go between the find and replace inputs |
 | `Enter` *(in replace)* | Replace the selected match and go to the next |
-| `Ctrl+Alt+Enter` | Replace all, as one undo step; `$1` and `${name}` in regex mode |
+| `Ctrl+Alt+Enter` | Replace all, as one undo step (past the 19,999 the count stops at too); `$1` and `${name}` in regex mode |
 | `Ctrl+V` | Paste into the input |
 | `Esc` | Close, leaving the match selected |
 

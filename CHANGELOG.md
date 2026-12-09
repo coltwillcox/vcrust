@@ -8,6 +8,21 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-09
+
+### 🐛 Fixed
+- 📏 **Lines after a form feed** - a form feed, a vertical tab, U+0085, U+2028 or U+2029 no longer starts a line: language servers, git and the search count lines by `\n`, `\r\n` and `\r` alone, and VCRust now does too. Before, every line after one was a line off for them: diagnostics, go to definition and search results landed a line out, rename, formatting and code actions changed the wrong text, and the gutter's markers and diffs were misplaced
+- 💥 **A window a row high or a column wide** - with a file open, VCRust crashed in a terminal one row high or one column wide (or four by four or less); it draws no text there now
+- 🔁 **Replace All** - replaced the first 19,999 matches only, where the count stops, and said so as if that were all of them; it replaces every match now
+- ✏️ **Rename after typing on** - a rename whose answer came after the file was typed on made its edits where the names had been; it is left out now, with a word to rename again
+- 🏷️ **Inlay hints of a server still loading** - a file opened before rust-analyzer had loaded the project showed no hints till it was edited: VCRust now tells servers it takes `workspace/inlayHint/refresh`, and asks for the shown files' hints again when one comes
+- ✍️ **Signature help** - a server's parameter range given backwards crashed VCRust; it marks no parameter now
+- ↩️ **Explorer undo** - an undo that failed (the file moved on by another program, say) was lost; it stays, to try again
+- 🗄️ **Open Recent with unsaved changes** - after the warning, picking the folder again left edits made since then too; an edit since asks again
+
+### 🔧 Changed
+- 📸 **Screenshots** - the README shows the welcome tape and its shelf, Source Control with the graph and a diff, rust-analyzer's inlay hints and code actions, and a light theme with the theme picker
+
 ## [0.14.0] - 2026-12-07
 
 ### ✨ Added
