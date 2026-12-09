@@ -1,6 +1,6 @@
 [package]
 name = "vcrust"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2024"
 # `if let` guards in `match` arms are stable from 1.95; the newest
 # dependencies (grep-matcher, grep-regex, grep-searcher) need 1.96.
