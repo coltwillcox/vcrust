@@ -78,16 +78,7 @@ opens the file.
 | `Ctrl+C` | Copy the selection; without one, the whole line |
 | `Ctrl+X` | Cut the selection; without one, the whole line |
 | `Ctrl+V` | Paste; a whole line copied without a selection goes in above the cursor's line. Line breaks become the file's own |
-
-With several cursors, typing, `Enter`, `Tab`, `Backspace`, `Delete`, the
-word deletes and every move go at each, as one undo step that brings the
-cursors back; cursors that meet become one. `Ctrl+C` and `Ctrl+X` take
-each selection (or, with none, each line) as a line; `Ctrl+V` with as many
-lines as cursors gives each its line. The status bar counts the
-selections. Other commands (line moves, comments, completions) act at the
-newest cursor, the one the view follows, and drop the rest.
 | *terminal paste* | Pasted whole (bracketed paste), as one undo step |
-| `Esc` | Drop the selection |
 | `Alt+↑` / `Alt+↓` | Move the selected lines, or the cursor's, up / down |
 | `Shift+Alt+↑` / `Shift+Alt+↓` | Copy the selected lines, or the cursor's, above / below |
 | `Ctrl+Shift+K` / `Ctrl+K K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*) |
@@ -108,6 +99,14 @@ newest cursor, the one the view follows, and drop the rest.
 | `Ctrl+K Ctrl+Alt+S` | Stage the changes the selection touches, or the one at the cursor: only they go into the index, saved or not |
 | `Ctrl+K Ctrl+R` | Revert the changes the selection touches, or the one at the cursor: the indexed lines back in their place, one step of undo |
 | `PageUp` / `PageDown` | A screen up / down |
+
+With several cursors, typing, `Enter`, `Tab`, `Backspace`, `Delete`, the
+word deletes and every move go at each, as one undo step that brings the
+cursors back; cursors that meet become one. `Ctrl+C` and `Ctrl+X` take
+each selection (or, with none, each line) as a line; `Ctrl+V` with as many
+lines as cursors gives each its line. The status bar counts the
+selections. Other commands (line moves, comments, completions) act at the
+newest cursor, the one the view follows, and drop the rest.
 
 A snippet (a suggestion with placeholders, one of yours) is filled in
 stop by stop, as in VS Code:
