@@ -24,11 +24,11 @@
 
 > ⚠️ **WARNING: ALPHA SOFTWARE** ⚠️
 >
-> 🚧 *This is a work in progress!* 🚧
+> *This is a work in progress!*
 >
 > Keep your files in git. Trust no one. Not even this README.
 >
-> *The tape is still being spliced, choom.* 🔧
+> *The tape is still being spliced, choom.*
 
 ---
 
@@ -63,11 +63,11 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
   <sub><b>The welcome tape</b><br>No tab open: the cassette, and under it a shelf of the folders worked in lately, each with where it is and when it was left. A click opens one in place of this one.</sub>
 </p>
 
-- 📁 **Explorer, tabs and split editors** - file operations with undo, live updates, preview tabs, breadcrumbs, groups side by side or stacked
-- ⏏️ **Sessions** - every folder reopens as you left it; `Ctrl+R` switches to a recent one
-- 🎛️ **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code
-- 🖥️ **Integrated terminal** - your shell in a panel, several in tabs
-- 🖱️ **Mouse everywhere** - clicks, drags, the wheel and hovers on every button
+- **Explorer, tabs and split editors** - file operations with undo, live updates, preview tabs, breadcrumbs, groups side by side or stacked
+- **Sessions** - every folder reopens as you left it; `Ctrl+R` switches to a recent one
+- **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code
+- **Integrated terminal** - your shell in a panel, several in tabs
+- **Mouse everywhere** - clicks, drags, the wheel and hovers on every button
 
 ### 🌿 Git
 
@@ -77,9 +77,9 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
   <sub><b>Source Control</b><br>The changes over the graph of commits, branches and tags, and a changed file open against the index, side by side.</sub>
 </p>
 
-- 🧑‍🔧 **Source Control** - stage, unstage, discard and commit, with the graph of commits, branches and tags underneath
-- 🔀 **Diffs and blame** - side by side or inline, gutter markers, inline blame, file history
-- 🤝 **Merge conflicts, stashes, push and pull** - all of it through the `git` you know, hooks and signing included
+- **Source Control** - stage, unstage, discard and commit, with the graph of commits, branches and tags underneath
+- **Diffs and blame** - side by side or inline, gutter markers, inline blame, file history
+- **Merge conflicts, stashes, push and pull** - all of it through the `git` you know, hooks and signing included
 
 ### 🧠 Language servers
 
@@ -89,16 +89,16 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
   <sub><b>rust-analyzer at work</b><br>Inferred types and parameter names faded between the text, the lightbulb by the line, and <code>Ctrl+.</code> listing its code actions.</sub>
 </p>
 
-- 🦀 **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`
-- 〰️ **Diagnostics, completion, navigation** - squiggles and the Problems view, suggestions with signatures, go to definition and references
-- ✏️ **Refactoring** - rename across files, formatting, code actions, inlay hints
+- **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`
+- **Diagnostics, completion, navigation** - squiggles and the Problems view, suggestions with signatures, go to definition and references
+- **Refactoring** - rename across files, formatting, code actions, inlay hints
 
 ### ✍️ Editor
 
-- 🌈 **221 languages** highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap
-- 🖍️ **Multiple cursors** - `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑` / `↓`, `Alt`+click
-- 🔍 **Find and replace** with case, whole word and regex; snippets, word wrap, line editing as in VS Code
-- 🚀 **Fast on big files** - highlighting only as far as you look; encodings and line endings kept as they were
+- **221 languages** highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap
+- **Multiple cursors** - `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑` / `↓`, `Alt`+click
+- **Find and replace** with case, whole word and regex; snippets, word wrap, line editing as in VS Code
+- **Fast on big files** - highlighting only as far as you look; encodings and line endings kept as they were
 
 ---
 
@@ -126,10 +126,10 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action, and `
 ## 🛠️ Install
 
 ```bash
-# 📦 Straight from GitHub
+# Straight from GitHub
 cargo install --locked --git https://github.com/coltwillcox/vcrust
 
-# 🚀 Insert the tape
+# Insert the tape
 vcrust ~/code/project
 ```
 
@@ -141,11 +141,11 @@ Needs Rust 1.96 or newer to build, `git` on the `PATH` to stage and commit, and 
 
 ## 📚 Documentation
 
-- ⚡ [FEATURES.md](doc/FEATURES.md) - everything VCRust does
-- 🎹 [KEYS.md](doc/KEYS.md) - every key and mouse action
-- 🛠️ [INSTALL.md](doc/INSTALL.md) - install, build, command line, releases, dependencies
-- 📖 [vcrust.1](doc/vcrust.1) - the manual page (`man ./doc/vcrust.1`)
-- 📜 [CHANGELOG.md](CHANGELOG.md) - what changed in each version
+- [FEATURES.md](doc/FEATURES.md) - everything VCRust does
+- [KEYS.md](doc/KEYS.md) - every key and mouse action
+- [INSTALL.md](doc/INSTALL.md) - install, build, command line, releases, dependencies
+- [vcrust.1](doc/vcrust.1) - the manual page (`man ./doc/vcrust.1`)
+- [CHANGELOG.md](CHANGELOG.md) - what changed in each version
 
 ---
 
@@ -163,13 +163,13 @@ Needs Rust 1.96 or newer to build, `git` on the `PATH` to stage and commit, and 
 The default theme, Synthwave, is the Synthwave x Fluoromachine VS Code theme
 with the neon of its CSS
 (`Ctrl+K Ctrl+T` for the 17 others):
-- 🖤 **Black background** - `#000000`, glowing to plum `#3D0B43` at the bottom
-- 💜 **Violet borders** - `#743AD5`
-- 💗 **Pink and magenta** - `#FC28A8`, `#F222FF`
-- 🩵 **Cyan logo and keywords** - `#03EDF9`, `#61E2FF`
-- 💛 **Yellow list selection and functions** - `#FFD318`, `#FFCC00`
-- 🩷 **Pink text selection** - `#FF008D` at 33%
-- 🧡 **Orange comments** - `#FF6A00`
+- **Black background** - `#000000`, glowing to plum `#3D0B43` at the bottom
+- **Violet borders** - `#743AD5`
+- **Pink and magenta** - `#FC28A8`, `#F222FF`
+- **Cyan logo and keywords** - `#03EDF9`, `#61E2FF`
+- **Yellow list selection and functions** - `#FFD318`, `#FFCC00`
+- **Pink text selection** - `#FF008D` at 33%
+- **Orange comments** - `#FF6A00`
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-theme.png" width="776" alt="The workbench in the light Catppuccin Latte theme, the theme picker open">
@@ -181,10 +181,10 @@ with the neon of its CSS
 
 ## 🎵 Inspired By
 
-- 🖥️ VS Code and VSCodium
-- 📼 VHS tapes and the VCRs that played them
-- 🌆 Synthwave aesthetics
-- 🎮 That retro terminal feel
+- VS Code and VSCodium
+- VHS tapes and the VCRs that played them
+- Synthwave aesthetics
+- That retro terminal feel
 
 ---
 
