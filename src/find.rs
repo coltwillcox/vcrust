@@ -128,8 +128,8 @@ impl Find {
         let key = (ed.buffer.revision(), self.query.text.clone(), self.options);
         if self.searched.as_ref() != Some(&key) {
             let text = ed.buffer.contents();
-            let found =
-                build(&self.query.text, self.options).map(|re| search(&re, &text, self.options));
+            let found = build(&self.query.text, self.options)
+                .map(|re| search(&re, &text, self.options, LIMIT));
             self.invalid = found.is_err();
             self.matches = found.unwrap_or_default();
             self.searched = Some(key);
@@ -253,14 +253,14 @@ impl Find {
         }
     }
 
-    /// Ctrl+Alt+Enter: replaces every match, as one undo step. Returns how
-    /// many.
+    /// Ctrl+Alt+Enter: replaces every match, as one undo step, those past
+    /// [`LIMIT`] too. Returns how many.
     pub fn replace_all(&mut self, ed: &mut Editor) -> usize {
         let Ok(re) = build(&self.query.text, self.options) else {
             return 0;
         };
         let text = ed.buffer.contents();
-        let matches = self.matches(ed).to_vec();
+        let matches = search(&re, &text, self.options, usize::MAX);
         let starts: Vec<usize> = matches.iter().map(|m| m.start).collect();
         let mut bytes = byte_offsets(&text, starts.into_iter());
         let edits: Vec<(Range<usize>, String)> = matches
@@ -360,8 +360,9 @@ fn is_whole_word(text: &str, start: usize, end: usize) -> bool {
     left && right
 }
 
-/// The matches of `re` in `text`, as char ranges; empty ones are skipped.
-fn search(re: &Regex, text: &str, options: Options) -> Vec<Range<usize>> {
+/// The matches of `re` in `text`, as char ranges, at most `limit`; empty
+/// ones are skipped.
+fn search(re: &Regex, text: &str, options: Options, limit: usize) -> Vec<Range<usize>> {
     let mut matches = Vec::new();
     let (mut chars, mut byte) = (0, 0);
     for m in re.find_iter(text) {
@@ -373,7 +374,7 @@ fn search(re: &Regex, text: &str, options: Options) -> Vec<Range<usize>> {
         chars += m.as_str().chars().count();
         byte = m.end();
         matches.push(start..chars);
-        if matches.len() >= LIMIT {
+        if matches.len() >= limit {
             break;
         }
     }
@@ -407,7 +408,7 @@ mod tests {
 
     #[allow(clippy::single_range_in_vec_init)]
     fn found(text: &str, query: &str, options: Options) -> Vec<Range<usize>> {
-        search(&build(query, options).unwrap(), text, options)
+        search(&build(query, options).unwrap(), text, options, LIMIT)
     }
 
     fn editor(text: &str) -> Editor {
@@ -485,6 +486,19 @@ mod tests {
         assert_eq!(ed.buffer.contents(), "let a = <1>; let b = <22>;");
         ed.undo();
         assert_eq!(ed.buffer.contents(), "let a = 1; let b = 22;");
+    }
+
+    #[test]
+    fn replace_all_goes_past_the_limit_of_matches_counted() {
+        let mut ed = editor(&"x ".repeat(LIMIT + 10));
+        let mut find = Find {
+            query: Field::new("x"),
+            replacement: Field::new("y"),
+            ..Find::default()
+        };
+        assert_eq!(find.matches(&ed).len(), LIMIT, "counted up to the limit");
+        assert_eq!(find.replace_all(&mut ed), LIMIT + 10);
+        assert!(!ed.buffer.contents().contains('x'));
     }
 
     #[test]
