@@ -2722,6 +2722,23 @@ fn render_editor(
     // Not a large file: it would be laid out a line at a time.
     ed.set_wrap(crate::settings::current().word_wrap && !ed.buffer.is_large());
     ed.prepare_view(text.width as usize, text.height as usize);
+    // No cell for the text (a window a row high or a column wide): the
+    // view is laid out a cell wide all the same, which is not there to
+    // paint.
+    if text.is_empty() {
+        return DrawnEditor {
+            body,
+            text,
+            minimap: Rect::default(),
+            minimap_top: 0,
+            highlight_pending: false,
+            sticky: Vec::new(),
+            conflict_actions: Vec::new(),
+            blame: None,
+            lightbulb: None,
+            inlays: Vec::new(),
+        };
+    }
     let cursor = ed.cursor();
     let scroll_line = ed.scroll_line();
     let scroll_vcol = ed.scroll_vcol();

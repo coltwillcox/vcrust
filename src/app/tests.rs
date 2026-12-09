@@ -677,6 +677,23 @@ fn the_gear_leaves_a_terminal_too_short_for_it() {
 }
 
 #[test]
+fn a_terminal_a_row_high_or_a_column_wide_draws_a_file() {
+    let mut fx = Fixture::new("tiny", &[("a.rs", "fn main() {\n    let x = 1;\n}\n")]);
+    fx.open("a.rs");
+    // The word at the cursor highlighted, a selection and the find widget:
+    // each paints over the text.
+    fx.key(KeyCode::Right, KeyModifiers::SHIFT);
+    fx.ctrl('f');
+    let sizes = (1..=12).flat_map(|w| (1..=6).map(move |h| (w, h)));
+    let rows = (1..=80).map(|w| (w, 1));
+    let columns = (1..=30).map(|h| (1, h));
+    for (w, h) in sizes.chain(rows).chain(columns) {
+        fx.resize(w, h);
+        fx.draw();
+    }
+}
+
+#[test]
 fn the_settings_editor_changes_settings_json() {
     let mut fx = Fixture::new("settings-editor", &[("a.txt", "a\n")]);
     fx.open("a.txt");
