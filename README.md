@@ -54,6 +54,13 @@ the way down: no C libraries, so it builds anywhere cargo does.
 ## ⚡ Features
 
 ### 🗂️ Workbench
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-welcome.png" width="776" alt="The welcome page: a VHS cassette over a shelf of five recent folders, the keys to begin with under it">
+  <br>
+  <sub><b>The welcome tape</b><br>No tab open: the cassette, and under it a shelf of the folders worked in lately, each with where it is and when it was left. A click opens one in place of this one.</sub>
+</p>
+
 - 📼 **Welcome tape** - with no tab open, a VHS cassette whose reels turn and whose tape plays, then rewinds; `workbench.reduceMotion` keeps it still. Under it (or beside it), a shelf of tapes, one per recent folder: rest on one for where it is, when it was left, its tabs and branch; a click opens it, a right click offers Open, Copy Path and Remove from Recently Opened (`vcrust.recentFolders` says how many, 0 none)
 - 🧭 **Activity bar** - Explorer, Search, Source Control and Outline, a badge with the number of changed files; the gear at the bottom opens the Manage menu
 - 📁 **Explorer** - folders first, sorted by type, indent guides always shown, gitignored entries greyed, `files.exclude`'s left out (of Quick Open and search too), the open file revealed as you switch
@@ -71,6 +78,13 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🖱️ **Mouse everywhere** - click, drag the sidebar's edge, scroll (sideways too, or with Shift), the wheel over the tabs to scroll them (or the `‹` `›` at the ends of a full tab bar), middle-click a tab to close it; rest on a button for what it does and its key (`vcrust.workbenchHovers` turns those hovers off, `editor.hover.enabled` the text's; `workbench.hover.delay` and `editor.hover.delay` say how long the mouse rests first)
 
 ### 🌿 Git
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-git.png" width="776" alt="Source Control with two changed files over the commit graph, and a file's changes side by side">
+  <br>
+  <sub><b>Source Control</b><br>The changes over the graph of commits, branches and tags, and a changed file open against the index, side by side.</sub>
+</p>
+
 - 🧑‍🔧 **Source Control view** - Staged Changes and Changes, each file with its folder and status letter; stage, unstage and discard a file or all of them, and commit with the message box (nothing staged: stage everything and commit it); the title's buttons commit, refresh, and open a menu of pull, push, fetch, sync, branches and stashes
 - 🕸️ **Source Control Graph** - the history under the changes, as VS Code's graph: each commit with its lanes, its branches and tags, its summary, author and age, incoming ones (on the upstream, not pulled) hollow; rest on one for its whole message. Expand a commit for the files it changed, and open one to see what the commit did to it; `scm.showHistoryGraph` turns it off
 - 🎨 **Colored explorer** - modified, added, untracked, deleted and conflicted names in VS Code's git colors, folders marked when something inside changed
@@ -88,6 +102,13 @@ the way down: no C libraries, so it builds anywhere cargo does.
 - 🧰 **The git you know** - staging and commits run the `git` binary, as VS Code does: hooks, signing and your config apply as on the command line
 
 ### 🧠 Language servers
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-lsp.png" width="776" alt="rust-analyzer's inferred types between the text, and the code actions menu open on a variable">
+  <br>
+  <sub><b>rust-analyzer at work</b><br>Inferred types and parameter names faded between the text, the lightbulb by the line, and <code>Ctrl+.</code> listing its code actions.</sub>
+</p>
+
 - 🦀 **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, each started when its language's first file opens, if it is on the `PATH`
 - 〰️ **Diagnostics** - squiggles in each severity's color, marks in the minimap and the scrollbar, counts in the status bar, and the Problems view (`Ctrl+Shift+M`), filtered as you type and by severity; `F8` goes from one to the next
 - 💡 **Completion** - suggestions as you type, filtered as you go; `Enter` takes one, its placeholders selected; the call's signature over it, its parameter underlined
@@ -298,6 +319,12 @@ with the neon of its CSS
 - 💛 **Yellow list selection and functions** - `#FFD318`, `#FFCC00`
 - 🩷 **Pink text selection** - `#FF008D` at 33%
 - 🧡 **Orange comments** - `#FF6A00`
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-theme.png" width="776" alt="The workbench in the light Catppuccin Latte theme, the theme picker open">
+  <br>
+  <sub><b>And 17 others</b><br>The same workbench in Catppuccin Latte, with <code>Ctrl+K Ctrl+T</code> open to pick another.</sub>
+</p>
 
 ---
 
