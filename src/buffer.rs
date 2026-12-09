@@ -665,12 +665,10 @@ pub struct Edit {
     pub added_lines: usize,
 }
 
-/// Line breaks recognized by ropey (with its default `unicode_lines` feature).
+/// Line breaks recognized by ropey (with its `cr_lines` feature): those
+/// language servers count too.
 fn is_line_break(c: char) -> bool {
-    matches!(
-        c,
-        '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-    )
+    matches!(c, '\n' | '\r')
 }
 
 #[cfg(test)]
@@ -725,6 +723,14 @@ mod tests {
         assert_eq!(buf.line_len(0), 3);
         assert_eq!(buf.line_len(1), 2);
         assert_eq!(buf.line_len(2), 1);
+    }
+
+    #[test]
+    fn only_line_feeds_and_returns_break_lines() {
+        // As language servers, git and the search count lines.
+        let buf = Buffer::from_str("a\u{0C}b\u{2028}c\u{85}d\u{0B}e\nf\rg");
+        assert_eq!(buf.len_lines(), 3);
+        assert_eq!(buf.line_len(0), 9);
     }
 
     #[test]
