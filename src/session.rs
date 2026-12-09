@@ -34,6 +34,8 @@ pub struct Session {
     pub graph_collapsed: bool,
     /// Problems view severities shown: errors, warnings, infos (`None`: all).
     pub problem_severities: Option<[bool; 3]>,
+    /// Diffs show inline rather than side by side.
+    pub diff_inline: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

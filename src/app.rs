@@ -1962,6 +1962,7 @@ impl App {
             outline_sort: self.outline.sort.name().into(),
             graph_collapsed: self.graph.collapsed,
             problem_severities: Some(self.panel.problem_severities),
+            diff_inline: self.diff_inline,
         }
     }
 
@@ -2006,6 +2007,7 @@ impl App {
         self.outline.sort = OutlineSort::from_name(&session.outline_sort);
         self.graph.collapsed = session.graph_collapsed;
         self.panel.problem_severities = session.problem_severities.unwrap_or([true; 3]);
+        self.diff_inline = session.diff_inline;
         self.recent = session.recent.into_iter().filter(|p| p.is_file()).collect();
         self.reveal_active();
         self.refresh_git();

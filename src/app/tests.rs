@@ -1073,6 +1073,7 @@ fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     fx.key(KeyCode::Char('1'), KeyModifiers::ALT);
     fx.app.graph.collapsed = true;
     fx.app.panel.problem_severities = [true, false, true];
+    fx.app.run_command(Command::ToggleInlineDiff);
     let session = fx.app.session();
     assert_eq!(session.groups[0].tabs.len(), 2);
     assert!(session.graph_collapsed);
@@ -1082,6 +1083,7 @@ fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     fx.ctrl('b');
     fx.app.graph.collapsed = false;
     fx.app.panel.problem_severities = [true; 3];
+    fx.app.diff_inline = false;
     assert_eq!(fx.app.workspace.tab_count(), 0);
     fx.app.apply_session(session);
     assert_eq!(fx.app.workspace.tab_count(), 2);
@@ -1090,6 +1092,7 @@ fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     assert!(!fx.app.layout.sidebar_visible);
     assert!(fx.app.graph.collapsed);
     assert_eq!(fx.app.panel.problem_severities, [true, false, true]);
+    assert!(fx.app.diff_inline);
 }
 
 // Source Control.
