@@ -13,7 +13,7 @@ use std::{
 };
 
 use notify::{EventKind, Watcher};
-use ratatui::crossterm::event::{self, Event};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     git::{LineCommit, OpDone, Snapshot},
@@ -86,6 +86,7 @@ fn read_input(tx: &InputSender) {
     };
     loop {
         let event = match event::read() {
+            Ok(Event::Key(key)) if cfg!(windows) => AppEvent::Input(Event::Key(altgr_text(key))),
             Ok(event) => AppEvent::Input(event),
             Err(err) => {
                 send(AppEvent::InputFailed(err));
@@ -96,6 +97,23 @@ fn read_input(tx: &InputSender) {
             return; // The app has exited.
         }
     }
+}
+
+/// Windows reports an AltGr character (`@` on German AltGr+Q) as Ctrl+Alt with
+/// the character, so nothing would type it: a character no Ctrl+Alt shortcut
+/// uses (not a letter, digit or space) loses the Ctrl+Alt and types. Ctrl+Alt+V
+/// stays a shortcut.
+fn altgr_text(mut key: KeyEvent) -> KeyEvent {
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    if key.modifiers.contains(ctrl_alt)
+        && let KeyCode::Char(c) = key.code
+        && !c.is_ascii_alphanumeric()
+        && !c.is_whitespace()
+        && !c.is_control()
+    {
+        key.modifiers.remove(ctrl_alt);
+    }
+    key
 }
 
 /// A watcher sending [`AppEvent::FilesChanged`]; watches nothing until told.
@@ -112,4 +130,33 @@ pub fn file_watcher(tx: Sender<AppEvent>) -> Option<Box<dyn Watcher>> {
         }
     });
     watcher.ok().map(|w| Box::new(w) as Box<dyn Watcher>)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn altgr_characters_type_and_ctrl_alt_letters_stay_shortcuts() {
+        let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        for c in ['@', '{', '\\', '€', 'ł'] {
+            let key = altgr_text(KeyEvent::new(KeyCode::Char(c), ctrl_alt));
+            assert_eq!(key.modifiers, KeyModifiers::NONE, "{c} types");
+        }
+        let shifted = altgr_text(KeyEvent::new(
+            KeyCode::Char('|'),
+            ctrl_alt | KeyModifiers::SHIFT,
+        ));
+        assert_eq!(shifted.modifiers, KeyModifiers::SHIFT);
+        for c in ['v', 'V', '7', ' '] {
+            let key = altgr_text(KeyEvent::new(KeyCode::Char(c), ctrl_alt));
+            assert_eq!(key.modifiers, ctrl_alt, "{c:?} stays a shortcut");
+        }
+        let ctrl = altgr_text(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::CONTROL));
+        assert_eq!(
+            ctrl.modifiers,
+            KeyModifiers::CONTROL,
+            "Ctrl alone is no AltGr"
+        );
+    }
 }
