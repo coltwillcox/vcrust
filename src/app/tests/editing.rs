@@ -537,3 +537,27 @@ fn the_new_chord_keys_run_their_commands() {
     });
     let _ = fs::remove_dir_all(&bare);
 }
+
+#[test]
+fn ctrl_alt_shift_selects_by_word_and_to_the_file_edges() {
+    // kitty keeps Ctrl+Shift+arrows and Home / End for its tabs and scrolling.
+    let mut fx = Fixture::new("kitty-select", &[("a.txt", "one two three\nfour\n")]);
+    fx.open("a.txt");
+    let mods = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT;
+    let selected = |fx: &Fixture| fx.app.workspace.active().unwrap().selected_text();
+
+    fx.app.workspace.active_mut().unwrap().go_to(0, 4);
+    fx.key(KeyCode::Right, mods);
+    assert_eq!(selected(&fx).as_deref(), Some("two"));
+    fx.key(KeyCode::Right, mods);
+    assert_eq!(selected(&fx).as_deref(), Some("two three"));
+    fx.key(KeyCode::Left, mods);
+    assert_eq!(selected(&fx).as_deref(), Some("two "));
+
+    fx.app.workspace.active_mut().unwrap().go_to(0, 4);
+    fx.key(KeyCode::End, mods);
+    assert_eq!(selected(&fx).as_deref(), Some("two three\nfour\n"));
+    fx.app.workspace.active_mut().unwrap().go_to(1, 2);
+    fx.key(KeyCode::Home, mods);
+    assert_eq!(selected(&fx).as_deref(), Some("one two three\nfo"));
+}

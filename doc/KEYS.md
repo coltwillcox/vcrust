@@ -8,7 +8,7 @@ each has another way in.
 kitty itself keeps many `Ctrl+Shift` keys for its own shortcuts (copy,
 paste, tabs, windows, scrolling), so those never reach VCRust there; each
 has a second key it leaves alone, listed beside it (`Ctrl+K F`, `Ctrl+Alt+G`,
-`Ctrl+Alt+O`, `Ctrl+F2`...). To have the `Ctrl+Shift` ones too, move
+`Ctrl+Alt+O`, `Ctrl+F2`, `Ctrl+Alt+Shift+←`...). To have the `Ctrl+Shift` ones too, move
 kitty's shortcuts to another modifier with `kitty_mod ctrl+alt+shift` in
 `kitty.conf` (VCRust uses no `Ctrl+Alt+Shift` keys), or free a single one
 with `map ctrl+shift+f no_op`.
@@ -83,7 +83,7 @@ opens the file.
 | `Shift+Tab` | Outdent the selected lines, or the cursor's line (a tab, or up to 4 spaces) |
 | `Backspace` / `Delete` | Delete before / after the cursor, or the selection |
 | `←` `→` `↑` `↓` | Move; up and down keep the column; left and right collapse a selection to its start or end |
-| `Shift` + any move | Select as the cursor moves: arrows, `Ctrl+←`/`Ctrl+→`, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End` |
+| `Shift` + any move | Select as the cursor moves: arrows, `Ctrl+←`/`Ctrl+→`, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`. kitty keeps `Ctrl+Shift+←`/`→` (its tabs) and `Ctrl+Shift+Home`/`End` (its scrolling): `Ctrl+Alt+Shift` with them selects the same (some desktops move the window to another workspace with `Ctrl+Alt+Shift+←`/`→`) |
 | `Ctrl+A` | Select all |
 | `Ctrl+D` | Select the word at the cursor; again, add the next match of the selection as another cursor (whole words when it began from a word), wrapping |
 | `Ctrl+Shift+L` / `Ctrl+F2` | A cursor at every match of the selection, or of the word at the cursor (*kitty*; legacy terminals send it as `Ctrl+L`) |
