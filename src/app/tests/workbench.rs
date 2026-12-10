@@ -1,0 +1,1319 @@
+//! The workbench: explorer, tabs, menus, settings, the terminal, sessions
+//! and the welcome page.
+
+use super::*;
+
+#[test]
+fn the_explorer_takes_keys_and_opens_files() {
+    let mut fx = Fixture::new("explorer", &[("main.rs", RUST), ("src/lib.rs", "")]);
+    fx.key(
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    fx.press(KeyCode::Home);
+    let main = fx.path("main.rs");
+    for _ in 0..10 {
+        if fx.app.explorer.selected_entry().map(|e| &e.path) == Some(&main) {
+            break;
+        }
+        fx.press(KeyCode::Down);
+    }
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().buffer.path(),
+        Some(main.as_path())
+    );
+
+    // Typing goes to the editor; Esc in the explorer returns.
+    fx.type_text("x");
+    assert!(fx.text().starts_with("xfn"));
+    fx.key(
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    fx.press(KeyCode::Esc);
+    assert_eq!(fx.app.focus, Focus::Editor);
+}
+
+#[test]
+fn the_gear_opens_the_manage_menu() {
+    let mut fx = Fixture::new("gear", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    let gear = Position::new(bar.x + 1, crate::ui::manage_row(bar).unwrap());
+    assert_eq!(gear.y, bar.bottom() - 1, "at the bottom");
+
+    // Hovering shows a tooltip.
+    fx.mouse(MouseEventKind::Moved, gear);
+    fx.app.show_hover();
+    assert_eq!(fx.app.hover.as_ref().unwrap().lines, ["Manage"]);
+
+    fx.click(gear);
+    let screen = fx.screen();
+    for item in [
+        "Command Palette...",
+        "Settings",
+        "Keyboard Shortcuts",
+        "Snippets",
+        "Themes",
+        "About",
+    ] {
+        assert!(screen.contains(item), "{item} in\n{screen}");
+    }
+    assert!(screen.contains("Ctrl+Shift+P"), "keys at the right");
+    // Its bottom is on the gear row.
+    let menu = fx.app.view.menu;
+    assert_eq!((menu.x, menu.bottom()), (bar.right(), gear.y + 1));
+
+    // Other keys do nothing; Esc closes.
+    fx.type_text("x");
+    assert!(fx.app.menu.is_some());
+    assert_eq!(fx.text(), "a\n", "the file was not typed into");
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.menu.is_none());
+
+    // Down, Down, Enter: the second item, past the separator.
+    fx.click(gear);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.menu.is_none());
+    let quick = fx.app.quick.as_ref().expect("Keyboard Shortcuts");
+    assert_eq!(quick.mode(), crate::quick::Mode::Keys);
+    fx.press(KeyCode::Esc);
+
+    // Hovering selects, clicking runs.
+    fx.click(gear);
+    fx.screen();
+    let palette = find_on(&fx.screen(), "Command Palette...").unwrap();
+    fx.mouse(MouseEventKind::Moved, palette);
+    assert_eq!(fx.app.menu.as_ref().unwrap().selected, Some(0));
+    fx.click(palette);
+    assert_eq!(
+        fx.app.quick.as_ref().unwrap().mode(),
+        crate::quick::Mode::Commands
+    );
+    fx.press(KeyCode::Esc);
+
+    // Clicking elsewhere, even the gear, only closes.
+    fx.click(gear);
+    fx.screen();
+    fx.click(gear);
+    assert!(fx.app.menu.is_none());
+    fx.click(gear);
+    fx.screen();
+    fx.click(Position::new(bar.x + 1, bar.y));
+    assert!(fx.app.menu.is_none());
+    assert!(
+        fx.app.layout.sidebar_visible,
+        "the Explorer's icon was not clicked"
+    );
+}
+
+#[test]
+fn the_theme_picker_shows_each_theme_and_keeps_the_one_taken() {
+    use crate::theme;
+    let mut fx = Fixture::new("themes", &[("a.rs", "// a\nfn main() {}\n")]);
+    fx.open("a.rs");
+    let file = fx.app.settings_path.clone().unwrap();
+    let background = |fx: &mut Fixture| {
+        fx.draw();
+        let area = fx.app.view.areas.editor;
+        fx.terminal.backend().buffer()[(area.x + 20, area.y + 1)].bg
+    };
+    assert_eq!(background(&mut fx), theme::SYNTHWAVE.bg);
+
+    fx.ctrl('k');
+    fx.ctrl('t');
+    let screen = fx.screen();
+    for name in ["Synthwave", "Dracula", "Nord"] {
+        assert!(screen.contains(name), "{name} in\n{screen}");
+    }
+    // Down previews the next theme; Esc reverts.
+    fx.press(KeyCode::Down);
+    assert_eq!(theme::palette().name, "Outrun");
+    fx.press(KeyCode::Esc);
+    assert_eq!(theme::index(), 0);
+    assert!(!file.exists(), "nothing written");
+
+    // Typed, then taken: it stays, in settings.json.
+    fx.ctrl('k');
+    fx.ctrl('t');
+    fx.type_text("nord");
+    assert_eq!(theme::palette().name, "Nord", "shown as it is chosen");
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.quick.is_none());
+    assert_eq!(theme::palette().name, "Nord");
+    assert_eq!(background(&mut fx), theme::NORD.bg);
+    assert_eq!(crate::settings::current().color_theme, "Nord");
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(
+        written.contains(r#""workbench.colorTheme": "Nord""#),
+        "{written}"
+    );
+
+    // Reopened on it; another picker (Ctrl+P) reverts.
+    fx.ctrl('k');
+    fx.ctrl('t');
+    let quick = fx.app.quick.as_ref().unwrap();
+    assert_eq!(quick.selected_item().unwrap().label, "Nord");
+    fx.press(KeyCode::Up);
+    assert_eq!(theme::palette().name, "Monokai");
+    fx.ctrl('p');
+    fx.press(KeyCode::Esc);
+    fx.ctrl('k');
+    fx.ctrl('t');
+    fx.press(KeyCode::Up);
+    fx.ctrl('p');
+    assert_eq!(theme::palette().name, "Nord");
+}
+
+#[test]
+fn help_about_says_what_this_is_and_copies_it() {
+    use crate::commands::Command;
+    let mut fx = Fixture::new("about", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.app.run_command(Command::ShowAbout);
+    let screen = fx.screen();
+    println!("{screen}");
+    for text in [
+        " About ",
+        "Version",
+        crate::about::VERSION,
+        "Synthwave",
+        "MIT · github.com/coltwillcox/vcrust",
+        "[ Copy ]",
+        "[ OK ]",
+    ] {
+        assert!(screen.contains(text), "{text} in\n{screen}");
+    }
+    // Keys go to it, not the file.
+    fx.type_text("x");
+    assert_eq!(fx.text(), "a\n");
+    assert!(fx.app.about.is_some());
+
+    // Tab to Copy, Enter: copied and closed.
+    fx.press(KeyCode::Tab);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.about.is_none());
+    let copied = fx.app.clipboard.paste().unwrap().text;
+    assert!(
+        copied.starts_with(&format!("Version: {}\n", crate::about::VERSION)),
+        "{copied}"
+    );
+
+    // Esc or a click outside closes; a click inside doesn't.
+    fx.app.run_command(Command::ShowAbout);
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.about.is_none());
+    fx.app.run_command(Command::ShowAbout);
+    fx.screen();
+    let about = fx.app.view.about;
+    fx.click(Position::new(about.x + 2, about.y + 1));
+    assert!(fx.app.about.is_some(), "inside");
+    fx.click(Position::new(0, 0));
+    assert!(fx.app.about.is_none(), "outside");
+
+    // OK closes.
+    fx.app.run_command(Command::ShowAbout);
+    let ok = find_on(&fx.screen(), "[ OK ]").unwrap();
+    fx.click(ok);
+    assert!(fx.app.about.is_none());
+
+    // Last in the gear menu.
+    fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    fx.click(Position::new(
+        bar.x + 1,
+        crate::ui::manage_row(bar).unwrap(),
+    ));
+    fx.screen();
+    let menu = fx.app.view.menu;
+    fx.click(Position::new(menu.x + 2, menu.bottom() - 2));
+    assert!(fx.app.menu.is_none());
+    assert!(fx.app.about.is_some());
+}
+
+#[test]
+fn the_terminal_background_shows_through() {
+    use crate::theme;
+    use ratatui::style::Color;
+    let mut fx = Fixture::new("terminal-bg", &[("a.txt", "a\nb\n")]);
+    fx.open("a.txt");
+    let cell = |fx: &mut Fixture, dy: u16| {
+        fx.draw();
+        let area = fx.app.view.areas.editor;
+        let at = (area.x + 20, area.y + dy);
+        fx.terminal.backend().buffer()[at].bg
+    };
+    fx.draw();
+    let bottom = fx.app.view.areas.editor.height - 1;
+    assert_eq!(cell(&mut fx, 1), theme::palette().bg);
+    assert_ne!(cell(&mut fx, bottom), theme::palette().bg, "the glow");
+
+    fx.app
+        .set_setting("vcrust.terminalBackground", Some(true.into()));
+    assert_eq!(cell(&mut fx, 1), Color::Reset);
+    assert_eq!(cell(&mut fx, bottom), Color::Reset, "no glow over it");
+    // The selection keeps its color.
+    fx.ctrl('a');
+    fx.draw();
+    let p = theme::palette();
+    let selected = theme::lerp(p.bg, p.selection, theme::SELECTION_ALPHA);
+    let buffer = fx.terminal.backend().buffer();
+    assert!(buffer.content.iter().any(|cell| cell.bg == selected));
+}
+
+#[test]
+fn the_gear_leaves_a_terminal_too_short_for_it() {
+    let mut fx = Fixture::new("gear-short", &[]);
+    fx.resize(100, 10);
+    fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    assert_eq!(crate::ui::manage_row(bar), None, "{bar:?}");
+    fx.app.menu = Some(crate::menu::Menu::manage());
+    fx.screen();
+    assert!(fx.app.menu.is_none(), "its menu goes with it");
+}
+
+#[test]
+fn a_terminal_a_row_high_or_a_column_wide_draws_a_file() {
+    let mut fx = Fixture::new("tiny", &[("a.rs", "fn main() {\n    let x = 1;\n}\n")]);
+    fx.open("a.rs");
+    // Word highlight, selection and find each paint over the text.
+    fx.key(KeyCode::Right, KeyModifiers::SHIFT);
+    fx.ctrl('f');
+    let sizes = (1..=12).flat_map(|w| (1..=6).map(move |h| (w, h)));
+    let rows = (1..=80).map(|w| (w, 1));
+    let columns = (1..=30).map(|h| (1, h));
+    for (w, h) in sizes.chain(rows).chain(columns) {
+        fx.resize(w, h);
+        fx.draw();
+    }
+}
+
+#[test]
+fn the_settings_editor_changes_settings_json() {
+    let mut fx = Fixture::new("settings-editor", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    let file = fx.app.settings_path.clone().unwrap();
+    let written = || fs::read_to_string(&file).unwrap_or_default();
+
+    // Ctrl+, opens a tab with search focused.
+    fx.ctrl(',');
+    let screen = fx.screen();
+    assert!(screen.contains("Settings ×"), "{screen}");
+    assert!(screen.contains("Search settings") && screen.contains("30 Settings Found"));
+    assert!(screen.contains("Tab Size  editor.tabSize"));
+    fx.type_text("minimap");
+    assert!(fx.screen().contains("1 Setting Found"));
+    let a = &fx.app.workspace.docs()[0];
+    assert_eq!(a.buffer.contents(), "a\n", "no file was typed into");
+
+    // Flag: Space toggles, applied and saved.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Char(' '));
+    assert!(!settings::current().minimap);
+    assert!(
+        written().contains("\"editor.minimap.enabled\": false,"),
+        "{}",
+        written()
+    );
+    assert!(fx.screen().contains("• Modified"));
+    // Delete resets, removing it from the file.
+    fx.press(KeyCode::Delete);
+    assert!(settings::current().minimap);
+    assert!(!written().contains("\"editor.minimap.enabled\": "));
+
+    // Switch: a flag written as words.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("word wrap");
+    let screen = fx.screen();
+    assert!(screen.contains("[ ] Off"), "{screen}");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Char(' '));
+    assert!(settings::current().word_wrap);
+    assert!(
+        written().contains("\"editor.wordWrap\": \"on\","),
+        "{}",
+        written()
+    );
+    assert!(fx.screen().contains("[x] On"));
+    fx.press(KeyCode::Char(' '));
+    assert!(
+        written().contains("\"editor.wordWrap\": \"off\","),
+        "{}",
+        written()
+    );
+
+    // Number: Enter, value, Enter. Out of range is refused.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("tab size");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    fx.type_text("0");
+    fx.press(KeyCode::Enter);
+    assert!(fx.screen().contains("It takes a number from 1 to 16"));
+    assert_eq!(settings::current().tab_size, 4);
+    fx.press(KeyCode::Backspace);
+    fx.type_text("2");
+    fx.press(KeyCode::Enter);
+    assert_eq!(settings::current().tab_size, 2);
+    assert!(written().contains("\"editor.tabSize\": 2,"));
+
+    // Choice: arrows cycle.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("auto save");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Right);
+    assert_eq!(settings::current().auto_save, "onFocusChange");
+    fx.press(KeyCode::Left);
+    fx.press(KeyCode::Left);
+    assert_eq!(settings::current().auto_save, "onWindowChange");
+
+    // Mouse: a flag's control, the search box.
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+    fx.type_text("insert spaces");
+    // Control two lines under the title.
+    let title = find_on(&fx.screen(), "Insert Spaces").unwrap();
+    fx.click(Position::new(title.x, title.y + 2));
+    assert!(settings::current().insert_spaces);
+    assert!(!fx.app.settings_editor.in_search);
+    fx.screen();
+    fx.click(fx.app.view.settings.search.as_position());
+    assert!(fx.app.settings_editor.in_search);
+
+    // The link opens the file; Ctrl+, returns to the one tab.
+    let link = find_on(&fx.screen(), "Edit in settings.json").unwrap();
+    fx.click(link);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().buffer.path(),
+        Some(file.as_path())
+    );
+    fx.ctrl(',');
+    assert!(fx.app.workspace.settings_active());
+    assert_eq!(
+        fx.app.workspace.tab_count(),
+        3,
+        "a.txt, Settings, .settings.json"
+    );
+    // Closes like any tab.
+    fx.ctrl('w');
+    assert!(!fx.app.workspace.settings_active());
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+}
+
+#[test]
+fn a_settings_file_in_error_is_not_written_over() {
+    let mut fx = Fixture::new("settings-broken", &[]);
+    let file = fx.app.settings_path.clone().unwrap();
+    fs::write(&file, "{ \"editor.tabSize\": }").unwrap();
+    fx.ctrl(',');
+    fx.type_text("minimap");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Char(' '));
+    assert!(fx.app.message.as_deref().unwrap().contains("mend it"));
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "{ \"editor.tabSize\": }"
+    );
+    assert!(settings::current().minimap);
+}
+
+#[test]
+fn ctrl_b_hides_the_sidebar_and_tabs_cycle() {
+    let mut fx = Fixture::new("sidebar", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    assert!(fx.screen().contains("EXPLORER"));
+    fx.ctrl('b');
+    assert!(!fx.screen().contains("EXPLORER"));
+
+    let name = |fx: &Fixture| fx.app.workspace.active().unwrap().buffer.name();
+    assert_eq!(name(&fx), "b.txt");
+    fx.key(KeyCode::PageDown, KeyModifiers::CONTROL);
+    assert_eq!(name(&fx), "a.txt", "wraps around");
+    fx.key(KeyCode::Char('9'), KeyModifiers::ALT);
+    assert_eq!(name(&fx), "b.txt", "Alt+9: the last tab");
+}
+
+#[test]
+fn tabs_activate_on_a_click_and_close_on_a_middle_click() {
+    let mut fx = Fixture::new("tabs", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let tab = |fx: &Fixture, index: usize| {
+        let hit = fx.app.view.tabs.iter().find(|t| t.index == index).unwrap();
+        hit.area.as_position()
+    };
+    let first = tab(&fx, 0);
+    fx.click(first);
+    assert_eq!(fx.app.workspace.active_index(), Some(0));
+    fx.mouse(MouseEventKind::Down(MouseButton::Middle), first);
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "b.txt");
+}
+
+#[test]
+fn the_wheel_scrolls_and_the_sidebar_edge_drags() {
+    let lines: String = (0..100).map(|i| format!("line {i}\n")).collect();
+    let mut fx = Fixture::new("wheel", &[("long.txt", &lines)]);
+    fx.open("long.txt");
+    let screen = fx.screen();
+    let text = find_on(&screen, "line 5").unwrap();
+    fx.mouse(MouseEventKind::ScrollDown, text);
+    fx.mouse(MouseEventKind::ScrollDown, text);
+    assert_eq!(fx.app.workspace.active().unwrap().scroll_line(), 6);
+    fx.mouse(MouseEventKind::ScrollUp, text);
+    assert_eq!(fx.app.workspace.active().unwrap().scroll_line(), 3);
+
+    let width = fx.app.layout.sidebar_width();
+    let edge = fx.app.view.areas.sidebar_border().unwrap().as_position();
+    fx.mouse(MouseEventKind::Down(MouseButton::Left), edge);
+    let to = Position::new(edge.x + 5, edge.y);
+    fx.mouse(MouseEventKind::Drag(MouseButton::Left), to);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), to);
+    assert_eq!(fx.app.layout.sidebar_width(), width + 5);
+    // After release, moving doesn't resize.
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(to.x + 5, to.y),
+    );
+    assert_eq!(fx.app.layout.sidebar_width(), width + 5);
+}
+
+#[test]
+fn the_screen_shows_the_file_its_tab_and_the_status() {
+    let mut fx = Fixture::new("screen", &[("main.rs", RUST)]);
+    fx.open("main.rs");
+    fx.press(KeyCode::Down);
+    let screen = fx.screen();
+    assert!(find_on(&screen, "main.rs ×").is_some(), "the tab");
+    // Number, then the line's region chevron.
+    assert!(find_on(&screen, "1 ▾ fn main() {").is_some(), "{screen}");
+    // Above the frame's bottom edge.
+    let status = screen.lines().rev().nth(1).unwrap();
+    assert!(status.contains("Ln 2, Col 1"), "{status}");
+    assert!(status.contains("Rust"), "{status}");
+}
+
+#[test]
+fn the_outer_frame_goes_around_the_screen_joined_to_its_lines() {
+    let mut fx = Fixture::new("outer-frame", &[("main.rs", RUST)]);
+    // Wide enough to see the sidebar joint.
+    fx.resize(200, 30);
+    fx.open("main.rs");
+    let screen = fx.screen();
+    let lines: Vec<&str> = screen.lines().collect();
+    let areas = fx.app.view.areas;
+    let (activity, sidebar) = (
+        areas.activity_bar.right() as usize - 1,
+        areas.sidebar.unwrap().right() as usize - 1,
+    );
+    let at = |row: usize, col: usize| lines[row].chars().nth(col).unwrap();
+    // Title on the top edge.
+    let top = lines[0];
+    assert!(top.starts_with("┌ ▶ VCRUST ─"), "{top}");
+    assert!(top.contains(" main.rs - "), "{top}");
+    assert!(top.ends_with('┐'), "{top}");
+    assert_eq!(at(0, sidebar), '┬', "the sidebar's border joins it");
+    // Sides, joined by the status border.
+    let border = areas.status_border.y as usize;
+    assert_eq!((at(1, 0), at(1, 199)), ('│', '│'));
+    assert_eq!((at(border, 0), at(border, 199)), ('├', '┤'));
+    assert_eq!((at(border, activity), at(border, sidebar)), ('┴', '┴'));
+    let bottom = lines.last().unwrap();
+    assert_eq!(*bottom, format!("└{}┘", "─".repeat(198)));
+
+    // Off: edge to edge.
+    fx.app.set_setting("vcrust.outerFrame", Some(false.into()));
+    let screen = fx.screen();
+    assert!(screen.starts_with(" ▶ VCRUST "), "{screen}");
+    assert!(screen.lines().last().unwrap().contains("Ln 1, Col 1"));
+    assert_eq!(fx.app.view.areas.frame, None);
+}
+
+#[test]
+fn the_markdown_preview_renders_follows_edits_and_scrolls() {
+    let mut text = String::from("# Notes\n\nSome **bold** text.\n\n");
+    for i in 0..60 {
+        text.push_str(&format!("- item {i}\n"));
+    }
+    let mut fx = Fixture::new("markdown", &[("a.md", &text), ("b.txt", "b\n")]);
+    fx.resize(120, 30);
+
+    // Not Markdown: a word why.
+    fx.open("b.txt");
+    fx.app.run_command(Command::MarkdownPreview);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Open a Markdown file to preview it")
+    );
+
+    // Ctrl+K V: beside the file, rendered.
+    fx.open("a.md");
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('v'));
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert!(fx.app.workspace.markdown_active());
+    let screen = fx.screen();
+    assert!(screen.contains("Preview a.md"), "{screen}");
+    assert!(screen.contains("━━━━━━"), "the heading's rule: {screen}");
+    assert!(screen.contains("• item 0"), "{screen}");
+
+    // Edits in the file show at once.
+    fx.app.workspace.focus_group(0);
+    fx.app.workspace.active_mut().unwrap().go_to(0, 7);
+    fx.type_text(" and more");
+    let screen = fx.screen();
+    assert!(screen.contains("Notes and more"), "{screen}");
+
+    // Keys and the wheel scroll it, no further than the end.
+    fx.app.workspace.focus_group(1);
+    fx.draw();
+    fx.press(KeyCode::End);
+    let screen = fx.screen();
+    assert!(screen.contains("• item 59"), "{screen}");
+    assert!(!screen.contains("• item 0 "), "{screen}");
+    let text_before = fx.app.workspace.docs()[0].buffer.contents();
+    fx.type_text("x");
+    assert_eq!(
+        fx.app.workspace.docs()[0].buffer.contents(),
+        text_before,
+        "read-only"
+    );
+    fx.press(KeyCode::Home);
+    assert!(fx.screen().contains("• item 0"));
+    let area = fx.app.view.groups[1].area;
+    fx.mouse(
+        MouseEventKind::ScrollDown,
+        Position::new(area.x + 5, area.y + 5),
+    );
+    assert_eq!(fx.app.workspace.group_markdown(1).unwrap().1, 3);
+
+    // Ctrl+Alt+V in the preview: back to the file; again, the preview.
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    fx.key(KeyCode::Char('v'), ctrl_alt);
+    assert!(!fx.app.workspace.markdown_active());
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.md");
+    fx.key(KeyCode::Char('v'), ctrl_alt);
+    assert!(fx.app.workspace.markdown_active());
+    assert_eq!(fx.app.workspace.focused_group(), 0, "in its own group");
+
+    // The buttons: the file's opens the preview beside it, the preview's goes
+    // back to the file.
+    let button = |fx: &mut Fixture, kind: DiffButton| {
+        fx.draw();
+        let found = fx.app.view.diff_buttons.iter().find(|(_, _, b)| *b == kind);
+        found.map(|&(rect, group, _)| (Position::new(rect.x, rect.y), group))
+    };
+    let (at, group) = button(&mut fx, DiffButton::PreviewSource).expect("the preview's button");
+    assert_eq!(group, 0);
+    fx.click(at);
+    assert!(!fx.app.workspace.markdown_active());
+    assert!(
+        button(&mut fx, DiffButton::PreviewSource).is_some(),
+        "group 1 still previews"
+    );
+    fx.app.workspace.focus_group(1);
+    fx.app
+        .workspace
+        .close(fx.app.workspace.active_index().unwrap());
+    let (at, _) = button(&mut fx, DiffButton::Preview).expect("the file's button");
+    fx.click(at);
+    assert!(fx.app.workspace.markdown_active());
+    assert_eq!(fx.app.workspace.focused_group(), 1, "beside the file");
+}
+
+#[test]
+fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
+    let mut fx = Fixture::new("session", &[("a.txt", "a\nb\nc\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Right);
+    fx.open("b.txt");
+    fx.ctrl('b');
+    fx.key(KeyCode::Char('2'), KeyModifiers::ALT);
+    fx.key(KeyCode::Char('1'), KeyModifiers::ALT);
+    fx.app.graph.collapsed = true;
+    fx.app.panel.problem_severities = [true, false, true];
+    fx.app.run_command(Command::ToggleInlineDiff);
+    fx.app.find.options.case = true;
+    fx.app.search.options.regex = true;
+    let session = fx.app.session();
+    assert_eq!(session.groups[0].tabs.len(), 2);
+    assert!(session.graph_collapsed);
+
+    fx.ctrl('w');
+    fx.ctrl('w');
+    fx.ctrl('b');
+    fx.app.graph.collapsed = false;
+    fx.app.panel.problem_severities = [true; 3];
+    fx.app.diff_inline = false;
+    fx.app.find.options = Default::default();
+    fx.app.search.options = Default::default();
+    assert_eq!(fx.app.workspace.tab_count(), 0);
+    fx.app.apply_session(session);
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.txt");
+    assert_eq!(fx.cursor(), (1, 1));
+    assert!(!fx.app.layout.sidebar_visible);
+    assert!(fx.app.graph.collapsed);
+    assert_eq!(fx.app.panel.problem_severities, [true, false, true]);
+    assert!(fx.app.diff_inline);
+    assert!(fx.app.find.options.case && !fx.app.find.options.regex);
+    assert!(fx.app.search.options.regex && !fx.app.search.options.case);
+}
+
+#[test]
+fn files_exclude_leaves_files_out_of_the_explorer_and_quick_open() {
+    let mut fx = Fixture::new(
+        "files-exclude",
+        &[
+            ("a.txt", "a\n"),
+            ("node_modules/x.js", "x\n"),
+            (".git/HEAD", "h\n"),
+        ],
+    );
+    let names = |fx: &Fixture| -> Vec<String> {
+        fx.app
+            .explorer
+            .rows()
+            .iter()
+            .map(|row| row.entry.name.clone())
+            .collect()
+    };
+    let quick_finds = |fx: &mut Fixture, name: &str| {
+        fx.ctrl('p');
+        fx.type_text(name);
+        let found = fx
+            .app
+            .quick
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| i.label == name);
+        fx.press(KeyCode::Esc);
+        found
+    };
+    assert!(names(&fx).contains(&"node_modules".to_string()));
+    assert!(
+        !names(&fx).contains(&".git".to_string()),
+        "VS Code's default"
+    );
+    assert!(quick_finds(&mut fx, "x.js"));
+
+    // `false` re-shows a default.
+    fx.app.set_setting(
+        "files.exclude",
+        Some(serde_json::json!({"**/node_modules": true, "**/.git": false})),
+    );
+    assert!(
+        !names(&fx).contains(&"node_modules".to_string()),
+        "{:?}",
+        names(&fx)
+    );
+    assert!(names(&fx).contains(&".git".to_string()));
+    assert!(!quick_finds(&mut fx, "x.js"));
+    assert!(quick_finds(&mut fx, "a.txt"));
+}
+
+#[test]
+fn the_explorer_opens_previews_that_the_next_one_takes() {
+    let files = [("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")];
+    let mut fx = Fixture::new("preview", &files);
+    // Off by default: enable previews.
+    fx.app
+        .set_setting("workbench.editor.enablePreview", Some(true.into()));
+    let click = |fx: &mut Fixture, name: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, name).unwrap();
+        fx.click(at);
+    };
+    let tabs = |fx: &mut Fixture| -> Vec<(String, bool)> {
+        let group = fx.app.workspace.focused_group();
+        (0..fx.app.workspace.tab_count())
+            .map(|i| {
+                let name = fx.app.workspace.tab_doc(i).unwrap().buffer.name();
+                (name, fx.app.workspace.tab_preview(group, i))
+            })
+            .collect()
+    };
+    click(&mut fx, "a.txt");
+    assert_eq!(tabs(&mut fx), [("a.txt".into(), true)]);
+    // Italic.
+    let screen = fx.screen();
+    let at = find_on(&screen, "a.txt ×").unwrap();
+    let cell = fx.terminal.backend().buffer()[(at.x, at.y)].clone();
+    assert!(cell.modifier.contains(ratatui::style::Modifier::ITALIC));
+
+    // The next replaces it and its document closes.
+    click(&mut fx, "b.txt");
+    assert_eq!(tabs(&mut fx), [("b.txt".into(), true)]);
+    assert_eq!(fx.app.workspace.docs().len(), 1);
+
+    // Edited: kept; the next opens beside.
+    fx.app.focus = Focus::Editor;
+    fx.type_text("x");
+    click(&mut fx, "c.txt");
+    assert_eq!(
+        tabs(&mut fx),
+        [("b.txt".into(), false), ("c.txt".into(), true)]
+    );
+
+    // Kept by Ctrl+K Enter or an explorer double click.
+    fx.ctrl('k');
+    fx.press(KeyCode::Enter);
+    assert_eq!(tabs(&mut fx)[1], ("c.txt".into(), false));
+    let screen = fx.screen();
+    let row = find_on(&screen, "a.txt").unwrap();
+    fx.click(row);
+    fx.click(row);
+    assert_eq!(tabs(&mut fx)[2], ("a.txt".into(), false), "double-clicked");
+
+    // Off: one tab per file.
+    fx.app.set_setting("workbench.editor.enablePreview", None);
+    assert!(!crate::settings::current().enable_preview);
+    fx.app.workspace.close(2);
+    click(&mut fx, "a.txt");
+    fx.app.workspace.close(1);
+    click(&mut fx, "c.txt");
+    assert!(
+        tabs(&mut fx).iter().all(|(_, preview)| !preview),
+        "{:?}",
+        tabs(&mut fx)
+    );
+    assert_eq!(fx.app.workspace.tab_count(), 3);
+}
+
+#[test]
+fn the_wheel_scrolls_the_tab_bar() {
+    let names: Vec<String> = (0..12).map(|i| format!("file-{i:02}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x\n")).collect();
+    let mut fx = Fixture::new("tab-wheel", &files);
+    for name in &names {
+        fx.open(name);
+    }
+    let bar = |fx: &mut Fixture| {
+        fx.draw();
+        fx.app.view.tab_bars[0]
+    };
+    let shown = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        fx.app
+            .view
+            .tabs
+            .iter()
+            .any(|t| fx.app.workspace.tab_doc(t.index).unwrap().buffer.name() == name)
+    };
+    let start = bar(&mut fx);
+    assert!(start.first > 0, "the last, active, is shown");
+    assert!(!shown(&mut fx, "file-00.txt"));
+    let at = Position::new(start.area.x + 2, start.area.y);
+
+    // Up scrolls toward the first tab; the active one stays.
+    for _ in 0..start.first {
+        fx.mouse(MouseEventKind::ScrollUp, at);
+    }
+    assert_eq!(bar(&mut fx).first, 0);
+    assert!(shown(&mut fx, "file-00.txt"));
+    assert_eq!(fx.app.workspace.active_index(), Some(11));
+    fx.mouse(MouseEventKind::ScrollUp, at);
+    assert_eq!(bar(&mut fx).first, 0, "no further");
+
+    // Down stops when the last tab is whole.
+    for _ in 0..20 {
+        fx.mouse(MouseEventKind::ScrollRight, at);
+    }
+    assert_eq!(bar(&mut fx).first, start.max_first);
+    assert!(shown(&mut fx, "file-11.txt"));
+
+    // Activating a tab scrolls to it.
+    for _ in 0..start.first {
+        fx.mouse(MouseEventKind::ScrollUp, at);
+    }
+    fx.key(KeyCode::PageUp, KeyModifiers::CONTROL);
+    assert!(shown(&mut fx, "file-10.txt"));
+    assert!(bar(&mut fx).first > 0);
+}
+
+#[test]
+fn arrows_show_and_scroll_the_tabs_out_of_sight() {
+    let names: Vec<String> = (0..12).map(|i| format!("file-{i:02}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x\n")).collect();
+    let mut fx = Fixture::new("tab-arrows", &files);
+    fx.open(&names[0]);
+    fx.draw();
+    assert!(fx.app.view.tab_bars[0].arrows.is_none(), "one tab: none");
+    for name in &names[1..] {
+        fx.open(name);
+    }
+    let bar = |fx: &mut Fixture| {
+        fx.draw();
+        fx.app.view.tab_bars[0]
+    };
+    let start = bar(&mut fx);
+    let (left, right) = start.arrows.expect("arrows past the tabs");
+    let cell = |fx: &Fixture, at: Rect| fx.terminal.backend().buffer()[(at.x, at.y)].clone();
+    assert_eq!(cell(&fx, left).symbol(), "‹");
+    assert_eq!(cell(&fx, right).symbol(), "›");
+    // At the end: tabs hidden on the left only.
+    assert_eq!(cell(&fx, left).fg, crate::theme::palette().info);
+    assert_eq!(cell(&fx, right).fg, crate::theme::palette().border);
+
+    // ‹ and › scroll a tab.
+    fx.click(Position::new(left.x, left.y));
+    assert_eq!(bar(&mut fx).first, start.first - 1);
+    assert_eq!(cell(&fx, right).fg, crate::theme::palette().info);
+    fx.click(Position::new(right.x, right.y));
+    assert_eq!(bar(&mut fx).first, start.first);
+    // Off a tab: active stays.
+    assert_eq!(fx.app.workspace.active_index(), Some(11));
+}
+
+#[test]
+fn a_tabs_menu_closes_others_copies_and_reveals() {
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (*n, "x\n")).collect();
+    let mut fx = Fixture::new("tab-menu", &files);
+    for name in names {
+        fx.open(name);
+    }
+    let tabs = |fx: &Fixture| -> Vec<String> {
+        (0..fx.app.workspace.tab_count())
+            .map(|i| fx.app.workspace.tab_doc(i).unwrap().buffer.name())
+            .collect()
+    };
+    let right_click_tab = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        let tab = fx
+            .app
+            .view
+            .tabs
+            .iter()
+            .find(|t| fx.app.workspace.tab_doc(t.index).unwrap().buffer.name() == name)
+            .expect(name)
+            .area;
+        fx.mouse(
+            MouseEventKind::Down(MouseButton::Right),
+            Position::new(tab.x + 1, tab.y),
+        );
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    // Right click activates the tab and opens its menu.
+    right_click_tab(&mut fx, "b.txt");
+    assert_eq!(fx.app.workspace.active_index(), Some(1));
+    let screen = fx.screen();
+    for item in [
+        "Close Others",
+        "Close to the Right",
+        "Close All",
+        "Keep Open",
+        "Copy Path",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    choose(&mut fx, "Close to the Right");
+    assert_eq!(tabs(&fx), ["a.txt", "b.txt"]);
+
+    // Close Others keeps unsaved tabs.
+    fx.open("c.txt");
+    fx.type_text("y");
+    fx.open("a.txt");
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Close Others");
+    assert_eq!(tabs(&fx), ["a.txt", "c.txt"]);
+    assert!(fx.app.message.as_deref().unwrap().contains("Kept 1 tab"));
+
+    // Copy Path, Reveal in Explorer View.
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Copy Path");
+    let path = fx.path("a.txt").display().to_string();
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, path);
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Reveal in Explorer View");
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    assert_eq!(fx.app.sidebar_view, Activity::Explorer);
+
+    // Ctrl+K W: Close All (unsaved stays).
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('w'));
+    assert_eq!(tabs(&fx), ["c.txt"]);
+}
+
+#[test]
+fn an_explorer_entrys_menu_copies_pastes_and_opens_to_the_side() {
+    let mut fx = Fixture::new("explorer-menu", &[("a.txt", "a\n"), ("dir/b.txt", "b\n")]);
+    fx.app.run_command(Command::ShowExplorer);
+    let right_click = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        let path = fx.path(name);
+        let list = fx.app.view.sidebar_list;
+        let row = (0..list.height as usize)
+            .find(|&r| {
+                fx.app
+                    .explorer
+                    .row_at(r)
+                    .is_some_and(|row| row.entry.path == path)
+            })
+            .expect(name);
+        let at = Position::new(list.x + 4, list.y + row as u16);
+        fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    // Folder: no Open to the Side or history; nothing opens or folds.
+    right_click(&mut fx, "dir");
+    let screen = fx.screen();
+    for item in [
+        "New File...",
+        "New Folder...",
+        "Cut",
+        "Paste",
+        "Copy Path",
+        "Rename...",
+        "Delete",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    assert!(!screen.contains("Open to the Side"));
+    assert!(fx.app.workspace.active().is_none());
+    fx.press(KeyCode::Esc);
+
+    // Copy a file, paste into the folder.
+    right_click(&mut fx, "a.txt");
+    assert!(fx.screen().contains("View File History"));
+    choose(&mut fx, "Copy");
+    right_click(&mut fx, "dir");
+    choose(&mut fx, "Paste");
+    assert_eq!(fs::read_to_string(fx.path("dir/a.txt")).unwrap(), "a\n");
+
+    // Copy Path: the entry's.
+    right_click(&mut fx, "a.txt");
+    choose(&mut fx, "Copy Path");
+    let path = fx.path("a.txt").display().to_string();
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, path);
+
+    // Open to the Side: a new group once, then reused.
+    right_click(&mut fx, "a.txt");
+    choose(&mut fx, "Open to the Side");
+    assert_eq!(fx.app.workspace.group_count(), 1, "nothing shown: no split");
+    fx.app.run_command(Command::ShowExplorer);
+    right_click(&mut fx, "a.txt");
+    choose(&mut fx, "Open to the Side");
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    fx.app.workspace.focus_group(0);
+    fx.app.run_command(Command::ShowExplorer);
+    // a.txt last; dir/b.txt above.
+    fx.press(KeyCode::Up);
+    fx.key(KeyCode::Enter, KeyModifiers::CONTROL);
+    assert_eq!(fx.app.workspace.group_count(), 2, "the next group, reused");
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+}
+
+#[test]
+fn the_search_titles_buttons_refresh_clear_and_collapse() {
+    let mut fx = Fixture::new(
+        "search-title",
+        &[("a.txt", "needle\nneedle\n"), ("b.txt", "needle\n")],
+    );
+    fx.app.run_command(Command::FindInFiles);
+    fx.type_text("needle");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the results", |app| {
+        !app.search.running && app.search.counts() == (3, 2)
+    });
+    fx.draw();
+    let at = |fx: &Fixture, action: crate::search::Action| {
+        let (rect, _) = *fx
+            .app
+            .view
+            .search_actions
+            .iter()
+            .find(|(_, a)| *a == action)
+            .unwrap();
+        Position::new(rect.x + 1, rect.y)
+    };
+    use crate::search::Action;
+
+    // Collapse All: files only; again, everything.
+    let collapse = at(&fx, Action::CollapseAll);
+    fx.click(collapse);
+    assert_eq!(fx.app.search.rows().len(), 2);
+    assert!(fx.app.search.all_collapsed());
+    fx.click(collapse);
+    assert_eq!(fx.app.search.rows().len(), 5);
+
+    // Refresh rereads.
+    fs::write(fx.path("b.txt"), "needle\nneedle\n").unwrap();
+    let refresh = at(&fx, Action::Refresh);
+    fx.click(refresh);
+    fx.wait_until("the new results", |app| {
+        !app.search.running && app.search.counts() == (4, 2)
+    });
+
+    // Clear: no query or results.
+    let clear = at(&fx, Action::Clear);
+    fx.click(clear);
+    assert!(fx.app.search.query.text.is_empty());
+    assert!(fx.app.search.results().is_empty());
+}
+
+#[test]
+fn the_welcome_cassette_plays_unless_motion_is_reduced() {
+    let mut fx = Fixture::new("welcome-cassette", &[]);
+    let screen = fx.screen();
+    assert!(screen.contains("BE KIND, REWIND"), "{screen}");
+    assert!(screen.contains("Ctrl+P  Go to file"));
+    assert!(fx.app.view.welcome_animating);
+    // Rewound: all tape on the left reel.
+    assert!(screen.contains("╭───╮▄▄▄▄▄▄▄▄▄▄      ╭───╮"), "{screen}");
+
+    // Halfway.
+    fx.app.welcome_since = Some(Instant::now() - Duration::from_secs(90));
+    let screen = fx.screen();
+    assert!(screen.contains("╭───╮▄▄▄▄▄      ▄▄▄▄▄╭───╮"), "{screen}");
+
+    // Still: rewound, no redraws.
+    fx.app
+        .set_setting("workbench.reduceMotion", Some("on".into()));
+    let screen = fx.screen();
+    assert!(screen.contains("╭───╮▄▄▄▄▄▄▄▄▄▄      ╭───╮"), "{screen}");
+    assert!(!fx.app.view.welcome_animating);
+
+    // Too small: one-line logo.
+    fx.resize(40, 20);
+    let screen = fx.screen();
+    assert!(!screen.contains("BE KIND, REWIND"));
+    assert!(screen.contains("Ctrl+Q  Eject"));
+
+    // A file open: no cassette, clock stopped.
+    fx.resize(100, 30);
+    fx.app.workspace.new_untitled();
+    fx.draw();
+    assert!(fx.app.welcome_since.is_none());
+    assert!(!fx.app.view.welcome_animating);
+}
+
+#[test]
+fn open_recent_lists_the_other_folders_and_opens_one() {
+    let mut fx = Fixture::new("open-recent", &[("a.txt", "a\n")]);
+    let state = fx.root.join("state");
+    fx.app.state_dir = Some(state.clone());
+    let other = fx.root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    for root in [fx.root.clone(), other.clone()] {
+        crate::session::Session {
+            root,
+            ..Default::default()
+        }
+        .save_to(&state)
+        .unwrap();
+    }
+
+    // Ctrl+R: the other folder only.
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let quick = fx.app.quick.as_ref().expect("Open Recent");
+    assert_eq!(quick.list_title(), Some("Open Recent"));
+    let screen = fx.screen();
+    assert!(screen.contains("other"), "{screen}");
+    assert!(
+        screen.contains("just now") || screen.contains("seconds ago"),
+        "{screen}"
+    );
+
+    // Unsaved changes: asks twice.
+    fx.press(KeyCode::Esc);
+    fx.open("a.txt");
+    fx.type_text("x");
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit);
+    assert!(
+        fx.app
+            .message
+            .as_deref()
+            .unwrap()
+            .starts_with("Unsaved changes!")
+    );
+    // Edited since: asks again.
+    fx.type_text("y");
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit, "edits made after the warning");
+    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.should_quit, "this folder ends");
+    assert_eq!(
+        fx.app.reopen.as_deref(),
+        Some(other.as_path()),
+        "for the other"
+    );
+}
+
+#[test]
+fn the_welcome_shelf_has_a_tape_per_recent_folder() {
+    let mut fx = Fixture::new("welcome-shelf", &[]);
+    let state = fx.root.join("state");
+    fx.app.state_dir = Some(state.clone());
+    let roots: Vec<PathBuf> = ["alpha", "notes"]
+        .iter()
+        .map(|name| fx.root.join("work").join(name))
+        .collect();
+    for root in &roots {
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        crate::session::Session {
+            root: root.clone(),
+            groups: vec![crate::session::GroupState {
+                tabs: vec![Default::default(), Default::default()],
+                active: Some(0),
+            }],
+            ..Default::default()
+        }
+        .save_to(&state)
+        .unwrap();
+    }
+    std::fs::write(roots[0].join(".git/HEAD"), "ref: refs/heads/topic\n").unwrap();
+    fx.resize(100, 34);
+
+    // A tape per folder under the cassette.
+    let screen = fx.screen();
+    assert!(screen.contains("BE KIND, REWIND"));
+    assert_eq!(fx.app.view.tapes.len(), 2, "{screen}");
+    let (alpha, _) = fx
+        .app
+        .view
+        .tapes
+        .iter()
+        .find(|(_, root)| *root == roots[0])
+        .cloned()
+        .unwrap();
+    let row: String = (alpha.x..alpha.right())
+        .map(|x| fx.cell_at(Position::new(x, alpha.y)).symbol().to_owned())
+        .collect();
+    assert!(row.starts_with("▐█ alpha  "), "{row}");
+    assert!(row.ends_with(" █▌"), "{row}");
+
+    // Hover: where, when, branch.
+    let tip = fx.hover_lines(Position::new(alpha.x + 4, alpha.y));
+    assert_eq!(tip[0], crate::app::tilde(&roots[0]));
+    assert!(tip[1].starts_with("Left "), "{tip:?}");
+    assert_eq!(tip[2..4], ["2 tabs open", "On topic"]);
+    fx.app.hover = None;
+
+    // Wide but short: beside the cassette.
+    fx.resize(140, 24);
+    fx.screen();
+    let tape = fx.app.view.tapes[0].0;
+    assert!(tape.x > fx.app.view.editor_body.x + 44, "{tape:?}");
+
+    // Too short: logo over the shelf.
+    fx.resize(80, 20);
+    let screen = fx.screen();
+    assert!(!screen.contains("BE KIND, REWIND"));
+    assert_eq!(fx.app.view.tapes.len(), 2, "{screen}");
+
+    // Click opens.
+    let (alpha, _) = fx
+        .app
+        .view
+        .tapes
+        .iter()
+        .find(|(_, r)| *r == roots[0])
+        .cloned()
+        .unwrap();
+    fx.click(Position::new(alpha.x + 4, alpha.y));
+    assert!(fx.app.should_quit);
+    assert_eq!(fx.app.reopen.as_deref(), Some(roots[0].as_path()));
+}
+
+#[test]
+fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
+    let mut fx = Fixture::new("tape-menu", &[]);
+    let state = fx.root.join("state");
+    fx.app.state_dir = Some(state.clone());
+    let roots: Vec<PathBuf> = ["alpha", "beta", "gamma"]
+        .iter()
+        .map(|name| fx.root.join("work").join(name))
+        .collect();
+    for root in &roots {
+        std::fs::create_dir_all(root).unwrap();
+        crate::session::Session {
+            root: root.clone(),
+            ..Default::default()
+        }
+        .save_to(&state)
+        .unwrap();
+    }
+    fx.resize(100, 34);
+    fx.draw();
+    assert_eq!(fx.app.view.tapes.len(), 3);
+    let tape_of = |fx: &Fixture, root: &PathBuf| {
+        fx.app
+            .view
+            .tapes
+            .iter()
+            .find(|(_, r)| r == root)
+            .map(|(rect, _)| Position::new(rect.x + 4, rect.y))
+    };
+
+    // Right click: menu.
+    let at = tape_of(&fx, &roots[1]).unwrap();
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
+    let screen = fx.screen();
+    assert!(screen.contains("Remove from Recently Opened"), "{screen}");
+    // Copy Path.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    let copied = crate::fileops::without_verbatim(&roots[1])
+        .display()
+        .to_string();
+    assert_eq!(fx.app.message, Some(format!("Copied {copied}")));
+    assert_eq!(fx.app.clipboard.paste().map(|c| c.text), Some(copied));
+
+    // Remove: off the shelf and Open Recent.
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), at);
+    fx.press(KeyCode::End);
+    fx.press(KeyCode::Enter);
+    fx.draw();
+    assert_eq!(fx.app.view.tapes.len(), 2);
+    assert!(tape_of(&fx, &roots[1]).is_none());
+    let left: Vec<PathBuf> = fx
+        .app
+        .recent_folders()
+        .into_iter()
+        .map(|r| r.root)
+        .collect();
+    assert!(!left.contains(&roots[1]) && left.len() == 2);
+
+    // `vcrust.recentFolders` limits the shelf; 0 hides it.
+    fx.app.set_setting("vcrust.recentFolders", Some(1.into()));
+    fx.draw();
+    assert_eq!(fx.app.view.tapes.len(), 1);
+    fx.app.set_setting("vcrust.recentFolders", Some(0.into()));
+    let screen = fx.screen();
+    assert!(fx.app.view.tapes.is_empty());
+    assert!(!screen.contains("━━━━━━"), "no board either");
+}

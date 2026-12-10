@@ -1,0 +1,212 @@
+//! Quick Open and the Command Palette: opening, previewing and accepting.
+
+use ratatui::{
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    layout::Position,
+};
+
+use crate::{
+    git::Op,
+    quick::{self, Mode, QuickOpen, Target},
+};
+
+use super::{App, Focus, edit_field};
+
+impl App {
+    /// Ctrl+P (Ctrl+G opens with `:`).
+    pub(super) fn open_quick(&mut self, text: &str) {
+        self.prompt = None;
+        let mut quick = QuickOpen::new(
+            self.workspace.root(),
+            text,
+            self.recent.clone(),
+            self.recent_commands.clone(),
+        );
+        if let Some(items) = self.symbol_items() {
+            quick.set_symbols(items);
+        }
+        self.quick = Some(quick);
+    }
+
+    /// Closes Quick Open, restoring a previewed view.
+    fn close_quick(&mut self) {
+        if let Some(state) = self.quick.take().and_then(|quick| quick.preview)
+            && let Some(ed) = self.workspace.active_mut()
+        {
+            ed.restore_view(state);
+        }
+    }
+
+    /// Line mode: previews the typed line.
+    pub(super) fn preview_line(&mut self) {
+        let Some(quick) = &mut self.quick else {
+            return;
+        };
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        if quick.mode() != Mode::Line {
+            if let Some(state) = quick.preview.take() {
+                ed.restore_view(state);
+            }
+            return;
+        }
+        match quick.target_line(ed.buffer.len_lines()) {
+            Some((line, col)) => {
+                quick.preview.get_or_insert(ed.view_state());
+                ed.go_to(line, col.unwrap_or(0));
+            }
+            None => {
+                if let Some(state) = quick.preview.take() {
+                    ed.restore_view(state);
+                }
+            }
+        }
+    }
+
+    /// Typing filters, Up / Down (or Ctrl+P) select, Enter opens, Esc closes.
+    pub(super) fn on_quick_key(&mut self, key: KeyEvent) {
+        let Some(quick) = &mut self.quick else {
+            return;
+        };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let page = quick::SHOWN as isize;
+        match key.code {
+            KeyCode::Esc => self.close_quick(),
+            KeyCode::Char('q') if ctrl => self.close_quick(),
+            KeyCode::Up => quick.move_selection(-1),
+            KeyCode::Down => quick.move_selection(1),
+            KeyCode::Char('p') if ctrl => quick.move_selection(1),
+            KeyCode::PageUp => quick.move_selection(-page),
+            KeyCode::PageDown => quick.move_selection(page),
+            KeyCode::Enter => self.accept_quick(),
+            _ => {
+                if edit_field(&mut quick.field, key) {
+                    quick.update();
+                    self.preview_line();
+                }
+            }
+        }
+    }
+
+    /// Opens the selection, at the typed line if any; in line mode, stays.
+    fn accept_quick(&mut self) {
+        let Some(quick) = self.quick.take() else {
+            return;
+        };
+        if quick.mode() == Mode::Line {
+            if quick.preview.is_some() {
+                self.focus = Focus::Editor;
+            }
+            return;
+        }
+        let Some(item) = quick.selected_item() else {
+            // Still naming a new branch: keep the picker.
+            if quick.mode() == Mode::Branches {
+                self.quick = Some(quick);
+            }
+            return;
+        };
+        let path = match &item.target {
+            Target::Command(command) => {
+                let command = *command;
+                self.recent_commands.retain(|&c| c != command);
+                self.recent_commands.insert(0, command);
+                self.recent_commands.truncate(20);
+                return self.run_command(command);
+            }
+            Target::Branch { name, remote } => {
+                let (name, remote) = (name.clone(), *remote);
+                return self.run_git(Op::Checkout { name, remote });
+            }
+            Target::NewBranch(name) if name.is_empty() => {
+                // Nothing typed: ask for the name.
+                let create = QuickOpen::branches(self.workspace.root(), Vec::new(), true);
+                self.quick = Some(create);
+                return;
+            }
+            Target::NewBranch(name) => {
+                let at = self.branch_start.take().map(|id| id.to_string());
+                return self.run_git(Op::CreateBranch {
+                    name: name.clone(),
+                    at,
+                });
+            }
+            Target::Location { path, line, col } => {
+                let (path, line, col) = (path.clone(), *line, *col);
+                self.open_file(path.clone(), true);
+                if let Some(ed) = self.workspace.active_mut()
+                    && ed.buffer.path() == Some(path.as_path())
+                {
+                    ed.go_to(line, col);
+                }
+                return;
+            }
+            Target::CommitFile {
+                commit,
+                path,
+                old_path,
+            } => {
+                let (commit, path, old_path) = (*commit, path.clone(), old_path.clone());
+                return self.open_commit_path(commit, &path, old_path.as_deref(), true);
+            }
+            &Target::Stash { index, action } => return self.stash_action(index, action),
+            Target::Snippet(body) => {
+                let body = body.clone();
+                self.focus = Focus::Editor;
+                return self.insert_snippet(&body);
+            }
+            &Target::Theme(index) => return self.keep_theme(index),
+            &Target::Language(language) => {
+                self.focus = Focus::Editor;
+                if let Some(ed) = self.workspace.active_mut() {
+                    ed.set_language(language);
+                }
+                return;
+            }
+            &Target::TabSize(size) => {
+                return self.set_setting("editor.tabSize", Some(size.into()));
+            }
+            Target::Folder(folder) => return self.open_folder(folder.clone()),
+            Target::File(path) => path.clone(),
+        };
+        self.open_file(path, true);
+        if let Some((line, col)) = quick.line()
+            && let Some(ed) = self.workspace.active_mut()
+        {
+            ed.go_to(line - 1, col.map_or(0, |c| c - 1));
+        }
+    }
+
+    /// Click opens a result, outside closes; wheel scrolls.
+    pub(super) fn on_quick_mouse(&mut self, mouse: MouseEvent, at: Position) -> bool {
+        let list = self.view.quick_list;
+        let Some(quick) = &mut self.quick else {
+            return false;
+        };
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) if list.contains(at) => {
+                let row = quick.scroll + (at.y - list.y) as usize;
+                if row < quick.items.len() {
+                    quick.selected = row;
+                    self.accept_quick();
+                }
+                true
+            }
+            MouseEventKind::Down(_) => {
+                self.close_quick();
+                true
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if list.contains(at) => {
+                let delta = if mouse.kind == MouseEventKind::ScrollUp {
+                    -1
+                } else {
+                    1
+                };
+                quick.scroll_wheel(delta, list.height as usize);
+                true
+            }
+            _ => false,
+        }
+    }
+}

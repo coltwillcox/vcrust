@@ -1,0 +1,144 @@
+//! Editor groups and tabs: splitting, focusing and closing.
+
+use ratatui::layout::Position;
+
+use crate::{
+    explorer::{self},
+    icons::Activity,
+};
+
+use super::{App, Focus, TabsToClose};
+
+impl App {
+    /// Ctrl+\ / Ctrl+K Ctrl+\: the file in a new group beside or below.
+    pub(super) fn split(&mut self, stacked: bool) {
+        if self.workspace.active().is_none() {
+            return;
+        }
+        if !self.workspace.split(stacked) {
+            self.message = Some(format!(
+                "At most {} editor groups",
+                crate::workspace::MAX_GROUPS
+            ));
+        }
+        self.find.close();
+        self.focus = Focus::Editor;
+    }
+
+    /// Ctrl+1..3: focuses a group; one past the last splits.
+    pub(super) fn focus_group(&mut self, group: usize) {
+        self.focus = Focus::Editor;
+        let count = self.workspace.group_count();
+        if group == count && count > 0 {
+            return self.split(false);
+        }
+        if group < count && group != self.workspace.focused_group() {
+            self.workspace.focus_group(group);
+            self.find.close();
+            self.use_group_hits(group);
+            self.reveal_active();
+        }
+    }
+
+    /// Focuses the group at `at`.
+    pub(super) fn focus_group_at(&mut self, at: Position) {
+        let Some(group) = self.view.groups.iter().position(|g| g.area.contains(at)) else {
+            return;
+        };
+        if group != self.workspace.focused_group() {
+            self.workspace.focus_group(group);
+            self.find.close();
+            self.reveal_active();
+        }
+        self.use_group_hits(group);
+    }
+
+    fn use_group_hits(&mut self, group: usize) {
+        if let Some(hit) = self.view.groups.get(group).copied() {
+            self.view.editor_body = hit.body;
+            self.view.editor_text = hit.text;
+            self.view.minimap = hit.minimap;
+            self.view.minimap_top = hit.minimap_top;
+        }
+    }
+
+    /// Closes a tab. Unsaved ones need a second close right after (`armed`
+    /// is the tab the previous action armed).
+    pub(super) fn close_tab(&mut self, index: usize, armed: Option<usize>) {
+        if index >= self.workspace.tab_count() {
+            return;
+        }
+        // Settings has nothing unsaved.
+        let Some(doc) = self.workspace.tab_doc(index) else {
+            self.workspace.close(index);
+            return self.reveal_active();
+        };
+        // Another tab keeps the changes.
+        if doc.buffer.is_dirty() && !self.workspace.tab_shared(index) && armed != Some(index) {
+            self.close_armed = Some(index);
+            self.message = Some(format!(
+                "{} has unsaved changes! Close it again to discard them",
+                doc.buffer.name()
+            ));
+            return;
+        }
+        self.workspace.close(index);
+        self.reveal_active();
+    }
+
+    /// Closes some tabs; unsaved ones (not open elsewhere) stay.
+    pub(super) fn close_tabs(&mut self, which: TabsToClose) {
+        let active = self.workspace.active_index();
+        let count = self.workspace.tab_count();
+        let mut kept = 0;
+        for index in (0..count).rev() {
+            let close = match which {
+                TabsToClose::All => true,
+                TabsToClose::Others => Some(index) != active,
+                TabsToClose::ToTheRight => active.is_some_and(|a| index > a),
+            };
+            if !close {
+                continue;
+            }
+            let dirty = self
+                .workspace
+                .tab_doc(index)
+                .is_some_and(|d| d.buffer.is_dirty());
+            if dirty && !self.workspace.tab_shared(index) {
+                kept += 1;
+                continue;
+            }
+            self.workspace.close(index);
+        }
+        self.reveal_active();
+        if kept > 0 {
+            let tabs = if kept == 1 { "tab" } else { "tabs" };
+            self.message = Some(format!("Kept {kept} {tabs} with unsaved changes"));
+        }
+    }
+
+    /// Selected explorer entry, when focused.
+    pub(super) fn explorer_target(&self) -> Option<&explorer::Entry> {
+        (self.focus == Focus::Sidebar && self.sidebar_view == Activity::Explorer)
+            .then(|| self.explorer.selected_entry())
+            .flatten()
+    }
+
+    /// Opens the selected file in the next group.
+    pub(super) fn open_to_side(&mut self) {
+        let Some(path) = self
+            .explorer_target()
+            .filter(|entry| !entry.is_dir)
+            .map(|entry| entry.path.clone())
+        else {
+            return;
+        };
+        match self.workspace.open_beside(&path) {
+            Ok(()) => {
+                self.focus = Focus::Editor;
+                self.find.close();
+            }
+            Err(err) => self.message = Some(format!("Cannot open {}: {err}", path.display())),
+        }
+    }
+}

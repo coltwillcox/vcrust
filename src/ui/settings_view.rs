@@ -10,7 +10,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::render_field;
+use super::popups::render_field;
 use crate::{
     app::{App, settings_tab::SettingsHits},
     settings::{self, Kind, SPECS},

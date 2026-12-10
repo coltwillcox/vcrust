@@ -1,0 +1,614 @@
+//! A text editor: gutter, text, sticky scroll, scrollbar and minimap.
+
+use std::time::Instant;
+
+use ratatui::{
+    Frame,
+    buffer::Buffer,
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::conflict_view::{
+    conflict_minimap_marks, paint_conflict_scrollbar, paint_conflicts, render_conflict_actions,
+};
+use super::lsp;
+use super::paint::{
+    paint_brackets, paint_indent_guides, paint_inlay_hints, paint_matches, paint_occurrences,
+    paint_rulers, paint_whitespace, position, tint_range,
+};
+use super::{HIGHLIGHT_BUDGET, paint_background_glow, underline_row};
+use crate::{editor::Editor, git::LineMarker, minimap, text, theme};
+
+/// Where a document was drawn.
+pub(super) struct DrawnEditor {
+    /// Line numbers plus text.
+    pub(super) body: Rect,
+    pub(super) text: Rect,
+    pub(super) minimap: Rect,
+    pub(super) minimap_top: usize,
+    /// Visible lines await highlighting.
+    pub(super) highlight_pending: bool,
+    /// Each sticky line's row and line number.
+    pub(super) sticky: Vec<(Rect, usize)>,
+    /// Conflict actions: area, `<<<<<<<` line, action.
+    pub(super) conflict_actions: Vec<(Rect, usize, crate::editor::ConflictAction)>,
+    /// Blame area.
+    pub(super) blame: Option<Rect>,
+    /// Lightbulb area.
+    pub(super) lightbulb: Option<Rect>,
+    /// Inlay hint areas.
+    pub(super) inlays: Vec<Rect>,
+}
+
+/// Find matches and the current index.
+pub(super) type Found<'a> = Option<(&'a [std::ops::Range<usize>], Option<usize>)>;
+
+/// Editor overlays: find matches, blame, diagnostics, chevron icons.
+pub(super) struct EditorExtras<'a> {
+    pub(super) found: Found<'a>,
+    pub(super) blame: Option<&'a str>,
+    pub(super) diagnostics: &'a [crate::lsp::Diagnostic],
+    pub(super) icons: crate::icons::IconSet,
+    /// The cursor line has code actions.
+    pub(super) lightbulb: bool,
+    /// Inlay hints, and a line to skip.
+    pub(super) hints: Option<(&'a [crate::lsp::InlayHint], Option<usize>)>,
+}
+
+/// Draws a document: line numbers, text, minimap (if room) and scrollbar.
+pub(super) fn render_editor(
+    frame: &mut Frame,
+    ed: &mut Editor,
+    area: Rect,
+    focused: bool,
+    extras: EditorExtras,
+) -> DrawnEditor {
+    let EditorExtras {
+        found,
+        blame,
+        diagnostics,
+        icons,
+        lightbulb,
+        hints,
+    } = extras;
+    let inner = area;
+
+    paint_background_glow(frame.buffer_mut(), inner);
+
+    let buffer_lines = ed.buffer.len_lines();
+    // Padded line numbers, then chevrons and a space.
+    let line_numbers = LineNumbers::current();
+    let gutter_width = match line_numbers {
+        LineNumbers::Off => 4,
+        _ => buffer_lines.to_string().len() as u16 + 4,
+    };
+    let [body, scrollbar] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+    let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
+    let minimap_on = crate::settings::current().minimap && !ed.buffer.is_large();
+    let (body, minimap_area) = if minimap_on && body.width >= room {
+        let [body, minimap_area] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(minimap::WIDTH)])
+                .areas(body);
+        (body, minimap_area)
+    } else {
+        (body, Rect::default())
+    };
+    let [gutter, text] =
+        Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
+
+    // Large files aren't wrapped.
+    ed.set_wrap(crate::settings::current().word_wrap && !ed.buffer.is_large());
+    ed.prepare_view(text.width as usize, text.height as usize);
+    // Zero-size text area: nothing to paint.
+    if text.is_empty() {
+        return DrawnEditor {
+            body,
+            text,
+            minimap: Rect::default(),
+            minimap_top: 0,
+            highlight_pending: false,
+            sticky: Vec::new(),
+            conflict_actions: Vec::new(),
+            blame: None,
+            lightbulb: None,
+            inlays: Vec::new(),
+        };
+    }
+    let cursor = ed.cursor();
+    let scroll_line = ed.scroll_line();
+    let scroll_vcol = ed.scroll_vcol();
+    // Visible rows, folds skipped; `visible` spans their lines.
+    let rows = ed.view_rows().to_vec();
+    let visible = scroll_line..rows.last().map_or(scroll_line, |last| last.line + 1);
+
+    // The minimap shows up to two lines per row; highlight those too.
+    let minimap_end =
+        minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line)
+            + 2 * minimap_area.height as usize;
+    let highlighted = ed.highlight(
+        visible.end.max(minimap_end),
+        Instant::now() + HIGHLIGHT_BUDGET,
+    );
+
+    // Gutter: git markers, then fold chevrons (bright when folded). Brackets
+    // come after highlighting, which tells them from strings.
+    let chevrons = !ed.buffer.is_large();
+    let folding: Vec<Option<bool>> = rows
+        .iter()
+        .map(|row| {
+            let i = row.line;
+            if !chevrons || row.start > 0 {
+                None
+            } else if ed.is_folded(i) {
+                Some(true)
+            } else {
+                ed.fold_range(i).map(|_| false)
+            }
+        })
+        .collect();
+    let markers = ed.line_markers();
+    let numbers: Vec<Line> = rows
+        .iter()
+        .zip(&folding)
+        .map(|(row, folding)| {
+            let i = row.line;
+            let style = if i == cursor.line {
+                Style::new()
+                    .fg(theme::palette().emphasis)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().fg(theme::palette().border)
+            };
+            let marker = match markers.get(i).copied().flatten() {
+                None => Span::raw(" "),
+                Some(LineMarker::Added) => {
+                    Span::styled("▎", Style::new().fg(theme::palette().gutter_added))
+                }
+                Some(LineMarker::Modified) => {
+                    Span::styled("▎", Style::new().fg(theme::palette().gutter_modified))
+                }
+                Some(LineMarker::DeletedAbove) => {
+                    Span::styled("▔", Style::new().fg(theme::palette().gutter_deleted))
+                }
+                Some(LineMarker::DeletedBelow) => {
+                    Span::styled("▁", Style::new().fg(theme::palette().gutter_deleted))
+                }
+            };
+            let chevron = match folding {
+                Some(true) => Span::styled(
+                    icons.chevron(false),
+                    Style::new().fg(theme::palette().emphasis),
+                ),
+                Some(false) => Span::styled(
+                    icons.chevron(true),
+                    Style::new().fg(theme::lerp(
+                        theme::palette().bg,
+                        theme::palette().border,
+                        0.7,
+                    )),
+                ),
+                None => Span::raw(" "),
+            };
+            // Wrapped lines number their first row; relative numbers count from
+            // the cursor line.
+            let number = match line_numbers {
+                _ if row.start > 0 => String::new(),
+                LineNumbers::Off => String::new(),
+                LineNumbers::Relative if i != cursor.line => i.abs_diff(cursor.line).to_string(),
+                _ => (i + 1).to_string(),
+            };
+            Line::from(vec![
+                Span::styled(
+                    format!("{number:>w$}", w = gutter_width as usize - 3),
+                    style,
+                ),
+                marker,
+                chevron,
+                Span::raw(" "),
+            ])
+        })
+        .collect();
+    let lines: Vec<Line> = rows
+        .iter()
+        .map(|row| {
+            let runs = ed.highlighter().line(row.line).unwrap_or_default();
+            let styles = runs
+                .iter()
+                .flat_map(|run| std::iter::repeat_n(run.style, run.len))
+                .chain(std::iter::repeat(Style::new()));
+            // Wrapped rows start at the indent.
+            let mut spans = vec![Span::raw(" ".repeat(row.x))];
+            spans.extend(
+                text::visible_runs(
+                    ed.buffer.line_chars(row.line).take(row.end).zip(styles),
+                    row.vcol + scroll_vcol,
+                    (text.width as usize).saturating_sub(row.x),
+                )
+                .into_iter()
+                .map(|(content, style)| Span::styled(content, style)),
+            );
+            Line::from(spans)
+        })
+        .collect();
+
+    frame.render_widget(Paragraph::new(numbers), gutter);
+    frame.render_widget(Paragraph::new(lines), text);
+    let conflicts = ed.conflicts();
+    paint_conflicts(frame.buffer_mut(), ed, &conflicts, text);
+    // Folded lines end with `⋯`.
+    for row in rows.iter().filter(|row| row.last) {
+        let line = row.line;
+        if !ed.is_folded(line) {
+            continue;
+        }
+        let end = text::vcol_of(ed.buffer.line_chars(line), ed.buffer.line_len(line));
+        if let Some((row, x)) = ed.cell_of(line, end)
+            && x + 3 <= text.width as usize
+        {
+            frame.render_widget(
+                Span::styled(
+                    " ⋯ ",
+                    Style::new().fg(theme::palette().fg).bg(theme::lerp(
+                        theme::palette().bg,
+                        theme::palette().border,
+                        0.35,
+                    )),
+                ),
+                Rect::new(text.x + x as u16, text.y + row as u16, 3, 1),
+            );
+        }
+    }
+    let carets = ed.carets().to_vec();
+    let selections = ed
+        .selection()
+        .into_iter()
+        .chain(carets.iter().filter_map(|caret| caret.selection()));
+    for (start, end) in selections.collect::<Vec<_>>() {
+        let tint = (theme::palette().selection, theme::SELECTION_ALPHA);
+        tint_range(
+            frame.buffer_mut(),
+            ed,
+            visible.clone(),
+            text,
+            start,
+            end,
+            tint,
+        );
+    }
+    // Word highlight under find matches, which replace it in the minimap while
+    // find is open.
+    let occurrences = ed.word_occurrences().to_vec();
+    paint_occurrences(frame.buffer_mut(), ed, visible.clone(), text, &occurrences);
+    if let Some((matches, current)) = found {
+        paint_matches(
+            frame.buffer_mut(),
+            ed,
+            visible.clone(),
+            text,
+            matches,
+            current,
+        );
+    }
+    lsp::paint_diagnostics(frame.buffer_mut(), ed, visible.clone(), text, diagnostics);
+    paint_whitespace(frame.buffer_mut(), ed, visible.clone(), text);
+    paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
+    paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
+    // On top of the text's marks, which shift with it; rulers stay put.
+    let inlays = match hints {
+        Some((list, skip)) => paint_inlay_hints(frame.buffer_mut(), ed, text, list, skip),
+        None => Vec::new(),
+    };
+    // Cell `x` of `row` shifted by preceding hints (a hint at `x` goes after
+    // it, clear of the cursor).
+    let shifted = |row: usize, x: usize| {
+        let y = text.y + row as u16;
+        let before: u16 = inlays
+            .iter()
+            .filter(|(r, at)| r.y == y && *at < x)
+            .map(|(r, _)| r.width)
+            .sum();
+        x + before as usize
+    };
+    paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
+
+    if buffer_lines > text.height as usize {
+        let mut state = ScrollbarState::new(buffer_lines.saturating_sub(text.height as usize))
+            .position(scroll_line)
+            .viewport_content_length(text.height as usize);
+        let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(None)
+            .end_symbol(None)
+            .track_symbol(None)
+            .thumb_symbol("▐")
+            .thumb_style(Style::new().fg(theme::palette().scroll_thumb));
+        frame.render_stateful_widget(bar, scrollbar, &mut state);
+    }
+    lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
+    paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
+
+    let mut blame_area = None;
+    let mut lightbulb_area = None;
+    let vcol = ed.cursor_vcol();
+    let cursor_cell = ed
+        .cell_of(cursor.line, vcol)
+        .map(|(row, x)| (row, shifted(row, x)))
+        .filter(|&(_, x)| x < text.width as usize);
+    if let Some(row) = cursor_cell.map(|(row, _)| row).or(ed.row_of(cursor.line)) {
+        let row = text.y + row as u16;
+        underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
+
+        // Lightbulb in the gutter's first column.
+        if lightbulb && gutter.width > 0 {
+            let rect = Rect::new(gutter.x, row, 1, 1);
+            frame.render_widget(
+                Span::styled(
+                    icons.lightbulb(),
+                    Style::new().fg(theme::palette().emphasis),
+                ),
+                rect,
+            );
+            lightbulb_area = Some(rect);
+        }
+
+        // Blame, faded, three columns after the text.
+        if let Some(blame) = blame {
+            let end = text::vcol_of(
+                ed.buffer.line_chars(cursor.line),
+                ed.buffer.line_len(cursor.line),
+            );
+            if let Some((row, x)) = ed
+                .cell_of(cursor.line, end + 3)
+                .map(|(row, x)| (row, shifted(row, x)))
+                .filter(|&(_, x)| x < text.width as usize)
+            {
+                let row = text.y + row as u16;
+                let area = Rect::new(text.x + x as u16, row, text.width - x as u16, 1);
+                let width = (blame.width() as u16).min(area.width);
+                blame_area = Some(Rect::new(area.x, area.y, width, 1));
+                frame.render_widget(
+                    Span::styled(
+                        blame,
+                        Style::new()
+                            .fg(theme::lerp(
+                                theme::palette().bg,
+                                theme::palette().border,
+                                0.8,
+                            ))
+                            .add_modifier(Modifier::ITALIC),
+                    ),
+                    area,
+                );
+            }
+        }
+
+        if focused && let Some((_, x)) = cursor_cell {
+            frame.set_cursor_position((text.x + x as u16, row));
+        }
+    }
+
+    // The other carets, as reversed cells.
+    for caret in &carets {
+        let line = caret.cursor.line;
+        let vcol = text::vcol_of(ed.buffer.line_chars(line), caret.cursor.col);
+        if let Some((row, x)) = ed
+            .cell_of(line, vcol)
+            .map(|(row, x)| (row, shifted(row, x)))
+            .filter(|&(_, x)| x < text.width as usize)
+            && let Some(cell) = frame
+                .buffer_mut()
+                .cell_mut((text.x + x as u16, text.y + row as u16))
+        {
+            cell.modifier.insert(Modifier::REVERSED);
+        }
+    }
+
+    // Over the blame, which marker lines don't need.
+    let conflict_actions = render_conflict_actions(frame.buffer_mut(), ed, &conflicts, text);
+
+    // Over the rows above the cursor, never covering it.
+    let sticky = if crate::settings::current().sticky_scroll {
+        let cursor_row = cursor_cell
+            .map(|(row, _)| row)
+            .or(ed.row_of(cursor.line))
+            .unwrap_or(usize::MAX);
+        let max = STICKY_MAX.min(text.height as usize / 3).min(cursor_row);
+        let lines = ed.sticky_lines(max);
+        render_sticky(frame.buffer_mut(), ed, &lines, body, gutter_width, icons)
+    } else {
+        Vec::new()
+    };
+
+    let minimap_top = if minimap_area.is_empty() {
+        0
+    } else {
+        let top = minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line);
+        let lines = top..top + 2 * minimap_area.height as usize;
+        let mut marks = match found {
+            Some((matches, _)) => {
+                minimap_marks(ed, matches, lines.clone(), theme::palette().minimap_find)
+            }
+            None => minimap_marks(
+                ed,
+                &occurrences,
+                lines.clone(),
+                theme::palette().minimap_occurrence,
+            ),
+        };
+        marks.extend(lsp::minimap_marks(ed, diagnostics, lines.clone()));
+        marks.extend(conflict_minimap_marks(&conflicts, lines.clone()));
+        // Last, so nothing covers them.
+        marks.extend(git_minimap_marks(ed.line_markers(), lines));
+        marks.sort_by_key(|mark| mark.line);
+        minimap::render(frame.buffer_mut(), minimap_area, ed, &marks)
+    };
+
+    DrawnEditor {
+        body,
+        text,
+        minimap: minimap_area,
+        minimap_top,
+        highlight_pending: !highlighted,
+        sticky,
+        conflict_actions,
+        blame: blame_area,
+        lightbulb: lightbulb_area,
+        inlays: inlays.into_iter().map(|(rect, _)| rect).collect(),
+    }
+}
+
+/// Git changes in the minimap: a bar in its first column, in the gutter's
+/// colors, as VS Code draws them.
+fn git_minimap_marks(
+    markers: &[Option<LineMarker>],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    let palette = theme::palette();
+    let lines = lines.start.min(markers.len())..lines.end.min(markers.len());
+    markers[lines.clone()]
+        .iter()
+        .zip(lines)
+        .filter_map(|(marker, line)| {
+            let color = match (*marker)? {
+                LineMarker::Added => palette.gutter_added,
+                LineMarker::Modified => palette.gutter_modified,
+                LineMarker::DeletedAbove | LineMarker::DeletedBelow => palette.gutter_deleted,
+            };
+            Some(minimap::Mark {
+                line,
+                from: 0,
+                to: minimap::COLS_PER_CELL,
+                color,
+            })
+        })
+        .collect()
+}
+
+/// `editor.lineNumbers`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LineNumbers {
+    On,
+    Off,
+    Relative,
+}
+
+impl LineNumbers {
+    /// Unknown values mean on.
+    fn current() -> Self {
+        match crate::settings::current().line_numbers.as_str() {
+            "off" => Self::Off,
+            "relative" => Self::Relative,
+            _ => Self::On,
+        }
+    }
+}
+
+/// `editor.stickyScroll.maxLineCount`.
+const STICKY_MAX: usize = 5;
+
+/// Draws sticky `lines` over `body`'s top rows on a raised background,
+/// underlining the last if text continues. Returns each row and line.
+fn render_sticky(
+    buf: &mut Buffer,
+    ed: &Editor,
+    lines: &[usize],
+    body: Rect,
+    gutter_width: u16,
+    icons: crate::icons::IconSet,
+) -> Vec<(Rect, usize)> {
+    let p = theme::palette();
+    let text_width = body.width.saturating_sub(gutter_width) as usize;
+    let mut drawn = Vec::new();
+    let numbered = LineNumbers::current() != LineNumbers::Off;
+    for (i, &line) in lines.iter().enumerate() {
+        let number = if numbered {
+            (line + 1).to_string()
+        } else {
+            String::new()
+        };
+        let row = Rect::new(body.x, body.y + i as u16, body.width, 1);
+        if row.y >= body.bottom() {
+            break;
+        }
+        ratatui::widgets::Widget::render(Clear, row, buf);
+        buf.set_style(row, Style::new().bg(p.surface).fg(p.fg));
+        let runs = ed.highlighter().line(line).unwrap_or_default();
+        let styles = runs
+            .iter()
+            .flat_map(|run| std::iter::repeat_n(run.style, run.len))
+            .chain(std::iter::repeat(Style::new()));
+        let mut spans = vec![
+            Span::styled(
+                format!("{number:>w$}", w = gutter_width as usize - 3),
+                Style::new().fg(p.border),
+            ),
+            Span::raw(" "),
+            Span::styled(
+                icons.chevron(true),
+                Style::new().fg(theme::lerp(p.bg, p.border, 0.7)),
+            ),
+            Span::raw(" "),
+        ];
+        spans.extend(
+            text::visible_runs(
+                ed.buffer.line_chars(line).zip(styles),
+                ed.scroll_vcol(),
+                text_width,
+            )
+            .into_iter()
+            .map(|(content, style)| Span::styled(content, style)),
+        );
+        ratatui::widgets::Widget::render(Line::from(spans), row, buf);
+        if i + 1 == lines.len() {
+            for x in row.left()..row.right() {
+                buf[(x, row.y)].set_style(
+                    Style::new()
+                        .add_modifier(Modifier::UNDERLINED)
+                        .underline_color(p.border),
+                );
+            }
+        }
+        drawn.push((row, line));
+    }
+    drawn
+}
+
+/// Matches on `lines` for the minimap, each on its start line.
+pub(super) fn minimap_marks(
+    ed: &Editor,
+    matches: &[std::ops::Range<usize>],
+    lines: std::ops::Range<usize>,
+    color: Color,
+) -> Vec<minimap::Mark> {
+    let lines = lines.start..lines.end.min(ed.buffer.len_lines());
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let first = ed.buffer.char_idx(lines.start, 0);
+    let from = matches.partition_point(|m| m.end <= first);
+    let mut marks = Vec::new();
+    for m in &matches[from..] {
+        let start = position(ed, m.start);
+        if start.line >= lines.end {
+            break;
+        }
+        let end = position(ed, m.end);
+        let vcol = |col: usize| text::vcol_of(ed.buffer.line_chars(start.line), col);
+        let to = if end.line == start.line {
+            end.col
+        } else {
+            ed.buffer.line_len(start.line)
+        };
+        marks.push(minimap::Mark {
+            line: start.line,
+            from: vcol(start.col),
+            to: vcol(to).max(vcol(start.col) + 1),
+            color,
+        });
+    }
+    marks
+}

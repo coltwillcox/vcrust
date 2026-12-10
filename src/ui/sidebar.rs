@@ -1,0 +1,508 @@
+//! The activity bar and the sidebar's Explorer and Search views.
+
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Position, Rect},
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::Borders,
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::{
+    gradient_spans, label_style, purple_border, render_list_row, sidebar_title_style, underline_row,
+};
+use super::{lsp, popups::render_field, scm_view::render_source_control};
+use crate::{
+    app::{App, Focus},
+    find::Button,
+    git::ChangeKind,
+    icons::Activity,
+    search::Row,
+    theme,
+};
+
+/// Rows between icons.
+const ACTIVITY_SPACING: u16 = 2;
+
+/// An activity bar entry: a view or the gear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityHit {
+    View(Activity),
+    Manage,
+}
+
+/// The gear's row: the bar's last, if below the view icons and badge.
+pub fn manage_row(area: Rect) -> Option<u16> {
+    let row = area.bottom().checked_sub(1)?;
+    let views_end = area.y + Activity::ALL.len() as u16 * ACTIVITY_SPACING;
+    (row >= views_end).then_some(row)
+}
+
+/// Activity bar icon at `at`.
+pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
+    if manage_row(area) == Some(at.y) {
+        return Some(ActivityHit::Manage);
+    }
+    let offset = at.y.checked_sub(area.y)?;
+    Activity::ALL
+        .get((offset / ACTIVITY_SPACING) as usize)
+        .map(|&activity| ActivityHit::View(activity))
+}
+
+/// Active view icon yellow with a marker, others magenta. Source Control shows
+/// its change count below.
+pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
+    frame.render_widget(purple_border(Borders::RIGHT), area);
+    // Gear: yellow while its menu is open.
+    if let Some(y) = manage_row(area) {
+        let color = if app.menu.is_some() {
+            theme::palette().emphasis
+        } else {
+            theme::palette().accent
+        };
+        let icon = Span::styled(app.icons.manage(), Style::new().fg(color));
+        let line = Line::from(vec![Span::raw(" "), icon]);
+        frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+    }
+    let sidebar_shown = app.view.areas.sidebar.is_some();
+    for (i, activity) in Activity::ALL.into_iter().enumerate() {
+        let y = area.y + i as u16 * ACTIVITY_SPACING;
+        if y >= area.bottom() {
+            break;
+        }
+        let active = sidebar_shown && activity == app.sidebar_view;
+        let (marker, style) = if active {
+            (
+                "▎",
+                Style::new()
+                    .fg(theme::palette().emphasis)
+                    .add_modifier(Modifier::BOLD),
+            )
+        } else {
+            (" ", Style::new().fg(theme::palette().accent))
+        };
+        let line = Line::from(vec![
+            Span::styled(marker, Style::new().fg(theme::palette().accent)),
+            Span::styled(app.icons.activity(activity), style),
+        ]);
+        frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+
+        let count = app.git.snapshot.change_count();
+        if activity == Activity::SourceControl && count > 0 && y + 1 < area.bottom() {
+            let badge = if count > 99 {
+                "99+".to_owned()
+            } else {
+                count.to_string()
+            };
+            let inner = area.width.saturating_sub(1);
+            let width = (badge.len() as u16).min(inner);
+            frame.render_widget(
+                Line::from(gradient_spans(
+                    &badge,
+                    &theme::palette().badge_gradient(),
+                    true,
+                )),
+                Rect::new(area.x + inner - width, y + 1, width, 1),
+            );
+        }
+    }
+}
+
+pub(super) fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
+    let block = purple_border(Borders::RIGHT);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    match app.sidebar_view {
+        Activity::SourceControl => render_source_control(frame, app, inner),
+        Activity::Search => render_search(frame, app, inner),
+        Activity::Outline => lsp::render_outline(frame, app, inner),
+        Activity::Explorer => render_explorer(frame, app, inner),
+    }
+}
+
+fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
+    let [title, header, tree] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(inner);
+    app.view.sidebar_list = tree;
+
+    let focused = app.focus == Focus::Sidebar;
+    let icons = app.icons;
+    frame.render_widget(
+        Line::styled(" EXPLORER", sidebar_title_style(focused)),
+        title,
+    );
+    // New File, New Folder, Collapse.
+    let mut x = title.right().saturating_sub(1);
+    for action in crate::explorer::Action::ALL.into_iter().rev() {
+        let label = icons.explorer_action(action);
+        let width = label.width() as u16 + 1;
+        x = x.saturating_sub(width);
+        if x <= title.x + 9 {
+            break;
+        }
+        let area = Rect::new(x, title.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {label}"), Style::new().fg(theme::palette().fg)),
+            area,
+        );
+        app.view.explorer_hits.push((area, action));
+    }
+    frame.render_widget(
+        Line::styled(
+            format!(
+                " {} {}",
+                icons.chevron(true),
+                app.workspace.root_name().to_uppercase()
+            ),
+            Style::new()
+                .fg(theme::palette().fg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        header,
+    );
+
+    let decorations = &app.git.snapshot.decorations;
+    let explorer = &mut app.explorer;
+    explorer.prepare_view(tree.height as usize);
+    let selected = explorer.selected_index();
+    let scroll = explorer.scroll();
+    let rows = explorer.rows().iter().enumerate().skip(scroll);
+    for (y, (i, row)) in (tree.y..tree.bottom()).zip(rows) {
+        let entry = &row.entry;
+        // Indent guides.
+        let mut spans = vec![
+            Span::raw(" "),
+            Span::styled(
+                "│ ".repeat(row.depth),
+                Style::new().fg(theme::palette().indent_guide),
+            ),
+        ];
+        let icon = if entry.is_dir {
+            spans.push(Span::styled(
+                format!("{} ", icons.chevron(row.expanded)),
+                Style::new().fg(theme::palette().fg),
+            ));
+            icons.folder(row.expanded)
+        } else {
+            spans.push(Span::raw("  "));
+            icons.file(&entry.name)
+        };
+        if let Some(icon) = icon {
+            spans.push(Span::styled(
+                format!("{} ", icon.glyph),
+                Style::new().fg(icon.color),
+            ));
+        }
+
+        // Git colors names; ignored ones are grey.
+        let change = decorations.get(&entry.path).copied();
+        let color = match change {
+            Some(kind) => kind.color(),
+            None if entry.ignored => theme::palette().muted,
+            None => theme::palette().fg,
+        };
+        let is_selected = selected == Some(i);
+        let mut name_style = label_style(is_selected, focused, color);
+        if change == Some(ChangeKind::Deleted) {
+            name_style = name_style.add_modifier(Modifier::CROSSED_OUT);
+        }
+        spans.push(Span::styled(entry.name.clone(), name_style));
+        let decoration = change.map(|kind| {
+            let mark = if entry.is_dir { "•" } else { kind.letter() };
+            Span::styled(mark, Style::new().fg(kind.color()))
+        });
+
+        let line_area = Rect::new(tree.x, y, tree.width, 1);
+        // Drop target highlight.
+        if app.drop_target.as_ref() == Some(&entry.path) {
+            frame.buffer_mut().set_style(
+                line_area,
+                Style::new().bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.45,
+                )),
+            );
+        }
+        render_list_row(frame, line_area, spans, decoration);
+        // Selected row: yellow label, gradient underline.
+        if is_selected && focused {
+            underline_row(frame.buffer_mut(), line_area);
+        }
+    }
+}
+
+/// The Search view: query with toggles, count, then files with their matches.
+fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
+    let [title, input, info, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(inner);
+    app.view.sidebar_list = list;
+    let focused = app.focus == Focus::Sidebar;
+    let icons = app.icons;
+    let search = &mut app.search;
+    frame.render_widget(
+        Line::styled(
+            format!(" {}", Activity::Search.title().to_uppercase()),
+            sidebar_title_style(focused),
+        ),
+        title,
+    );
+
+    // Refresh, Clear and Collapse All; faint when inactive.
+    let has_results = !search.results().is_empty();
+    let mut x = title.right().saturating_sub(1);
+    for action in crate::search::Action::ALL.into_iter().rev() {
+        let label = icons.search_action(action, search.all_collapsed());
+        let width = label.width() as u16 + 1;
+        x = x.saturating_sub(width);
+        if x <= title.x + 7 {
+            break;
+        }
+        let live = match action {
+            crate::search::Action::Refresh => !search.query.text.is_empty(),
+            _ => has_results,
+        };
+        let color = if live {
+            theme::palette().fg
+        } else {
+            theme::palette().border
+        };
+        let area = Rect::new(x, title.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {label}"), Style::new().fg(color)),
+            area,
+        );
+        app.view.search_actions.push((area, action));
+    }
+
+    // Input with toggles at its right end.
+    let toggles = [
+        (Button::Case, search.options.case),
+        (Button::Word, search.options.word),
+        (Button::Regex, search.options.regex),
+    ];
+    let toggles_width: u16 = toggles
+        .iter()
+        .map(|&(b, _)| icons.find_button(b).width() as u16 + 1)
+        .sum();
+    let field = Rect::new(
+        input.x + 1,
+        input.y,
+        input.width.saturating_sub(2 + toggles_width),
+        1,
+    );
+    let input_style = Style::new().bg(theme::lerp(
+        theme::palette().bg,
+        theme::palette().border,
+        0.15,
+    ));
+    frame.buffer_mut().set_style(
+        Rect::new(input.x + 1, input.y, input.width.saturating_sub(1), 1),
+        input_style,
+    );
+    let in_input = focused && search.in_input;
+    if search.query.text.is_empty() {
+        frame.render_widget(
+            Span::styled("Search", Style::new().fg(theme::palette().border)),
+            field,
+        );
+        if in_input {
+            frame.set_cursor_position((field.x, field.y));
+        }
+    } else {
+        render_field(frame, &search.query, field, in_input);
+    }
+    app.view.search_hits.push((field, Button::FindInput));
+    let mut x = field.right();
+    for (b, on) in toggles {
+        let label = icons.find_button(b);
+        let area = Rect::new(x, input.y, label.width() as u16 + 1, 1).intersection(input);
+        let style = if on {
+            Style::new()
+                .fg(theme::palette().emphasis)
+                .bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.45,
+                ))
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(theme::palette().fg)
+        };
+        frame.render_widget(Span::styled(format!(" {label}"), style), area);
+        app.view.search_hits.push((area, b));
+        x = area.right();
+    }
+
+    let (matches, files) = search.counts();
+    let message = if let Some(error) = &search.error {
+        Span::styled(
+            format!(" {}", error.lines().last().unwrap_or("Invalid regex")),
+            Style::new().fg(theme::palette().error),
+        )
+    } else if search.query.text.is_empty() {
+        Span::raw("")
+    } else if matches == 0 && search.running {
+        Span::styled(" Searching...", Style::new().fg(theme::palette().border))
+    } else if matches == 0 {
+        Span::styled(
+            " No results found.",
+            Style::new().fg(theme::palette().border),
+        )
+    } else {
+        let results = if matches == 1 { "result" } else { "results" };
+        let in_files = if files == 1 { "file" } else { "files" };
+        let more = if search.limited { "+" } else { "" };
+        Span::styled(
+            format!(" {matches}{more} {results} in {files} {in_files}"),
+            Style::new().fg(theme::palette().border),
+        )
+    };
+    frame.render_widget(message, info);
+
+    search.prepare_view(list.height as usize);
+    let selected = search
+        .selected_index()
+        .filter(|_| focused && !search.in_input);
+    let rows = search.rows().iter().enumerate().skip(search.scroll());
+    for (y, (i, &row)) in (list.y..list.bottom()).zip(rows) {
+        let line_area = Rect::new(list.x, y, list.width, 1);
+        let is_selected = selected == Some(i);
+        match row {
+            Row::File(f) => {
+                let file = &search.results()[f];
+                let (name, folder) = match file.relative.rsplit_once(['/', '\\']) {
+                    Some((folder, name)) => (name.to_string(), folder.to_string()),
+                    None => (file.relative.clone(), String::new()),
+                };
+                let mut spans = vec![
+                    Span::raw(" "),
+                    Span::styled(
+                        format!("{} ", icons.chevron(!search.is_collapsed(f))),
+                        Style::new().fg(theme::palette().fg),
+                    ),
+                ];
+                if let Some(icon) = icons.file(&name) {
+                    spans.push(Span::styled(
+                        format!("{} ", icon.glyph),
+                        Style::new().fg(icon.color),
+                    ));
+                }
+                spans.push(Span::styled(
+                    name,
+                    label_style(is_selected, focused, theme::palette().fg),
+                ));
+                if !folder.is_empty() {
+                    spans.push(Span::styled(
+                        format!(" {folder}"),
+                        Style::new().fg(theme::palette().border),
+                    ));
+                }
+                let count = format!(" {} ", file.matches.len());
+                let [label, badge, _] = Layout::horizontal([
+                    Constraint::Fill(1),
+                    Constraint::Length(count.len() as u16),
+                    Constraint::Length(1),
+                ])
+                .areas(line_area);
+                frame.render_widget(Line::from(spans), label);
+                frame.render_widget(
+                    Line::from(gradient_spans(
+                        &count,
+                        &theme::palette().badge_gradient(),
+                        true,
+                    )),
+                    badge,
+                );
+            }
+            Row::Match(..) => {
+                let Some((_, found)) = search.row_match(row) else {
+                    continue;
+                };
+                let indent = 5;
+                let room = line_area.width.saturating_sub(indent + 1) as usize;
+                let spans = match_spans(&found.text, found.range.clone(), room, is_selected);
+                let mut line = vec![Span::raw(" ".repeat(indent as usize))];
+                line.extend(spans);
+                frame.render_widget(Line::from(line), line_area);
+            }
+        }
+        if is_selected {
+            underline_row(frame.buffer_mut(), line_area);
+        }
+    }
+}
+
+/// A match line fitted to `room`: leading whitespace dropped, start cut with
+/// `…` if the match would be too far right, match tinted.
+fn match_spans(
+    text: &str,
+    range: std::ops::Range<usize>,
+    room: usize,
+    selected: bool,
+) -> Vec<Span<'static>> {
+    let chars: Vec<char> = text
+        .chars()
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .collect();
+    let lead = chars
+        .iter()
+        .take_while(|c| c.is_whitespace())
+        .count()
+        .min(range.start);
+    // Cut only if needed.
+    let (start, ellipsis) =
+        if range.end.saturating_sub(lead) > room && range.start > lead + room / 3 {
+            (range.start - room / 3 + 1, true)
+        } else {
+            (lead, false)
+        };
+    let fg = if selected {
+        theme::palette().emphasis
+    } else {
+        theme::palette().fg
+    };
+    let base = Style::new().fg(fg);
+    let hit = Style::new()
+        .fg(theme::palette().fg)
+        .bg(theme::lerp(
+            theme::palette().bg,
+            theme::palette().find_highlight,
+            theme::FIND_HIGHLIGHT_ALPHA,
+        ))
+        .add_modifier(Modifier::BOLD);
+    let mut spans = Vec::new();
+    let mut used = 0;
+    if ellipsis {
+        spans.push(Span::styled("…", Style::new().fg(theme::palette().border)));
+        used += 1;
+    }
+    let mut take = |from: usize, to: usize, style: Style, spans: &mut Vec<Span<'static>>| {
+        let mut piece = String::new();
+        for &c in chars.iter().take(to).skip(from) {
+            let w = c.to_string().width();
+            if used + w > room {
+                break;
+            }
+            used += w;
+            piece.push(c);
+        }
+        if !piece.is_empty() {
+            spans.push(Span::styled(piece, style));
+        }
+    };
+    take(start, range.start, base, &mut spans);
+    take(range.start, range.end, hit, &mut spans);
+    take(range.end, chars.len(), base, &mut spans);
+    spans
+}

@@ -1,0 +1,271 @@
+//! Git snapshots and diff tabs: opening changes and moving between them.
+
+use std::path::PathBuf;
+
+use ratatui::{
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+    layout::Position,
+};
+
+use crate::{diff::DiffKind, git::ChangeKind};
+
+use super::{App, DIFF_READ_ONLY, Focus, Peek, key_changes_text, read_only_message};
+
+impl App {
+    /// Runs git status, loading open files' index content for markers.
+    pub(super) fn refresh_git(&mut self) {
+        let files = self
+            .workspace
+            .docs()
+            .iter()
+            .filter_map(|doc| doc.buffer.path().map(PathBuf::from))
+            .collect();
+        self.git.refresh(files);
+    }
+
+    pub(super) fn apply_git_snapshot(&mut self) {
+        self.forget_blame();
+        self.graph
+            .refs_changed(self.git.snapshot.refs_stamp, &self.git);
+        let snapshot = &self.git.snapshot;
+        for doc in self.workspace.docs_mut() {
+            if let Some(base) = doc.buffer.path().and_then(|p| snapshot.bases.get(p)) {
+                doc.set_git_base(base.clone());
+            }
+        }
+        self.scm.update(snapshot);
+    }
+
+    /// Opens the selected change: a diff (staged: index vs. `HEAD`), or a new
+    /// file itself. Deleted files open nothing.
+    pub(super) fn open_selected_change(&mut self, focus_editor: bool) {
+        if self.open_stash_row(focus_editor) {
+            return;
+        }
+        let Some((change, staged)) = self.scm.selected_file() else {
+            return;
+        };
+        let path = change.path;
+        if !path.exists() {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            self.message = Some(format!("{} is deleted", name.to_string_lossy()));
+            return;
+        }
+        let kind = match change.kind {
+            // Conflicts are resolved in the file itself.
+            ChangeKind::Conflict if !staged => None,
+            ChangeKind::Modified | ChangeKind::Renamed | ChangeKind::Conflict => Some(if staged {
+                DiffKind::Staged
+            } else {
+                DiffKind::WorkingTree
+            }),
+            ChangeKind::Added if staged => Some(DiffKind::Staged),
+            _ => None,
+        };
+        match kind {
+            Some(kind) => self.open_diff(path, kind, focus_editor),
+            None => self.open_file(path, focus_editor),
+        }
+    }
+
+    /// Opens a diff tab.
+    pub(super) fn open_diff(&mut self, path: PathBuf, kind: DiffKind, focus_editor: bool) {
+        match self.workspace.open_diff(&path, kind) {
+            Ok(()) => {
+                self.peek = None;
+                self.reveal_active();
+                self.refresh_git();
+                if focus_editor {
+                    self.focus = Focus::Editor;
+                }
+            }
+            Err(err) => self.message = Some(format!("Cannot open {}: {err}", path.display())),
+        }
+    }
+
+    /// File and kind of `group`'s active diff.
+    pub(super) fn diff_key(&self, group: usize) -> Option<(PathBuf, DiffKind)> {
+        let kind = self.workspace.group_diff(group)?;
+        Some((self.workspace.group_diff_path(group)?, kind))
+    }
+
+    /// The active file vs. the index.
+    pub(super) fn open_changes(&mut self) {
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        match (ed.buffer.path(), ed.git_base()) {
+            (Some(path), Some(_)) => {
+                let path = path.to_path_buf();
+                self.open_diff(path, DiffKind::WorkingTree, true);
+            }
+            _ => self.message = Some(format!("{} is not tracked by git", ed.buffer.name())),
+        }
+    }
+
+    /// From a diff, the file at the shown line.
+    pub(super) fn open_file_of_diff(&mut self) {
+        let group = self.workspace.focused_group();
+        let Some(key) = self.diff_key(group) else {
+            self.message = Some("Git: Open File works from a diff".into());
+            return;
+        };
+        let line = match key.1 {
+            DiffKind::WorkingTree => self.workspace.active().map(|ed| ed.cursor().line),
+            DiffKind::Staged | DiffKind::Commit(_) | DiffKind::Conflicts => {
+                self.diffs.get(&key).and_then(|doc| {
+                    let row = doc.current.unwrap_or(doc.scroll);
+                    doc.rows[row.min(doc.rows.len().saturating_sub(1))..]
+                        .iter()
+                        .find_map(|row| row.new)
+                })
+            }
+        };
+        self.open_file(key.0, true);
+        if let (Some(line), Some(ed)) = (line, self.workspace.active_mut()) {
+            ed.go_to(line, 0);
+        }
+    }
+
+    /// Alt+F5 / Shift+Alt+F5; the peek follows if open.
+    pub(super) fn go_to_change(&mut self, forward: bool) {
+        let group = self.workspace.focused_group();
+        if self
+            .workspace
+            .active_diff()
+            .is_some_and(DiffKind::read_only)
+        {
+            let Some(doc) = self
+                .diff_key(group)
+                .and_then(|key| self.diffs.get_mut(&key))
+            else {
+                return;
+            };
+            let starts = doc.hunk_rows();
+            let (Some(&first), Some(&last)) = (starts.first(), starts.last()) else {
+                self.message = Some("No changes".into());
+                return;
+            };
+            let row = match (doc.current, forward) {
+                (None, true) => first,
+                (None, false) => last,
+                (Some(at), true) => starts.iter().copied().find(|&r| r > at).unwrap_or(first),
+                (Some(at), false) => starts.iter().copied().rfind(|&r| r < at).unwrap_or(last),
+            };
+            doc.reveal(row);
+            return;
+        }
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        match ed.go_to_change(forward) {
+            Some((index, _)) => {
+                if let Some(peek) = &mut self.peek {
+                    peek.hunk = index;
+                }
+            }
+            None => self.message = Some("No changes".into()),
+        }
+    }
+
+    /// Click on the chevron column (or the space after): toggles the fold
+    /// there.
+    pub(super) fn press_chevron(&mut self, at: Position) -> bool {
+        let group = self.workspace.focused_group();
+        let Some(text) = self.view.groups.get(group).map(|g| g.text) else {
+            return false;
+        };
+        let column = at.x + 2 == text.x || at.x + 1 == text.x;
+        if text.is_empty() || !column || !(text.y..text.bottom()).contains(&at.y) {
+            return false;
+        }
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        match ed.line_on_row((at.y - text.y) as usize) {
+            Some(line) => ed.toggle_fold_at(line),
+            None => false,
+        }
+    }
+
+    /// Click on a gutter marker: peeks at the change (again: closes it).
+    pub(super) fn press_marker(&mut self, at: Position) -> bool {
+        let group = self.workspace.focused_group();
+        let Some(text) = self.view.groups.get(group).map(|g| g.text) else {
+            return false;
+        };
+        if text.is_empty() || at.x + 3 != text.x || !(text.y..text.bottom()).contains(&at.y) {
+            return false;
+        }
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        let Some(line) = ed.line_on_row((at.y - text.y) as usize) else {
+            return false;
+        };
+        if ed.line_markers().get(line).copied().flatten().is_none() {
+            return false;
+        }
+        let lines = ed.buffer.len_lines();
+        let Some(hunk) = ed
+            .change_hunks()
+            .iter()
+            .position(|h| h.touches(line, lines))
+        else {
+            return false;
+        };
+        let Some(path) = ed.buffer.path().map(PathBuf::from) else {
+            return false;
+        };
+        let peek = Peek { path, hunk };
+        self.peek = (self.peek.as_ref() != Some(&peek)).then_some(peek);
+        true
+    }
+
+    /// Staged diffs are read-only: keys scroll or move between changes.
+    pub(super) fn on_staged_diff_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let group = self.workspace.focused_group();
+        let Some(doc) = self
+            .diff_key(group)
+            .and_then(|key| self.diffs.get_mut(&key))
+        else {
+            return;
+        };
+        let page = doc.height.max(2) as isize - 1;
+        match key.code {
+            KeyCode::Up => doc.scroll_by(-1),
+            KeyCode::Down => doc.scroll_by(1),
+            KeyCode::PageUp => doc.scroll_by(-page),
+            KeyCode::PageDown => doc.scroll_by(page),
+            KeyCode::Home if ctrl => doc.scroll = 0,
+            KeyCode::End if ctrl => doc.scroll_by(isize::MAX / 2),
+            KeyCode::Left => doc.scroll_vcol = doc.scroll_vcol.saturating_sub(4),
+            KeyCode::Right => doc.scroll_vcol += 4,
+            KeyCode::Home => doc.scroll_vcol = 0,
+            _ if key_changes_text(key) => {
+                self.message = Some(DIFF_READ_ONLY.into());
+            }
+            _ => {}
+        }
+    }
+
+    /// Refuses edits to read-only large files. Returns whether refused.
+    pub(super) fn refuse_read_only(&mut self) -> bool {
+        if self
+            .workspace
+            .active_diff()
+            .is_some_and(DiffKind::read_only)
+        {
+            self.message = Some(DIFF_READ_ONLY.into());
+            return true;
+        }
+        match self.workspace.active() {
+            Some(ed) if ed.buffer.is_large() => {
+                self.message = Some(read_only_message(ed));
+                true
+            }
+            _ => false,
+        }
+    }
+}

@@ -1,0 +1,749 @@
+//! Language servers, snippets, folding, the outline and Problems.
+
+use super::*;
+
+#[test]
+fn diagnostics_hover_and_navigation_come_from_the_server() {
+    let text = "fn main() {\n    bad();\n    meh(1, 2);\n}\n";
+    let mut fx = Fixture::new("lsp-nav", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 2
+    });
+
+    // Colored squiggles; counts in the status bar.
+    let screen = fx.screen();
+    let bad = find_on(&screen, "bad();").expect(&screen);
+    let cell = fx.cell_at(bad);
+    assert!(cell.modifier.contains(ratatui::style::Modifier::UNDERLINED));
+    assert_eq!(
+        cell.underline_color,
+        crate::theme::palette().diagnostic_error
+    );
+    let meh = find_on(&screen, "meh(").unwrap();
+    assert_eq!(
+        fx.cell_at(meh).underline_color,
+        crate::theme::palette().diagnostic_warning
+    );
+    assert!(screen.contains("⊗ 1 ⚠ 1"), "{screen}");
+
+    // Hover: diagnostic, then server text.
+    fx.app.hover = Some(Hover {
+        target: HoverTarget::Text {
+            path: path.clone(),
+            line: 1,
+            col: 5,
+        },
+        at: bad,
+        since: Instant::now(),
+        shown: false,
+        lines: Vec::new(),
+    });
+    fx.app.show_hover();
+    fx.wait_until("the hover", |app| {
+        app.hover
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .any(|l| l == "The entry point.")
+    });
+    assert_eq!(
+        fx.app.hover.as_ref().unwrap().lines,
+        [
+            "error[M1]: bad call (mock)",
+            "",
+            "fn main()",
+            "",
+            "The entry point."
+        ]
+    );
+
+    // F8 next problem, F12 definition, Shift+F12 references.
+    fx.press(KeyCode::F(8));
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
+    assert!(
+        fx.app
+            .message
+            .as_deref()
+            .unwrap()
+            .starts_with("Error 1 of 2: bad call")
+    );
+    fx.press(KeyCode::F(12));
+    fx.wait_until("the definition", |app| {
+        app.workspace.active().unwrap().cursor() == crate::editor::Position { line: 0, col: 3 }
+    });
+    fx.key(KeyCode::F(12), KeyModifiers::SHIFT);
+    fx.wait_until("the references", |app| app.quick.is_some());
+    let labels: Vec<String> = fx
+        .app
+        .quick
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| i.label.clone())
+        .collect();
+    assert_eq!(labels, ["fn main() {", "meh(1, 2);"]);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 2, col: 4 }
+    );
+
+    // Problems lists and opens them.
+    fx.key(
+        KeyCode::Char('M'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let screen = fx.screen();
+    assert!(
+        screen.contains("bad call  mock(M1) [Ln 2, Col 5]"),
+        "{screen}"
+    );
+    assert!(screen.contains("meh value"));
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
+}
+
+#[test]
+fn completion_signature_help_rename_and_format() {
+    let text = "fn main() {\n    add( 1\n}\n";
+    let mut fx = Fixture::new("lsp-edit", &[("a.rs", text), ("b.rs", "main\n")]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the server", |app| {
+        app.lsp.diagnostics(&path).is_empty() && app.lsp.active()
+    });
+
+    // Typing requests suggestions, filtered as you type.
+    fx.app.workspace.active_mut().unwrap().go_to(2, 0);
+    fx.type_text("p");
+    fx.wait_until("the suggestions", |app| app.completion.is_some());
+    fx.type_text("r");
+    let completion = fx.app.completion.as_ref().unwrap();
+    let shown: Vec<&str> = (0..completion.shown.len())
+        .map(|i| completion.item(i).unwrap().label.as_str())
+        .collect();
+    assert_eq!(shown, ["print", "println!"]);
+    assert!(fx.screen().contains("fn print()"));
+    // Enter inserts a snippet, cursor at its first stop.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.completion.is_none());
+    assert_eq!(fx.line(2), "println!(\"\")}");
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().col, 10);
+
+    // `,` shows the signature, second parameter active.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 10);
+    fx.type_text(",");
+    fx.wait_until("the signature", |app| app.signature.is_some());
+    let signature = fx.app.signature.clone().unwrap();
+    assert_eq!(signature.label, "fn add(a: i32, b: i32)");
+    assert_eq!(signature.active, Some(15..21));
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.signature.is_none());
+
+    // Shift+Alt+F formats.
+    fx.key(KeyCode::Char('F'), KeyModifiers::SHIFT | KeyModifiers::ALT);
+    fx.wait_until("the formatting", |app| {
+        let ed = app.workspace.active().unwrap();
+        ed.buffer.line_chars(1).collect::<String>() == "    add(1,"
+    });
+
+    // A rename answered after more typing is dropped.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 4);
+    fx.press(KeyCode::F(2));
+    fx.app.prompt.as_mut().unwrap().field = crate::field::Field::new("start");
+    fx.press(KeyCode::Enter);
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.type_text("x");
+    fx.wait_until("the stale rename", |app| {
+        app.message.as_deref() == Some("Rename: the file changed meanwhile, nothing was renamed")
+    });
+    assert_eq!(fx.line(0), "xfn main() {");
+    assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "main\n");
+    fx.ctrl('z');
+
+    // F2 renames in open and unopened files.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 4);
+    fx.press(KeyCode::F(2));
+    assert_eq!(fx.app.prompt.as_ref().unwrap().field.text, "main");
+    fx.app.prompt.as_mut().unwrap().field = crate::field::Field::new("start");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the rename", |app| {
+        app.message.as_deref() == Some("Renamed to 'start' in 2 files")
+    });
+    assert_eq!(fx.line(0), "fn start() {");
+    assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "start\n");
+}
+
+#[test]
+fn a_signature_with_its_parameter_backwards_still_shows() {
+    let mut fx = Fixture::new("signature-backwards", &[("a.rs", "add(1, 2)\n")]);
+    fx.open("a.rs");
+    fx.app.signature = Some(super::lsp::SignatureHelp {
+        path: fx.path("a.rs"),
+        label: "fn add(a: i32, b: i32)".into(),
+        active: Some(std::ops::Range { start: 15, end: 7 }),
+        documentation: String::new(),
+    });
+    assert!(fx.screen().contains("fn add(a: i32, b: i32)"));
+}
+
+#[test]
+fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
+    let text = "fn main() {\n    bad();\n}\n";
+    let mut fx = Fixture::new("code-actions", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 1
+    });
+
+    // A lightbulb where fixes exist, with a hover naming its key.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.app.track_code_actions();
+    fx.wait_until("the lightbulb", |app| app.lightbulb_shown());
+    fx.draw();
+    let bulb = fx.app.view.lightbulb.expect("drawn");
+    assert_eq!(
+        fx.cell_at(bulb.as_position()).symbol(),
+        fx.app.icons.lightbulb()
+    );
+    let tip = fx.hover_lines(bulb.as_position());
+    assert_eq!(tip, ["Show Code Actions (Ctrl+.)"]);
+    fx.app.hover = None;
+
+    // Ctrl+. lists them: preferred fix first, disabled ones hidden.
+    fx.key(KeyCode::Char('.'), KeyModifiers::CONTROL);
+    fx.wait_until("the actions", |app| app.menu.is_some());
+    let titles: Vec<&str> = fx
+        .app
+        .code_action_choices
+        .iter()
+        .map(|c| c.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Replace with good", "Mark the line"]);
+    let screen = fx.screen();
+    assert!(screen.contains("Replace with good"), "{screen}");
+    assert!(!screen.contains("Not here"));
+
+    // Enter applies; one undo reverts.
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.menu.is_none());
+    assert_eq!(fx.line(1), "    good();");
+    assert!(!fx.app.lightbulb_shown(), "the text changed");
+    fx.key(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(fx.line(1), "    bad();");
+
+    // Lightbulb click lists them too; a command's edit comes back from the
+    // server.
+    fx.app.sync_lsp();
+    fx.app.track_code_actions();
+    fx.wait_until("the lightbulb again", |app| app.lightbulb_shown());
+    fx.draw();
+    let bulb = fx.app.view.lightbulb.expect("drawn");
+    fx.click(bulb.as_position());
+    fx.wait_until("the actions", |app| app.menu.is_some());
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the server's edit", |app| {
+        let ed = app.workspace.active().unwrap();
+        ed.buffer.line_chars(1).collect::<String>() == "// marked"
+    });
+    assert_eq!(fx.line(2), "    bad();");
+    assert_eq!(fx.app.message.as_deref(), Some("Mark"));
+
+    // None: no lightbulb, and Ctrl+. says so.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.app.sync_lsp();
+    fx.app.track_code_actions();
+    fx.draw();
+    assert!(fx.app.view.lightbulb.is_none());
+    fx.key(KeyCode::Char('.'), KeyModifiers::CONTROL);
+    fx.wait_until("the answer", |app| {
+        app.message.as_deref() == Some("No code actions available")
+    });
+    assert!(fx.app.menu.is_none());
+}
+
+#[test]
+fn inlay_hints_go_between_the_text_out_of_the_cursors_way() {
+    let text = "fn main() {\n    let x = add(1, 2);\n    let y = 3;\n}\n";
+    let mut fx = Fixture::new("inlay-hints", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the hints", |app| app.inlay_hints.contains_key(&path));
+
+    // Faded hints: a type, a padded parameter name.
+    let screen = fx.screen();
+    assert!(screen.contains("   let x: i32 = add(a: 1, 2);"), "{screen}");
+    assert!(screen.contains("   let y: i32 = 3;"));
+    let text_area = fx.app.view.editor_text;
+    let y = text_area.y + 1;
+    let hint = Position::new(text_area.x + 9, y);
+    assert_eq!(fx.cell_at(hint).symbol(), ":");
+    assert_ne!(
+        fx.cell_at(hint).bg,
+        fx.cell_at(Position::new(text_area.x + 8, y)).bg
+    );
+
+    // The cursor at a hint's char is before it; past it, after.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 9);
+    fx.draw();
+    assert_eq!(fx.terminal.get_cursor_position().unwrap(), hint);
+    fx.app.workspace.active_mut().unwrap().go_to(1, 10);
+    fx.draw();
+    let after = Position::new(text_area.x + 15, y);
+    assert_eq!(fx.terminal.get_cursor_position().unwrap(), after);
+
+    // Clicking a hint goes to its char; after it, to the text.
+    fx.click(Position::new(text_area.x + 12, y));
+    assert_eq!(fx.cursor(), (1, 9));
+    fx.click(Position::new(text_area.x + 17, y));
+    assert_eq!(fx.cursor(), (1, 12), "the `a` of `add`");
+
+    // Editing hides the line's hints until new ones arrive; others stay.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 9);
+    fx.type_text("z");
+    let screen = fx.screen();
+    assert!(screen.contains("   let xz = add(1, 2);"), "{screen}");
+    assert!(screen.contains("   let y: i32 = 3;"));
+    fx.app.sync_lsp();
+    fx.wait_until("the new hints", |app| {
+        let ed = app.workspace.active().unwrap();
+        crate::app::hints_for(&app.inlay_hints, ed).is_some_and(|(_, skip)| skip.is_none())
+    });
+    assert!(fx.screen().contains("   let xz: i32 = add(a: 1, 2);"));
+
+    // Off: none.
+    fx.app
+        .set_setting("editor.inlayHints.enabled", Some("off".into()));
+    let screen = fx.screen();
+    assert!(screen.contains("   let xz = add(1, 2);"), "{screen}");
+    assert!(screen.contains("   let y = 3;"));
+}
+
+#[test]
+fn inlay_hints_come_again_when_the_server_says_they_changed() {
+    // Mock still loading: no hints, then a refresh.
+    let text = "fn main() {\n    let x = 1; // loading\n}\n";
+    let mut fx = Fixture::new("inlay-refresh", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the hints after the refresh", |app| {
+        let ed = app.workspace.active().unwrap();
+        app.inlay_hints.contains_key(&path)
+            && crate::app::hints_for(&app.inlay_hints, ed).is_some_and(|(h, _)| !h.is_empty())
+    });
+    assert!(fx.screen().contains("   let x: i32 = 1; // loading"));
+}
+
+#[test]
+fn symbols_make_the_breadcrumbs_the_outline_and_go_to_symbol() {
+    let text = "struct Point {\n    x: i32,\n    y: i32,\n}\n\nfn main() {\n    let p = 1;\n}\n";
+    let mut fx = Fixture::new("lsp-symbols", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the symbols", |app| app.doc_symbols(&path).is_some());
+
+    // Breadcrumbs include symbols at the cursor.
+    fx.app.workspace.active_mut().unwrap().go_to(2, 6);
+    let screen = fx.screen();
+    assert!(screen.contains("a.rs › S Point › · y"), "{screen}");
+
+    // Outline: tree with the cursor's symbol selected; Enter goes.
+    fx.app.run_command(Command::ShowOutline);
+    let screen = fx.screen();
+    assert!(screen.contains(" OUTLINE"), "{screen}");
+    assert!(screen.contains("S Point"));
+    assert!(screen.contains("  · x i32"));
+    assert!(screen.contains("f main fn main()"));
+    assert_eq!(fx.app.outline.selected, 2);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 5, col: 3 }
+    );
+
+    // Ctrl+Shift+O: filtered symbols.
+    fx.key(
+        KeyCode::Char('O'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let labels = |fx: &Fixture| -> Vec<String> {
+        fx.app
+            .quick
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .map(|i| i.label.clone())
+            .collect()
+    };
+    assert_eq!(labels(&fx), ["Point", "x", "y", "main"]);
+    fx.type_text("y");
+    assert_eq!(labels(&fx), ["y"]);
+    assert!(fx.screen().contains("field  i32"));
+    fx.press(KeyCode::Enter);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 2, col: 4 }
+    );
+
+    // Edits refresh; clicking a symbol crumb goes there.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.type_text("w");
+    fx.app.sync_lsp();
+    fx.wait_until("the new symbols", |app| {
+        let list = app.doc_symbols(&path).unwrap();
+        list[0].children[0].name == "wx"
+    });
+    let screen = fx.screen();
+    let crumb = find_on(&screen, "S Point").expect(&screen);
+    fx.click(crumb);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().cursor(),
+        crate::editor::Position { line: 0, col: 7 }
+    );
+}
+
+#[test]
+fn folding_by_the_servers_ranges_chevrons_and_keys() {
+    let text = "// one\n// two\nfn main() {\n    a();\n    b();\n}\nfn rest() {\n    c();\n}\n";
+    let mut fx = Fixture::new("lsp-folding", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the folding ranges", |app| {
+        let ed = app.workspace.active().unwrap();
+        ed.fold_ranges_revision() == Some(ed.buffer.revision())
+    });
+    let _ = &path;
+    // The comment folds by the server's range only.
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.fold_range(0), Some(1));
+    assert_eq!(ed.fold_range(2), Some(4));
+
+    // Chevrons per region; clicking folds with `⋯`.
+    let screen = fx.screen();
+    let row = find_on(&screen, "fn main() {").expect(&screen);
+    let chevron = Position::new(row.x - 2, row.y);
+    assert_eq!(fx.cell_at(chevron).symbol(), "▾", "{screen}");
+    fx.click(chevron);
+    let screen = fx.screen();
+    assert!(screen.contains("fn main() { ⋯ "), "{screen}");
+    assert!(!screen.contains("a();"));
+    assert!(screen.contains("  6 "), "{screen}");
+    assert_eq!(fx.cell_at(chevron).symbol(), "▸");
+    // Down skips hidden lines.
+    fx.app.workspace.active_mut().unwrap().go_to(2, 0);
+    fx.press(KeyCode::Down);
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 5);
+    fx.click(chevron);
+    assert!(fx.screen().contains("a();"));
+
+    // Ctrl+K Ctrl+0 / Ctrl+J fold and unfold all; Ctrl+Shift+[ / ] at the
+    // cursor.
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('0'));
+    let screen = fx.screen();
+    assert!(
+        screen.contains("// one ⋯") && screen.contains("fn rest() { ⋯"),
+        "{screen}"
+    );
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.key(KeyCode::Char('j'), KeyModifiers::CONTROL);
+    assert!(!fx.screen().contains('⋯'));
+    fx.app.workspace.active_mut().unwrap().go_to(7, 2);
+    fx.key(
+        KeyCode::Char('['),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 6);
+    assert!(fx.screen().contains("fn rest() { ⋯"));
+    fx.key(
+        KeyCode::Char(']'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert!(!fx.screen().contains('⋯'));
+}
+
+#[test]
+fn user_snippets_suggest_expand_and_take_tab_between_stops() {
+    let mut fx = Fixture::new("snippets", &[("a.rs", "fn main() {\n    \n}\n")]);
+    let dir = fx.root.join("config-snippets");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("rust.json"),
+        r#"{
+            // Comments are fine.
+            "For loop": {
+                "prefix": "forr",
+                "body": ["for ${1:item} in ${2:list} {", "\t$1$0", "}"],
+                "description": "A for loop"
+            },
+            "Pick": {"prefix": "pick", "body": "${1|one,two,three|} = $TM_FILENAME_BASE"}
+        }"#,
+    )
+    .unwrap();
+    crate::snippet::TEST_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    fx.open("a.rs");
+
+    // No server: the prefix suggests the snippet.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.type_text("fo");
+    let screen = fx.screen();
+    assert!(
+        screen.contains("forr") && screen.contains("A for loop"),
+        "{screen}"
+    );
+    fx.press(KeyCode::Enter);
+    // Indented like the line with the file's four spaces; first placeholder
+    // selected, mirror filled.
+    assert_eq!(fx.line(1), "    for item in list {");
+    assert_eq!(fx.line(2), "        item");
+    assert_eq!(fx.line(3), "    }");
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.selected_text().as_deref(), Some("item"));
+    fx.type_text("x");
+    assert_eq!(fx.line(2), "        x");
+    fx.press(KeyCode::Tab);
+    assert_eq!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .selected_text()
+            .as_deref(),
+        Some("list")
+    );
+    fx.key(KeyCode::BackTab, KeyModifiers::SHIFT);
+    assert_eq!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .selected_text()
+            .as_deref(),
+        Some("x")
+    );
+    fx.press(KeyCode::Tab);
+    fx.press(KeyCode::Tab);
+    // At the end, Tab indents again.
+    let cursor = fx.app.workspace.active().unwrap().cursor();
+    assert_eq!((cursor.line, cursor.col), (2, 9));
+    assert!(!fx.app.workspace.active().unwrap().in_snippet());
+
+    // Insert Snippet: choices shown, variables filled.
+    fx.app.workspace.active_mut().unwrap().go_to(5, 0);
+    fx.app.run_command(Command::InsertSnippet);
+    let labels: Vec<String> = fx
+        .app
+        .quick
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| i.label.clone())
+        .collect();
+    assert_eq!(labels, ["For loop", "Pick"]);
+    fx.type_text("pick");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.line(5), "one = a");
+    assert!(fx.app.completion.is_some(), "the choices");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.line(5), "two = a");
+
+    // Configure Snippets opens the language file.
+    fx.app.run_command(Command::ConfigureSnippets);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.buffer.path(), Some(dir.join("rust.json").as_path()));
+    crate::snippet::TEST_DIR.with(|d| *d.borrow_mut() = None);
+}
+
+#[test]
+fn the_problems_view_filters_by_typing_and_by_severity() {
+    let text = "fn main() {\n    bad();\n    meh(1);\n    meh(2);\n}\n";
+    let mut fx = Fixture::new("problems-filter", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 3
+    });
+    fx.app.run_command(Command::ToggleProblems);
+    let shown = |fx: &mut Fixture| -> Vec<String> {
+        fx.draw();
+        fx.app
+            .problem_rows()
+            .iter()
+            .filter_map(|row| match row {
+                crate::app::ProblemRow::Problem { diagnostic, .. } => {
+                    Some(diagnostic.message.clone())
+                }
+                crate::app::ProblemRow::File { .. } => None,
+            })
+            .collect()
+    };
+    assert_eq!(shown(&mut fx), ["bad call", "meh value", "meh value"]);
+    assert!(fx.screen().contains("Filter (Ctrl+F)"));
+
+    // Typing filters, with counts.
+    fx.type_text("meh");
+    assert_eq!(shown(&mut fx), ["meh value", "meh value"]);
+    let screen = fx.screen();
+    assert!(screen.contains(" 2 "), "{screen}");
+    // `!word` excludes; source and file match too.
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.panel.problem_filter.text.is_empty(), "Esc clears it");
+    fx.type_text("!meh");
+    assert_eq!(shown(&mut fx), ["bad call"]);
+    fx.press(KeyCode::Esc);
+    fx.key(KeyCode::Char('f'), KeyModifiers::CONTROL);
+    fx.type_text("a.rs mock");
+    assert_eq!(shown(&mut fx).len(), 3, "the file and the source");
+    fx.type_text(" none");
+    assert!(shown(&mut fx).is_empty());
+    assert!(
+        fx.screen()
+            .contains("No results found with provided filter criteria.")
+    );
+    fx.press(KeyCode::Esc);
+    assert_eq!(fx.app.focus, Focus::Terminal, "Esc in the filter stays");
+
+    // Alt+W hides warnings; the errors toggle hides errors.
+    fx.key(KeyCode::Char('w'), KeyModifiers::ALT);
+    assert_eq!(shown(&mut fx), ["bad call"]);
+    let toggle = fx
+        .app
+        .view
+        .panel_buttons
+        .iter()
+        .find(|(_, b)| *b == crate::app::PanelButton::Severity(0))
+        .unwrap()
+        .0;
+    fx.click(Position::new(toggle.x + 1, toggle.y));
+    assert!(shown(&mut fx).is_empty());
+    fx.key(KeyCode::Char('e'), KeyModifiers::ALT);
+    fx.key(KeyCode::Char('w'), KeyModifiers::ALT);
+    assert_eq!(shown(&mut fx).len(), 3);
+}
+
+#[test]
+fn the_outline_sorts_and_follows_the_cursor_or_not() {
+    let text = "struct Point {\n    x: i32,\n    y: i32,\n}\n\nfn main() {\n    let p = 1;\n}\n";
+    let mut fx = Fixture::new("outline-sort", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the symbols", |app| app.doc_symbols(&path).is_some());
+    fx.app.run_command(Command::ShowOutline);
+    let names = |fx: &mut Fixture| -> Vec<String> {
+        fx.draw();
+        fx.app
+            .outline_rows()
+            .iter()
+            .map(|(_, s)| s.name.clone())
+            .collect()
+    };
+    assert_eq!(names(&mut fx), ["Point", "x", "y", "main"]);
+    assert!(fx.screen().contains("⇅ Position"));
+
+    // By name (case-insensitive); by kind (function before struct).
+    fx.app.run_command(Command::OutlineSortByName);
+    assert_eq!(names(&mut fx), ["main", "Point", "x", "y"]);
+    fx.app.run_command(Command::OutlineSortByCategory);
+    assert_eq!(names(&mut fx), ["main", "Point", "x", "y"]);
+    // The header button cycles.
+    let screen = fx.screen();
+    let button = find_on(&screen, "⇅ Category").expect(&screen);
+    fx.click(button);
+    assert_eq!(fx.app.outline.sort, crate::app::OutlineSort::Position);
+    assert_eq!(names(&mut fx), ["Point", "x", "y", "main"]);
+
+    // Follow cursor on and off.
+    fx.app.focus = Focus::Editor;
+    fx.app.workspace.active_mut().unwrap().go_to(6, 4);
+    fx.draw();
+    assert_eq!(fx.app.outline.selected, 3, "main");
+    fx.app.run_command(Command::OutlineFollowCursor);
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.draw();
+    assert_eq!(fx.app.outline.selected, 3, "left where it was");
+
+    // Saved in the session.
+    fx.app.run_command(Command::OutlineSortByName);
+    let session = fx.app.session();
+    assert_eq!(session.outline_follow_cursor, Some(false));
+    assert_eq!(session.outline_sort, "name");
+}
+
+#[test]
+fn a_problems_menu_goes_to_it_and_copies_its_message() {
+    let text = "fn main() {\n    bad();\n    meh(1);\n}\n";
+    let mut fx = Fixture::new("problem-menu", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 2
+    });
+    fx.app.run_command(Command::ToggleProblems);
+    fx.draw();
+    let row = |fx: &Fixture, index: usize| {
+        let (rect, _) = *fx
+            .app
+            .view
+            .problem_rows
+            .iter()
+            .find(|(_, i)| *i == index)
+            .unwrap();
+        Position::new(rect.x + 4, rect.y)
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    // Right click selects without opening.
+    let meh = row(&fx, 1);
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), meh);
+    assert_eq!(fx.app.panel.problem_selected, 1);
+    assert_eq!(fx.app.focus, Focus::Terminal);
+    choose(&mut fx, "Copy Message");
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "meh value");
+
+    let bad = row(&fx, 0);
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), bad);
+    choose(&mut fx, "Go to Problem");
+    assert_eq!(fx.app.focus, Focus::Editor);
+    assert_eq!(fx.cursor().0, 1);
+
+    // Shift+F10; Ctrl+C copies too.
+    fx.app.run_command(Command::ToggleProblems);
+    fx.press(KeyCode::Down);
+    fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
+    assert!(fx.app.menu.is_some());
+    fx.press(KeyCode::Esc);
+    fx.app.clipboard.copy(crate::clipboard::Clip {
+        text: String::new(),
+        linewise: false,
+    });
+    fx.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "meh value");
+}

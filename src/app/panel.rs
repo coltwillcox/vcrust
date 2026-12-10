@@ -1,0 +1,146 @@
+//! The panel: integrated terminals and its mouse.
+
+use ratatui::{
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    layout::Position,
+};
+
+use crate::shell::{self};
+
+use super::{App, Focus, PanelButton};
+
+impl App {
+    /// Sends keys to the shell except workbench ones (panel, quit, Quick Open,
+    /// palette, sidebar, groups). Returns whether the shell took it.
+    pub(super) fn on_terminal_key(&mut self, key: KeyEvent) -> bool {
+        if self.panel.problems {
+            return false;
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let workbench = match key.code {
+            KeyCode::Char('`' | '~' | ' ' | 'q' | 'p' | 'P' | 'b' | '1' | '2' | '3') => ctrl,
+            KeyCode::F(1) => true,
+            _ => false,
+        };
+        if workbench {
+            return false;
+        }
+        let Some(shell) = self.panel.active_mut() else {
+            return false;
+        };
+        let application_cursor = shell.with_screen(|screen| screen.application_cursor());
+        if let Some(bytes) = shell::key_bytes(key, application_cursor) {
+            shell.write(&bytes);
+        }
+        true
+    }
+
+    /// Shows and focuses the panel (starting a shell if needed); focused, hides
+    /// it.
+    pub(super) fn toggle_terminal(&mut self) {
+        if std::mem::take(&mut self.panel.problems) {
+            // From Problems to the terminal.
+            if self.panel.shells.is_empty() {
+                self.new_terminal();
+            } else {
+                self.panel.visible = true;
+                self.focus = Focus::Terminal;
+            }
+        } else if self.panel.visible && self.focus == Focus::Terminal {
+            self.panel.visible = false;
+            self.focus = Focus::Editor;
+        } else if self.panel.shells.is_empty() {
+            self.new_terminal();
+        } else {
+            self.panel.visible = true;
+            self.focus = Focus::Terminal;
+        }
+    }
+
+    /// New shell in the workspace folder.
+    pub(super) fn new_terminal(&mut self) {
+        let screen = self.view.panel_screen;
+        let size = if screen.is_empty() {
+            // Not drawn yet: compute its size.
+            let (_, panel) = crate::layout::split_panel(self.view.areas.editor);
+            panel.map_or((10, 80), |p| (p.height.saturating_sub(1), p.width))
+        } else {
+            (screen.height, screen.width)
+        };
+        let root = self.workspace.root().to_path_buf();
+        match self.panel.create(&root, size) {
+            Ok(()) => self.focus = Focus::Terminal,
+            Err(err) => self.message = Some(format!("Cannot start a shell: {err}")),
+        }
+    }
+
+    pub(super) fn kill_terminal(&mut self) {
+        self.panel.kill_active();
+        if !self.panel.visible && self.focus == Focus::Terminal {
+            self.focus = Focus::Editor;
+        }
+    }
+
+    /// Panel clicks and wheel. `None` if not on it.
+    pub(super) fn on_panel_mouse(&mut self, mouse: MouseEvent, at: Position) -> Option<bool> {
+        if !self.panel.visible || !self.view.panel.contains(at) {
+            return None;
+        }
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Some(&(_, problems)) =
+                    self.view.panel_views.iter().find(|(r, _)| r.contains(at))
+                {
+                    if problems && !self.panel.problems {
+                        self.toggle_problems();
+                    } else if !problems && self.panel.problems {
+                        self.toggle_terminal();
+                    }
+                    return Some(true);
+                }
+                if let Some(&(_, index)) =
+                    self.view.problem_rows.iter().find(|(r, _)| r.contains(at))
+                {
+                    self.click_problem(index);
+                    return Some(true);
+                }
+                let button = self.view.panel_buttons.iter().find(|(r, _)| r.contains(at));
+                let tab = self.view.panel_tabs.iter().find(|(r, _)| r.contains(at));
+                match (button.map(|&(_, b)| b), tab.map(|&(_, t)| t)) {
+                    (Some(PanelButton::New), _) => self.new_terminal(),
+                    (Some(PanelButton::Kill), _) => self.kill_terminal(),
+                    (Some(PanelButton::Close), _) => {
+                        self.panel.visible = false;
+                        self.focus = Focus::Editor;
+                    }
+                    (Some(PanelButton::Filter), _) => {
+                        self.panel.problem_filtering = true;
+                        self.focus = Focus::Terminal;
+                    }
+                    (Some(PanelButton::Severity(severity)), _) => {
+                        self.toggle_problem_severity(severity);
+                        self.focus = Focus::Terminal;
+                    }
+                    (None, Some(tab)) => {
+                        self.panel.active = tab;
+                        self.focus = Focus::Terminal;
+                    }
+                    (None, None) => self.focus = Focus::Terminal,
+                }
+                Some(true)
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let lines = if mouse.kind == MouseEventKind::ScrollUp {
+                    3
+                } else {
+                    -3
+                };
+                if let Some(shell) = self.panel.active_mut() {
+                    shell.scroll(lines);
+                }
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+}

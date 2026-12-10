@@ -1,0 +1,893 @@
+//! Editor tests.
+
+use super::*;
+use crate::{buffer::LineEnding, clipboard::Clip};
+
+#[test]
+fn indentation_converts_both_ways_in_one_undo_step() {
+    // Tab size is 4 in tests.
+    let text = "a\n\tb\n      c\n  \td\n";
+    let mut ed = Editor::new(Buffer::from_str(text));
+    assert_eq!(ed.convert_indentation(true), 2, "c's are spaces already");
+    assert_eq!(ed.buffer.contents(), "a\n    b\n      c\n    d\n");
+    assert!(ed.indents_with_spaces());
+    ed.undo();
+    assert_eq!(ed.buffer.contents(), text);
+    assert_eq!(ed.convert_indentation(false), 2);
+    assert_eq!(ed.buffer.contents(), "a\n\tb\n\t  c\n\td\n");
+    assert!(!ed.indents_with_spaces());
+    ed.set_indent_spaces(true);
+    assert!(ed.indents_with_spaces(), "picked, over what is found");
+}
+
+#[test]
+fn a_language_picked_highlights_and_comments_so() {
+    let mut ed = Editor::new(Buffer::from_str("x = 1\n"));
+    assert_eq!(ed.language(), "Plain Text");
+    assert_eq!(ed.highlighter().syntax_name(), None);
+    ed.set_language("Python");
+    assert_eq!(ed.language(), "Python");
+    assert_eq!(ed.highlighter().syntax_name(), Some("Python"));
+    ed.toggle_comment();
+    assert_eq!(ed.buffer.contents(), "# x = 1\n");
+    ed.set_language("Plain Text");
+    assert_eq!(ed.highlighter().syntax_name(), None);
+}
+
+#[test]
+fn edits_at_one_place_go_in_in_order() {
+    let mut ed = Editor::new(Buffer::from_str("xy"));
+    ed.replace_ranges(vec![(1..1, "A".into()), (1..1, "B".into())]);
+    assert_eq!(ed.buffer.contents(), "xABy");
+    for edits in [
+        vec![(1..2, "R".into()), (1..1, "I".into())],
+        vec![(1..1, "I".into()), (1..2, "R".into())],
+    ] {
+        let mut ed = Editor::new(Buffer::from_str("xyz"));
+        ed.replace_ranges(edits);
+        assert_eq!(ed.buffer.contents(), "xIRz");
+    }
+    ed.undo();
+    assert_eq!(ed.buffer.contents(), "xy", "one step of undo");
+}
+
+/// LF for text without a break, so expectations hold on Windows.
+fn editor(text: &str) -> Editor {
+    let mut buffer = Buffer::from_str(text);
+    if !text.contains('\n') {
+        buffer.set_line_ending_kind(crate::buffer::LineEnding::Lf);
+    }
+    Editor::new(buffer)
+}
+
+fn pos(line: usize, col: usize) -> Position {
+    Position { line, col }
+}
+
+#[test]
+fn alt_f5_goes_between_changes_wrapping() {
+    let mut ed = editor("a\nB\nc\nd\nE\n");
+    assert_eq!(ed.go_to_change(true), None, "no base, no changes");
+    ed.set_git_base(Some("a\nb\nc\nd\ne\n".into()));
+    assert_eq!(ed.go_to_change(true), Some((0, 2)));
+    assert_eq!(ed.cursor(), pos(1, 0));
+    assert_eq!(ed.go_to_change(true), Some((1, 2)));
+    assert_eq!(ed.cursor(), pos(4, 0));
+    assert_eq!(ed.go_to_change(true), Some((0, 2)), "wraps");
+    assert_eq!(ed.go_to_change(false), Some((1, 2)), "back, wrapping");
+    assert_eq!(ed.go_to_change(false), Some((0, 2)));
+}
+
+#[test]
+fn typing_and_newline() {
+    let mut ed = Editor::new(Buffer::from_str(""));
+    for c in "hi".chars() {
+        ed.insert_char(c);
+    }
+    ed.insert_newline();
+    ed.insert_char('é');
+    // An empty file gets the platform break.
+    let newline = crate::buffer::LineEnding::NATIVE.as_str();
+    assert_eq!(ed.buffer.text(), format!("hi{newline}é"));
+    assert_eq!(ed.cursor(), pos(1, 1));
+}
+
+#[test]
+fn newline_matches_the_document() {
+    let mut ed = editor("a\r\nb");
+    ed.move_end();
+    ed.insert_newline();
+    assert_eq!(ed.buffer.text(), "a\r\n\r\nb");
+    assert_eq!(ed.cursor(), pos(1, 0));
+}
+
+#[test]
+fn tab_inserts_a_tab_char() {
+    let mut ed = editor("x");
+    ed.insert_char('\t');
+    assert_eq!(ed.buffer.text(), "\tx");
+    assert_eq!(ed.cursor_vcol(), 4);
+}
+
+#[test]
+fn backspace_joins_lines_including_crlf() {
+    let mut ed = editor("ab\r\ncd");
+    ed.move_down();
+    ed.move_home();
+    ed.backspace();
+    assert_eq!(ed.buffer.text(), "abcd");
+    assert_eq!(ed.cursor(), pos(0, 2));
+}
+
+#[test]
+fn delete_at_end_of_line_joins_next() {
+    let mut ed = editor("ab\ncd");
+    ed.move_end();
+    ed.delete();
+    assert_eq!(ed.buffer.text(), "abcd");
+    assert_eq!(ed.cursor(), pos(0, 2));
+}
+
+#[test]
+fn edits_at_buffer_edges_are_noops() {
+    let mut ed = editor("ab");
+    ed.backspace();
+    ed.move_end();
+    ed.delete();
+    assert_eq!(ed.buffer.text(), "ab");
+    assert!(!ed.buffer.is_dirty());
+}
+
+#[test]
+fn vertical_movement_remembers_column() {
+    let mut ed = editor("long line\nx\nanother line");
+    ed.move_end(); // col 9
+    ed.move_down();
+    assert_eq!(ed.cursor(), pos(1, 1));
+    ed.move_down();
+    assert_eq!(ed.cursor(), pos(2, 9));
+}
+
+#[test]
+fn vertical_movement_keeps_visual_column_across_tabs_and_wide_chars() {
+    let mut ed = editor("abcdefgh\n\tx\n日本語");
+    ed.move_end(); // vcol 8
+    ed.move_up();
+    ed.move_down();
+    assert_eq!(ed.cursor(), pos(1, 2), "tab (4) + x (1): end of line");
+    ed.move_up();
+    ed.move_home();
+    for _ in 0..4 {
+        ed.move_right(); // vcol 4
+    }
+    ed.move_down();
+    assert_eq!(ed.cursor(), pos(1, 1), "just after the tab");
+    ed.move_down();
+    assert_eq!(ed.cursor(), pos(2, 2), "vcol 4 = after two wide chars");
+}
+
+#[test]
+fn horizontal_movement_wraps_lines() {
+    let mut ed = editor("ab\ncd");
+    ed.move_end();
+    ed.move_right();
+    assert_eq!(ed.cursor(), pos(1, 0));
+    ed.move_left();
+    assert_eq!(ed.cursor(), pos(0, 2));
+}
+
+#[test]
+fn scroll_follows_cursor() {
+    let text = (0..100)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ed = editor(&text);
+    ed.prepare_view(10, 10);
+    ed.page_down();
+    ed.page_down();
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.cursor().line, 20);
+    assert_eq!(ed.scroll_line(), 11);
+    ed.page_up();
+    ed.page_up();
+    ed.page_up();
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.cursor().line, 0);
+    assert_eq!(ed.scroll_line(), 0);
+}
+
+#[test]
+fn wheel_scrolls_without_moving_cursor() {
+    let text = (0..100)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ed = editor(&text);
+    ed.prepare_view(10, 10);
+    ed.scroll_wheel(2);
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_line(), 6);
+    assert_eq!(ed.cursor(), pos(0, 0));
+    ed.scroll_wheel(-5);
+    assert_eq!(ed.scroll_line(), 0);
+}
+
+#[test]
+fn the_sideways_wheel_scrolls_without_moving_the_cursor() {
+    let mut ed = editor(&format!("{}\nshort\n", "x".repeat(30)));
+    ed.prepare_view(10, 10);
+    ed.scroll_sideways(6, None);
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_vcol(), 6);
+    assert_eq!(ed.cursor(), pos(0, 0));
+    assert_eq!(ed.cell_of(0, 0), None, "the cursor's cell is off the view");
+    ed.scroll_sideways(60, None);
+    assert_eq!(ed.scroll_vcol(), 21, "to the end of the widest line");
+    // A move scrolls back to the cursor.
+    ed.move_right();
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_vcol(), 1);
+    // Nothing to the side when wrapped.
+    ed.set_wrap(true);
+    ed.prepare_view(10, 10);
+    ed.scroll_sideways(6, None);
+    assert_eq!(ed.scroll_vcol(), 0);
+}
+
+#[test]
+fn click_maps_cells_to_chars() {
+    let mut ed = editor("a\tb\n日本");
+    ed.prepare_view(20, 5);
+    ed.click(0, 4, false);
+    assert_eq!(ed.cursor(), pos(0, 2), "cell 4 is b, after the tab");
+    ed.click(1, 3, false);
+    assert_eq!(ed.cursor(), pos(1, 2), "right half of 本");
+    ed.click(9, 0, false);
+    assert_eq!(ed.cursor(), pos(1, 0), "below the last line");
+}
+
+#[test]
+fn changes_stage_and_revert_one_at_a_time() {
+    // b changed, d added; base is CRLF without a final break.
+    let base = "a\r\nb\r\nc\r\ne";
+    let mut ed = editor("a\r\nB\r\nc\r\nd\r\ne");
+    ed.set_git_base(Some(base.into()));
+    assert_eq!(ed.change_hunks().len(), 2);
+
+    ed.go_to(1, 0);
+    let first = ed.selected_hunks();
+    assert_eq!(first.len(), 1, "only the change at the cursor");
+    assert_eq!(ed.base_with(&first).unwrap(), "a\r\nB\r\nc\r\ne");
+    ed.go_to(3, 0);
+    let second = ed.selected_hunks();
+    assert_eq!(ed.base_with(&second).unwrap(), "a\r\nb\r\nc\r\nd\r\ne");
+
+    // A selection over both takes both.
+    ed.go_to(0, 0);
+    ed.motion(true, Editor::move_doc_end);
+    assert_eq!(ed.selected_hunks().len(), 2);
+
+    ed.clear_selection();
+    ed.revert_hunks(&second);
+    assert_eq!(ed.buffer.contents(), "a\r\nB\r\nc\r\ne");
+    ed.revert_hunks(&ed.change_hunks());
+    assert_eq!(ed.buffer.contents(), base);
+    assert!(ed.change_hunks().is_empty());
+    ed.undo();
+    assert_eq!(
+        ed.buffer.contents(),
+        "a\r\nB\r\nc\r\ne",
+        "one step of undo each"
+    );
+}
+
+#[test]
+fn markers_follow_edits() {
+    let mut ed = editor("a\nb\n");
+    assert!(ed.line_markers().is_empty(), "untracked: no markers");
+    ed.set_git_base(Some("a\nb\n".into()));
+    assert_eq!(ed.line_markers(), [None, None, None]);
+    ed.move_down();
+    ed.insert_char('!');
+    assert_eq!(ed.line_markers(), [None, Some(LineMarker::Modified), None]);
+}
+
+#[test]
+fn document_start_and_end() {
+    let mut ed = editor("ab\ncd\nlast");
+    ed.move_doc_end();
+    assert_eq!((ed.cursor().line, ed.cursor().col), (2, 4));
+    ed.move_doc_start();
+    assert_eq!((ed.cursor().line, ed.cursor().col), (0, 0));
+}
+
+#[test]
+fn undo_and_redo_restore_text_cursor_and_saved_state() {
+    let mut ed = editor("ab\ncd");
+    ed.move_end();
+    for c in "xy".chars() {
+        ed.insert_char(c);
+    }
+    ed.insert_newline();
+    ed.insert_char('z');
+    assert_eq!(ed.buffer.text(), "abxy\nz\ncd");
+    assert!(ed.buffer.is_dirty());
+
+    assert!(ed.undo(), "z");
+    assert!(ed.undo(), "the newline");
+    assert_eq!(ed.buffer.text(), "abxy\ncd");
+    assert_eq!(ed.cursor(), pos(0, 4));
+    assert!(ed.undo(), "xy, typed as one run");
+    assert_eq!(ed.buffer.text(), "ab\ncd");
+    assert_eq!(ed.cursor(), pos(0, 2));
+    assert!(!ed.buffer.is_dirty(), "back to the opened text");
+    assert!(!ed.undo());
+
+    assert!(ed.redo());
+    assert_eq!(ed.buffer.text(), "abxy\ncd");
+    assert_eq!(ed.cursor(), pos(0, 4));
+    assert!(ed.buffer.is_dirty());
+}
+
+#[test]
+fn undo_joins_and_deletions() {
+    let mut ed = editor("ab\ncd");
+    ed.move_down();
+    ed.backspace(); // joins the lines
+    ed.backspace();
+    assert_eq!(ed.buffer.text(), "acd");
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "ab\ncd");
+    assert_eq!(ed.cursor(), pos(1, 0));
+
+    ed.move_doc_start();
+    ed.delete();
+    ed.delete();
+    assert_eq!(ed.buffer.text(), "\ncd");
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "ab\ncd");
+    ed.redo();
+    assert_eq!(ed.buffer.text(), "\ncd");
+}
+
+#[test]
+fn line_ending_conversion_undoes_exactly() {
+    // Mixed endings survive convert and undo.
+    let mut ed = editor("a\r\nb\nc");
+    ed.set_line_ending(LineEnding::Lf);
+    assert_eq!(ed.buffer.text(), "a\nb\nc");
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "a\r\nb\nc");
+    assert_eq!(ed.buffer.line_ending(), LineEnding::Crlf);
+    ed.redo();
+    assert_eq!(ed.buffer.line_ending(), LineEnding::Lf);
+}
+
+#[test]
+fn shift_moves_select_and_plain_moves_collapse() {
+    let mut ed = editor("hello world");
+    ed.right(true);
+    ed.right(true);
+    assert_eq!(ed.selection(), Some((pos(0, 0), pos(0, 2))));
+    assert_eq!(ed.selected_chars(), 2);
+    ed.left(false);
+    assert_eq!(
+        (ed.selection(), ed.cursor()),
+        (None, pos(0, 0)),
+        "collapses to the start"
+    );
+    ed.motion(true, Editor::move_end);
+    ed.right(false);
+    assert_eq!(
+        (ed.selection(), ed.cursor()),
+        (None, pos(0, 11)),
+        "collapses to the end"
+    );
+    ed.motion(true, Editor::move_home);
+    ed.motion(false, Editor::move_end);
+    assert_eq!(ed.selection(), None, "a plain move drops it");
+}
+
+#[test]
+fn typing_replaces_the_selection_in_one_undo_step() {
+    let mut ed = editor("hello world");
+    ed.select_word();
+    assert_eq!(ed.selection(), Some((pos(0, 0), pos(0, 5))));
+    for c in "bye".chars() {
+        ed.insert_char(c);
+    }
+    assert_eq!(ed.buffer.text(), "bye world");
+    ed.undo();
+    assert_eq!(
+        ed.buffer.text(),
+        "hello world",
+        "the replacement and the typing after it"
+    );
+    ed.select_all();
+    ed.backspace();
+    assert_eq!(ed.buffer.text(), "");
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "hello world");
+}
+
+#[test]
+fn words_lines_and_clicks() {
+    let mut ed = editor("let x = a.b;\nnext");
+    ed.click(0, 9, false);
+    ed.select_word();
+    assert_eq!(
+        ed.selection(),
+        Some((pos(0, 9), pos(0, 10))),
+        "punctuation run"
+    );
+    ed.click(0, 1, false);
+    ed.select_line();
+    assert_eq!(
+        ed.selection(),
+        Some((pos(0, 0), pos(1, 0))),
+        "with its line break"
+    );
+    ed.click(0, 2, false);
+    ed.click(1, 2, true);
+    assert_eq!(
+        ed.selection(),
+        Some((pos(0, 2), pos(1, 2))),
+        "drag or Shift+click"
+    );
+}
+
+#[test]
+fn tab_indents_and_shift_tab_outdents_selected_lines() {
+    let mut ed = editor("a\n\nb\nc");
+    ed.motion(true, Editor::move_down);
+    ed.motion(true, Editor::move_down);
+    ed.motion(true, Editor::move_end);
+    ed.indent();
+    assert_eq!(
+        ed.buffer.text(),
+        "\ta\n\n\tb\nc",
+        "empty lines are left alone"
+    );
+    assert_eq!(
+        ed.selection(),
+        Some((pos(0, 0), pos(2, 2))),
+        "still selected"
+    );
+    ed.outdent();
+    assert_eq!(ed.buffer.text(), "a\n\nb\nc");
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "\ta\n\n\tb\nc");
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "a\n\nb\nc");
+
+    // Spaces up to a tab's width count; no selection: the cursor's line.
+    let mut ed = editor("      x");
+    ed.outdent();
+    assert_eq!(ed.buffer.text(), "  x");
+    // Tab replaces a single-line selection.
+    let mut ed = editor("abc");
+    ed.right(true);
+    ed.indent();
+    assert_eq!(ed.buffer.text(), "\tbc");
+}
+
+#[test]
+fn copy_cut_and_paste_a_selection() {
+    let mut ed = editor("hello world");
+    ed.select_word();
+    assert_eq!(
+        ed.copy(),
+        Clip {
+            text: "hello".into(),
+            linewise: false
+        }
+    );
+    let clip = ed.cut();
+    assert_eq!(ed.buffer.text(), " world");
+    ed.motion(false, Editor::move_end);
+    ed.paste(&clip);
+    assert_eq!(ed.buffer.text(), " worldhello");
+    assert_eq!(ed.cursor(), pos(0, 11));
+    ed.undo();
+    assert_eq!(ed.buffer.text(), " world", "a paste is one step");
+}
+
+#[test]
+fn without_a_selection_whole_lines_are_copied_and_pasted_above() {
+    let mut ed = editor("one\ntwo\nthree");
+    ed.move_right();
+    let clip = ed.copy();
+    assert_eq!(
+        clip,
+        Clip {
+            text: "one\n".into(),
+            linewise: true
+        }
+    );
+    ed.motion(false, Editor::move_down);
+    ed.paste(&clip);
+    assert_eq!(ed.buffer.text(), "one\none\ntwo\nthree");
+    assert_eq!(ed.cursor(), pos(2, 1), "still on two, same column");
+
+    // Cutting the last line takes the break before.
+    ed.motion(false, Editor::move_doc_end);
+    let clip = ed.cut();
+    assert_eq!(clip.text, "three\n");
+    assert_eq!(ed.buffer.text(), "one\none\ntwo");
+    assert_eq!(ed.cursor().line, 2);
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "one\none\ntwo\nthree");
+}
+
+#[test]
+fn pasted_line_breaks_take_the_files_own() {
+    let mut ed = editor("a\r\nb");
+    ed.paste(&Clip {
+        text: "x\ny\r\n".into(),
+        linewise: false,
+    });
+    assert_eq!(ed.buffer.text(), "x\r\ny\r\na\r\nb");
+    assert_eq!(ed.cursor(), pos(2, 0));
+}
+
+#[test]
+fn word_moves_stop_at_word_and_punctuation_runs() {
+    let mut ed = editor("let x = a.b;\nnext");
+    let mut stops = Vec::new();
+    for _ in 0..8 {
+        ed.move_word_right();
+        stops.push(ed.cursor());
+    }
+    assert_eq!(
+        stops,
+        [
+            pos(0, 3),
+            pos(0, 5),
+            pos(0, 7),
+            pos(0, 9),
+            pos(0, 10),
+            pos(0, 11),
+            pos(0, 12),
+            pos(1, 0)
+        ]
+    );
+    let mut stops = Vec::new();
+    for _ in 0..4 {
+        ed.move_word_left();
+        stops.push(ed.cursor());
+    }
+    assert_eq!(stops, [pos(0, 12), pos(0, 11), pos(0, 10), pos(0, 9)]);
+}
+
+#[test]
+fn word_deletes_and_shift_selects() {
+    let mut ed = editor("foo bar baz");
+    ed.motion(false, Editor::move_end);
+    ed.delete_word_left();
+    assert_eq!(ed.buffer.text(), "foo bar ");
+    ed.delete_word_left();
+    assert_eq!(ed.buffer.text(), "foo ", "spaces and the word before them");
+    ed.undo();
+    assert_eq!(
+        ed.buffer.text(),
+        "foo bar baz",
+        "one step, as a run of Backspace"
+    );
+
+    ed.motion(false, Editor::move_home);
+    ed.delete_word_right();
+    assert_eq!(ed.buffer.text(), " bar baz");
+    ed.motion(true, Editor::move_word_right);
+    assert_eq!(ed.selection(), Some((pos(0, 0), pos(0, 4))));
+
+    // At a line's edge the break goes.
+    let mut ed = editor("ab\ncd");
+    ed.motion(false, Editor::move_down);
+    ed.delete_word_left();
+    assert_eq!(ed.buffer.text(), "abcd");
+}
+
+#[test]
+fn alt_arrows_move_and_copy_lines() {
+    let mut ed = editor("a\nb\nc\nd");
+    ed.motion(false, Editor::move_down);
+    ed.motion(true, Editor::move_down);
+    ed.motion(true, Editor::move_end);
+    ed.move_lines(true);
+    assert_eq!(ed.buffer.text(), "b\nc\na\nd");
+    assert_eq!(
+        ed.selection(),
+        Some((pos(0, 0), pos(1, 1))),
+        "the selection moves along"
+    );
+    ed.move_lines(true);
+    assert_eq!(ed.buffer.text(), "b\nc\na\nd", "nothing above");
+    ed.move_lines(false);
+    ed.move_lines(false);
+    assert_eq!(ed.buffer.text(), "a\nd\nb\nc");
+    ed.undo();
+    ed.undo();
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "a\nb\nc\nd");
+
+    let mut ed = editor("x\ny");
+    ed.right(false);
+    ed.copy_lines(true);
+    assert_eq!(ed.buffer.text(), "x\nx\ny");
+    assert_eq!(ed.cursor(), pos(1, 1), "on the copy below");
+    ed.copy_lines(false);
+    assert_eq!(ed.buffer.text(), "x\nx\nx\ny");
+    assert_eq!(ed.cursor(), pos(1, 1), "on the copy above");
+}
+
+#[test]
+fn delete_lines_and_insert_lines() {
+    let mut ed = editor("one\n  two\nthree");
+    ed.motion(false, Editor::move_down);
+    ed.motion(false, Editor::move_end);
+    ed.insert_line(true);
+    assert_eq!(
+        ed.buffer.text(),
+        "one\n  two\n  \nthree",
+        "keeps the indentation"
+    );
+    assert_eq!(ed.cursor(), pos(2, 2));
+    ed.insert_line(false);
+    assert_eq!(ed.buffer.text(), "one\n  two\n  \n  \nthree");
+    assert_eq!(ed.cursor(), pos(2, 2));
+    ed.undo();
+    ed.undo();
+    ed.delete_lines();
+    assert_eq!(ed.buffer.text(), "one\nthree");
+    ed.motion(false, Editor::move_doc_end);
+    ed.delete_lines();
+    assert_eq!(
+        ed.buffer.text(),
+        "one",
+        "the last line takes the break before"
+    );
+    ed.delete_lines();
+    assert_eq!(ed.buffer.text(), "");
+    ed.undo();
+    ed.undo();
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "one\n  two\nthree");
+}
+
+#[test]
+fn ctrl_slash_toggles_line_and_block_comments() {
+    let mut ed = editor("fn a() {\n    x;\n\n    // y;\n}");
+    ed.comment = Some(Comment::Line("//"));
+    ed.motion(false, Editor::move_down);
+    ed.motion(true, Editor::move_down);
+    ed.motion(true, Editor::move_down);
+    ed.motion(true, Editor::move_end);
+    ed.toggle_comment();
+    assert_eq!(
+        ed.buffer.text(),
+        "fn a() {\n    // x;\n\n    // // y;\n}",
+        "not all commented: all get one, blank lines none"
+    );
+    ed.toggle_comment();
+    assert_eq!(ed.buffer.text(), "fn a() {\n    x;\n\n    // y;\n}");
+    ed.clear_selection();
+    ed.toggle_comment();
+    assert_eq!(
+        ed.buffer.text(),
+        "fn a() {\n    x;\n\n    y;\n}",
+        "the cursor's line"
+    );
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "fn a() {\n    x;\n\n    // y;\n}");
+
+    let mut ed = editor("  <p>hi</p>");
+    ed.comment = Some(Comment::Block("<!--", "-->"));
+    ed.toggle_comment();
+    assert_eq!(ed.buffer.text(), "  <!-- <p>hi</p> -->");
+    ed.toggle_comment();
+    assert_eq!(ed.buffer.text(), "  <p>hi</p>");
+
+    let ed = Editor::new(Buffer::from_str(""));
+    assert_eq!(ed.comment, None, "plain text has no marker");
+}
+
+#[test]
+fn enter_keeps_indentation_and_indents_after_brackets() {
+    let mut ed = editor("    x");
+    ed.motion(false, Editor::move_end);
+    ed.insert_newline();
+    assert_eq!(ed.buffer.text(), "    x\n    ");
+    assert_eq!(ed.cursor(), pos(1, 4));
+
+    let mut ed = editor("\tfn a() {}");
+    ed.motion(false, Editor::move_end);
+    ed.left(false);
+    ed.insert_newline();
+    assert_eq!(ed.buffer.text(), "\tfn a() {\n\t\t\n\t}", "between a pair");
+    assert_eq!(ed.cursor(), pos(1, 2));
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "\tfn a() {}", "one step");
+
+    // Trailing spaces go; spaces-indented files get spaces.
+    let mut ed = editor("if x {   y\n  z");
+    ed.click(0, 6, false);
+    ed.insert_newline();
+    assert_eq!(ed.buffer.text(), "if x {\n    y\n  z");
+}
+
+#[test]
+fn closing_bracket_outdents_to_its_opener() {
+    let mut ed = editor("\tfoo(\n\t\ta,\n\t\t");
+    ed.motion(false, Editor::move_doc_end);
+    ed.insert_char(')');
+    assert_eq!(ed.buffer.text(), "\tfoo(\n\t\ta,\n\t)");
+    assert_eq!(ed.cursor(), pos(2, 2));
+    ed.insert_char(';');
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "\tfoo(\n\t\ta,\n\t\t", "typing, one step");
+
+    // Not first on the line: as typed.
+    let mut ed = editor("{\n\tx");
+    ed.motion(false, Editor::move_doc_end);
+    ed.insert_char('}');
+    assert_eq!(ed.buffer.text(), "{\n\tx}");
+}
+
+#[test]
+fn brackets_and_quotes_close_themselves() {
+    let mut ed = editor("");
+    for c in "f(\"a\")".chars() {
+        ed.insert_char(c);
+    }
+    assert_eq!(
+        ed.buffer.text(),
+        "f(\"a\")",
+        "the closing ones are stepped over"
+    );
+    assert_eq!(ed.cursor(), pos(0, 6));
+
+    // Not before text, nor a quote after a word.
+    let mut ed = editor("x");
+    ed.insert_char('(');
+    assert_eq!(ed.buffer.text(), "(x");
+    let mut ed = editor("");
+    ed.insert_char('a');
+    ed.insert_char('"');
+    assert_eq!(ed.buffer.text(), "a\"");
+
+    // Backspace in an empty pair deletes both.
+    let mut ed = editor("");
+    ed.insert_char('[');
+    ed.backspace();
+    assert_eq!(ed.buffer.text(), "");
+}
+
+#[test]
+fn single_quotes_pair_by_language_and_selections_get_wrapped() {
+    let mut ed = editor("");
+    ed.insert_char('\'');
+    assert_eq!(ed.buffer.text(), "'", "plain text: an apostrophe");
+    let mut ed = editor("");
+    ed.comment = Some(Comment::Line("#"));
+    ed.insert_char('\'');
+    assert_eq!(ed.buffer.text(), "''");
+
+    let mut ed = editor("ab cd");
+    ed.select_word();
+    ed.insert_char('(');
+    assert_eq!(ed.buffer.text(), "(ab) cd");
+    assert_eq!(
+        ed.selection(),
+        Some((pos(0, 1), pos(0, 3))),
+        "still selected"
+    );
+    ed.insert_char('"');
+    assert_eq!(ed.buffer.text(), "(\"ab\") cd");
+    ed.undo();
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "ab cd");
+}
+
+#[test]
+fn the_word_at_the_cursor_is_found_as_a_whole_word() {
+    let mut ed = editor("let ab = ab_c + ab;\nab(cab, ab)");
+    ed.click(0, 5, false);
+    assert_eq!(ed.word_occurrences(), [4..6, 16..18, 20..22, 28..30]);
+    ed.click(0, 7, false);
+    assert!(ed.word_occurrences().is_empty(), "not in a word");
+    ed.click(0, 6, false);
+    assert_eq!(ed.word_occurrences().len(), 4, "at its end");
+    ed.motion(true, Editor::move_left);
+    assert!(ed.word_occurrences().is_empty(), "not with a selection");
+}
+
+#[test]
+fn indent_guides_run_through_blank_lines() {
+    let mut ed = editor("fn a() {\n\tif x {\n\n\t\ty();\n\t}\n  \n}");
+    let indents: Vec<usize> = (0..7).map(|l| ed.guide_indent(l)).collect();
+    assert_eq!(
+        indents,
+        [0, 4, 8, 8, 4, 4, 0],
+        "blank lines: in their block"
+    );
+    ed.click(3, 0, false);
+    assert_eq!(ed.active_guide(), Some((4, 2..=3)), "the innermost block");
+    ed.click(1, 0, false);
+    assert_eq!(
+        ed.active_guide(),
+        Some((4, 2..=3)),
+        "a line opening a block: its block"
+    );
+    ed.click(0, 0, false);
+    assert_eq!(ed.active_guide(), Some((0, 1..=5)));
+    ed.click(6, 0, false);
+    assert_eq!(ed.active_guide(), None);
+}
+
+#[test]
+fn brackets_pair_up_and_go_to_bracket_jumps() {
+    let mut ed = editor("fn a(b: [u8]) {\n    x(1);\n}");
+    ed.motion(false, Editor::move_end);
+    assert_eq!(
+        ed.bracket_pair(),
+        Some((pos(0, 14), pos(2, 0))),
+        "the brace before"
+    );
+    ed.go_to_bracket();
+    assert_eq!(ed.cursor(), pos(2, 0));
+    ed.go_to_bracket();
+    assert_eq!(ed.cursor(), pos(0, 14), "and back");
+    ed.click(0, 4, false);
+    assert_eq!(
+        ed.bracket_pair(),
+        Some((pos(0, 4), pos(0, 12))),
+        "the paren after"
+    );
+    ed.click(1, 6, false);
+    assert_eq!(ed.enclosing_pair(), Some((pos(1, 5), pos(1, 7))));
+    ed.click(1, 2, false);
+    assert_eq!(ed.bracket_pair(), None);
+    assert_eq!(ed.enclosing_pair(), Some((pos(0, 14), pos(2, 0))));
+    ed.go_to_bracket();
+    assert_eq!(
+        ed.cursor(),
+        pos(2, 0),
+        "away from brackets: the closing one"
+    );
+}
+
+#[test]
+fn brackets_in_strings_do_not_count() {
+    let mut ed = Editor::new(Buffer::from_str("f(\")\", x)"));
+    ed.highlighter = Highlighter::new(Some(std::path::Path::new("a.rs")), "");
+    ed.highlight(10, Instant::now() + std::time::Duration::from_secs(5));
+    ed.click(0, 2, false);
+    assert_eq!(
+        ed.bracket_pair(),
+        Some((pos(0, 1), pos(0, 8))),
+        "not the one in quotes"
+    );
+}
+
+#[test]
+fn reload_takes_the_disk_text_as_one_undo_step() {
+    let dir = std::env::temp_dir().join(format!("vcrust-reload-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("f.txt");
+    std::fs::write(&path, "one\ntwo\nthree\n").unwrap();
+    let mut ed = Editor::new(Buffer::open(&path).unwrap());
+    ed.motion(false, Editor::move_doc_end);
+    std::fs::write(&path, "one\n2\n").unwrap();
+    ed.reload().unwrap();
+    assert_eq!(ed.buffer.text(), "one\n2\n");
+    assert!(!ed.buffer.is_dirty());
+    assert_eq!(ed.cursor(), pos(2, 0), "clamped into the shorter text");
+    ed.undo();
+    assert_eq!(ed.buffer.text(), "one\ntwo\nthree\n");
+    assert!(
+        ed.buffer.is_dirty(),
+        "the text before differs from the file"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
