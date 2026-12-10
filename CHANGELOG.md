@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
+
 ## [0.18.0] - 2026-12-10
 
 ### ✨ Added

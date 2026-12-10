@@ -464,7 +464,10 @@ fn git_command(
         .filter(|line| !line.is_empty())
         .collect();
     Err(match words.as_slice() {
-        [] => format!("git {} failed ({})", args[0], output.status),
+        [] => {
+            let verb = args.iter().find(|arg| !arg.starts_with('-')).unwrap_or(&"");
+            format!("git {verb} failed ({})", output.status)
+        }
         _ => words.join(" "),
     })
 }
