@@ -141,10 +141,10 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, "Select Action", items));
     }
 
-    /// Tab size 1 to 8 (global).
+    /// Tab size 1 to 8, or to the current one if larger (global).
     pub(super) fn pick_tab_size(&mut self) {
         let current = crate::text::tab_size();
-        let items = (1..=8)
+        let items = (1..=current.max(8))
             .map(|size| quick::Item {
                 label: size.to_string(),
                 label_hits: Vec::new(),

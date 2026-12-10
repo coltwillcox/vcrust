@@ -10,6 +10,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
+- **Tab size picker past 8** - with `editor.tabSize` over 8 the picker selected no row, so `Enter` did nothing; it now lists sizes up to the current one
 
 ## [0.18.0] - 2026-12-10
 
