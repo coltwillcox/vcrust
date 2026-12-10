@@ -56,6 +56,7 @@ mod location_peek;
 mod lsp;
 mod markdown_preview;
 mod mouse;
+mod notifications;
 mod outline;
 mod panel;
 mod problems;
@@ -287,6 +288,8 @@ pub enum StatusItem {
     Run(Command),
     /// PLAY/REC badge and server progress; tooltip only.
     Badge,
+    /// The bell; lists notifications.
+    Notifications,
     Progress,
 }
 
@@ -536,6 +539,8 @@ pub struct App {
     pub tab_scroll: Vec<Option<(usize, Option<usize>)>>,
     /// Status bar message until the next key.
     pub message: Option<String>,
+    /// Messages kept after the status bar moves on (the bell).
+    pub notifications: notifications::Notifications,
     /// Open prompt; takes all keys.
     pub prompt: Option<Prompt>,
     /// Open Quick Open; takes all keys.
@@ -687,6 +692,7 @@ impl App {
             view: View::default(),
             tab_scroll: Vec::new(),
             message: None,
+            notifications: Default::default(),
             prompt: None,
             quick: None,
             theme_preview: None,
@@ -819,6 +825,14 @@ impl App {
 
     /// Returns whether to redraw.
     fn handle(&mut self, event: AppEvent) -> anyhow::Result<bool> {
+        // Messages that come on their own are news; replies to input less so.
+        let background = !matches!(event, AppEvent::Input(_));
+        let result = self.handle_event(event);
+        self.note_message(background);
+        result
+    }
+
+    fn handle_event(&mut self, event: AppEvent) -> anyhow::Result<bool> {
         let redraw = match event {
             // Windows also reports releases: handle presses and repeats.
             AppEvent::Input(Event::Key(key)) if key.kind != KeyEventKind::Release => {

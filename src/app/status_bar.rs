@@ -40,6 +40,9 @@ impl App {
         if item == StatusItem::Language {
             return self.run_command(Command::ChangeLanguageMode);
         }
+        if item == StatusItem::Notifications {
+            return self.show_notifications();
+        }
         if let StatusItem::Run(command) = item {
             return self.run_command(command);
         }
@@ -60,6 +63,7 @@ impl App {
             | StatusItem::Language
             | StatusItem::Run(_)
             | StatusItem::Badge
+            | StatusItem::Notifications
             | StatusItem::Progress => {}
             StatusItem::Encoding => {
                 self.prompt = Some(Prompt::choice(

@@ -192,6 +192,17 @@ impl App {
             }
             StatusItem::Run(command) => vec![with_key(command.title(), command)],
             StatusItem::Progress => self.lsp.progress().into_iter().collect(),
+            StatusItem::Notifications => {
+                let unseen = self.notifications.unseen(self.message.as_deref());
+                let first = match unseen {
+                    0 => "No New Notifications".to_string(),
+                    n => plural(n, "New Notification", "New Notifications"),
+                };
+                vec![
+                    first,
+                    with_key("Show Notifications", Command::ShowNotifications),
+                ]
+            }
         }
     }
 

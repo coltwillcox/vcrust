@@ -94,6 +94,15 @@ impl IconSet {
     }
 
     /// Before the branch in the status bar.
+    /// The status bar's notifications bell, plain or with unread ones.
+    pub fn bell(self, unread: bool) -> &'static str {
+        match (self, unread) {
+            (Self::Nerd, false) => "\u{eaa2}", // cod-bell
+            (Self::Nerd, true) => "\u{eb9a}",  // cod-bell-dot
+            (Self::Plain, _) => "\u{266a}",    // eighth note: a chime
+        }
+    }
+
     pub fn branch(self) -> &'static str {
         match self {
             Self::Nerd => "\u{e0a0}",  // pl-branch

@@ -561,4 +561,5 @@ panel.
 | Status bar language | Change Language Mode (`Ctrl+K M`): the file highlighted, commented and given snippets as another language; its language server stays its file type's |
 | Status bar encoding | Reopen or save the file in another encoding |
 | Status bar `Ln 3, Col 7` | Go to Line |
+| Status bar bell | Notifications: the last 50 status bar messages, newest first, with how long ago; type to filter, `Enter` copies one, the last row clears them all (also `Notifications: Show Notifications` / `Clear All Notifications` in the palette). A count beside the bell gives those that came on their own (a git operation's result or hook output, a language server's failure) and have left the status bar since the list was last opened |
 | Status bar hint | `Ctrl+S save` saves, `Ctrl+B sidebar` shows or hides the sidebar (quitting stays on its key) |

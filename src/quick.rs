@@ -72,6 +72,8 @@ pub enum Target {
     TabSize(usize),
     /// A folder to switch to.
     Folder(PathBuf),
+    /// A notification's text, to copy.
+    Notification(String),
     /// A file position (0-based line and char column).
     Location {
         path: PathBuf,

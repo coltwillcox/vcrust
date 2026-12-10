@@ -1597,3 +1597,83 @@ fn shells_reopen_fresh_in_their_folders_with_the_session() {
         assert_eq!(saved.terminals, [sub, root]);
     }
 }
+
+#[test]
+fn the_bell_keeps_messages_after_the_status_bar_moves_on() {
+    let mut fx = Fixture::new("bell", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    let bell = |fx: &mut Fixture| -> (Rect, String) {
+        fx.draw();
+        let rect = fx
+            .app
+            .view
+            .status_items
+            .iter()
+            .find(|(_, item)| *item == StatusItem::Notifications)
+            .map(|(r, _)| *r)
+            .unwrap();
+        let line = fx
+            .screen()
+            .lines()
+            .nth(rect.y as usize)
+            .unwrap()
+            .to_string();
+        let text: String = line
+            .chars()
+            .skip(rect.x as usize)
+            .take(rect.width as usize)
+            .collect();
+        (rect, text)
+    };
+    assert_eq!(bell(&mut fx).1, "♪");
+
+    // A message that came on its own (as a git result does), while shown,
+    // isn't counted; gone from the bar, it is.
+    fx.app.message = Some("git push failed:\nrejected".into());
+    fx.app.handle(AppEvent::ShellOutput).unwrap();
+    assert_eq!(bell(&mut fx).1, "♪");
+    fx.press(KeyCode::Right);
+    assert_eq!(bell(&mut fx).1, "♪ 1");
+    fx.app.message = Some("Server crashed".into());
+    fx.app.handle(AppEvent::ShellOutput).unwrap();
+    fx.press(KeyCode::Left);
+    assert_eq!(bell(&mut fx).1, "♪ 2");
+    // A key's own reply is kept, not counted.
+    fx.app.run_command(Command::Save);
+    fx.event(Event::Resize(120, 30));
+    assert_eq!(fx.app.notifications.list.len(), 3);
+    fx.press(KeyCode::Right);
+    let (rect, text) = bell(&mut fx);
+    assert_eq!(text, "♪ 2");
+
+    // The list: newest first, one line each, then Clear All; opening it reads them.
+    fx.click(Position::new(rect.x, rect.y));
+    let quick = fx.app.quick.as_ref().unwrap();
+    assert_eq!(quick.list_title(), Some("Notifications"));
+    let labels: Vec<&str> = quick.items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            fx.app.notifications.list[2].text.as_str(),
+            "Server crashed",
+            "git push failed: rejected",
+            "Clear All Notifications"
+        ]
+    );
+    assert_eq!(fx.app.notifications.unread, 0);
+    // Enter copies one, and that note isn't kept.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.message.as_deref(), Some("Notification copied"));
+    assert_eq!(fx.app.notifications.list.len(), 3);
+    fx.press(KeyCode::Right);
+    assert_eq!(bell(&mut fx).1, "♪");
+
+    fx.app.run_command(Command::ClearNotifications);
+    assert!(fx.app.notifications.list.is_empty());
+    fx.app.run_command(Command::ShowNotifications);
+    assert_eq!(
+        fx.app.quick.as_ref().unwrap().list_title(),
+        Some("No New Notifications")
+    );
+}

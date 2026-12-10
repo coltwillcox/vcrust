@@ -71,6 +71,8 @@ pub enum Command {
     SplitEditorDown,
     ToggleMaximizeEditorGroup,
     ToggleMaximizedPanel,
+    ShowNotifications,
+    ClearNotifications,
     Undo,
     Redo,
     Cut,
@@ -185,7 +187,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 163] = [
+    pub const ALL: [Self; 165] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -316,6 +318,8 @@ impl Command {
         Self::SplitEditorDown,
         Self::ToggleMaximizeEditorGroup,
         Self::ToggleMaximizedPanel,
+        Self::ShowNotifications,
+        Self::ClearNotifications,
         Self::Undo,
         Self::Redo,
         Self::Cut,
@@ -420,6 +424,8 @@ impl Command {
             Self::SplitEditorDown => "View: Split Editor Down",
             Self::ToggleMaximizeEditorGroup => "View: Toggle Maximize Editor Group",
             Self::ToggleMaximizedPanel => "View: Toggle Maximized Panel",
+            Self::ShowNotifications => "Notifications: Show Notifications",
+            Self::ClearNotifications => "Notifications: Clear All Notifications",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::Cut => "Cut",
@@ -587,6 +593,8 @@ impl Command {
             Self::SplitEditorDown => "Ctrl+K Ctrl+\\",
             Self::ToggleMaximizeEditorGroup => "Ctrl+K Shift+M",
             Self::ToggleMaximizedPanel => "",
+            Self::ShowNotifications => "",
+            Self::ClearNotifications => "",
             Self::Undo => "Ctrl+Z",
             Self::Redo => "Ctrl+Y",
             Self::Cut => "Ctrl+X",
@@ -753,6 +761,8 @@ impl Command {
             Self::SplitEditorDown => "workbench.action.splitEditorDown",
             Self::ToggleMaximizeEditorGroup => "workbench.action.toggleMaximizeEditorGroup",
             Self::ToggleMaximizedPanel => "workbench.action.toggleMaximizedPanel",
+            Self::ShowNotifications => "notifications.showList",
+            Self::ClearNotifications => "notifications.clearAll",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::Cut => "editor.action.clipboardCutAction",

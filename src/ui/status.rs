@@ -300,6 +300,15 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         items.push((ed.language().into(), Some(StatusItem::Language)));
     }
 
+    // The bell, with a count while there are unseen notifications.
+    let unseen = app.notifications.unseen(app.message.as_deref());
+    let bell = app.icons.bell(unseen > 0);
+    let bell = match unseen {
+        0 => bell.to_string(),
+        n => format!("{bell} {n}"),
+    };
+    items.push((bell, Some(StatusItem::Notifications)));
+
     // Two spaces apart, one at the right edge.
     let width: u16 = items.iter().map(|(text, _)| text.width() as u16 + 2).sum();
     let [left_area, right_area] =
