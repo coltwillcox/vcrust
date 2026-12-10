@@ -485,6 +485,32 @@ fn the_current_line_shows_its_blame() {
 }
 
 #[test]
+fn staged_lines_blame_as_uncommitted_and_the_rest_by_their_place_in_head() {
+    let Some(mut fx) = Fixture::with_git("blame-staged", &[("a.txt", "one\ntwo\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "zero\none\ntwo\n").unwrap();
+    assert!(Fixture::git(&fx.root, &["add", "a.txt"]));
+    fs::write(fx.path("a.txt"), "zero\none\nTWO\n").unwrap();
+    fx.open("a.txt");
+    fx.wait_until("the base", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+
+    // Staged, not committed.
+    fx.app.track_blame();
+    fx.app.look_up_blame();
+    assert_eq!(fx.app.blame_text(), Some("You, Uncommitted changes"));
+
+    // Line 2 here, line 1 in HEAD.
+    fx.press(KeyCode::Down);
+    fx.app.track_blame();
+    fx.app.look_up_blame();
+    fx.wait_until("the commit", |app| app.blame_text().is_some());
+    assert_eq!(fx.app.blame_text(), Some("Test, just now • First"));
+}
+
+#[test]
 fn the_sync_item_counts_commits_and_syncs_them() {
     let mut fx = Fixture::new("sync", &[]);
     fx.app.git.snapshot.branch = Some("main".into());

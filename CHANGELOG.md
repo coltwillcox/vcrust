@@ -16,6 +16,7 @@ All notable changes to VCRust will be documented in this file.
 - **Renames in unopened files** - a language server's rename trimmed trailing whitespace and added a final newline in files that weren't open, when those save settings were on; like Replace in Files, it now changes only what the server asked
 - **Symbols that start together** - from servers that list symbols flat, one starting where its container starts (`export default class`) could show beside it rather than in it, in the Outline, breadcrumbs and `Ctrl+Shift+O`
 - **Bracket match beside an unmatched one** - with an unmatched bracket just before the cursor, the matched one just after it was neither highlighted nor reached by `Ctrl+Shift+\`
+- **Inline blame with staged changes** - lines were looked up at their place in the index but blamed at `HEAD`, so after staging lines above them the blame named the wrong commit, and staged lines got an old commit's; staged lines now show as uncommitted, the rest by where they are in `HEAD`
 
 ## [0.18.0] - 2026-12-10
 

@@ -78,7 +78,18 @@ impl App {
         let Some(base_line) = ed.git_unchanged_line(line) else {
             return;
         };
-        let key = (path, base_line);
+        // The base is the index, but blame reads HEAD: staged lines aren't
+        // committed, and the others may sit elsewhere there.
+        let head_line = match (self.git.snapshot.heads.get(&path), ed.git_base()) {
+            (Some(Some(head)), Some(base)) => git::unchanged_line(head, base, base_line),
+            (Some(None), _) => None,
+            _ => Some(base_line),
+        };
+        let Some(head_line) = head_line else {
+            self.blame.text = Some("You, Uncommitted changes".into());
+            return;
+        };
+        let key = (path, head_line);
         match self.blame.found.get(&key) {
             Some(commit) => {
                 self.blame.text = commit.as_ref().map(blame_text);
