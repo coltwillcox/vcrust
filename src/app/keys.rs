@@ -176,8 +176,8 @@ impl App {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         match key.code {
             // Ctrl+K starts a chord. Legacy terminals send Ctrl+Shift+K as
-            // Ctrl+K; use Ctrl+K K there.
-            KeyCode::Char('k') if ctrl && !shift => {
+            // Ctrl+K; use Ctrl+K K there. Ctrl+Alt+K deletes lines.
+            KeyCode::Char('k') if ctrl && !shift && !alt => {
                 self.chord = true;
                 self.message =
                     Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
@@ -233,7 +233,7 @@ impl App {
             }
             // Ctrl+Shift+E.
             KeyCode::Char('0') if ctrl => self.show_explorer(),
-            KeyCode::Char('e' | 'E') if ctrl && shift => self.show_explorer(),
+            KeyCode::Char('e' | 'E') if ctrl && (shift || alt) => self.show_explorer(),
             // Ctrl+Shift needs kitty, with its own unmapped; Ctrl+Alt is kept
             // free by kitty.
             KeyCode::Char('g' | 'G') if ctrl && (shift || alt) => {
@@ -389,7 +389,8 @@ impl App {
             KeyCode::Down if alt && shift => ed.copy_lines(true),
             KeyCode::Up if alt => ed.move_lines(true),
             KeyCode::Down if alt => ed.move_lines(false),
-            // Ctrl+Shift+K (legacy: Ctrl+K K). Legacy sends Ctrl+/ as Ctrl+7.
+            // Ctrl+Shift+K, or Ctrl+Alt+K where kitty keeps it (legacy:
+            // Ctrl+K K). Legacy sends Ctrl+/ as Ctrl+7.
             KeyCode::Char('k' | 'K') if ctrl => ed.delete_lines(),
             KeyCode::Char('/' | '7') if ctrl => ed.toggle_comment(),
             // Ctrl+Shift+\ (legacy: Ctrl+4's byte).

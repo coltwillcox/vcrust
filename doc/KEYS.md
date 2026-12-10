@@ -56,7 +56,7 @@ opens the file.
 | `Ctrl+B` | Show / hide the sidebar |
 | ``Ctrl+` `` | Show the terminal panel and move there (with a shell, the first time); there, hide it. Legacy terminals send it as `Ctrl+Space`, which works too |
 | ``Ctrl+Shift+` `` / ``Ctrl+Alt+` `` | A new terminal, in a tab of its own (*kitty*; or the `+` in the panel's header) |
-| `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
+| `Ctrl+Shift+E` / `Ctrl+0` / `Ctrl+Alt+E` | Show the Explorer and move there (`Ctrl+0`: *kitty*; `Ctrl+Shift+E`: *kitty*, with its own unmapped) |
 | `Ctrl+Shift+G` / `Ctrl+Alt+G` | Show Source Control and move there (`Ctrl+Shift+G`: *kitty*, with its own unmapped; or click the activity bar's icon) |
 | `Ctrl+Shift+F` / `Ctrl+K F` | Search in files: the Search view, in its input (`Ctrl+Shift+F`: *kitty*, with its own unmapped; or click its icon) |
 | `Ctrl+Alt+H` / `Ctrl+Shift+H` | Replace in files: the Search view with its replace input (or `Search: Replace in Files` in the palette, or the chevron left of the query). `Ctrl+Shift+H` needs kitty with its own `ctrl+shift+h` (the scrollback) unmapped: `map ctrl+shift+h no_op` in `kitty.conf` |
@@ -95,7 +95,7 @@ opens the file.
 | *terminal paste* | Pasted whole (bracketed paste), as one undo step |
 | `Alt+↑` / `Alt+↓` | Move the selected lines, or the cursor's, up / down |
 | `Shift+Alt+↑` / `Shift+Alt+↓` | Copy the selected lines, or the cursor's, above / below |
-| `Ctrl+Shift+K` / `Ctrl+K K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*) |
+| `Ctrl+Shift+K` / `Ctrl+K K` / `Ctrl+Alt+K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*, with its own unmapped) |
 | `Ctrl+Enter` / `Ctrl+Shift+Enter` or `Ctrl+Alt+Enter` | New line below / above, with the line's indentation (*kitty*) |
 | `Shift+Alt+Right` / `Shift+Alt+Left` | Expand / shrink the selection: the word, a string's contents then the string, brackets' contents then the brackets, the line's text, a block (a folding region with its closing line), the file; with a language server, its selection ranges join in (asked on the first press, so they count from the second). Shrinking retraces the steps to where you began; moving or selecting otherwise starts afresh |
 | `Ctrl+Shift+\` / `Ctrl+\` | Go to the bracket matching the one at the cursor, or to the closing one of the pair around it (`Ctrl+Shift+\`: *kitty*; legacy terminals send `Ctrl+\` as `Ctrl+4`) |

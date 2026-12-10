@@ -927,6 +927,13 @@ fn kitty_safe_alternatives_to_ctrl_shift_keys() {
         fx.app.workspace.active_mut().unwrap().go_to(line, col);
     };
 
+    // Ctrl+Alt+E: the Explorer.
+    fx.key(KeyCode::Char('e'), ctrl_alt);
+    assert_eq!(
+        (fx.app.sidebar_view, fx.app.focus),
+        (Activity::Explorer, Focus::Sidebar)
+    );
+
     // Ctrl+Alt+P: the palette.
     fx.key(KeyCode::Char('p'), ctrl_alt);
     assert_eq!(fx.app.quick.as_ref().unwrap().field.text, ">");
@@ -983,6 +990,13 @@ fn kitty_safe_alternatives_to_ctrl_shift_keys() {
     fx.key(KeyCode::Enter, ctrl_alt);
     assert_eq!(fx.line(1), "    ");
     assert_eq!(fx.line(2), "    add(1, 2); add(3, 4);");
+
+    // Ctrl+Alt+K: delete the line, not a chord.
+    editor(&mut fx, 1, 0);
+    fx.key(KeyCode::Char('k'), ctrl_alt);
+    assert!(!fx.app.chord);
+    assert_eq!(fx.line(1), "    add(1, 2); add(3, 4);");
+    fx.app.workspace.active_mut().unwrap().undo();
 
     // Ctrl+K Alt+Z: Stash Pop, as the palette's.
     fx.app.run_command(Command::GitStashPop);
