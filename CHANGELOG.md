@@ -9,7 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
-- **Keys kitty leaves alone** - kitty's default shortcuts take many `Ctrl+Shift` keys, so each now has another: `Ctrl+K F` (Find in Files), `Ctrl+Alt+G` (Source Control), `Ctrl+Alt+O` (Go to Symbol), `Ctrl+F2` (every occurrence, VS Code's Change All Occurrences), `Ctrl+Alt+[` / `]` (fold, unfold), `Ctrl+Alt+Enter` (line above), ``Ctrl+Alt+` `` (new terminal), `Ctrl+Alt+Space` (parameter hints), `Ctrl+K Alt+Z` (stash pop), `Ctrl+Alt+Shift+←` / `→` (select by word) and `Ctrl+Alt+Shift+Home` / `End` (select to the file's start or end). Or move kitty's own with `kitty_mod ctrl+alt+shift` in `kitty.conf`
+- **Keys kitty leaves alone** - kitty's default shortcuts take many `Ctrl+Shift` keys, so each now has another: `Ctrl+Alt+P` (Command Palette, besides `F1`), `Ctrl+K F` (Find in Files), `Ctrl+Alt+G` (Source Control), `Ctrl+Alt+O` (Go to Symbol), `Ctrl+F2` (every occurrence, VS Code's Change All Occurrences), `Ctrl+Alt+[` / `]` (fold, unfold), `Ctrl+Alt+Enter` (line above), ``Ctrl+Alt+` `` (new terminal), `Ctrl+Alt+Space` (parameter hints), `Ctrl+K Alt+Z` (stash pop), `Ctrl+Alt+Shift+←` / `→` (select by word) and `Ctrl+Alt+Shift+Home` / `End` (select to the file's start or end). Or move kitty's own with `kitty_mod ctrl+alt+shift` in `kitty.conf`
 - **Minimap and inline blame in the gear's menu** - checked while on; picking one turns it off or on
 - **Recent commands kept** - the palette's last used commands, listed first, come back with the folder's session
 - **Close Saved** - closes the group's tabs without unsaved changes; in the tabs' menu between Close to the Right and Close All, and `Ctrl+K U`

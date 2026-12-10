@@ -927,6 +927,11 @@ fn kitty_safe_alternatives_to_ctrl_shift_keys() {
         fx.app.workspace.active_mut().unwrap().go_to(line, col);
     };
 
+    // Ctrl+Alt+P: the palette.
+    fx.key(KeyCode::Char('p'), ctrl_alt);
+    assert_eq!(fx.app.quick.as_ref().unwrap().field.text, ">");
+    fx.press(KeyCode::Esc);
+
     // Ctrl+K F: Find in Files.
     fx.ctrl('k');
     fx.press(KeyCode::Char('f'));

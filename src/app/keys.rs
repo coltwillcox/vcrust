@@ -212,7 +212,8 @@ impl App {
             KeyCode::Char('s') if ctrl => self.save(),
             // Legacy terminals send Ctrl+Shift+P as Ctrl+P; type `>` or press
             // F1 there.
-            KeyCode::Char('p' | 'P') if ctrl && shift => self.open_quick(">"),
+            // Ctrl+Alt+P where kitty keeps Ctrl+Shift+P (F1 works too).
+            KeyCode::Char('p' | 'P') if ctrl && (shift || alt) => self.open_quick(">"),
             KeyCode::F(1) => self.open_quick(">"),
             // Ctrl+, (kitty).
             KeyCode::Char(',') if ctrl => self.open_settings_editor(),

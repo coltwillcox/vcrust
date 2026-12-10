@@ -8,7 +8,7 @@ each has another way in.
 kitty itself keeps many `Ctrl+Shift` keys for its own shortcuts (copy,
 paste, tabs, windows, scrolling), so those never reach VCRust there; each
 has a second key it leaves alone, listed beside it (`Ctrl+K F`, `Ctrl+Alt+G`,
-`Ctrl+Alt+O`, `Ctrl+F2`, `Ctrl+Alt+Shift+←`...). To have the `Ctrl+Shift` ones too, move
+`Ctrl+Alt+O`, `Ctrl+Alt+P`, `Ctrl+F2`, `Ctrl+Alt+Shift+←`...). To have the `Ctrl+Shift` ones too, move
 kitty's shortcuts to another modifier with `kitty_mod ctrl+alt+shift` in
 `kitty.conf` (VCRust uses no `Ctrl+Alt+Shift` keys), or free a single one
 with `map ctrl+shift+f no_op`.
@@ -31,7 +31,7 @@ opens the file.
 | `Alt+Z` | Word wrap on or off (`View: Toggle Word Wrap`, kept as `editor.wordWrap`): long lines go on in the rows below from their indentation, `↑` `↓` go a row at a time; a diff does not wrap |
 | `Alt+F5` / `Shift+Alt+F5` | Go to the next / previous change against git, wrapping: in a diff, or the gutter markers' changes in a file; an open peek follows |
 | `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
-| `Ctrl+Shift+P` / `F1` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*; or `>` in Quick Open) |
+| `Ctrl+Shift+P` / `F1` / `Ctrl+Alt+P` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*, with its own `ctrl+shift+p`, a hints prefix, unmapped; or `>` in Quick Open) |
 | `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
 | `Ctrl+,` | The Settings editor (*kitty*; or the gear's `Settings`, or `Preferences: Open Settings`); `Preferences: Open User Settings (JSON)` opens settings.json, made the first time with every setting commented out |
 | `Ctrl+K Ctrl+T` | Color theme: the 18 themes, each shown as it is chosen; `Enter` keeps it (as `workbench.colorTheme` in settings.json), `Esc` goes back to the one before (or the gear's `Themes`, or `Preferences: Color Theme`) |
@@ -189,7 +189,7 @@ first.
 
 ## 🎛️ Command palette
 
-`Ctrl+Shift+P` or `F1` opens Quick Open with `>` typed: every command, its
+`Ctrl+Shift+P`, `F1` or `Ctrl+Alt+P` opens Quick Open with `>` typed: every command, its
 key at the right. `Ctrl+K Ctrl+S` lists the commands that have a key.
 
 | Key | Action |
