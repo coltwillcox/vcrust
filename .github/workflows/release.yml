@@ -80,7 +80,7 @@ jobs:
           cp target/${{ matrix.target }}/release/vcrust dist/
           cp README.md LICENSE doc/vcrust.1 dist/
           mkdir -p dist/doc
-          cp doc/FEATURES.md doc/KEYS.md doc/INSTALL.md doc/vcrust.1 dist/doc/
+          cp doc/FEATURES.md doc/KEYS.md doc/COMMANDS.md doc/INSTALL.md doc/vcrust.1 dist/doc/
           cd dist
           tar -czvf ../vcrust-${{ github.ref_name }}-${{ matrix.target }}.tar.gz *
 
@@ -92,7 +92,7 @@ jobs:
           Copy-Item target/${{ matrix.target }}/release/vcrust.exe dist/
           Copy-Item README.md, LICENSE, doc/vcrust.1 dist/
           New-Item -ItemType Directory -Force -Path dist/doc
-          Copy-Item doc/FEATURES.md, doc/KEYS.md, doc/INSTALL.md, doc/vcrust.1 dist/doc/
+          Copy-Item doc/FEATURES.md, doc/KEYS.md, doc/COMMANDS.md, doc/INSTALL.md, doc/vcrust.1 dist/doc/
           Compress-Archive -Path dist/* -DestinationPath vcrust-${{ github.ref_name }}-${{ matrix.target }}.zip
 
       - name: Upload artifacts
