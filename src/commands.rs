@@ -999,6 +999,12 @@ impl Command {
                 | Self::FoldAll
                 | Self::UnfoldAll
                 | Self::InsertSnippet
+                | Self::MergeAcceptCurrent
+                | Self::MergeAcceptIncoming
+                | Self::MergeAcceptBoth
+                | Self::MergeAcceptAllCurrent
+                | Self::MergeAcceptAllIncoming
+                | Self::MergeAcceptAllBoth
         )
     }
 }

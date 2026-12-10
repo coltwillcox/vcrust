@@ -665,6 +665,11 @@ fn merge_conflicts_resolve_from_their_actions_and_staging_marks_them() {
     assert_eq!(fx.app.workspace.active_diff(), Some(DiffKind::Conflicts));
     let screen = fx.screen();
     assert!(screen.contains("Current ↔ Incoming"), "{screen}");
+    // The comparison is read-only: accepting there changes nothing.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.app.run_command(Command::MergeAcceptAllBoth);
+    assert_eq!(fx.app.message.as_deref(), Some(DIFF_READ_ONLY));
+    assert_eq!(fx.app.workspace.active().unwrap().conflicts().len(), 1);
     fx.app.run_command(Command::CloseEditor);
     fx.app.run_command(Command::MergeAcceptBoth);
     assert!(fx.app.message.as_deref().unwrap().contains("not within"));
