@@ -2,7 +2,11 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::{find::Button, icons::Activity, search::Row};
+use crate::{
+    find::Button,
+    icons::Activity,
+    search::{Row, Scope},
+};
 
 use super::{App, Focus, edit_field};
 
@@ -26,10 +30,11 @@ impl App {
             });
         self.show_view(Activity::Search);
         self.search.in_input = true;
+        self.search.in_replace = false;
         match seed {
             Some(seed) if seed != self.search.query.text => {
                 self.search.query.set_selected(seed);
-                self.search.start(self.workspace.root(), &self.tx);
+                self.start_search();
             }
             _ => {
                 let text = std::mem::take(&mut self.search.query.text);
@@ -38,14 +43,17 @@ impl App {
         }
     }
 
-    /// Input: typing searches, Alt+C/W/R toggle, Enter reruns, Down to results.
-    /// Results: Enter opens (Space keeps focus), Left / Right fold, typing
-    /// returns to input.
+    /// Inputs: typing in the query searches, Alt+C/W/R toggle, Enter reruns,
+    /// Tab and Up / Down go between the query and the replacement, Down from
+    /// the last to the results. Results: Enter opens (Space keeps focus), Left
+    /// / Right fold, typing returns to the query. With the replacement shown,
+    /// Ctrl+Shift+1 replaces the selected match or file, Ctrl+Alt+Enter all.
     pub(super) fn on_search_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let mut restart = false;
         let search = &mut self.search;
-        let root = self.workspace.root().to_path_buf();
         match key.code {
             KeyCode::Esc => self.focus = Focus::Editor,
             KeyCode::Char(c)
@@ -57,27 +65,43 @@ impl App {
                     _ => &mut search.options.regex,
                 };
                 *option = !*option;
-                search.start(&root, &self.tx);
+                restart = true;
+            }
+            // Legacy terminals send Ctrl+Alt+Enter as Alt+Enter.
+            KeyCode::Enter if alt && search.replacing => self.replace_in_files(Scope::All),
+            // Kitty reports Ctrl+Shift+1 as `1` or `!`.
+            KeyCode::Char('1' | '!') if ctrl && shift && search.replacing && !search.in_input => {
+                self.replace_selected()
             }
             _ if search.in_input => match key.code {
-                KeyCode::Enter => search.start(&root, &self.tx),
+                KeyCode::Enter => restart = true,
+                KeyCode::Tab | KeyCode::BackTab if search.replacing => {
+                    search.in_replace = !search.in_replace;
+                }
+                KeyCode::Down if search.replacing && !search.in_replace => {
+                    search.in_replace = true;
+                }
                 KeyCode::Down => {
                     search.enter_results();
                 }
+                KeyCode::Up if search.in_replace => search.in_replace = false,
                 KeyCode::Char('v') if ctrl => {
                     if let Some(clip) = self.clipboard.paste() {
                         let line = clip.text.lines().next().unwrap_or_default().to_string();
-                        search.query.insert(&line);
-                        search.start(&root, &self.tx);
+                        search.field().insert(&line);
+                        restart = !search.in_replace;
                     }
                 }
                 _ => {
-                    if edit_field(&mut search.query, key) {
-                        search.start(&root, &self.tx);
-                    }
+                    // The replacement only changes the preview.
+                    restart = edit_field(search.field(), key) && !search.in_replace;
                 }
             },
-            KeyCode::Up => search.move_selection(-1),
+            KeyCode::Up => {
+                search.move_selection(-1);
+                // Back to the input nearest the results.
+                search.in_replace = search.replacing;
+            }
             KeyCode::Down => search.move_selection(1),
             KeyCode::PageUp => search.page(-1),
             KeyCode::PageDown => search.page(1),
@@ -100,11 +124,24 @@ impl App {
             },
             KeyCode::Char(c) if !ctrl && !alt => {
                 search.in_input = true;
+                search.in_replace = false;
                 search.query.end();
                 search.query.insert(c.encode_utf8(&mut [0; 4]));
-                search.start(&root, &self.tx);
+                restart = true;
             }
             _ => {}
+        }
+        if restart {
+            self.start_search();
+        }
+    }
+
+    /// Pastes into the focused input as one line.
+    pub(super) fn search_insert(&mut self, text: &str) {
+        let line = text.lines().next().unwrap_or_default();
+        self.search.field().insert(line);
+        if !self.search.in_replace {
+            self.start_search();
         }
     }
 
@@ -135,11 +172,23 @@ impl App {
             Button::Case => search.options.case = !search.options.case,
             Button::Word => search.options.word = !search.options.word,
             Button::Regex => search.options.regex = !search.options.regex,
-            _ => {
+            Button::ToggleReplace => {
+                search.toggle_replace();
                 search.in_input = true;
                 return;
             }
+            Button::ReplaceAll => return self.replace_in_files(Scope::All),
+            Button::ReplaceInput => {
+                search.in_input = true;
+                search.in_replace = true;
+                return;
+            }
+            _ => {
+                search.in_input = true;
+                search.in_replace = false;
+                return;
+            }
         }
-        search.start(self.workspace.root(), &self.tx);
+        self.start_search();
     }
 }

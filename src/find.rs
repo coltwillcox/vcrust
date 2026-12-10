@@ -207,14 +207,7 @@ impl Find {
 
     /// Replacement for a match, expanding groups in regex mode.
     fn replacement_for(&self, re: &Regex, text: &str, byte: usize) -> String {
-        if !self.options.regex {
-            return self.replacement.text.clone();
-        }
-        let mut out = String::new();
-        if let Some(caps) = re.captures_at(text, byte) {
-            caps.expand(&expansion(&self.replacement.text), &mut out);
-        }
-        out
+        expand(re, self.options, &self.replacement.text, text, byte)
     }
 
     /// Enter in replace: replaces the selected match and selects the next;
@@ -253,20 +246,70 @@ impl Find {
             return 0;
         };
         let text = ed.buffer.contents();
-        let matches = search(&re, &text, self.options, usize::MAX);
-        let starts: Vec<usize> = matches.iter().map(|m| m.start).collect();
-        let mut bytes = byte_offsets(&text, starts.into_iter());
-        let edits: Vec<(Range<usize>, String)> = matches
-            .into_iter()
-            .map(|range| {
-                let with = self.replacement_for(&re, &text, bytes.next().unwrap_or(0));
-                (range, with)
-            })
-            .collect();
+        let edits = replacements(&re, self.options, &self.replacement.text, &text);
         let count = edits.len();
         ed.replace_ranges(edits);
         count
     }
+}
+
+/// Replaces a query's matches line by line, for Replace in Files.
+pub struct Replacer {
+    re: Regex,
+    options: Options,
+    replacement: String,
+}
+
+impl Replacer {
+    /// `None` for an empty query or an invalid regex.
+    pub fn new(query: &str, options: Options, replacement: &str) -> Option<Self> {
+        if query.is_empty() {
+            return None;
+        }
+        Some(Self {
+            re: build(query, options).ok()?,
+            options,
+            replacement: replacement.to_string(),
+        })
+    }
+
+    /// The matches in `line` (without its break), ascending char ranges, and
+    /// what replaces each.
+    pub fn line(&self, line: &str) -> Vec<(Range<usize>, String)> {
+        replacements(&self.re, self.options, &self.replacement, line)
+    }
+}
+
+/// Every match of `re` in `text`, past [`LIMIT`] too, with its replacement.
+fn replacements(
+    re: &Regex,
+    options: Options,
+    replacement: &str,
+    text: &str,
+) -> Vec<(Range<usize>, String)> {
+    let matches = search(re, text, options, usize::MAX);
+    let starts: Vec<usize> = matches.iter().map(|m| m.start).collect();
+    let mut bytes = byte_offsets(text, starts.into_iter());
+    matches
+        .into_iter()
+        .map(|range| {
+            let with = expand(re, options, replacement, text, bytes.next().unwrap_or(0));
+            (range, with)
+        })
+        .collect()
+}
+
+/// The replacement for the match at `byte` of `text`, groups expanded in
+/// regex mode.
+fn expand(re: &Regex, options: Options, replacement: &str, text: &str, byte: usize) -> String {
+    if !options.regex {
+        return replacement.to_string();
+    }
+    let mut out = String::new();
+    if let Some(caps) = re.captures_at(text, byte) {
+        caps.expand(&expansion(replacement), &mut out);
+    }
+    out
 }
 
 /// Regex for `query`, escaped unless regex mode; `^`/`$` match at line breaks

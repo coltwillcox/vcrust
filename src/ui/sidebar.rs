@@ -239,9 +239,10 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
 
 /// The Search view: query with toggles, count, then files with their matches.
 fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
-    let [title, input, info, list] = Layout::vertical([
+    let [title, input, replace_row, info, list] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
+        Constraint::Length(u16::from(app.search.replacing)),
         Constraint::Length(1),
         Constraint::Fill(1),
     ])
@@ -285,7 +286,17 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         app.view.search_actions.push((area, action));
     }
 
-    // Input with toggles at its right end.
+    // The chevron showing the replace input, then the query with toggles at
+    // its right end.
+    let chevron = Rect::new(input.x, input.y, 1, 1 + replace_row.height);
+    frame.render_widget(
+        Span::styled(
+            icons.chevron(search.replacing),
+            Style::new().fg(theme::palette().fg),
+        ),
+        Rect::new(input.x, input.y, 1, 1),
+    );
+    app.view.search_hits.push((chevron, Button::ToggleReplace));
     let toggles = [
         (Button::Case, search.options.case),
         (Button::Word, search.options.word),
@@ -296,9 +307,9 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         .map(|&(b, _)| icons.find_button(b).width() as u16 + 1)
         .sum();
     let field = Rect::new(
-        input.x + 1,
+        input.x + 2,
         input.y,
-        input.width.saturating_sub(2 + toggles_width),
+        input.width.saturating_sub(3 + toggles_width),
         1,
     );
     let input_style = Style::new().bg(theme::lerp(
@@ -307,10 +318,10 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         0.15,
     ));
     frame.buffer_mut().set_style(
-        Rect::new(input.x + 1, input.y, input.width.saturating_sub(1), 1),
+        Rect::new(input.x + 2, input.y, input.width.saturating_sub(2), 1),
         input_style,
     );
-    let in_input = focused && search.in_input;
+    let in_input = focused && search.in_input && !(search.replacing && search.in_replace);
     if search.query.text.is_empty() {
         frame.render_widget(
             Span::styled("Search", Style::new().fg(theme::palette().border)),
@@ -344,6 +355,53 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
         x = area.right();
     }
 
+    // The replacement, with Replace All at its right end.
+    if search.replacing && replace_row.height > 0 {
+        let label = icons.find_button(Button::ReplaceAll);
+        let button_width = label.width() as u16 + 1;
+        let field = Rect::new(
+            replace_row.x + 2,
+            replace_row.y,
+            replace_row.width.saturating_sub(3 + button_width),
+            1,
+        );
+        frame.buffer_mut().set_style(
+            Rect::new(
+                replace_row.x + 2,
+                replace_row.y,
+                replace_row.width.saturating_sub(2),
+                1,
+            ),
+            input_style,
+        );
+        let in_replace = focused && search.in_input && search.in_replace;
+        if search.replacement.text.is_empty() {
+            frame.render_widget(
+                Span::styled("Replace", Style::new().fg(theme::palette().border)),
+                field,
+            );
+            if in_replace {
+                frame.set_cursor_position((field.x, field.y));
+            }
+        } else {
+            render_field(frame, &search.replacement, field, in_replace);
+        }
+        app.view.search_hits.push((field, Button::ReplaceInput));
+        let has_results = !search.results().is_empty();
+        let color = if has_results {
+            theme::palette().fg
+        } else {
+            theme::palette().border
+        };
+        let area =
+            Rect::new(field.right(), replace_row.y, button_width, 1).intersection(replace_row);
+        frame.render_widget(
+            Span::styled(format!(" {label}"), Style::new().fg(color)),
+            area,
+        );
+        app.view.search_hits.push((area, Button::ReplaceAll));
+    }
+
     let (matches, files) = search.counts();
     let message = if let Some(error) = &search.error {
         Span::styled(
@@ -374,6 +432,9 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
     let selected = search
         .selected_index()
         .filter(|_| focused && !search.in_input);
+    // The row with replace buttons: the selected one, focused or not.
+    let replacer = search.replacer();
+    let button_row = search.selected_index().filter(|_| replacer.is_some());
     let rows = search.rows().iter().enumerate().skip(search.scroll());
     for (y, (i, &row)) in (list.y..list.bottom()).zip(rows) {
         let line_area = Rect::new(list.x, y, list.width, 1);
@@ -409,8 +470,19 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
                     ));
                 }
                 let count = format!(" {} ", file.matches.len());
-                let [label, badge, _] = Layout::horizontal([
+                let button = if button_row == Some(i) {
+                    icons.find_button(Button::ReplaceAll)
+                } else {
+                    ""
+                };
+                let button_width = if button.is_empty() {
+                    0
+                } else {
+                    button.width() as u16 + 2
+                };
+                let [label, button_area, badge, _] = Layout::horizontal([
                     Constraint::Fill(1),
+                    Constraint::Length(button_width),
                     Constraint::Length(count.len() as u16),
                     Constraint::Length(1),
                 ])
@@ -424,17 +496,59 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
                     )),
                     badge,
                 );
+                if !button.is_empty() {
+                    render_replace_button(frame, button, button_area);
+                    app.view
+                        .search_replace
+                        .push((button_area, crate::search::Scope::File(f)));
+                }
             }
-            Row::Match(..) => {
+            Row::Match(f, m) => {
                 let Some((_, found)) = search.row_match(row) else {
                     continue;
                 };
                 let indent = 5;
-                let room = line_area.width.saturating_sub(indent + 1) as usize;
-                let spans = match_spans(&found.text, found.range.clone(), room, is_selected);
+                let button = if button_row == Some(i) {
+                    icons.find_button(Button::ReplaceOne)
+                } else {
+                    ""
+                };
+                let button_width = if button.is_empty() {
+                    0
+                } else {
+                    button.width() as u16 + 2
+                };
+                let room = line_area.width.saturating_sub(indent + 1 + button_width) as usize;
+                // What the match turns into, for the preview.
+                let with = replacer.as_ref().and_then(|replacer| {
+                    replacer
+                        .line(&found.text)
+                        .into_iter()
+                        .find(|(range, _)| *range == found.range)
+                        .map(|(_, with)| with)
+                });
+                let spans = match_spans(
+                    &found.text,
+                    found.range.clone(),
+                    room,
+                    is_selected,
+                    with.as_deref(),
+                );
                 let mut line = vec![Span::raw(" ".repeat(indent as usize))];
                 line.extend(spans);
                 frame.render_widget(Line::from(line), line_area);
+                if !button.is_empty() {
+                    let area = Rect::new(
+                        line_area.right().saturating_sub(button_width + 1),
+                        y,
+                        button_width,
+                        1,
+                    );
+                    render_replace_button(frame, button, area);
+                    app.view
+                        .search_replace
+                        .push((area, crate::search::Scope::Match(f, m)));
+                }
             }
         }
         if is_selected {
@@ -443,13 +557,30 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
     }
 }
 
+/// A replace button on a search row.
+fn render_replace_button(frame: &mut Frame, icon: &str, area: Rect) {
+    frame.render_widget(
+        Span::styled(
+            format!(" {icon} "),
+            Style::new().fg(theme::palette().info).bg(theme::lerp(
+                theme::palette().bg,
+                theme::palette().border,
+                0.25,
+            )),
+        ),
+        area,
+    );
+}
+
 /// A match line fitted to `room`: leading whitespace dropped, start cut with
-/// `…` if the match would be too far right, match tinted.
+/// `…` if the match would be too far right, match tinted. With a replacement,
+/// the match is struck through and the replacement follows it.
 fn match_spans(
     text: &str,
     range: std::ops::Range<usize>,
     room: usize,
     selected: bool,
+    replacement: Option<&str>,
 ) -> Vec<Span<'static>> {
     let chars: Vec<char> = text
         .chars()
@@ -487,9 +618,10 @@ fn match_spans(
         spans.push(Span::styled("…", Style::new().fg(theme::palette().border)));
         used += 1;
     }
-    let mut take = |from: usize, to: usize, style: Style, spans: &mut Vec<Span<'static>>| {
+    // Appends chars while they fit.
+    let mut put = |piece_chars: &[char], style: Style, spans: &mut Vec<Span<'static>>| {
         let mut piece = String::new();
-        for &c in chars.iter().take(to).skip(from) {
+        for &c in piece_chars {
             let w = c.to_string().width();
             if used + w > room {
                 break;
@@ -501,8 +633,23 @@ fn match_spans(
             spans.push(Span::styled(piece, style));
         }
     };
-    take(start, range.start, base, &mut spans);
-    take(range.start, range.end, hit, &mut spans);
-    take(range.end, chars.len(), base, &mut spans);
+    let part = |from: usize, to: usize| &chars[from.min(chars.len())..to.clamp(from, chars.len())];
+    put(part(start, range.start), base, &mut spans);
+    match replacement {
+        Some(with) => {
+            let removed = Style::new()
+                .fg(theme::palette().fg)
+                .bg(theme::palette().diff_removed)
+                .add_modifier(Modifier::CROSSED_OUT);
+            let inserted = Style::new()
+                .fg(theme::palette().fg)
+                .bg(theme::palette().diff_inserted);
+            put(part(range.start, range.end), removed, &mut spans);
+            let with: Vec<char> = with.chars().filter(|c| !c.is_control()).collect();
+            put(&with, inserted, &mut spans);
+        }
+        None => put(part(range.start, range.end), hit, &mut spans),
+    }
+    put(part(range.end, chars.len()), base, &mut spans);
     spans
 }

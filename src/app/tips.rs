@@ -392,8 +392,20 @@ impl App {
             };
             return Some((rect, tip));
         }
+        if let Some(&(rect, scope)) = view.search_replace.iter().find(|(r, _)| on(r)) {
+            let tip = match scope {
+                crate::search::Scope::Match(..) => "Replace",
+                _ => "Replace All",
+            };
+            return Some((rect, with_key(tip, Command::SearchReplace)));
+        }
         if let Some(&(rect, button)) = view.search_hits.iter().find(|(r, _)| on(r)) {
-            return find_tip(button).map(|tip| (rect, tip));
+            let tip = match button {
+                Button::ToggleReplace => Some(with_key("Toggle Replace", Command::ReplaceInFiles)),
+                Button::ReplaceAll => Some(with_key("Replace All", Command::SearchReplaceAll)),
+                _ => find_tip(button),
+            };
+            return tip.map(|tip| (rect, tip));
         }
         if let Some(&(rect, button)) = view.scm_hits.iter().find(|(r, _)| on(r)) {
             return scm_tip(button).map(|tip| (rect, tip));

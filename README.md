@@ -112,7 +112,8 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action, and `
 | `Ctrl+S` / `Ctrl+N` | Save / new file |
 | `Ctrl+P` | Quick Open: go to a file (`name:42` for a line) |
 | `Ctrl+Shift+P` / `F1` | Command palette |
-| `Ctrl+Shift+F` / `Ctrl+F` / `Ctrl+H` | Search in files / find / replace |
+| `Ctrl+Shift+F` / `Ctrl+Shift+H` | Search / replace in files |
+| `Ctrl+F` / `Ctrl+H` | Find / replace |
 | `Ctrl+D` / `Ctrl+Shift+L` | Add the next match / every match as cursors |
 | `F12` / `F2` / `Ctrl+.` | Go to definition / rename / code actions |
 | `Ctrl+Shift+E` / `Ctrl+Shift+G` | Explorer / Source Control |

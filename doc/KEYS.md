@@ -48,6 +48,7 @@ opens the file.
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
 | `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the activity bar's icon) |
 | `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
+| `Ctrl+Shift+H` | Replace in files: the Search view with its replace input (*kitty*; or `Search: Replace in Files` in the palette, or the chevron left of the query) |
 | `Ctrl+Shift+O` | Go to a symbol of the file: Quick Open with `@`, its functions, types, fields... filtered by what is typed (*kitty*; or type `@` in `Ctrl+P`) |
 | `Ctrl+Shift+M` | Show the Problems view in the panel and move there; again, hide it (*kitty*; or click the problem counts in the status bar) |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
@@ -290,16 +291,25 @@ close every folder.
 
 ## 🔎 Search
 
-The Search view searches the workspace's files as saved (`.gitignore`
-respected) as you type; a selection within a line becomes the query.
+The Search view searches the workspace's files (`.gitignore` respected),
+open ones as edited, as you type; a selection within a line becomes the
+query.
+
+Its chevron (or `Ctrl+Shift+H`) shows a replace input under the query. While
+it shows, each match previews its replacement: the match struck through, the
+new text after it. Replacing changes open files in place, one undo step per
+file, unsaved; the others are written, their encoding, line endings and other
+lines kept. Large (read-only) files are left out. The search then runs again.
 
 | Key | Action |
 |-----|--------|
 | *typing* | Edit the query, in the input; in the results, typing goes back to it |
 | `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression (kept with the session) |
-| `Enter` *(in the input)* | Search again |
-| `↓` *(in the input)* | Go to the results |
+| `Enter` *(in an input)* | Search again |
+| `Tab` / `↓` `↑` *(in an input)* | Go between the query and the replacement; `↓` from the last goes to the results |
 | `↑` `↓` | Move; up from the first row goes back to the input |
+| `Ctrl+Shift+1` | Replace the selected match, or every match in the selected file (*kitty*; or `Search: Replace` in the palette, or the button on the row) |
+| `Ctrl+Alt+Enter` | Replace all, once confirmed; `$1` and `${name}` in regex mode (legacy terminals: `Alt+Enter`; or the button right of the replacement) |
 | `PageUp` / `PageDown`, `Home` / `End` | A screen up / down, first / last row |
 | `Enter` | Open the match, selected, and move to the editor; on a file, fold or unfold it |
 | `Space` | Open the match and stay in the results |
@@ -517,7 +527,7 @@ panel.
 | Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it, a stash for its whole message, name and files; in the Outline, a symbol for its kind, lines and detail |
 | Explorer | Drag an entry onto a folder to move it there; right click one for its menu; the header's buttons: new file, new folder, collapse |
-| Search | Click the input or a toggle; a match to open it, a file to fold it; rest on a match for its whole line and place, on a file for its count; the title's buttons search again, clear the results and collapse (or expand) every file |
+| Search | Click an input or a toggle; a match to open it, a file to fold it; rest on a match for its whole line and place, on a file for its count; the title's buttons search again, clear the results and collapse (or expand) every file; the chevron shows or hides the replace input, the button at its right replaces all, and the selected row's button replaces its match or its file's |
 | Sidebar's right edge | Drag to resize |
 | Tab | Click to switch, `×` or middle-click to close; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click; right click for its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Reveal in Explorer View, View File History |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |

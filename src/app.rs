@@ -60,6 +60,7 @@ mod panel;
 mod problems;
 mod quick_open;
 mod recent;
+mod replace_in_files;
 mod search_view;
 mod session_state;
 pub mod settings_tab;
@@ -205,6 +206,8 @@ pub struct View {
     pub search_hits: Vec<(Rect, Button)>,
     /// Search title buttons.
     pub search_actions: Vec<(Rect, crate::search::Action)>,
+    /// Replace buttons on the selected search row.
+    pub search_replace: Vec<(Rect, crate::search::Scope)>,
     /// Source Control input and buttons.
     pub scm_hits: Vec<(Rect, ScmButton)>,
     /// Graph commits.
@@ -457,6 +460,8 @@ enum PromptAction {
     ConfirmGit(git::Op),
     /// New stash message.
     StashMessage,
+    /// Replace All in the Search view, or cancel.
+    ReplaceInFiles,
     /// New name for the symbol at `line`, `col` of `path`.
     RenameSymbol {
         path: PathBuf,
@@ -805,9 +810,7 @@ impl App {
                 true
             }
             AppEvent::Input(Event::Paste(text)) if self.search_input_focused() => {
-                let line = text.lines().next().unwrap_or_default();
-                self.search.query.insert(line);
-                self.search.start(self.workspace.root(), &self.tx);
+                self.search_insert(&text);
                 true
             }
             AppEvent::Input(Event::Paste(text)) if self.scm_input_focused() => {
@@ -1151,6 +1154,7 @@ impl App {
             PromptAction::Discard(changes) => return self.on_discard_key(key, changes),
             PromptAction::CommitAll => return self.on_commit_all_key(key),
             PromptAction::ConfirmSync => return self.on_confirm_sync_key(key),
+            PromptAction::ReplaceInFiles => return self.on_replace_in_files_key(key),
             PromptAction::ConfirmGit(op) => return self.on_confirm_git_key(key, op),
             PromptAction::RenameSymbol { path, line, col } => {
                 if self.on_rename_symbol_key(key, path, line, col) {

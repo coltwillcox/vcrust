@@ -218,10 +218,15 @@ impl App {
                 }
             }
             Command::ChangeTabSize => self.pick_tab_size(),
-            Command::SearchRefresh => self.search.start(self.workspace.root(), &self.tx),
+            Command::SearchRefresh => self.start_search(),
             Command::SearchClear => {
                 self.search.query = crate::field::Field::new("");
-                self.search.start(self.workspace.root(), &self.tx);
+                self.start_search();
+            }
+            Command::ReplaceInFiles => self.open_replace_in_files(),
+            Command::SearchReplace => self.replace_selected(),
+            Command::SearchReplaceAll => {
+                self.replace_in_files(crate::search::Scope::All);
             }
             Command::SearchCollapseAll => self.search.toggle_all(),
             Command::GitRefresh => {

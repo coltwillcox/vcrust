@@ -281,6 +281,8 @@ impl App {
                 crate::search::Action::Clear => crate::commands::Command::SearchClear,
                 crate::search::Action::CollapseAll => crate::commands::Command::SearchCollapseAll,
             });
+        } else if let Some(&(_, scope)) = view.search_replace.iter().find(|(r, _)| on(r)) {
+            self.click_replace(scope);
         } else if let Some(&(_, button)) = view.search_hits.iter().find(|(r, _)| on(r)) {
             self.click_search(button);
         } else if let Some(&(_, button)) = view.scm_hits.iter().find(|(r, _)| on(r)) {

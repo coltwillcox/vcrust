@@ -56,6 +56,9 @@ pub enum Command {
     InsertSnippet,
     ConfigureSnippets,
     FindInFiles,
+    ReplaceInFiles,
+    SearchReplace,
+    SearchReplaceAll,
     SearchRefresh,
     SearchClear,
     SearchCollapseAll,
@@ -179,7 +182,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 157] = [
+    pub const ALL: [Self; 160] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -296,6 +299,9 @@ impl Command {
         Self::InsertSnippet,
         Self::ConfigureSnippets,
         Self::FindInFiles,
+        Self::ReplaceInFiles,
+        Self::SearchReplace,
+        Self::SearchReplaceAll,
         Self::SearchRefresh,
         Self::SearchClear,
         Self::SearchCollapseAll,
@@ -396,6 +402,9 @@ impl Command {
             Self::InsertSnippet => "Snippets: Insert Snippet",
             Self::ConfigureSnippets => "Snippets: Configure Snippets",
             Self::FindInFiles => "Search: Find in Files",
+            Self::ReplaceInFiles => "Search: Replace in Files",
+            Self::SearchReplace => "Search: Replace",
+            Self::SearchReplaceAll => "Search: Replace All",
             Self::GoBack => "Go Back",
             Self::GoForward => "Go Forward",
             Self::FocusEditor => "View: Focus First Editor Group",
@@ -557,6 +566,9 @@ impl Command {
             Self::FoldAll => "Ctrl+K Ctrl+0",
             Self::UnfoldAll => "Ctrl+K Ctrl+J",
             Self::FindInFiles => "Ctrl+Shift+F",
+            Self::ReplaceInFiles => "Ctrl+Shift+H",
+            Self::SearchReplace => "Ctrl+Shift+1",
+            Self::SearchReplaceAll => "Ctrl+Alt+Enter",
             Self::GoBack => "Alt+Left",
             Self::GoForward => "Alt+Right",
             Self::FocusEditor => "Ctrl+1",
@@ -719,6 +731,9 @@ impl Command {
             Self::InsertSnippet => "editor.action.insertSnippet",
             Self::ConfigureSnippets => "workbench.action.openSnippets",
             Self::FindInFiles => "workbench.action.findInFiles",
+            Self::ReplaceInFiles => "workbench.action.replaceInFiles",
+            Self::SearchReplace => "search.action.replace",
+            Self::SearchReplaceAll => "search.action.replaceAll",
             Self::FocusEditor => "workbench.action.focusFirstEditorGroup",
             Self::FocusSecondGroup => "workbench.action.focusSecondEditorGroup",
             Self::FocusThirdGroup => "workbench.action.focusThirdEditorGroup",

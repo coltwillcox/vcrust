@@ -8,6 +8,12 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Replace in files** - `Ctrl+Shift+H` (`Search: Replace in Files`), or the chevron left of the Search view's query, shows a replace input under it. Each match previews its replacement, struck through with the new text after it; `Ctrl+Shift+1` (`Search: Replace`) or the selected row's button replaces that match or every match in that file, `Ctrl+Alt+Enter` (`Search: Replace All`) or the button right of the input all of them once confirmed, with `$1` and `${name}` groups in regex mode. Open files change in place as one undo step each, unsaved; the rest are written with their encoding, line endings and other lines kept. In `keybindings.json` as VS Code's `workbench.action.replaceInFiles`, `search.action.replace` and `search.action.replaceAll`
+
+### 🔧 Changed
+- **Search in files** - open files are searched as edited, not as last saved
+
 ## [0.17.0] - 2026-12-09
 
 ### ✨ Added

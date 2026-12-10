@@ -202,6 +202,8 @@ impl App {
             // Ctrl+, (kitty).
             KeyCode::Char(',') if ctrl => self.open_settings_editor(),
             KeyCode::Char('f' | 'F') if ctrl && shift => self.open_search(),
+            // Needs kitty: legacy terminals send Ctrl+Shift+H as Ctrl+H.
+            KeyCode::Char('h' | 'H') if ctrl && shift => self.open_replace_in_files(),
             KeyCode::Char('p') if ctrl && !alt => self.open_quick(""),
             KeyCode::Char('g') if ctrl && !alt && !shift => self.open_quick(":"),
             KeyCode::Char('n') if ctrl => {
@@ -222,6 +224,16 @@ impl App {
             KeyCode::Char('m' | 'M') if ctrl && shift => self.toggle_problems(),
             // Ctrl+1..3 focus a group (2 and 3 need kitty); one past the last
             // splits.
+            // Ctrl+Shift+1 in the Search view replaces.
+            KeyCode::Char('1')
+                if ctrl
+                    && shift
+                    && self.focus == Focus::Sidebar
+                    && self.sidebar_view == Activity::Search
+                    && self.search.replacing =>
+            {
+                return false;
+            }
             KeyCode::Char(c @ '1'..='3') if ctrl => self.focus_group(c as usize - '1' as usize),
             // Ctrl+\ (kitty; legacy sends Ctrl+4, go to bracket).
             KeyCode::Char('\\') if ctrl && !shift => self.split(false),

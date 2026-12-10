@@ -1,9 +1,10 @@
 //! The Search view: ripgrep's engine over the `ignore` walk (`.gitignore`
-//! respected), results by file. Runs on its own thread, one event per file;
-//! typing cancels it.
+//! respected), results by file, open files as edited. Runs on its own thread,
+//! one event per file; typing cancels it. With its replace input, Replace in
+//! Files.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
     sync::{
@@ -19,7 +20,12 @@ use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, SearcherBuilder, sinks::UTF8};
 use ignore::WalkBuilder;
 
-use crate::{events::AppEvent, exclude::Exclude, field::Field, find::Options};
+use crate::{
+    events::AppEvent,
+    exclude::Exclude,
+    field::Field,
+    find::{Options, Replacer},
+};
 
 /// `search.maxResults`.
 pub const LIMIT: usize = 20_000;
@@ -68,6 +74,17 @@ impl Action {
     pub const ALL: [Self; 3] = [Self::Refresh, Self::Clear, Self::CollapseAll];
 }
 
+/// What a replace covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// File index, match index.
+    Match(usize, usize),
+    /// A file's matches.
+    File(usize),
+    /// Every file's.
+    All,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     /// Index into the results.
@@ -80,8 +97,13 @@ pub enum Row {
 pub struct SearchView {
     pub query: Field,
     pub options: Options,
-    /// Keys go to the query, else the results.
+    pub replacement: Field,
+    /// The replace input shows.
+    pub replacing: bool,
+    /// Keys go to an input, else the results.
     pub in_input: bool,
+    /// The input is the replacement's.
+    pub in_replace: bool,
     results: Vec<FileResult>,
     /// Files with matches hidden.
     collapsed: HashSet<PathBuf>,
@@ -90,6 +112,8 @@ pub struct SearchView {
     scroll: usize,
     height: usize,
     follow_selection: bool,
+    /// Row to select again once the search rerun after a replace has it.
+    reselect: Option<usize>,
     /// Current search; older events are stale.
     generation: Arc<AtomicU64>,
     pub running: bool,
@@ -126,9 +150,44 @@ impl SearchView {
         (matches, self.results.len())
     }
 
-    /// Searches `root`, cancelling any previous search.
-    pub fn start(&mut self, root: &Path, tx: &Sender<AppEvent>) {
+    /// The focused input.
+    pub fn field(&mut self) -> &mut Field {
+        if self.in_replace && self.replacing {
+            &mut self.replacement
+        } else {
+            &mut self.query
+        }
+    }
+
+    /// Shows or hides the replace input; hiding it moves typing to the query.
+    pub fn toggle_replace(&mut self) {
+        self.replacing = !self.replacing;
+        self.in_replace = false;
+    }
+
+    /// The replacer while the replace input shows; `None` without a query or
+    /// with an invalid regex.
+    pub fn replacer(&self) -> Option<Replacer> {
+        if !self.replacing {
+            return None;
+        }
+        Replacer::new(&self.query.text, self.options, &self.replacement.text)
+    }
+
+    /// The selected row's match or file.
+    pub fn selected_scope(&self) -> Option<Scope> {
+        Some(match self.selected_row()? {
+            Row::File(file) => Scope::File(file),
+            Row::Match(file, m) => Scope::Match(file, m),
+        })
+    }
+
+    /// Searches `root`, cancelling any previous search. `unsaved` holds open
+    /// files' text, searched in place of what is on disk.
+    pub fn start(&mut self, root: &Path, tx: &Sender<AppEvent>, unsaved: HashMap<PathBuf, String>) {
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        // From the results (after a replace), come back to the same row.
+        self.reselect = self.selected.filter(|_| !self.in_input);
         self.results.clear();
         self.collapsed.clear();
         self.rows.clear();
@@ -154,7 +213,7 @@ impl SearchView {
         // Read here: tests have per-thread settings.
         let exclude = Exclude::new(&root);
         thread::spawn(move || {
-            let limited = search(&root, &exclude, &matcher, |file| {
+            let limited = search(&root, &exclude, &matcher, &unsaved, |file| {
                 current.load(Ordering::SeqCst) == generation
                     && tx
                         .send(AppEvent::Search(SearchEvent::File(generation, file)))
@@ -171,10 +230,22 @@ impl SearchView {
             SearchEvent::File(generation, file) if generation == current => {
                 self.results.push(file);
                 self.rebuild();
+                if let Some(row) = self.reselect
+                    && row < self.rows.len()
+                {
+                    self.reselect = None;
+                    self.selected = Some(row);
+                    self.follow_selection = true;
+                }
             }
             SearchEvent::Done(generation, limited) if generation == current => {
                 self.running = false;
                 self.limited = limited;
+                // Fewer rows now: the last.
+                if self.reselect.take().is_some() && !self.rows.is_empty() {
+                    self.selected = Some(self.rows.len() - 1);
+                    self.follow_selection = true;
+                }
             }
             _ => {}
         }
@@ -274,6 +345,15 @@ impl SearchView {
         self.follow_selection = true;
     }
 
+    /// Selects `row`, in the results.
+    pub fn select_row(&mut self, row: Row) {
+        if let Some(index) = self.rows.iter().position(|&r| r == row) {
+            self.selected = Some(index);
+            self.in_input = false;
+            self.follow_selection = true;
+        }
+    }
+
     /// Selects the item at viewport `row`.
     pub fn click(&mut self, row: usize) -> Option<Row> {
         let index = self.scroll + row;
@@ -319,12 +399,14 @@ fn matcher(query: &str, options: Options) -> Result<RegexMatcher, String> {
 }
 
 /// Searches `root` (gitignore respected, hidden included, `files.exclude` and
-/// binaries skipped), passing files with matches to `found` until it returns
-/// `false`. Returns whether it hit [`LIMIT`].
+/// binaries skipped), the text in `unsaved` in place of those files', passing
+/// files with matches to `found` until it returns `false`. Returns whether it
+/// hit [`LIMIT`].
 fn search(
     root: &Path,
     exclude: &Exclude,
     matcher: &RegexMatcher,
+    unsaved: &HashMap<PathBuf, String>,
     mut found: impl FnMut(FileResult) -> bool,
 ) -> bool {
     let mut searcher = SearcherBuilder::new()
@@ -359,7 +441,10 @@ fn search(
             Ok(total + matches.len() < LIMIT)
         });
         // Skip unreadable and non-UTF-8 files.
-        let _ = searcher.search_path(matcher, entry.path(), sink);
+        let _ = match unsaved.get(entry.path()) {
+            Some(text) => searcher.search_slice(matcher, text.as_bytes(), sink),
+            None => searcher.search_path(matcher, entry.path(), sink),
+        };
         if matches.is_empty() {
             continue;
         }
@@ -412,6 +497,7 @@ mod tests {
             root,
             &Exclude::new(root),
             &matcher(query, options).unwrap(),
+            &HashMap::new(),
             |file| {
                 for m in &file.matches {
                     out.push((file.relative.replace('\\', "/"), m.line, m.range.clone()));
@@ -516,6 +602,7 @@ mod tests {
             &root,
             &Exclude::of(&root, &["**/skip"]),
             &matcher("needle", Options::default()).unwrap(),
+            &HashMap::new(),
             |file| {
                 files.push(file.relative.replace('\\', "/"));
                 true

@@ -55,6 +55,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     );
     app.view.search_hits.clear();
     app.view.search_actions.clear();
+    app.view.search_replace.clear();
     app.view.scm_hits.clear();
     app.view.graph_list = Rect::default();
     app.view.explorer_hits.clear();
