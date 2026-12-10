@@ -95,7 +95,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Fast on big files** - highlighting runs only as far as you look, in slices that never block typing
 
 ## 🖥️ Terminal
-- **Kitty keyboard protocol** where the terminal speaks it, for keys like Ctrl+0 and Ctrl+Shift+G
+- **Kitty keyboard protocol** where the terminal speaks it, for keys like Ctrl+0 and Ctrl+Shift+G; the Ctrl+Shift keys kitty keeps for its own shortcuts each have a second key it leaves alone (F1 or Ctrl+Alt+P for the palette, Ctrl+Alt+G, Ctrl+K F...)
 - **AltGr on Windows** - characters typed with AltGr (`@`, `{`, `€`...) type, though Windows reports them as Ctrl+Alt; Ctrl+Alt with a letter stays a shortcut
 - **256-color fallback** for terminals without true color, such as macOS Terminal.app
 - **Nerd Font icons**, or `VCRUST_ICONS=plain` for none
