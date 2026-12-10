@@ -27,6 +27,7 @@ pub enum Command {
     CloseEditorsToRight,
     CloseAllEditors,
     CopyPath,
+    CopyRelativePath,
     RevealInExplorer,
     Quit,
     OpenRecent,
@@ -189,7 +190,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 167] = [
+    pub const ALL: [Self; 168] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -276,6 +277,7 @@ impl Command {
         Self::CloseEditorsToRight,
         Self::CloseAllEditors,
         Self::CopyPath,
+        Self::CopyRelativePath,
         Self::RevealInExplorer,
         Self::Quit,
         Self::OpenRecent,
@@ -384,6 +386,7 @@ impl Command {
             Self::CloseEditorsToRight => "View: Close Editors to the Right in Group",
             Self::CloseAllEditors => "View: Close All Editors in Group",
             Self::CopyPath => "File: Copy Path of Active File",
+            Self::CopyRelativePath => "File: Copy Relative Path of Active File",
             Self::RevealInExplorer => "File: Reveal Active File in Explorer View",
             Self::Save => "File: Save",
             Self::SaveAs => "File: Save As...",
@@ -564,6 +567,7 @@ impl Command {
             Self::CloseEditorsToRight => "",
             Self::CloseAllEditors => "Ctrl+K W",
             Self::CopyPath => "Ctrl+K P",
+            Self::CopyRelativePath => "Ctrl+K Shift+P",
             Self::RevealInExplorer => "",
             Self::Save => "Ctrl+S",
             Self::SaveAs => "Ctrl+Shift+S",
@@ -725,6 +729,7 @@ impl Command {
             Self::CloseEditorsToRight => "workbench.action.closeEditorsToTheRight",
             Self::CloseAllEditors => "workbench.action.closeEditorsInGroup",
             Self::CopyPath => "copyFilePath",
+            Self::CopyRelativePath => "copyRelativeFilePath",
             Self::RevealInExplorer => "workbench.files.action.showActiveFileInExplorer",
             Self::Save => "workbench.action.files.save",
             Self::SaveAs => "workbench.action.files.saveAs",

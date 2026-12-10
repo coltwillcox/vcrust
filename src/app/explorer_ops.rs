@@ -175,7 +175,7 @@ impl App {
     }
 
     /// Copies the active file's path, or the explorer selection's.
-    pub(super) fn copy_active_path(&mut self) {
+    pub(super) fn copy_active_path(&mut self, relative: bool) {
         let explorer = self.explorer_target().map(|entry| entry.path.as_path());
         let Some(path) =
             explorer.or_else(|| self.workspace.active().and_then(|ed| ed.buffer.path()))
@@ -183,7 +183,12 @@ impl App {
             self.message = Some("The active editor has no file".into());
             return;
         };
-        let text = path.display().to_string();
+        // Relative to the workspace folder, when within it.
+        let shown = match path.strip_prefix(self.workspace.root()) {
+            Ok(inner) if relative && !inner.as_os_str().is_empty() => inner,
+            _ => path,
+        };
+        let text = shown.display().to_string();
         self.clipboard.copy(crate::clipboard::Clip {
             text: text.clone(),
             linewise: false,

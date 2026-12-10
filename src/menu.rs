@@ -146,6 +146,7 @@ impl Menu {
             entries.extend([
                 Entry::Separator,
                 item("Copy Path", Command::CopyPath),
+                item("Copy Relative Path", Command::CopyRelativePath),
                 item("Reveal in Explorer View", Command::RevealInExplorer),
                 item("View File History", Command::GitViewFileHistory),
             ]);
@@ -177,6 +178,7 @@ impl Menu {
             item("Paste", Command::ExplorerPaste),
             Entry::Separator,
             item("Copy Path", Command::CopyPath),
+            item("Copy Relative Path", Command::CopyRelativePath),
             Entry::Separator,
             item("Rename...", Command::ExplorerRename),
             item("Delete", Command::ExplorerDelete),

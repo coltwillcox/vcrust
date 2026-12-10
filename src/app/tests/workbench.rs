@@ -1677,3 +1677,62 @@ fn the_bell_keeps_messages_after_the_status_bar_moves_on() {
         Some("No New Notifications")
     );
 }
+
+#[test]
+fn copy_relative_path_from_keys_and_the_tabs_menu() {
+    let mut fx = Fixture::new("relative-path", &[("src/a.txt", "a\n")]);
+    fx.open("src/a.txt");
+    let relative = Path::new("src").join("a.txt").display().to_string();
+    let copied = |fx: &mut Fixture| fx.app.clipboard.paste().map(|c| c.text);
+
+    // Ctrl+K Shift+P.
+    fx.ctrl('k');
+    fx.key(KeyCode::Char('P'), KeyModifiers::SHIFT);
+    assert_eq!(copied(&mut fx), Some(relative.clone()));
+    assert_eq!(fx.app.message, Some(format!("Copied {relative}")));
+    // Ctrl+K P stays the full path.
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('p'));
+    assert_eq!(
+        copied(&mut fx),
+        Some(fx.path("src/a.txt").display().to_string())
+    );
+    // VS Code's Ctrl+K Ctrl+Shift+C, where the terminal sends it.
+    fx.ctrl('k');
+    fx.key(
+        KeyCode::Char('C'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(copied(&mut fx), Some(relative.clone()));
+
+    // The tab's menu has it after Copy Path.
+    fx.app.clipboard.copy(crate::clipboard::Clip {
+        text: String::new(),
+        linewise: false,
+    });
+    fx.draw();
+    let tab = fx.app.view.tabs[0].area;
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Right),
+        Position::new(tab.x + 1, tab.y),
+    );
+    let screen = fx.screen();
+    assert!(screen.contains("Copy Relative Path"), "{screen}");
+    let menu = fx.app.menu.as_ref().unwrap();
+    let index = menu
+        .entries
+        .iter()
+        .position(|e| {
+            matches!(
+                e,
+                crate::menu::Entry::Item {
+                    label: "Copy Relative Path",
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    fx.app.menu.as_mut().unwrap().selected = Some(index);
+    fx.press(KeyCode::Enter);
+    assert_eq!(copied(&mut fx), Some(relative));
+}

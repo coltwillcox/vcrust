@@ -30,6 +30,7 @@ opens the file.
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
 | `Ctrl+K W` | Close all the group's tabs; one with unsaved changes stays |
 | `Ctrl+K P` | Copy the active file's path |
+| `Ctrl+K Shift+P` / `Ctrl+K Ctrl+Shift+C` | Copy its path relative to the workspace folder (VS Code's `Ctrl+K Ctrl+Shift+C` needs kitty with its own `ctrl+shift+c`, the copy, unmapped: `map ctrl+shift+c no_op`) |
 | `Ctrl+K M` | Change Language Mode: the file highlighted, commented and given snippets as another language (or click the language in the status bar) |
 | `Ctrl+K Ctrl+M` | Show / hide the minimap (*kitty*: legacy terminals send `Ctrl+M` as `Enter`) |
 | `Ctrl+K Ctrl+B` | Show / hide the blame at the cursor's line |
@@ -284,7 +285,7 @@ Click a control to change it, `Edit in settings.json` to open the file.
 | `Ctrl+C` / `Ctrl+X` | Copy / cut the entry |
 | `Ctrl+V` | Paste it into the selected folder (a copy of a taken name as `name copy.ext`) |
 | `Ctrl+Enter` | Open the file to the side: in the next group, made when there is none |
-| `Shift+F10` / `Menu` (or a right click) | The entry's menu: New File, New Folder, Open to the Side, Cut, Copy, Paste, Copy Path, Rename, Delete, View File History |
+| `Shift+F10` / `Menu` (or a right click) | The entry's menu: New File, New Folder, Open to the Side, Cut, Copy, Paste, Copy Path, Copy Relative Path, Rename, Delete, View File History |
 | `Ctrl+Z` | Undo the last file operation |
 | `Esc` | Back to the editor |
 
@@ -543,7 +544,7 @@ panel.
 | Search | Click an input or a toggle; a match to open it, a file to fold it; rest on a match for its whole line and place, on a file for its count; the title's buttons search again, clear the results and collapse (or expand) every file; the chevron shows or hides the replace input, the button at its right replaces all, and the selected row's button replaces its match or its file's |
 | Sidebar's right edge | Drag to resize |
 | Panel's top edge | Drag the header's free space (not its labels, tabs or buttons) up or down to resize the panel; the editor keeps at least six rows and the panel its header and five |
-| Tab | Click to switch, `×` or middle-click to close; drag it along the bar to reorder, onto another group's tabs or text to move it there (a group left empty closes), or onto a quarter at an editor's edge to split it off on that side (above or below only across a single group, as groups share one direction); a bar marks where it goes, the group or half it takes is tinted; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click; right click for its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Reveal in Explorer View, View File History |
+| Tab | Click to switch, `×` or middle-click to close; drag it along the bar to reorder, onto another group's tabs or text to move it there (a group left empty closes), or onto a quarter at an editor's edge to split it off on that side (above or below only across a single group, as groups share one direction); a bar marks where it goes, the group or half it takes is tinted; rest on it for its full path; the wheel (sideways too) over the tabs scrolls them, a tab a step, until another tab is active; with more tabs than fit, `‹` and `›` at the bar's ends (bright where tabs are out of sight) scroll a tab a click; right click for its menu: Close, Close Others, Close to the Right, Close All, Keep Open, Copy Path, Copy Relative Path, Reveal in Explorer View, View File History |
 | Split button (right of the tabs) | Split that group's file into a new group to the right |
 | Preview button (left of it, on a Markdown file) | Open the file's preview beside it; on a preview, back to the file |
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |

@@ -1090,7 +1090,11 @@ impl App {
             // File changes.
             KeyCode::Char('d' | 'D') if ctrl => self.run_command(Command::OpenChanges),
             // Compare conflicts.
-            KeyCode::Char('c' | 'C') if ctrl && self.focus == Focus::Editor => {
+            KeyCode::Char('c' | 'C')
+                if ctrl
+                    && !key.modifiers.contains(KeyModifiers::SHIFT)
+                    && self.focus == Focus::Editor =>
+            {
                 self.run_command(Command::MergeCompare)
             }
             // Commit (kitty).
@@ -1104,6 +1108,17 @@ impl App {
             }
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
+            // Copy Relative Path: Shift+P, or VS Code's Ctrl+Shift+C where
+            // it arrives (kitty's own copy takes it unless unmapped).
+            KeyCode::Char('P') if !ctrl && !alt => self.run_command(Command::CopyRelativePath),
+            KeyCode::Char('p') if plain && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::CopyRelativePath)
+            }
+            KeyCode::Char('c' | 'C')
+                if ctrl && !alt && key.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                self.run_command(Command::CopyRelativePath)
+            }
             KeyCode::Char('p' | 'P') if plain => self.run_command(Command::CopyPath),
             // Zoom the group (Shift; VS Code's Ctrl+K Ctrl+M is the minimap).
             KeyCode::Char('M') if !ctrl && !alt => {
