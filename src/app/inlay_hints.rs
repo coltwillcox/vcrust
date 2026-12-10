@@ -24,6 +24,27 @@ pub struct FileHints {
     stale: bool,
 }
 
+/// A file's colors from the server, for a revision with `lines` lines.
+pub struct FileColors {
+    revision: u64,
+    lines: usize,
+    swatches: Vec<InlayHint>,
+}
+
+/// The server's color swatches to show in `ed`: for its revision, or while
+/// newer ones are pending, if no line came or went.
+pub fn colors_for<'a>(colors: &'a HashMap<PathBuf, FileColors>, ed: &Editor) -> &'a [InlayHint] {
+    let file = ed.buffer.path().and_then(|path| colors.get(path));
+    match file {
+        Some(file)
+            if file.revision == ed.buffer.revision() || file.lines == ed.buffer.len_lines() =>
+        {
+            &file.swatches
+        }
+        _ => &[],
+    }
+}
+
 /// Hints to show in `ed`; `Some(line)` hides that line's while newer ones are
 /// pending.
 pub fn hints_for<'a>(
@@ -78,6 +99,57 @@ impl App {
         };
         self.lsp
             .request(path, "textDocument/inlayHint", params, request);
+    }
+
+    /// Requests the server's colors for `path` unless they match `revision`.
+    pub(super) fn refresh_document_colors(&mut self, path: &Path, revision: u64) {
+        if !crate::settings::current().color_decorators
+            || self
+                .document_colors
+                .get(path)
+                .is_some_and(|c| c.revision == revision)
+            || !self.lsp.has_server(path)
+            || self.lsp.capability(path, "colorProvider").is_none()
+            || self
+                .lsp
+                .waiting(|r| matches!(r, Request::DocumentColor { path: p, .. } if p == path))
+        {
+            return;
+        }
+        let params = json!({"textDocument": {"uri": lsp::path_to_uri(path)}});
+        let request = Request::DocumentColor {
+            path: path.to_path_buf(),
+            revision,
+        };
+        self.lsp
+            .request(path, "textDocument/documentColor", params, request);
+    }
+
+    /// Colors arrived (`None`: refused, kept as none till an edit).
+    pub(super) fn document_colors_came(
+        &mut self,
+        path: PathBuf,
+        revision: u64,
+        result: Option<&Value>,
+        encoding: PosEncoding,
+    ) {
+        let Some(index) = self.doc_index(&path) else {
+            return;
+        };
+        let ed = &self.workspace.docs()[index];
+        if ed.buffer.revision() != revision {
+            return;
+        }
+        let swatches = result.map_or_else(Vec::new, |r| lsp::document_colors_of(ed, r, encoding));
+        let lines = ed.buffer.len_lines();
+        self.document_colors.insert(
+            path,
+            FileColors {
+                revision,
+                lines,
+                swatches,
+            },
+        );
     }
 
     /// Hints arrived. `None` (refused) is stored as empty so we don't ask again

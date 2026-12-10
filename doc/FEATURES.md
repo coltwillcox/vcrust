@@ -50,6 +50,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Symbols** - the breadcrumbs go on into the symbol at the cursor, the Outline view in the sidebar shows the file's tree, following the cursor, by position, name or category, `Ctrl+Shift+O` (or `@` in `Ctrl+P`) goes to one
 - **Refactoring** - `F2` renames across files, `Shift+Alt+F` formats (on save too, with `editor.formatOnSave`)
 - **Inlay hints** - the server's types and parameter names, faded, between the text, never in the cursor's way (`editor.inlayHints.enabled`)
+- **Color swatches** - a cell of the color before `#rrggbb`, `#rgb`, `rgb()` and `hsl()` literals (alpha blended in) and the language server's colors, in code, `settings.json` and themes alike (`editor.colorDecorators`)
 - **Code actions** - a lightbulb by a line the server has fixes for; `Ctrl+.` (or a click on it) lists the quick fixes and refactors, each made as one undo step, across files too
 
 ## ✍️ Editor

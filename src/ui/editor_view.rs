@@ -57,6 +57,45 @@ pub(super) struct EditorExtras<'a> {
     pub(super) lightbulb: bool,
     /// Inlay hints, and a line to skip.
     pub(super) hints: Option<(&'a [crate::lsp::InlayHint], Option<usize>)>,
+    /// The server's color swatches.
+    pub(super) colors: &'a [crate::lsp::InlayHint],
+}
+
+/// Chars of a line searched for color literals.
+const SWATCH_SCAN_CHARS: usize = 4096;
+
+/// Visible lines' inlay hints with color swatches (`editor.colorDecorators`):
+/// the literals found in the text, and the server's elsewhere, in text order.
+fn with_swatches(
+    ed: &Editor,
+    lines: std::ops::Range<usize>,
+    hints: &[crate::lsp::InlayHint],
+    server: &[crate::lsp::InlayHint],
+) -> Vec<crate::lsp::InlayHint> {
+    let in_view = |list: &[crate::lsp::InlayHint]| {
+        let from = list.partition_point(|h| h.line < lines.start);
+        let to = list.partition_point(|h| h.line < lines.end);
+        list[from..to].to_vec()
+    };
+    let mut out = in_view(hints);
+    if !crate::settings::current().color_decorators {
+        return out;
+    }
+    // `#123` is an issue number in prose.
+    let bare_digits = !matches!(ed.language(), "Markdown" | "Plain Text" | "Git Commit");
+    let mut found = Vec::new();
+    for line in lines.clone().filter(|&l| l < ed.buffer.len_lines()) {
+        let text: String = ed.buffer.line_chars(line).take(SWATCH_SCAN_CHARS).collect();
+        for (col, color) in crate::colors::line_colors(&text, bare_digits) {
+            found.push(crate::lsp::InlayHint::swatch(line, col, color));
+        }
+    }
+    let mut theirs = in_view(server);
+    theirs.retain(|s| !found.iter().any(|f| (f.line, f.col) == (s.line, s.col)));
+    out.extend(found);
+    out.extend(theirs);
+    out.sort_by_key(|h| (h.line, h.col));
+    out
 }
 
 /// Draws a document: line numbers, text, minimap (if room) and scrollbar.
@@ -74,6 +113,7 @@ pub(super) fn render_editor(
         icons,
         lightbulb,
         hints,
+        colors,
     } = extras;
     let inner = area;
 
@@ -299,10 +339,9 @@ pub(super) fn render_editor(
     paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
     // On top of the text's marks, which shift with it; rulers stay put.
-    let inlays = match hints {
-        Some((list, skip)) => paint_inlay_hints(frame.buffer_mut(), ed, text, list, skip),
-        None => Vec::new(),
-    };
+    let (hints, skip) = hints.unwrap_or((&[], None));
+    let marks = with_swatches(ed, visible.clone(), hints, colors);
+    let inlays = paint_inlay_hints(frame.buffer_mut(), ed, text, &marks, skip);
     // Cell `x` of `row` shifted by preceding hints (a hint at `x` goes after
     // it, clear of the cursor).
     let shifted = |row: usize, x: usize| {

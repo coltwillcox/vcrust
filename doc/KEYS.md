@@ -472,6 +472,14 @@ The server's inlay hints (the types it infers, the names of a call's
 parameters) show faded between the text, unless `editor.inlayHints.enabled`
 is `"off"`. They take no place of the cursor's: at a hint's spot it sits
 before the hint, the arrows step over it, and a click on one goes there.
+
+Color literals (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`,
+`hsl()`, `hsla()`) get a swatch of their color before them, as do the
+language server's colors (`textDocument/documentColor`), in every file,
+`settings.json` and themes included, unless `editor.colorDecorators` is
+`false`. In Markdown and plain text, `#123` is taken for an issue number,
+not a color. Swatches step aside like hints; on a line too long for the
+editor, the cursor's keeps none so the cursor stays in view.
 The line being edited drops its own until the server sends new ones.
 
 Suggestions show as a word is typed, and after a `.` or the server's other

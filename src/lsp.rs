@@ -293,6 +293,11 @@ pub enum Request {
         path: PathBuf,
         revision: u64,
     },
+    /// `path`'s colors at `revision`, for swatches.
+    DocumentColor {
+        path: PathBuf,
+        revision: u64,
+    },
     /// Selection ranges at `origin`, for Expand Selection, at `revision`.
     SelectionRange {
         path: PathBuf,
@@ -301,7 +306,7 @@ pub enum Request {
     },
 }
 
-/// An inlay hint: a type or parameter name.
+/// An inlay hint: a type or parameter name, or a color's swatch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InlayHint {
     /// Before this char.
@@ -309,6 +314,43 @@ pub struct InlayHint {
     pub col: usize,
     /// Text, with requested padding.
     pub label: String,
+    /// A color swatch rather than text.
+    pub swatch: Option<crate::colors::Rgba>,
+}
+
+impl InlayHint {
+    /// A swatch of `color` before `line`, `col`.
+    pub fn swatch(line: usize, col: usize, color: crate::colors::Rgba) -> Self {
+        Self {
+            line,
+            col,
+            label: "  ".into(),
+            swatch: Some(color),
+        }
+    }
+}
+
+/// Swatches from `textDocument/documentColor`, in text order.
+pub fn document_colors_of(ed: &Editor, result: &Value, encoding: PosEncoding) -> Vec<InlayHint> {
+    let mut swatches: Vec<InlayHint> = result
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|info| {
+            let (line, col) = char_position(ed, &info["range"]["start"], encoding);
+            let c = &info["color"];
+            let unit = |key: &str| c[key].as_f64();
+            let color = crate::colors::Rgba::from_unit(
+                unit("red")?,
+                unit("green")?,
+                unit("blue")?,
+                unit("alpha").unwrap_or(1.0),
+            );
+            Some(InlayHint::swatch(line, col, color))
+        })
+        .collect();
+    swatches.sort_by_key(|h| (h.line, h.col));
+    swatches
 }
 
 /// Hints from `textDocument/inlayHint`, in text order.
@@ -337,7 +379,12 @@ pub fn inlay_hints_of(ed: &Editor, result: &Value, encoding: PosEncoding) -> Vec
                 }
             };
             let label = format!("{}{text}{}", pad("paddingLeft"), pad("paddingRight"));
-            Some(InlayHint { line, col, label })
+            Some(InlayHint {
+                line,
+                col,
+                label,
+                swatch: None,
+            })
         })
         .collect();
     hints.sort_by_key(|h| (h.line, h.col));
@@ -969,6 +1016,7 @@ fn client_capabilities() -> Value {
             "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
             "foldingRange": {"lineFoldingOnly": true},
             "selectionRange": {},
+            "colorProvider": {},
             "inlayHint": {},
             // No resolveSupport: actions arrive with full edits.
             "codeAction": {
@@ -1175,6 +1223,7 @@ pub mod mock {
                         "documentSymbolProvider": true,
                         "foldingRangeProvider": true,
                         "selectionRangeProvider": true,
+                        "colorProvider": true,
                         "codeActionProvider": true,
                         "inlayHintProvider": true,
                         "executeCommandProvider": {"commands": ["mock.mark"]},
@@ -1343,6 +1392,29 @@ pub mod mock {
                 // The word at the position, then its line from the first
                 // non-blank char: one the local steps don't make on their own
                 // is the whole line, with its indentation.
+                // Each `RED` is red, `GREY` half grey.
+                "textDocument/documentColor" => {
+                    let text = texts.get(&uri).cloned().unwrap_or_default();
+                    let mut colors = Vec::new();
+                    for (line, content) in text.lines().enumerate() {
+                        for (name, value) in [
+                            ("RED", [1.0, 0.0, 0.0, 1.0]),
+                            ("GREY", [0.5, 0.5, 0.5, 0.5]),
+                        ] {
+                            for (at, _) in content.match_indices(name) {
+                                let at = content[..at].chars().count();
+                                colors.push(json!({
+                                    "range": {
+                                        "start": {"line": line, "character": at},
+                                        "end": {"line": line, "character": at + name.len()},
+                                    },
+                                    "color": {"red": value[0], "green": value[1], "blue": value[2], "alpha": value[3]},
+                                }));
+                            }
+                        }
+                    }
+                    Value::Array(colors)
+                }
                 "textDocument/selectionRange" => {
                     let text = texts.get(&uri).cloned().unwrap_or_default();
                     let at = &params["positions"][0];

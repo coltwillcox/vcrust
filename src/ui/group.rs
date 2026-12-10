@@ -168,6 +168,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         let lsp = &app.lsp;
         let icons = app.icons;
         let inlay_hints = &app.inlay_hints;
+        let document_colors = &app.document_colors;
         let drawn = app.workspace.with_group(group, |ed| {
             let diagnostics = ed.buffer.path().map_or(&[][..], |p| lsp.diagnostics(p));
             let extras = EditorExtras {
@@ -177,6 +178,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
                 icons,
                 lightbulb: false,
                 hints: crate::app::hints_for(inlay_hints, ed),
+                colors: crate::app::colors_for(document_colors, ed),
             };
             render_editor(frame, ed, body, false, extras)
         });
@@ -238,6 +240,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             icons: app.icons,
             lightbulb,
             hints: crate::app::hints_for(&app.inlay_hints, ed),
+            colors: crate::app::colors_for(&app.document_colors, ed),
         };
         let drawn = render_editor(frame, ed, body, focused, extras);
         app.view.highlight_pending |= drawn.highlight_pending;

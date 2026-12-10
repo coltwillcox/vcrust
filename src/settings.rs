@@ -80,6 +80,8 @@ pub struct Settings {
     pub workbench_hover_delay: u64,
     /// `on` or `off`.
     pub inlay_hints: bool,
+    /// A swatch before color literals.
+    pub color_decorators: bool,
     /// `auto`, `on` or `off`; `on` stills the cassette (terminals can't read
     /// the system preference).
     pub reduce_motion: String,
@@ -118,6 +120,7 @@ impl Default for Settings {
             workbench_hovers: true,
             editor_hover_delay: 500,
             inlay_hints: true,
+            color_decorators: true,
             reduce_motion: "auto".into(),
             recent_folders: 5,
             workbench_hover_delay: 500,
@@ -323,6 +326,15 @@ pub static SPECS: &[Spec] = &[
         },
         get: |s| Value::from(if s.inlay_hints { "on" } else { "off" }),
         set: |s, v| s.inlay_hints = v.as_str() == Some("on"),
+    },
+    Spec {
+        key: "editor.colorDecorators",
+        group: Group::TextEditor,
+        title: "Color Decorators",
+        description: "A swatch of the color before #rrggbb, #rgb, rgb() and hsl() literals, and the language server's colors.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.color_decorators),
+        set: |s, v| s.color_decorators = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "editor.hover.delay",
@@ -846,6 +858,7 @@ mod tests {
             editor_hover_delay,
             workbench_hover_delay,
             inlay_hints,
+            color_decorators,
             reduce_motion,
             recent_folders,
         } = &changed;
@@ -872,6 +885,7 @@ mod tests {
         assert_ne!(*editor_hover_delay, defaults.editor_hover_delay);
         assert_ne!(*workbench_hover_delay, defaults.workbench_hover_delay);
         assert_ne!(*inlay_hints, defaults.inlay_hints);
+        assert_ne!(*color_decorators, defaults.color_decorators);
         assert_ne!(*reduce_motion, defaults.reduce_motion);
         assert_ne!(*recent_folders, defaults.recent_folders);
         assert_ne!(*color_theme, defaults.color_theme);

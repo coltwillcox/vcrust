@@ -202,6 +202,14 @@ impl App {
                     if let Request::Folding { path, revision } = &request {
                         self.folding_came(path, *revision, None);
                     }
+                    if let Request::DocumentColor { path, revision } = &request {
+                        self.document_colors_came(
+                            path.clone(),
+                            *revision,
+                            None,
+                            PosEncoding::default(),
+                        );
+                    }
                     if let Request::SelectionRange {
                         path,
                         revision,
@@ -312,6 +320,9 @@ impl App {
                 revision,
                 origin,
             } => self.selection_ranges_came(path, revision, origin, Some(&result), encoding),
+            Request::DocumentColor { path, revision } => {
+                self.document_colors_came(path, revision, Some(&result), encoding)
+            }
             Request::Format {
                 path,
                 revision,

@@ -1,6 +1,7 @@
 //! Language servers, snippets, folding, the outline and Problems.
 
 use super::*;
+use ratatui::style::Color;
 
 #[test]
 fn diagnostics_hover_and_navigation_come_from_the_server() {
@@ -854,4 +855,57 @@ fn selection_expands_and_shrinks_with_the_servers_ranges() {
     fx.app.run_command(Command::ExpandSelection);
     let ed = fx.app.workspace.active().unwrap();
     assert_eq!(ed.selected_text().as_deref(), Some("ok"));
+}
+
+#[test]
+fn color_literals_get_a_swatch_before_them() {
+    let text = "{\n  \"bg\": \"#ff0000\", \"fg\": rgba(0, 0, 255, 0.5)\n}\n";
+    let mut fx = Fixture::new("swatches", &[("theme.json", text)]);
+    fx.open("theme.json");
+    let screen = fx.screen();
+    // The text moves two cells right of each swatch.
+    let hash = find_on(&screen, "#ff0000").expect(&screen);
+    let swatch = fx.cell_at(Position::new(hash.x - 2, hash.y));
+    assert_eq!(swatch.bg, Color::Rgb(255, 0, 0));
+    assert_eq!(swatch.symbol(), " ");
+    assert!(screen.contains("\"  #ff0000\""), "{screen}");
+    // Half alpha: blended with the background.
+    let rgba = find_on(&screen, "rgba(").expect(&screen);
+    let bg = crate::theme::palette().bg;
+    assert_eq!(
+        fx.cell_at(Position::new(rgba.x - 2, rgba.y)).bg,
+        crate::theme::lerp(bg, Color::Rgb(0, 0, 255), 128.0 / 255.0)
+    );
+    // Clicks map past them: on `#`, the cursor goes before it.
+    fx.click(hash);
+    assert_eq!(fx.cursor(), (1, 9));
+
+    // editor.colorDecorators off: none.
+    let mut off = (*crate::settings::current()).clone();
+    off.color_decorators = false;
+    crate::settings::apply(off);
+    let screen = fx.screen();
+    assert!(screen.contains("\"#ff0000\""), "{screen}");
+    crate::settings::apply(crate::settings::Settings::default());
+}
+
+#[test]
+fn the_servers_colors_get_swatches_too() {
+    let text = "fn main() {\n    paint(RED);\n}\n";
+    let mut fx = Fixture::new("server-colors", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the colors", |app| {
+        app.document_colors.get(&path).is_some_and(|_| {
+            !crate::app::colors_for(&app.document_colors, app.workspace.active().unwrap())
+                .is_empty()
+        })
+    });
+    let screen = fx.screen();
+    let red = find_on(&screen, "RED").expect(&screen);
+    assert_eq!(
+        fx.cell_at(Position::new(red.x - 2, red.y)).bg,
+        Color::Rgb(255, 0, 0)
+    );
 }

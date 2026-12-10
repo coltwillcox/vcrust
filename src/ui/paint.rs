@@ -65,15 +65,17 @@ pub(super) fn paint_inlay_hints(
     let from = hints.partition_point(|h| h.line < first);
     let lines = ed.buffer.len_lines();
     // Per row: cell and label.
-    let mut by_row: std::collections::BTreeMap<usize, Vec<(usize, &str)>> = Default::default();
+    let mut by_row: std::collections::BTreeMap<usize, Vec<(usize, &crate::lsp::InlayHint)>> =
+        Default::default();
     for hint in hints[from..].iter().take_while(|h| h.line <= last) {
-        if Some(hint.line) == skip || hint.line >= lines {
+        // A stale line's hints hide; swatches are the text's own.
+        if (Some(hint.line) == skip && hint.swatch.is_none()) || hint.line >= lines {
             continue;
         }
         let col = hint.col.min(ed.buffer.line_len(hint.line));
         let vcol = text::vcol_of(ed.buffer.line_chars(hint.line), col);
         if let Some((row, x)) = ed.cell_of(hint.line, vcol) {
-            by_row.entry(row).or_default().push((x, &hint.label));
+            by_row.entry(row).or_default().push((x, hint));
         }
     }
     let style = Style::new()
@@ -94,10 +96,14 @@ pub(super) fn paint_inlay_hints(
             r.end_vcol
         };
         let end = (r.x + end_vcol.saturating_sub(r.vcol)).saturating_sub(ed.scroll_vcol());
-        let total: usize = list.iter().map(|(_, label)| label.width()).sum();
-        // Leave room for the cursor.
+        let total: usize = list.iter().map(|(_, hint)| hint.label.width()).sum();
+        // Leave room for the cursor. Without it, only swatches, and not on
+        // the cursor's line: elsewhere they may push text past the edge.
         if end + 1 + total > width {
-            continue;
+            if r.line == ed.cursor().line {
+                continue;
+            }
+            list.retain(|(_, hint)| hint.swatch.is_some());
         }
         list.sort_by_key(|&(x, _)| x);
         let y = text.y + row as u16;
@@ -108,11 +114,12 @@ pub(super) fn paint_inlay_hints(
         let mut next = list.iter().peekable();
         let mut labels = Vec::new();
         for (x, cell) in cells.into_iter().enumerate() {
-            while let Some(&&(at, label)) = next.peek()
+            while let Some(&&(at, hint)) = next.peek()
                 && at == x
             {
-                labels.push((out, x, label));
-                out += label.width();
+                // A swatch's gap takes the background of the char it precedes.
+                labels.push((out, x, hint, cell.bg));
+                out += hint.label.width();
                 next.next();
             }
             if out >= width {
@@ -121,9 +128,25 @@ pub(super) fn paint_inlay_hints(
             buf[(text.x + out as u16, y)] = cell;
             out += 1;
         }
-        for (at, x, label) in labels {
+        for (at, x, hint, behind) in labels {
+            let label = &hint.label;
             let rect = Rect::new(text.x + at as u16, y, label.width() as u16, 1);
-            buf.set_stringn(rect.x, y, label, label.width(), style);
+            match hint.swatch {
+                Some(color) => {
+                    let gap = Style::new().bg(behind);
+                    buf.set_stringn(rect.x, y, label, label.width(), gap);
+                    let alpha = color.a as f32 / 255.0;
+                    let shown = theme::lerp(
+                        theme::palette().bg,
+                        ratatui::style::Color::Rgb(color.r, color.g, color.b),
+                        alpha,
+                    );
+                    buf[(rect.x, y)].set_bg(shown);
+                }
+                None => {
+                    buf.set_stringn(rect.x, y, label, label.width(), style);
+                }
+            }
             drawn.push((rect, x));
         }
     }

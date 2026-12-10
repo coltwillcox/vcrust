@@ -74,7 +74,7 @@ mod status_bar;
 mod themes;
 mod tips;
 
-pub use inlay_hints::hints_for;
+pub use inlay_hints::{colors_for, hints_for};
 pub use location_peek::{LocationPeek, PeekHit, PeekKind};
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
 pub use outline::OutlineSort;
@@ -562,6 +562,8 @@ pub struct App {
     pub code_action_choices: Vec<code_actions::ActionChoice>,
     /// Open files' inlay hints.
     pub inlay_hints: HashMap<PathBuf, inlay_hints::FileHints>,
+    /// The server's colors per file, for swatches.
+    pub document_colors: HashMap<PathBuf, inlay_hints::FileColors>,
     /// When the welcome page appeared, for the tape animation.
     pub welcome_since: Option<Instant>,
     /// Welcome shelf folders.
@@ -702,6 +704,7 @@ impl App {
             code_action_asked: None,
             code_action_choices: Vec::new(),
             inlay_hints: HashMap::new(),
+            document_colors: HashMap::new(),
             welcome_since: None,
             welcome_recent: Vec::new(),
             menu_tape: None,
