@@ -13,6 +13,7 @@ use super::{App, OutlineSort};
 impl App {
     /// The current state, for the session.
     pub fn session(&mut self) -> Session {
+        let root = self.workspace.root().to_path_buf();
         let groups = self
             .workspace
             .layout()
@@ -42,12 +43,22 @@ impl App {
             Activity::Outline => "outline",
         };
         Session {
-            root: self.workspace.root().to_path_buf(),
+            root: root.clone(),
             groups,
             focused: self.workspace.focused_group(),
             stacked: self.workspace.stacked(),
             sidebar_visible: self.layout.sidebar_visible,
             sidebar_width: self.layout.sidebar_width(),
+            panel_visible: self.panel.visible,
+            panel_problems: self.panel.problems,
+            panel_height: self.panel.height,
+            terminals: self
+                .panel
+                .shells
+                .iter()
+                .map(|shell| shell.cwd().unwrap_or_else(|| root.clone()))
+                .collect(),
+            terminal_active: self.panel.active,
             sidebar_view: sidebar_view.into(),
             expanded: self.explorer.expanded(),
             recent: self.recent.clone(),
@@ -59,6 +70,27 @@ impl App {
             find_options: self.find.options,
             search_options: self.search.options,
         }
+    }
+
+    /// Fresh shells in the saved folders (the workspace's where one is gone),
+    /// and the panel shown as it was, the editor keeping focus.
+    fn restore_panel(&mut self, dirs: Vec<PathBuf>, active: usize, visible: bool, problems: bool) {
+        if !self.panel.shells.is_empty() {
+            return;
+        }
+        let root = self.workspace.root().to_path_buf();
+        for dir in dirs {
+            let dir = if dir.is_dir() { dir } else { root.clone() };
+            if !self.start_shell(&dir) {
+                break;
+            }
+        }
+        if !self.panel.shells.is_empty() {
+            self.panel.active = active.min(self.panel.shells.len() - 1);
+        }
+        self.panel.problems = problems;
+        // The terminal with no shell to show stays hidden.
+        self.panel.visible = visible && (problems || !self.panel.shells.is_empty());
     }
 
     /// Restores tabs, cursors, sidebar and folded views.
@@ -91,6 +123,13 @@ impl App {
         if session.sidebar_width > 0 {
             self.layout.set_sidebar_width(session.sidebar_width);
         }
+        self.panel.height = session.panel_height;
+        self.restore_panel(
+            session.terminals,
+            session.terminal_active,
+            session.panel_visible,
+            session.panel_problems,
+        );
         self.sidebar_view = match session.sidebar_view.as_str() {
             "search" => Activity::Search,
             "scm" => Activity::SourceControl,

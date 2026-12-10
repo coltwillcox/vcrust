@@ -562,6 +562,17 @@ impl App {
                 self.layout.set_sidebar_width(width);
             }
             true
+        } else if self.resizing_panel {
+            let most = self
+                .view
+                .areas
+                .editor
+                .height
+                .saturating_sub(crate::layout::MIN_PANEL_HEIGHT);
+            let height = self.view.panel.bottom().saturating_sub(at.y);
+            self.panel.height = height.min(most).max(crate::layout::MIN_PANEL_HEIGHT);
+            self.panel.maximized = false;
+            true
         } else if self.selecting_text {
             self.click_editor(at, true);
             true
@@ -679,6 +690,7 @@ impl App {
             _ => false,
         };
         self.resizing_sidebar = false;
+        self.resizing_panel = false;
         self.minimap_grab = None;
         self.selecting_text = false;
         dropped

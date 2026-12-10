@@ -122,13 +122,23 @@ impl Areas {
     }
 }
 
-/// The terminal panel takes the bottom third (header plus at least five lines)
-/// when the editor still fits.
-pub fn split_panel(editor: Rect) -> (Rect, Option<Rect>) {
-    let height = (editor.height / 3).max(6);
-    if editor.height < height + 6 {
+/// Fewest rows of the panel (header plus five lines), and of the editor above
+/// it.
+pub const MIN_PANEL_HEIGHT: u16 = 6;
+const MIN_EDITOR_HEIGHT: u16 = 6;
+
+/// The terminal panel takes `height` rows at the bottom, or the bottom third
+/// with 0, within what leaves both their least; when the editor still fits.
+pub fn split_panel(editor: Rect, height: u16) -> (Rect, Option<Rect>) {
+    if editor.height < MIN_PANEL_HEIGHT + MIN_EDITOR_HEIGHT {
         return (editor, None);
     }
+    let height = if height == 0 {
+        editor.height / 3
+    } else {
+        height
+    };
+    let height = height.clamp(MIN_PANEL_HEIGHT, editor.height - MIN_EDITOR_HEIGHT);
     let [editor, panel] =
         Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(editor);
     (editor, Some(panel))
@@ -140,16 +150,24 @@ mod tests {
 
     #[test]
     fn panel_takes_the_bottom_third() {
-        let (editor, panel) = split_panel(Rect::new(0, 1, 80, 30));
+        let (editor, panel) = split_panel(Rect::new(0, 1, 80, 30), 0);
         assert_eq!(
             (editor, panel),
             (Rect::new(0, 1, 80, 20), Some(Rect::new(0, 21, 80, 10)))
         );
         assert_eq!(
-            split_panel(Rect::new(0, 1, 80, 10)).1,
+            split_panel(Rect::new(0, 1, 80, 10), 0).1,
             None,
             "too low for both"
         );
+        // A dragged height, kept within both parts' least.
+        let at = |height| {
+            split_panel(Rect::new(0, 1, 80, 30), height)
+                .1
+                .unwrap()
+                .height
+        };
+        assert_eq!((at(12), at(2), at(40)), (12, 6, 24));
     }
 
     #[test]

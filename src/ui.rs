@@ -98,7 +98,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     } else if app.panel.maximized {
         (Rect::default(), Some(areas.editor))
     } else {
-        crate::layout::split_panel(areas.editor)
+        crate::layout::split_panel(areas.editor, app.panel.height)
     };
     render_editor_part(frame, app, editor);
     group::render_tab_drop(frame, app);

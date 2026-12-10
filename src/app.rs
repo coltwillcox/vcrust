@@ -616,6 +616,8 @@ pub struct App {
     replace_armed: Option<PathBuf>,
     /// Dragging the sidebar border.
     resizing_sidebar: bool,
+    /// Dragging the panel's top edge.
+    resizing_panel: bool,
     /// Dragging the minimap slider: grab offset in lines.
     minimap_grab: Option<isize>,
     /// A text press is held: drags select.
@@ -727,6 +729,7 @@ impl App {
             user_chord: None,
             replace_armed: None,
             resizing_sidebar: false,
+            resizing_panel: false,
             minimap_grab: None,
             selecting_text: false,
             last_click: None,

@@ -1496,3 +1496,104 @@ fn a_zoomed_group_hides_the_sidebar_panel_and_other_groups() {
     assert!(fx.app.zoomed.is_none());
     assert!(fx.app.view.areas.sidebar.is_some());
 }
+
+#[test]
+fn the_panel_resizes_from_its_top_edge_and_comes_back_with_the_session() {
+    let mut fx = Fixture::new("panel-resize", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.app.run_command(Command::ToggleProblems);
+    fx.draw();
+    let panel = fx.app.view.panel;
+    let editor = fx.app.view.areas.editor;
+
+    // The header's free space, dragged up four rows.
+    let view = &fx.app.view;
+    let edge = (panel.x..panel.right())
+        .map(|x| Position::new(x, panel.y))
+        .find(|&at| {
+            !view.panel_buttons.iter().any(|(r, _)| r.contains(at))
+                && !view.panel_views.iter().any(|(r, _)| r.contains(at))
+        })
+        .unwrap();
+    fx.mouse(MouseEventKind::Down(MouseButton::Left), edge);
+    let up = Position::new(edge.x, panel.y - 4);
+    fx.mouse(MouseEventKind::Drag(MouseButton::Left), up);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), up);
+    fx.draw();
+    assert_eq!(fx.app.view.panel.height, panel.height + 4);
+    assert_eq!(fx.app.view.panel.bottom(), panel.bottom());
+
+    // Past the top: the editor keeps its least; low, the panel keeps its.
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        Position::new(edge.x, panel.y - 4),
+    );
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(edge.x, 0),
+    );
+    fx.draw();
+    assert_eq!(fx.app.view.panel.height, editor.height - 6);
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(edge.x, panel.bottom()),
+    );
+    fx.mouse(
+        MouseEventKind::Up(MouseButton::Left),
+        Position::new(edge.x, panel.bottom()),
+    );
+    fx.draw();
+    assert_eq!(fx.app.view.panel.height, 6);
+    // A press on the panel's text doesn't drag.
+    let text = Position::new(edge.x, fx.app.view.panel.y + 2);
+    fx.mouse(MouseEventKind::Down(MouseButton::Left), text);
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(edge.x, 2),
+    );
+    fx.mouse(
+        MouseEventKind::Up(MouseButton::Left),
+        Position::new(edge.x, 2),
+    );
+    assert_eq!(fx.app.panel.height, 6);
+
+    // The session keeps its height and that Problems was open.
+    let session = fx.app.session();
+    assert!(session.panel_visible && session.panel_problems);
+    assert_eq!((session.panel_height, session.terminals.len()), (6, 0));
+    fx.app.panel.visible = false;
+    fx.app.panel.problems = false;
+    fx.app.panel.height = 0;
+    fx.app.apply_session(session);
+    assert!(fx.app.panel.visible && fx.app.panel.problems);
+    assert_eq!(fx.app.panel.height, 6);
+}
+
+#[test]
+fn shells_reopen_fresh_in_their_folders_with_the_session() {
+    let mut fx = Fixture::new("panel-shells", &[("sub/a.txt", "a\n")]);
+    let sub = fx.path("sub");
+    let session = crate::session::Session {
+        root: fx.app.workspace.root().to_path_buf(),
+        panel_visible: true,
+        terminals: vec![sub.clone(), fx.path("gone")],
+        terminal_active: 1,
+        ..Default::default()
+    };
+    fx.app.apply_session(session);
+    assert_eq!(fx.app.panel.shells.len(), 2);
+    assert_eq!(fx.app.panel.active, 1);
+    assert!(fx.app.panel.visible && !fx.app.panel.problems);
+    assert_eq!(fx.app.focus, Focus::Editor, "the editor keeps focus");
+    if cfg!(target_os = "linux") {
+        let root = fs::canonicalize(fx.app.workspace.root()).unwrap();
+        let sub = fs::canonicalize(&sub).unwrap();
+        fx.wait_until("shells in their folders", |app| {
+            app.panel.shells[0].cwd().as_deref() == Some(sub.as_path())
+                && app.panel.shells[1].cwd().as_deref() == Some(root.as_path())
+        });
+        // Saved again where they are.
+        let saved = fx.app.session();
+        assert_eq!(saved.terminals, [sub, root]);
+    }
+}

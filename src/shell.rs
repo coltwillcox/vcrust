@@ -34,6 +34,8 @@ pub struct Shell {
     /// one event.
     unseen: Arc<AtomicBool>,
     size: (u16, u16),
+    /// The shell's process, for its working folder.
+    pid: Option<u32>,
 }
 
 impl Shell {
@@ -61,6 +63,7 @@ impl Shell {
         drop(pair.slave);
         let name = shell_name();
         let killer = child.clone_killer();
+        let pid = child.process_id();
         let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
         let writer = pair.master.take_writer().map_err(io::Error::other)?;
         let parser = Arc::new(Mutex::new(vt100::Parser::new(
@@ -103,7 +106,17 @@ impl Shell {
             killer,
             unseen,
             size: (rows, cols),
+            pid,
         })
+    }
+
+    /// The shell's working folder, where the system tells (Linux's `/proc`).
+    pub fn cwd(&self) -> Option<std::path::PathBuf> {
+        if cfg!(target_os = "linux") {
+            std::fs::read_link(format!("/proc/{}/cwd", self.pid?)).ok()
+        } else {
+            None
+        }
     }
 
     /// Sends input and scrolls to the bottom.
@@ -194,6 +207,8 @@ pub struct Panel {
     pub visible: bool,
     /// Takes the whole editor area (View: Toggle Maximized Panel).
     pub maximized: bool,
+    /// Rows, dragged at its top edge; 0: a third of the editor area.
+    pub height: u16,
     /// Show the Problems view instead.
     pub problems: bool,
     /// Selected problem, and first visible row.
@@ -215,6 +230,7 @@ impl Panel {
             active: 0,
             visible: false,
             maximized: false,
+            height: 0,
             problems: false,
             problem_selected: 0,
             problem_scroll: 0,

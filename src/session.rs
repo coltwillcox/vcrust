@@ -20,6 +20,14 @@ pub struct Session {
     pub stacked: bool,
     pub sidebar_visible: bool,
     pub sidebar_width: u16,
+    /// The panel shown, and on Problems rather than the terminal.
+    pub panel_visible: bool,
+    pub panel_problems: bool,
+    /// Its dragged height (0: a third).
+    pub panel_height: u16,
+    /// Shells' working folders, reopened as fresh shells, and the active one.
+    pub terminals: Vec<PathBuf>,
+    pub terminal_active: usize,
     /// `explorer`, `search` or `scm`.
     pub sidebar_view: String,
     /// Expanded explorer folders.

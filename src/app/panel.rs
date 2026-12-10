@@ -7,6 +7,8 @@ use ratatui::{
 
 use crate::shell::{self};
 
+use std::path::Path;
+
 use super::{App, Focus, PanelButton};
 
 impl App {
@@ -77,18 +79,28 @@ impl App {
 
     /// New shell in the workspace folder.
     pub(super) fn new_terminal(&mut self) {
+        let root = self.workspace.root().to_path_buf();
+        if self.start_shell(&root) {
+            self.focus = Focus::Terminal;
+        }
+    }
+
+    /// A shell in `dir`, shown in the panel. Returns whether it started.
+    pub(super) fn start_shell(&mut self, dir: &Path) -> bool {
         let screen = self.view.panel_screen;
         let size = if screen.is_empty() {
             // Not drawn yet: compute its size.
-            let (_, panel) = crate::layout::split_panel(self.view.areas.editor);
+            let (_, panel) = crate::layout::split_panel(self.view.areas.editor, self.panel.height);
             panel.map_or((10, 80), |p| (p.height.saturating_sub(1), p.width))
         } else {
             (screen.height, screen.width)
         };
-        let root = self.workspace.root().to_path_buf();
-        match self.panel.create(&root, size) {
-            Ok(()) => self.focus = Focus::Terminal,
-            Err(err) => self.message = Some(format!("Cannot start a shell: {err}")),
+        match self.panel.create(dir, size) {
+            Ok(()) => true,
+            Err(err) => {
+                self.message = Some(format!("Cannot start a shell: {err}"));
+                false
+            }
         }
     }
 
@@ -146,7 +158,11 @@ impl App {
                         self.panel.active = tab;
                         self.focus = Focus::Terminal;
                     }
-                    (None, None) => self.focus = Focus::Terminal,
+                    (None, None) => {
+                        // The header's free space is its top edge: drag it.
+                        self.resizing_panel = at.y == self.view.panel.y;
+                        self.focus = Focus::Terminal;
+                    }
                 }
                 Some(true)
             }
