@@ -9,6 +9,7 @@ use ratatui::{
 };
 
 use super::{App, DOUBLE_CLICK, DiffButton, Focus, PeekButton, PeekHit, TabHit};
+use crate::workspace::TabDrop;
 use crate::{diff::DiffKind, icons::Activity, minimap, search::Row, ui};
 
 /// Columns per sideways wheel step.
@@ -273,6 +274,7 @@ impl App {
                 }
                 self.focus = Focus::Editor;
                 self.reveal_active();
+                self.tab_drag = Some((tab.group, tab.index, at));
             }
         } else if let Some(&(_, action)) = view.search_actions.iter().find(|(r, _)| on(r)) {
             self.focus = Focus::Sidebar;
@@ -563,9 +565,76 @@ impl App {
         } else if self.selecting_text {
             self.click_editor(at, true);
             true
+        } else if self.tab_drag.is_some() {
+            self.drag_tab(at)
         } else {
             self.drag_entry(at)
         }
+    }
+
+    /// Dragging a tab: where it would land, if that moves it. Returns whether
+    /// that changed.
+    fn drag_tab(&mut self, at: Position) -> bool {
+        let Some((group, tab, from)) = self.tab_drag else {
+            return false;
+        };
+        let drop = (at != from)
+            .then(|| self.tab_drop_at(at))
+            .flatten()
+            .filter(|&drop| self.workspace.tab_drop_moves(group, tab, drop));
+        let changed = drop != self.tab_drop;
+        self.tab_drop = drop;
+        changed
+    }
+
+    /// A tab dropped at `at`: in a tab bar, before the tab whose left half it
+    /// is on; on a group's edge (a quarter of it), a split there; elsewhere on
+    /// a group, after its tabs. Splitting across the groups' direction needs
+    /// a single group.
+    fn tab_drop_at(&self, at: Position) -> Option<TabDrop> {
+        let view = &self.view;
+        if let Some(bar) = view.tab_bars.iter().find(|b| b.area.contains(at)) {
+            let tabs: Vec<&TabHit> = view.tabs.iter().filter(|t| t.group == bar.group).collect();
+            let index = tabs
+                .iter()
+                .find(|t| at.x < t.area.x + t.area.width / 2)
+                .map(|t| t.index)
+                .unwrap_or_else(|| tabs.last().map_or(0, |t| t.index + 1));
+            return Some(TabDrop::Tabs {
+                group: bar.group,
+                index,
+            });
+        }
+        let (group, area) = view
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(group, hit)| (group, hit.area))
+            .find(|(_, area)| area.contains(at))?;
+        let (x, y) = (at.x - area.x, at.y - area.y);
+        let (w, h) = (area.width, area.height);
+        let single = self.workspace.group_count() == 1;
+        let stacked = self.workspace.stacked();
+        let split = |after, along_stack| TabDrop::Split {
+            group,
+            after,
+            stacked: along_stack,
+        };
+        let drop = if (single || !stacked) && x < w / 4 {
+            split(false, false)
+        } else if (single || !stacked) && x >= w - w / 4 {
+            split(true, false)
+        } else if (single || stacked) && y < h / 4 {
+            split(false, true)
+        } else if (single || stacked) && y >= h - h / 4 {
+            split(true, true)
+        } else {
+            TabDrop::Tabs {
+                group,
+                index: self.workspace.group_tabs(group).len(),
+            }
+        };
+        Some(drop)
     }
 
     /// Dragging an entry highlights the target folder (never itself or a
@@ -592,6 +661,15 @@ impl App {
     /// Release: drops a dragged entry and ends drags. Returns whether to
     /// redraw.
     fn release(&mut self) -> bool {
+        if let (Some((group, tab, _)), Some(drop)) = (self.tab_drag.take(), self.tab_drop.take())
+            && self.workspace.move_tab(group, tab, drop)
+        {
+            // Groups may have come or gone.
+            self.tab_scroll.clear();
+            self.focus = Focus::Editor;
+            self.reveal_active();
+            return true;
+        }
         let dropped = match (self.explorer_drag.take(), self.drop_target.take()) {
             (Some(source), Some(dir)) => {
                 let result = self.file_ops.move_into(&source, &dir);

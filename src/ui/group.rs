@@ -27,6 +27,7 @@ use crate::{
     app::GroupHit,
     app::{App, DiffButton, Focus, TabHit},
     theme,
+    workspace::TabDrop,
 };
 
 pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -267,6 +268,76 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             area,
             ..GroupHit::default()
         });
+    }
+}
+
+/// Where a dragged tab would land: a bar where it goes among the tabs, and the
+/// group it moves into (or the half a split takes) tinted, as the explorer's
+/// drop folder.
+pub(super) fn render_tab_drop(frame: &mut Frame, app: &App) {
+    let Some(drop) = app.tab_drop else {
+        return;
+    };
+    let palette = theme::palette();
+    let tint = Style::new().bg(theme::lerp(palette.bg, palette.border, 0.45));
+    let view = &app.view;
+    let buf = frame.buffer_mut();
+    match drop {
+        TabDrop::Tabs { group, index } => {
+            let Some(bar) = view.tab_bars.iter().find(|b| b.group == group) else {
+                return;
+            };
+            let tabs: Vec<_> = view.tabs.iter().filter(|t| t.group == group).collect();
+            let x = match tabs.iter().find(|t| t.index == index) {
+                Some(tab) => Some(tab.area.x),
+                None => tabs
+                    .iter()
+                    .find(|t| t.index + 1 == index)
+                    .map(|t| t.area.right().saturating_sub(1)),
+            };
+            if let Some(x) = x.filter(|&x| x < bar.area.right()) {
+                buf[(x, bar.area.y)].set_symbol("▌").set_fg(palette.accent);
+            }
+            // From another group: that one tinted below its tabs.
+            let from = app.tab_drag.map(|(from, ..)| from);
+            if from != Some(group)
+                && let Some(hit) = view.groups.get(group)
+            {
+                let below = Rect::new(
+                    hit.area.x,
+                    bar.area.bottom(),
+                    hit.area.width,
+                    hit.area.bottom().saturating_sub(bar.area.bottom()),
+                );
+                buf.set_style(below, tint);
+            }
+        }
+        TabDrop::Split {
+            group,
+            after,
+            stacked,
+        } => {
+            let Some(area) = view.groups.get(group).map(|hit| hit.area) else {
+                return;
+            };
+            let half = match (stacked, after) {
+                (false, false) => Rect::new(area.x, area.y, area.width / 2, area.height),
+                (false, true) => Rect::new(
+                    area.x + area.width / 2,
+                    area.y,
+                    area.width - area.width / 2,
+                    area.height,
+                ),
+                (true, false) => Rect::new(area.x, area.y, area.width, area.height / 2),
+                (true, true) => Rect::new(
+                    area.x,
+                    area.y + area.height / 2,
+                    area.width,
+                    area.height - area.height / 2,
+                ),
+            };
+            buf.set_style(half, tint);
+        }
     }
 }
 

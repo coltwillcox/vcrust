@@ -30,6 +30,19 @@ enum Content {
     Markdown(usize),
 }
 
+/// Where a dragged tab lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabDrop {
+    /// Into `group`'s tabs, before tab `index` (the count: after the last).
+    Tabs { group: usize, index: usize },
+    /// A new group before or `after` `group`, side by side or `stacked`.
+    Split {
+        group: usize,
+        after: bool,
+        stacked: bool,
+    },
+}
+
 /// A commit diff tab's file and commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitTab {
@@ -326,6 +339,108 @@ impl Workspace {
         self.groups.insert(self.focused + 1, group);
         self.focused += 1;
         self.stacked = stacked;
+        self.enter();
+        true
+    }
+
+    /// Whether dropping `group`'s tab `tab` at `drop` changes anything (and
+    /// room allows a new group).
+    pub fn tab_drop_moves(&self, group: usize, tab: usize, drop: TabDrop) -> bool {
+        let Some(tabs) = self.groups.get(group).map(|g| g.tabs.len()) else {
+            return false;
+        };
+        if tab >= tabs {
+            return false;
+        }
+        match drop {
+            TabDrop::Tabs {
+                group: target,
+                index,
+            } => {
+                target < self.groups.len()
+                    && (target != group || (index != tab && index != tab + 1))
+            }
+            TabDrop::Split { group: target, .. } => {
+                let emptied = tabs == 1;
+                let groups = self.groups.len() - usize::from(emptied) + 1;
+                target < self.groups.len() && !(target == group && emptied) && groups <= MAX_GROUPS
+            }
+        }
+    }
+
+    /// Drags `group`'s tab `tab` to `drop`: it becomes active there and its
+    /// group focused. A group left empty closes; a tab already in the target
+    /// group is activated there instead. Returns whether it moved.
+    pub fn move_tab(&mut self, group: usize, tab: usize, drop: TabDrop) -> bool {
+        if !self.tab_drop_moves(group, tab, drop) {
+            return false;
+        }
+        self.leave();
+        let mut moved = self.groups[group].tabs.remove(tab);
+        moved.preview = false;
+        let source = &mut self.groups[group];
+        source.active = match source.active {
+            Some(active) if active == tab => {
+                (0..source.tabs.len()).max_by_key(|&i| source.tabs[i].activated)
+            }
+            Some(active) if active > tab => Some(active - 1),
+            other => other,
+        };
+        // Close the emptied group, and shift the target past it.
+        let emptied = source.tabs.is_empty();
+        let close_source = |target: &mut usize, groups: &mut Vec<Group>| {
+            if emptied && *target != group {
+                groups.remove(group);
+                if *target > group {
+                    *target -= 1;
+                }
+            }
+        };
+        let focused = match drop {
+            TabDrop::Tabs {
+                group: mut target,
+                index,
+            } => {
+                let index = if target == group && index > tab {
+                    index - 1
+                } else {
+                    index
+                };
+                close_source(&mut target, &mut self.groups);
+                let g = &mut self.groups[target];
+                let existing = (target != group)
+                    .then(|| g.tabs.iter().position(|t| t.content == moved.content))
+                    .flatten();
+                let at = match existing {
+                    Some(at) => at,
+                    None => {
+                        let at = index.min(g.tabs.len());
+                        g.tabs.insert(at, moved);
+                        at
+                    }
+                };
+                g.active = Some(at);
+                target
+            }
+            TabDrop::Split {
+                group: mut target,
+                after,
+                stacked,
+            } => {
+                close_source(&mut target, &mut self.groups);
+                let at = target + usize::from(after);
+                self.groups.insert(
+                    at,
+                    Group {
+                        tabs: vec![moved],
+                        active: Some(0),
+                    },
+                );
+                self.stacked = stacked;
+                at
+            }
+        };
+        self.focused = focused;
         self.enter();
         true
     }
@@ -845,6 +960,87 @@ mod tests {
         ws.cycle(1);
         assert_eq!(ws.active().unwrap().buffer.name(), "a.txt");
 
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Each group's tab names, the active one starred, the focused group
+    /// first-marked with `>`.
+    fn tab_names(ws: &Workspace) -> Vec<String> {
+        ws.groups
+            .iter()
+            .enumerate()
+            .map(|(g, group)| {
+                let names: Vec<String> = group
+                    .tabs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, tab)| {
+                        let name = ws.docs[tab.doc().unwrap()].buffer.name();
+                        if group.active == Some(i) {
+                            format!("{name}*")
+                        } else {
+                            name
+                        }
+                    })
+                    .collect();
+                let mark = if g == ws.focused { ">" } else { "" };
+                format!("{mark}{}", names.join(" "))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn dragged_tabs_reorder_move_between_groups_and_split() {
+        let dir = temp_dir("drag");
+        for name in ["a", "b", "c"] {
+            fs::write(dir.join(name), name).unwrap();
+        }
+        let mut ws = Workspace::new(dir.clone());
+        for name in ["a", "b", "c"] {
+            ws.open(&dir.join(name)).unwrap();
+        }
+        let tabs = |group, index| TabDrop::Tabs { group, index };
+        let split = |group, after, stacked| TabDrop::Split {
+            group,
+            after,
+            stacked,
+        };
+
+        // Onto its own place: nothing.
+        assert!(!ws.move_tab(0, 0, tabs(0, 0)));
+        assert!(!ws.move_tab(0, 0, tabs(0, 1)));
+        // Reorder: a after c, then back before b.
+        assert!(ws.move_tab(0, 0, tabs(0, 3)));
+        assert_eq!(tab_names(&ws), [">b c a*"]);
+        assert!(ws.move_tab(0, 2, tabs(0, 1)));
+        assert_eq!(tab_names(&ws), [">b a* c"]);
+
+        // To a new group on the right: the source keeps the rest.
+        assert!(ws.move_tab(0, 2, split(0, true, false)));
+        assert_eq!(tab_names(&ws), ["b a*", ">c*"]);
+        assert!(!ws.stacked);
+        // Its only tab can't split its own group.
+        assert!(!ws.move_tab(1, 0, split(1, false, false)));
+        // Into the other group, before b: the emptied group closes.
+        assert!(ws.move_tab(1, 0, tabs(0, 0)));
+        assert_eq!(tab_names(&ws), [">c* b a"]);
+
+        // Already in the target group: activated there, the dragged tab gone.
+        ws.split(false);
+        ws.open(&dir.join("b")).unwrap();
+        assert_eq!(tab_names(&ws), ["c* b a", ">c b*"]);
+        assert!(ws.move_tab(1, 1, tabs(0, 3)));
+        assert_eq!(tab_names(&ws), [">c b* a", "c*"]);
+        assert_eq!(ws.docs.len(), 3, "no document closed");
+
+        // A split above, stacked; at most MAX_GROUPS.
+        assert!(ws.move_tab(0, 2, split(0, false, true)));
+        assert_eq!(tab_names(&ws), [">a*", "c b*", "c*"]);
+        assert!(ws.stacked);
+        ws.focus_group(1);
+        ws.split(true);
+        assert_eq!(ws.group_count(), MAX_GROUPS);
+        assert!(!ws.move_tab(1, 0, split(1, true, true)));
         fs::remove_dir_all(&dir).unwrap();
     }
 

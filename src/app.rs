@@ -496,6 +496,10 @@ pub struct App {
     explorer_drag: Option<PathBuf>,
     /// Highlighted drop folder.
     pub drop_target: Option<PathBuf>,
+    /// Tab being dragged: its group, index and where the press was.
+    pub tab_drag: Option<(usize, usize, Position)>,
+    /// Where the dragged tab would land.
+    pub tab_drop: Option<crate::workspace::TabDrop>,
     /// For background work.
     tx: Sender<AppEvent>,
     /// Integrated terminal.
@@ -663,6 +667,8 @@ impl App {
             file_clipboard: None,
             explorer_drag: None,
             drop_target: None,
+            tab_drag: None,
+            tab_drop: None,
             tx,
             ctrl_h_is_backspace: false,
             sidebar_view: Activity::Explorer,

@@ -93,6 +93,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         (areas.editor, None)
     };
     render_editor_part(frame, app, editor);
+    group::render_tab_drop(frame, app);
     app.view.panel_tabs.clear();
     app.view.panel_buttons.clear();
     app.view.panel_views.clear();

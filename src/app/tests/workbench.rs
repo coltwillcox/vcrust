@@ -2,6 +2,7 @@
 //! and the welcome page.
 
 use super::*;
+use crate::workspace::TabDrop;
 
 #[test]
 fn the_explorer_takes_keys_and_opens_files() {
@@ -1316,4 +1317,92 @@ fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
     let screen = fx.screen();
     assert!(fx.app.view.tapes.is_empty());
     assert!(!screen.contains("━━━━━━"), "no board either");
+}
+
+#[test]
+fn tabs_drag_to_reorder_split_and_move_between_groups() {
+    let mut fx = Fixture::new(
+        "drag-tabs",
+        &[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")],
+    );
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fx.open(name);
+    }
+    fx.draw();
+    let tab = |fx: &Fixture, group: usize, index: usize| {
+        let hit = fx
+            .app
+            .view
+            .tabs
+            .iter()
+            .find(|t| t.group == group && t.index == index)
+            .copied()
+            .unwrap();
+        hit.area
+    };
+    let names = |fx: &Fixture, group: usize| -> Vec<String> {
+        fx.app
+            .workspace
+            .group_tabs(group)
+            .into_iter()
+            .map(|doc| fx.app.workspace.docs()[doc.unwrap()].buffer.name())
+            .collect()
+    };
+    let drag = |fx: &mut Fixture, from: Position, to: Position| {
+        fx.mouse(MouseEventKind::Down(MouseButton::Left), from);
+        fx.mouse(MouseEventKind::Drag(MouseButton::Left), to);
+    };
+
+    // A click alone moves nothing.
+    let a = tab(&fx, 0, 0);
+    fx.click(Position::new(a.x + 1, a.y));
+    assert_eq!(names(&fx, 0), ["a.txt", "b.txt", "c.txt"]);
+
+    // Onto c's right half: after it, marked in the bar while dragging.
+    let c = tab(&fx, 0, 2);
+    let c_right = Position::new(c.right() - 1, c.y);
+    drag(&mut fx, Position::new(a.x + 1, a.y), c_right);
+    assert_eq!(fx.app.tab_drop, Some(TabDrop::Tabs { group: 0, index: 3 }));
+    assert!(fx.screen().contains('▌'), "the insertion bar");
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), c_right);
+    assert_eq!(names(&fx, 0), ["b.txt", "c.txt", "a.txt"]);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.txt");
+    assert!(fx.app.tab_drop.is_none());
+
+    // Onto the editor's right edge: a new group there.
+    fx.draw();
+    let b = tab(&fx, 0, 0);
+    let editor = fx.app.view.groups[0].area;
+    let edge = Position::new(editor.right() - 2, editor.y + editor.height / 2);
+    drag(&mut fx, Position::new(b.x + 1, b.y), edge);
+    assert!(matches!(
+        fx.app.tab_drop,
+        Some(TabDrop::Split {
+            group: 0,
+            after: true,
+            stacked: false
+        })
+    ));
+    // The right half tinted, the left not.
+    fx.draw();
+    let right = Position::new(editor.right() - 3, editor.y + editor.height - 2);
+    let left = Position::new(editor.x + 2, editor.y + editor.height - 2);
+    assert_ne!(fx.cell_at(right).bg, fx.cell_at(left).bg);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), edge);
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert_eq!(names(&fx, 0), ["c.txt", "a.txt"]);
+    assert_eq!(names(&fx, 1), ["b.txt"]);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+
+    // Back into the first group's middle: after its tabs, and the emptied
+    // group closes.
+    fx.draw();
+    let b = tab(&fx, 1, 0);
+    let first = fx.app.view.groups[0].area;
+    let middle = Position::new(first.x + first.width / 2, first.y + first.height / 2);
+    drag(&mut fx, Position::new(b.x + 1, b.y), middle);
+    assert_eq!(fx.app.tab_drop, Some(TabDrop::Tabs { group: 0, index: 2 }));
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), middle);
+    assert_eq!(fx.app.workspace.group_count(), 1);
+    assert_eq!(names(&fx, 0), ["c.txt", "a.txt", "b.txt"]);
 }
