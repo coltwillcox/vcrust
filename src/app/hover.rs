@@ -122,17 +122,25 @@ impl App {
                 && (g.text.y..g.text.bottom()).contains(&at.y)
         })?;
         let row = (at.y - hit.text.y) as usize;
-        self.workspace
+        let (file, marker, base_line) = self
+            .workspace
             .with_group(group, |ed| {
                 let line = ed.line_on_row(row)?;
                 let marker = ed.line_markers().get(line).copied().flatten()?;
-                Some(HoverTarget::Marker {
-                    file: ed.buffer.path()?.to_path_buf(),
+                Some((
+                    ed.buffer.path()?.to_path_buf(),
                     marker,
-                    base_line: ed.git_base_line(line),
-                })
+                    ed.git_base_line(line),
+                ))
             })
-            .flatten()
+            .flatten()?;
+        // Blame reads HEAD; a staged base line has no commit to name.
+        let base_line = base_line.and_then(|line| self.head_line(&file, line));
+        Some(HoverTarget::Marker {
+            file,
+            marker,
+            base_line,
+        })
     }
 
     /// Time until the pending hover shows.

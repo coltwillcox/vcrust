@@ -321,7 +321,7 @@ pub enum HoverTarget {
     Marker {
         file: PathBuf,
         marker: LineMarker,
-        /// The line's position in the git base, for blame.
+        /// What the line was, at its place in `HEAD`, for blame.
         base_line: Option<usize>,
     },
 }

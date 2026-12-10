@@ -508,6 +508,34 @@ fn staged_lines_blame_as_uncommitted_and_the_rest_by_their_place_in_head() {
     fx.app.look_up_blame();
     fx.wait_until("the commit", |app| app.blame_text().is_some());
     assert_eq!(fx.app.blame_text(), Some("Test, just now • First"));
+
+    // The marker on line 3 (`two` in the index, line 2 in HEAD) names it too.
+    fx.screen();
+    let text = fx.app.view.groups[0].text;
+    let marker = Position::new(text.x - 3, text.y + 2);
+    let target = fx.app.hover_target(marker).expect("a marker's hover");
+    assert!(
+        matches!(
+            target,
+            HoverTarget::Marker {
+                base_line: Some(1),
+                ..
+            }
+        ),
+        "{target:?}"
+    );
+    fx.app.hover = Some(Hover {
+        target,
+        at: marker,
+        since: Instant::now(),
+        shown: false,
+        lines: Vec::new(),
+    });
+    fx.app.show_hover();
+    fx.wait_until("the commit", |app| {
+        app.hover.as_ref().unwrap().lines.len() > 2
+    });
+    assert_eq!(fx.app.hover.as_ref().unwrap().lines[2], "First");
 }
 
 #[test]

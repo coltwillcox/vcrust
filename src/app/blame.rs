@@ -78,14 +78,7 @@ impl App {
         let Some(base_line) = ed.git_unchanged_line(line) else {
             return;
         };
-        // The base is the index, but blame reads HEAD: staged lines aren't
-        // committed, and the others may sit elsewhere there.
-        let head_line = match (self.git.snapshot.heads.get(&path), ed.git_base()) {
-            (Some(Some(head)), Some(base)) => git::unchanged_line(head, base, base_line),
-            (Some(None), _) => None,
-            _ => Some(base_line),
-        };
-        let Some(head_line) = head_line else {
+        let Some(head_line) = self.head_line(&path, base_line) else {
             self.blame.text = Some("You, Uncommitted changes".into());
             return;
         };
@@ -119,6 +112,22 @@ impl App {
         }
         self.blame.found.insert(key, commit);
         shown
+    }
+
+    /// A line of `path`'s git base (the index) at its place in `HEAD`, which
+    /// blame reads; `None` if staged, so not committed.
+    pub(super) fn head_line(&self, path: &Path, base_line: usize) -> Option<usize> {
+        let base = self
+            .workspace
+            .docs()
+            .iter()
+            .find(|ed| ed.buffer.path() == Some(path))
+            .and_then(|ed| ed.git_base());
+        match (self.git.snapshot.heads.get(path), base) {
+            (Some(Some(head)), Some(base)) => git::unchanged_line(head, base, base_line),
+            (Some(None), _) => None,
+            _ => Some(base_line),
+        }
     }
 
     /// Git changed: clear the cache.
