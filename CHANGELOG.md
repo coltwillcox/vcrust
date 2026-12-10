@@ -12,6 +12,7 @@ All notable changes to VCRust will be documented in this file.
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
 - **Tab size picker past 8** - with `editor.tabSize` over 8 the picker selected no row, so `Enter` did nothing; it now lists sizes up to the current one
 - **Save with Encoding that fails** - a file that cannot be written in the chosen encoding (`€` in ISO 8859-1) was left marked modified though nothing changed
+- **Symlinked settings** - changing a setting from the Settings editor replaced a symlinked `settings.json` (as dotfile managers make) with a plain file; it now writes the file the link points to
 
 ## [0.18.0] - 2026-12-10
 
