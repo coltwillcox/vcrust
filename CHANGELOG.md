@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Keys kitty leaves alone** - kitty's default shortcuts take many `Ctrl+Shift` keys, so each now has another: `Ctrl+K F` (Find in Files), `Ctrl+Alt+G` (Source Control), `Ctrl+Alt+O` (Go to Symbol), `Ctrl+F2` (every occurrence, VS Code's Change All Occurrences), `Ctrl+Alt+[` / `]` (fold, unfold), `Ctrl+Alt+Enter` (line above), ``Ctrl+Alt+` `` (new terminal), `Ctrl+Alt+Space` (parameter hints), `Ctrl+K Alt+Z` (stash pop). Or move kitty's own with `kitty_mod ctrl+alt+shift` in `kitty.conf`
 - **Minimap and inline blame in the gear's menu** - checked while on; picking one turns it off or on
 - **Recent commands kept** - the palette's last used commands, listed first, come back with the folder's session
 - **Close Saved** - closes the group's tabs without unsaved changes; in the tabs' menu between Close to the Right and Close All, and `Ctrl+K U`
@@ -25,6 +26,9 @@ All notable changes to VCRust will be documented in this file.
 
 ### 🔧 Changed
 - **Search in files** - open files are searched as edited, not as last saved
+
+### 🐛 Fixed
+- **`Ctrl+Space` under kitty's keyboard protocol** - suggestions (and `Ctrl+Shift+Space`, the signature) toggled the terminal instead; only legacy terminals, which send ``Ctrl+` `` as `Ctrl+Space`, toggle it now
 
 ## [0.17.0] - 2026-12-09
 

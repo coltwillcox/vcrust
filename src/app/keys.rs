@@ -151,6 +151,9 @@ impl App {
             KeyCode::Char(']' | '}') if ctrl && (shift || key.code == KeyCode::Char('}')) => {
                 self.run_command(crate::commands::Command::Unfold)
             }
+            // Ctrl+Alt+[ / ], where kitty keeps Ctrl+Shift+[ / ].
+            KeyCode::Char('[') if ctrl && alt => self.run_command(crate::commands::Command::Fold),
+            KeyCode::Char(']') if ctrl && alt => self.run_command(crate::commands::Command::Unfold),
             KeyCode::Char('f' | 'F') if shift && alt && !ctrl => {
                 self.format_document(false);
             }
@@ -197,10 +200,13 @@ impl App {
             {
                 self.menu = Some(crate::menu::Menu::editor((cell.x, cell.y + 1)));
             }
-            // Ctrl+Shift+` (kitty) adds a shell; Ctrl+` (legacy: Ctrl+Space)
-            // toggles the panel.
-            KeyCode::Char('`' | '~') if ctrl && shift => self.new_terminal(),
-            KeyCode::Char('`' | ' ') if ctrl => self.toggle_terminal(),
+            // Ctrl+Shift+` (kitty; Ctrl+Alt+` where kitty keeps it) adds a
+            // shell; Ctrl+` (legacy: Ctrl+Space) toggles the panel.
+            KeyCode::Char('`' | '~') if ctrl && (shift || alt) => self.new_terminal(),
+            KeyCode::Char('`') if ctrl => self.toggle_terminal(),
+            // Only legacy terminals mean Ctrl+` by it; with kitty's protocol
+            // it's Ctrl+Space, for the editor's suggestions and signature.
+            KeyCode::Char(' ') if ctrl && !self.keyboard_enhanced => self.toggle_terminal(),
             // Ctrl+Shift+S needs kitty; Ctrl+Alt+S works anywhere.
             KeyCode::Char('s' | 'S') if ctrl && (alt || shift) => self.open_save_as(),
             KeyCode::Char('s') if ctrl => self.save(),
@@ -227,9 +233,12 @@ impl App {
             // Ctrl+Shift+E.
             KeyCode::Char('0') if ctrl => self.show_explorer(),
             KeyCode::Char('e' | 'E') if ctrl && shift => self.show_explorer(),
-            // Needs kitty.
-            KeyCode::Char('g' | 'G') if ctrl && shift => self.show_view(Activity::SourceControl),
-            KeyCode::Char('o' | 'O') if ctrl && shift => self.go_to_symbol(),
+            // Ctrl+Shift needs kitty, with its own unmapped; Ctrl+Alt is kept
+            // free by kitty.
+            KeyCode::Char('g' | 'G') if ctrl && (shift || alt) => {
+                self.show_view(Activity::SourceControl)
+            }
+            KeyCode::Char('o' | 'O') if ctrl && (shift || alt) => self.go_to_symbol(),
             // Needs kitty, or use the palette.
             KeyCode::Char('m' | 'M') if ctrl && shift => self.toggle_problems(),
             // Ctrl+1..3 focus a group (2 and 3 need kitty); one past the last
@@ -371,6 +380,10 @@ impl App {
             {
                 ed.select_all_matches();
             }
+            // VS Code's Change All Occurrences, where kitty keeps Ctrl+Shift+L.
+            KeyCode::F(2) if carets && ctrl && !alt && !shift => {
+                ed.select_all_matches();
+            }
             KeyCode::Up if alt && shift => ed.copy_lines(false),
             KeyCode::Down if alt && shift => ed.copy_lines(true),
             KeyCode::Up if alt => ed.move_lines(true),
@@ -382,7 +395,8 @@ impl App {
             KeyCode::Char('\\' | '|') if ctrl && shift => ed.go_to_bracket(),
             KeyCode::Char('4') if ctrl => ed.go_to_bracket(),
             // Needs kitty.
-            KeyCode::Enter if ctrl => ed.insert_line(!shift),
+            // Above with Shift, or Alt (kitty keeps Ctrl+Shift+Enter).
+            KeyCode::Enter if ctrl => ed.insert_line(!shift && !alt),
             // Legacy sends Ctrl+Backspace as Ctrl+H; Alt+Backspace for macOS.
             // Edits and moves below run at every caret.
             KeyCode::Backspace if ctrl || alt => {

@@ -759,10 +759,13 @@ impl App {
             self.signature = None;
             return true;
         }
-        // Ctrl+Space (legacy: Ctrl+`) suggests; Ctrl+Shift+Space shows the
-        // signature.
+        // Ctrl+Space (legacy: Ctrl+`) suggests; Ctrl+Shift+Space (or
+        // Ctrl+Alt+Space, where kitty keeps that) shows the signature.
         if ctrl && key.code == KeyCode::Char(' ') && self.keyboard_enhanced {
-            if key.modifiers.contains(KeyModifiers::SHIFT) {
+            if key
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
+            {
                 self.request_signature();
             } else {
                 self.trigger_suggest();

@@ -5,6 +5,14 @@ terminal that speaks the kitty keyboard protocol (kitty, WezTerm, foot,
 Ghostty, Alacritty, recent iTerm2); other terminals never send them, so
 each has another way in.
 
+kitty itself keeps many `Ctrl+Shift` keys for its own shortcuts (copy,
+paste, tabs, windows, scrolling), so those never reach VCRust there; each
+has a second key it leaves alone, listed beside it (`Ctrl+K F`, `Ctrl+Alt+G`,
+`Ctrl+Alt+O`, `Ctrl+F2`...). To have the `Ctrl+Shift` ones too, move
+kitty's shortcuts to another modifier with `kitty_mod ctrl+alt+shift` in
+`kitty.conf` (VCRust uses no `Ctrl+Alt+Shift` keys), or free a single one
+with `map ctrl+shift+f no_op`.
+
 Your own keys go in `keybindings.json`, beside `settings.json`, in VS Code's
 format: `{ "key": "ctrl+shift+d", "command": "editor.action.copyLinesDownAction" }`,
 chords as `ctrl+k ctrl+c`, `-command` to free a key. They come before the
@@ -47,12 +55,12 @@ opens the file.
 | `Ctrl+Shift+T` / `Ctrl+T` | Reopen Closed Editor: the last closed file's tab again, at its cursor and scroll; again for the one before (up to 20; a file gone from disk is skipped). Legacy terminals send `Ctrl+Shift+T` as `Ctrl+T`, and kitty keeps `ctrl+shift+t` for its own tabs, so `Ctrl+T` does the same |
 | `Ctrl+B` | Show / hide the sidebar |
 | ``Ctrl+` `` | Show the terminal panel and move there (with a shell, the first time); there, hide it. Legacy terminals send it as `Ctrl+Space`, which works too |
-| ``Ctrl+Shift+` `` | A new terminal, in a tab of its own (*kitty*; or the `+` in the panel's header) |
+| ``Ctrl+Shift+` `` / ``Ctrl+Alt+` `` | A new terminal, in a tab of its own (*kitty*; or the `+` in the panel's header) |
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
-| `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the activity bar's icon) |
-| `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
+| `Ctrl+Shift+G` / `Ctrl+Alt+G` | Show Source Control and move there (`Ctrl+Shift+G`: *kitty*, with its own unmapped; or click the activity bar's icon) |
+| `Ctrl+Shift+F` / `Ctrl+K F` | Search in files: the Search view, in its input (`Ctrl+Shift+F`: *kitty*, with its own unmapped; or click its icon) |
 | `Ctrl+Alt+H` / `Ctrl+Shift+H` | Replace in files: the Search view with its replace input (or `Search: Replace in Files` in the palette, or the chevron left of the query). `Ctrl+Shift+H` needs kitty with its own `ctrl+shift+h` (the scrollback) unmapped: `map ctrl+shift+h no_op` in `kitty.conf` |
-| `Ctrl+Shift+O` | Go to a symbol of the file: Quick Open with `@`, its functions, types, fields... filtered by what is typed (*kitty*; or type `@` in `Ctrl+P`) |
+| `Ctrl+Shift+O` / `Ctrl+Alt+O` | Go to a symbol of the file: Quick Open with `@`, its functions, types, fields... filtered by what is typed (*kitty*; or type `@` in `Ctrl+P`) |
 | `Ctrl+Shift+M` | Show the Problems view in the panel and move there; again, hide it (*kitty*; or click the problem counts in the status bar) |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
 | `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
@@ -78,7 +86,7 @@ opens the file.
 | `Shift` + any move | Select as the cursor moves: arrows, `Ctrl+←`/`Ctrl+→`, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End` |
 | `Ctrl+A` | Select all |
 | `Ctrl+D` | Select the word at the cursor; again, add the next match of the selection as another cursor (whole words when it began from a word), wrapping |
-| `Ctrl+Shift+L` | A cursor at every match of the selection, or of the word at the cursor (*kitty*; legacy terminals send it as `Ctrl+L`) |
+| `Ctrl+Shift+L` / `Ctrl+F2` | A cursor at every match of the selection, or of the word at the cursor (*kitty*; legacy terminals send it as `Ctrl+L`) |
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor on the line above the top one, or below the bottom one (`Ctrl+Shift+↑` / `↓` too, where the desktop takes `Ctrl+Alt`) |
 | `Esc` | With several cursors, back to one; else drop the selection |
 | `Ctrl+C` | Copy the selection; without one, the whole line |
@@ -88,10 +96,10 @@ opens the file.
 | `Alt+↑` / `Alt+↓` | Move the selected lines, or the cursor's, up / down |
 | `Shift+Alt+↑` / `Shift+Alt+↓` | Copy the selected lines, or the cursor's, above / below |
 | `Ctrl+Shift+K` / `Ctrl+K K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*) |
-| `Ctrl+Enter` / `Ctrl+Shift+Enter` | New line below / above, with the line's indentation (*kitty*) |
+| `Ctrl+Enter` / `Ctrl+Shift+Enter` or `Ctrl+Alt+Enter` | New line below / above, with the line's indentation (*kitty*) |
 | `Shift+Alt+Right` / `Shift+Alt+Left` | Expand / shrink the selection: the word, a string's contents then the string, brackets' contents then the brackets, the line's text, a block (a folding region with its closing line), the file; with a language server, its selection ranges join in (asked on the first press, so they count from the second). Shrinking retraces the steps to where you began; moving or selecting otherwise starts afresh |
 | `Ctrl+Shift+\` / `Ctrl+\` | Go to the bracket matching the one at the cursor, or to the closing one of the pair around it (`Ctrl+Shift+\`: *kitty*; legacy terminals send `Ctrl+\` as `Ctrl+4`) |
-| `Ctrl+Shift+[` / `Ctrl+Shift+]` | Fold the innermost region the cursor is in / unfold the one on its line (*kitty*: legacy terminals send `Ctrl+[` as `Esc`; the palette's `Fold` and `Unfold`, or the chevrons) |
+| `Ctrl+Shift+[` / `Ctrl+Shift+]`, or `Ctrl+Alt+[` / `Ctrl+Alt+]` | Fold the innermost region the cursor is in / unfold the one on its line (*kitty*: legacy terminals send `Ctrl+[` as `Esc`; the palette's `Fold` and `Unfold`, or the chevrons) |
 | `Ctrl+K Ctrl+L` | Toggle the fold at the cursor |
 | `Ctrl+K Ctrl+0` / `Ctrl+K Ctrl+J` | Fold every region, nested ones too / unfold all |
 | `Ctrl+/` | Comment out the selected lines, or the cursor's, or uncomment them when all are; the language's own marker (`//`, `#`, `--`, `<!-- -->`...) |
@@ -342,7 +350,7 @@ lines kept. Large (read-only) files are left out. The search then runs again.
 `Git: Stash` (`Ctrl+K Ctrl+Z`, or the Changes header's `⇣`) asks a
 message (or none: git's `WIP on main: ...`) and puts every change away,
 untracked files too, saving unsaved files first. The Stashes header's
-`↑` pops the newest; `Ctrl+K Ctrl+Shift+Z` (*kitty*) picks one to pop.
+`↑` pops the newest; `Ctrl+K Ctrl+Shift+Z` (*kitty*) or `Ctrl+K Alt+Z` picks one to pop.
 `Git: Pop Stash...`, `Git: Apply Stash...` and `Git: Drop Stash...` pick
 one: popping applies it and drops it, applying keeps it, dropping asks
 first. Source Control lists them under **Stashes**, below the changes:
@@ -469,7 +477,7 @@ get what VS Code gives them:
 | `Ctrl+K Ctrl+I` | The hover at the cursor: the problem there, the type and the docs |
 | `F8` / `Shift+F8` | The next / previous problem in the file, wrapping, its message in the status bar |
 | `Ctrl+Space` | Suggestions for the word at the cursor (*kitty*: legacy terminals send ``Ctrl+` `` as `Ctrl+Space`, so there it toggles the terminal; suggestions come as you type anyway) |
-| `Ctrl+Shift+Space` | The signature of the call at the cursor (*kitty*; it comes with `(` and `,` too) |
+| `Ctrl+Shift+Space` / `Ctrl+Alt+Space` | The signature of the call at the cursor (*kitty*; it comes with `(` and `,` too) |
 
 The server's inlay hints (the types it infers, the names of a call's
 parameters) show faded between the text, unless `editor.inlayHints.enabled`
@@ -521,7 +529,7 @@ the workbench keeps as VS Code does:
 | Key | Action |
 |-----|--------|
 | ``Ctrl+` `` | Hide the panel, back to the editor |
-| ``Ctrl+Shift+` `` | Another terminal |
+| ``Ctrl+Shift+` `` / ``Ctrl+Alt+` `` | Another terminal |
 | `Ctrl+Q` / `Ctrl+P` / `Ctrl+Shift+P` / `F1` / `Ctrl+B` | As everywhere |
 | `Ctrl+1`...`Ctrl+3` | That editor group (*kitty*) |
 

@@ -1078,7 +1078,9 @@ impl App {
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
             KeyCode::Char('v' | 'V') if !ctrl => self.run_command(Command::MarkdownPreviewToSide),
-            // Stash; with Shift (kitty), pop.
+            // Stash; with Shift (kitty), pop; Alt+Z pops where kitty keeps
+            // Ctrl+Shift+Z.
+            KeyCode::Char('z' | 'Z') if alt && !ctrl => self.run_command(Command::GitStashPop),
             KeyCode::Char('z' | 'Z')
                 if ctrl
                     && (key.modifiers.contains(KeyModifiers::SHIFT)
@@ -1113,6 +1115,8 @@ impl App {
             }
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
+            // Find in Files, where kitty keeps Ctrl+Shift+F.
+            KeyCode::Char('f' | 'F') if plain => self.run_command(Command::FindInFiles),
             KeyCode::Char('u' | 'U') if plain => self.run_command(Command::CloseSavedEditors),
             // Copy Relative Path: Shift+P, or VS Code's Ctrl+Shift+C where
             // it arrives (kitty's own copy takes it unless unmapped).

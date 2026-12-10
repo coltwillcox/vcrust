@@ -909,3 +909,85 @@ fn the_servers_colors_get_swatches_too() {
         Color::Rgb(255, 0, 0)
     );
 }
+
+#[test]
+fn kitty_safe_alternatives_to_ctrl_shift_keys() {
+    let text = "fn main() {\n    add(1, 2); add(3, 4);\n}\n";
+    let mut fx = Fixture::new("kitty-keys", &[("a.rs", text)]).with_mock_lsp();
+    fx.app.keyboard_enhanced = true;
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the server", |app| {
+        app.lsp.diagnostics(&path).is_empty() && app.lsp.active()
+    });
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    let editor = |fx: &mut Fixture, line, col| {
+        fx.app.focus = Focus::Editor;
+        fx.app.workspace.active_mut().unwrap().go_to(line, col);
+    };
+
+    // Ctrl+K F: Find in Files.
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('f'));
+    assert_eq!(
+        (fx.app.sidebar_view, fx.app.focus),
+        (Activity::Search, Focus::Sidebar)
+    );
+    // Ctrl+Alt+G: Source Control.
+    fx.key(KeyCode::Char('g'), ctrl_alt);
+    assert_eq!(fx.app.sidebar_view, Activity::SourceControl);
+    // Ctrl+Alt+O: Go to Symbol.
+    editor(&mut fx, 0, 0);
+    fx.key(KeyCode::Char('o'), ctrl_alt);
+    assert_eq!(fx.app.quick.as_ref().unwrap().field.text, "@");
+    fx.press(KeyCode::Esc);
+
+    // Ctrl+F2: every `add`.
+    editor(&mut fx, 1, 5);
+    fx.key(KeyCode::F(2), KeyModifiers::CONTROL);
+    assert_eq!(fx.app.workspace.active().unwrap().carets().len(), 1);
+    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::Esc);
+
+    // Ctrl+Alt+[ / ]: fold, unfold.
+    editor(&mut fx, 1, 0);
+    fx.key(KeyCode::Char('['), ctrl_alt);
+    assert!(fx.app.workspace.active().unwrap().is_folded(0));
+    fx.key(KeyCode::Char(']'), ctrl_alt);
+    assert!(!fx.app.workspace.active().unwrap().is_folded(0));
+
+    // Ctrl+Alt+Space: the signature, and Ctrl+Shift+Space too (both went
+    // to the terminal under kitty's protocol before).
+    for mods in [ctrl_alt, KeyModifiers::CONTROL | KeyModifiers::SHIFT] {
+        editor(&mut fx, 1, 8);
+        fx.key(KeyCode::Char(' '), mods);
+        fx.wait_until("the signature", |app| app.signature.is_some());
+        assert!(!fx.app.panel.visible);
+        fx.press(KeyCode::Esc);
+    }
+    // Ctrl+Space suggests; the panel stays as it was.
+    editor(&mut fx, 1, 5);
+    fx.key(KeyCode::Char(' '), KeyModifiers::CONTROL);
+    fx.wait_until("the suggestions", |app| app.completion.is_some());
+    assert!(!fx.app.panel.visible);
+    fx.press(KeyCode::Esc);
+
+    // Ctrl+Alt+Enter: a line above.
+    editor(&mut fx, 1, 3);
+    fx.key(KeyCode::Enter, ctrl_alt);
+    assert_eq!(fx.line(1), "    ");
+    assert_eq!(fx.line(2), "    add(1, 2); add(3, 4);");
+
+    // Ctrl+K Alt+Z: Stash Pop, as the palette's.
+    fx.app.run_command(Command::GitStashPop);
+    let popped = fx.app.message.take();
+    assert!(popped.is_some());
+    fx.ctrl('k');
+    fx.key(KeyCode::Char('z'), KeyModifiers::ALT);
+    assert_eq!(fx.app.message, popped);
+
+    // Ctrl+Alt+`: a new terminal.
+    fx.key(KeyCode::Char('`'), ctrl_alt);
+    assert_eq!(fx.app.panel.shells.len(), 1);
+}
