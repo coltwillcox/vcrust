@@ -905,6 +905,15 @@ impl Workspace {
         None
     }
 
+    /// Files moved or were deleted: closed tabs follow them, or go (`moved`
+    /// returns a file's new path, `None` if gone).
+    pub fn follow_closed(&mut self, moved: impl Fn(&Path) -> Option<PathBuf>) {
+        self.closed = std::mem::take(&mut self.closed)
+            .into_iter()
+            .filter_map(|(path, view)| Some((moved(&path)?, view)))
+            .collect();
+    }
+
     /// Closes `doc` if no tab shows it.
     fn close_doc_if_unshown(&mut self, doc: usize) {
         let shown = self

@@ -1897,5 +1897,15 @@ fn recent_files_follow_explorer_moves_and_deletions() {
     assert_eq!(fx.app.recent, [c.clone(), b.clone()]);
     let removed = Ok(crate::fileops::Done::Removed(b));
     fx.app.apply_file_op(removed, "delete");
-    assert_eq!(fx.app.recent, [c]);
+    assert_eq!(fx.app.recent, std::slice::from_ref(&c));
+
+    // A closed tab reopens under its new name.
+    fx.open("c.txt");
+    fx.app.run_command(Command::CloseEditor);
+    let d = fx.path("d.txt");
+    let moved = fx.app.file_ops.rename(&c, &d);
+    fx.app.apply_file_op(moved, "rename");
+    fx.app.run_command(Command::ReopenClosedEditor);
+    let ed = fx.app.workspace.active().expect("reopened");
+    assert_eq!(ed.buffer.path(), Some(d.as_path()));
 }

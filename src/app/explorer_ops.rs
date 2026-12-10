@@ -160,8 +160,8 @@ impl App {
                 vec![from.clone(), to.clone()]
             }
         };
-        // Recent files and back / forward places follow, so none opens a new
-        // empty file where one was.
+        // Recent files, back / forward places and closed tabs follow, so none
+        // opens a new empty file where one was, or is lost.
         let follow = |path: &std::path::Path| match done {
             Done::Created(_) => Some(path.to_path_buf()),
             Done::Removed(gone) => (!path.starts_with(gone)).then(|| path.to_path_buf()),
@@ -176,6 +176,7 @@ impl App {
             .filter_map(|path| follow(path))
             .collect();
         self.navigation.follow(follow);
+        self.workspace.follow_closed(follow);
         let mut paths = changed.clone();
         paths.extend(changed.iter().filter_map(|p| p.parent().map(PathBuf::from)));
         self.explorer.files_changed(&paths);
