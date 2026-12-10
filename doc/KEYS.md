@@ -455,7 +455,9 @@ get what VS Code gives them:
 | Key | Action |
 |-----|--------|
 | `F12` | Go to the definition of the symbol at the cursor (or `Ctrl`+click it); several: a list to pick from |
-| `Shift+F12` | Every reference to it, in a list: `Enter` goes to one |
+| `Alt+F12` | Peek at the definition: its code in a box under the line, highlighted, the cursor staying put |
+| `Shift+F12` | Peek at every reference to it: the box shows each one's code, the one at the cursor first, and lists them beside it where there is room |
+| *in a peek* | `↑` `↓` (`PageUp` / `PageDown`, `Home` / `End`) pick a target, `Enter` goes there, `Esc` closes; any other key closes it and does its own job |
 | `F2` | Rename it, here and in every file that uses it (files not open are saved) |
 | `Ctrl+.` | The code actions at the cursor (or click the lightbulb by its line): quick fixes first, the preferred on top, then refactors; `Enter` makes one, as one undo step in each file it changes (*kitty*) |
 | `Shift+Alt+F` | Format the file |
@@ -537,6 +539,7 @@ panel.
 | Outline | Click a symbol to go to it |
 | Gutter chevron | Fold or unfold the region starting on that line |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
+| Definition / references peek | Click a listed target to show it, double-click it or click the code to go there; the title's `↑` `↓` pick, `×` closes, the wheel goes through them; a click elsewhere closes it |
 | Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it (kept with the session), its `↻` reads it again, and (in a sidebar wide enough) its `⇩` `↓` `↑` fetch, pull and push |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Alt`+click to add a cursor (again on one: remove it); `Ctrl`+click a symbol to go to its definition; rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Quick Fix, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |

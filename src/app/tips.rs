@@ -4,7 +4,7 @@ use ratatui::layout::{Position, Rect};
 
 use std::path::Path;
 
-use super::{App, DiffButton, PanelButton, PeekButton, ScmButton};
+use super::{App, DiffButton, PanelButton, PeekButton, PeekHit, ScmButton};
 use crate::{commands::Command, find::Button, git::ChangeKind, icons::Activity, scm::ScmRow};
 
 /// A change kind in words.
@@ -345,6 +345,16 @@ impl App {
         }
         if let Some(&(rect, button)) = view.peek_buttons.iter().find(|(r, _)| on(r)) {
             return Some((rect, peek_tip(button)));
+        }
+        if let Some(&(rect, hit)) = view.location_peek_hits.iter().find(|(r, _)| on(r)) {
+            let tip = match hit {
+                PeekHit::Previous => with_label("Previous", "Up"),
+                PeekHit::Next => with_label("Next", "Down"),
+                PeekHit::Close => with_label("Close", "Escape"),
+                // Rows and code are plain to see.
+                PeekHit::Row(_) | PeekHit::Code => return None,
+            };
+            return Some((rect, tip));
         }
         if let Some(rect) = view.lightbulb.filter(on) {
             return Some((rect, with_key("Show Code Actions", Command::QuickFix)));

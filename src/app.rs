@@ -52,6 +52,7 @@ mod groups;
 mod hover;
 mod inlay_hints;
 mod keys;
+mod location_peek;
 mod lsp;
 mod markdown_preview;
 mod mouse;
@@ -72,6 +73,7 @@ mod themes;
 mod tips;
 
 pub use inlay_hints::hints_for;
+pub use location_peek::{LocationPeek, PeekHit, PeekKind};
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
 pub use outline::OutlineSort;
 pub use problems::{ProblemRow, severity_index};
@@ -229,6 +231,9 @@ pub struct View {
     pub diff_buttons: Vec<(Rect, usize, DiffButton)>,
     pub peek: Rect,
     pub peek_buttons: Vec<(Rect, PeekButton)>,
+    /// The definition or references peek, and its parts.
+    pub location_peek: Rect,
+    pub location_peek_hits: Vec<(Rect, PeekHit)>,
     /// Sticky lines: row, group, line.
     pub sticky: Vec<(Rect, usize, usize)>,
     /// Focused editor's blame; click opens the commit.
@@ -503,6 +508,8 @@ pub struct App {
     pub diff_inline: bool,
     /// The peeked change.
     pub peek: Option<Peek>,
+    /// The definition or references peek.
+    pub location_peek: Option<LocationPeek>,
     /// A push, pull or fetch is running.
     remote_busy: bool,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: Ctrl+H deletes a word
@@ -641,6 +648,7 @@ impl App {
             markdown_cache: Vec::new(),
             diff_inline: false,
             peek: None,
+            location_peek: None,
             remote_busy: false,
             workspace,
             explorer,

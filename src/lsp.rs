@@ -237,11 +237,16 @@ pub enum Request {
         line: usize,
         col: usize,
     },
+    /// From `line`; `peek`: in a peek rather than going there.
     Definition {
         path: PathBuf,
+        line: usize,
+        peek: bool,
     },
+    /// From `line`, for a peek.
     References {
         path: PathBuf,
+        line: usize,
     },
     /// `revision`: the document's when asked.
     Rename {

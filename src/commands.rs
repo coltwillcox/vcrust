@@ -158,6 +158,7 @@ pub enum Command {
     MergePrevious,
     MergeCompare,
     GoToDefinition,
+    PeekDefinition,
     FindReferences,
     RenameSymbol,
     QuickFix,
@@ -182,7 +183,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 160] = [
+    pub const ALL: [Self; 161] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -243,6 +244,7 @@ impl Command {
         Self::MergePrevious,
         Self::MergeCompare,
         Self::GoToDefinition,
+        Self::PeekDefinition,
         Self::FindReferences,
         Self::RenameSymbol,
         Self::QuickFix,
@@ -494,6 +496,7 @@ impl Command {
             Self::MergePrevious => "Merge Conflict: Previous Conflict",
             Self::MergeCompare => "Merge Conflict: Compare Current Conflict",
             Self::GoToDefinition => "Go to Definition",
+            Self::PeekDefinition => "Peek Definition",
             Self::FindReferences => "Go to References",
             Self::RenameSymbol => "Rename Symbol",
             Self::FormatDocument => "Format Document",
@@ -651,6 +654,7 @@ impl Command {
             | Self::MergeAcceptAllIncoming
             | Self::MergeAcceptAllBoth => "",
             Self::GoToDefinition => "F12",
+            Self::PeekDefinition => "Alt+F12",
             Self::FindReferences => "Shift+F12",
             Self::RenameSymbol => "F2",
             Self::FormatDocument => "Shift+Alt+F",
@@ -821,6 +825,7 @@ impl Command {
             Self::MergePrevious => "merge-conflict.previous",
             Self::MergeCompare => "merge-conflict.compare",
             Self::GoToDefinition => "editor.action.revealDefinition",
+            Self::PeekDefinition => "editor.action.peekDefinition",
             Self::FindReferences => "editor.action.goToReferences",
             Self::RenameSymbol => "editor.action.rename",
             Self::FormatDocument => "editor.action.formatDocument",
@@ -874,6 +879,7 @@ impl Command {
                     | Self::PreviousChange
                     | Self::GitStageRanges
                     | Self::GoToDefinition
+                    | Self::PeekDefinition
                     | Self::FindReferences
                     | Self::TriggerParameterHints
                     | Self::ShowHover
@@ -928,6 +934,7 @@ impl Command {
                 | Self::GitStageRanges
                 | Self::GitRevertRanges
                 | Self::GoToDefinition
+                | Self::PeekDefinition
                 | Self::FindReferences
                 | Self::RenameSymbol
                 | Self::QuickFix

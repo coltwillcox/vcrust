@@ -76,23 +76,23 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
         app.workspace.active().unwrap().cursor() == crate::editor::Position { line: 0, col: 3 }
     });
     fx.key(KeyCode::F(12), KeyModifiers::SHIFT);
-    fx.wait_until("the references", |app| app.quick.is_some());
-    let labels: Vec<String> = fx
+    fx.wait_until("the references", |app| app.location_peek.is_some());
+    let lines: Vec<usize> = fx
         .app
-        .quick
+        .location_peek
         .as_ref()
         .unwrap()
-        .items
+        .targets
         .iter()
-        .map(|i| i.label.clone())
+        .map(|t| t.line)
         .collect();
-    assert_eq!(labels, ["fn main() {", "meh(1, 2);"]);
+    assert_eq!(lines, [0, 2]);
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Enter);
-    assert_eq!(
-        fx.app.workspace.active().unwrap().cursor(),
-        crate::editor::Position { line: 2, col: 4 }
-    );
+    assert!(fx.app.location_peek.is_none());
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.cursor().line, 2);
+    assert_eq!(ed.selected_text().as_deref(), Some("meh"));
 
     // Problems lists and opens them.
     fx.key(
@@ -746,4 +746,66 @@ fn a_problems_menu_goes_to_it_and_copies_its_message() {
     });
     fx.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
     assert_eq!(fx.app.clipboard.paste().unwrap().text, "meh value");
+}
+
+#[test]
+fn definitions_and_references_peek_under_the_line() {
+    let text = "fn main() {\n    bad();\n    meh(1, 2);\n}\n";
+    let mut fx = Fixture::new("lsp-peek", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    fx.app.workspace.active_mut().unwrap().go_to(2, 4);
+    let at_meh = crate::editor::Position { line: 2, col: 4 };
+
+    // Alt+F12: the definition in a box under the line; the cursor stays.
+    fx.key(KeyCode::F(12), KeyModifiers::ALT);
+    fx.wait_until("the definition", |app| app.location_peek.is_some());
+    let screen = fx.screen();
+    let title = find_on(&screen, "a.rs:1 · Definition").expect(&screen);
+    let meh = find_on(&screen, "meh(1, 2);").unwrap();
+    assert_eq!(title.y, meh.y + 1, "right under the line: {screen}");
+    let line = screen.lines().nth(title.y as usize + 1).unwrap();
+    assert!(line.contains("1  fn main() {"), "{line}");
+    assert_eq!(fx.app.workspace.active().unwrap().cursor(), at_meh);
+    // The symbol is marked.
+    let x = line[..line.find("main").unwrap()].chars().count();
+    let main = Position::new(x as u16, title.y + 1);
+    assert_ne!(fx.cell_at(main).bg, crate::theme::palette().bg);
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.location_peek.is_none());
+    assert!(!fx.screen().contains("Definition"));
+    assert_eq!(fx.app.workspace.active().unwrap().cursor(), at_meh);
+
+    // Shift+F12: the references, the one asked from selected, listed beside
+    // (with room).
+    fx.resize(140, 30);
+    fx.key(KeyCode::F(12), KeyModifiers::SHIFT);
+    fx.wait_until("the references", |app| app.location_peek.is_some());
+    let screen = fx.screen();
+    assert!(screen.contains("a.rs:3 · References (2 of 2)"), "{screen}");
+    assert!(screen.contains("a.rs:1 fn main() {"), "the list: {screen}");
+    fx.press(KeyCode::Up);
+    assert!(fx.screen().contains("a.rs:1 · References (1 of 2)"));
+    // Another key closes it and goes on.
+    fx.press(KeyCode::Right);
+    assert!(fx.app.location_peek.is_none());
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().col, 5);
+
+    // A click on the code goes there.
+    fx.key(KeyCode::F(12), KeyModifiers::SHIFT);
+    fx.wait_until("the references", |app| app.location_peek.is_some());
+    fx.press(KeyCode::Up);
+    fx.draw();
+    let (code, _) = *fx
+        .app
+        .view
+        .location_peek_hits
+        .iter()
+        .find(|(_, hit)| *hit == PeekHit::Code)
+        .unwrap();
+    fx.click(Position::new(code.x + 4, code.y));
+    assert!(fx.app.location_peek.is_none());
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.cursor().line, 0);
+    assert_eq!(ed.selected_text().as_deref(), Some("main"));
 }

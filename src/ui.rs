@@ -19,6 +19,7 @@ mod editor_view;
 mod find_view;
 mod graph_view;
 mod group;
+mod location_peek_view;
 mod lsp;
 pub mod markdown_view;
 mod paint;
@@ -70,6 +71,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.inlays.clear();
     app.view.settings = Default::default();
     app.view.peek = Rect::default();
+    app.view.location_peek = Rect::default();
+    app.view.location_peek_hits.clear();
     app.view.cursor_cell = None;
     if areas.sidebar.is_none() && app.focus == Focus::Sidebar {
         app.focus = Focus::Editor;

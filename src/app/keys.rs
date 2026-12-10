@@ -22,6 +22,12 @@ impl App {
         if self.about.is_some() {
             return self.on_about_key(key);
         }
+        if self.location_peek.is_some()
+            && self.focus == Focus::Editor
+            && self.on_location_peek_key(key)
+        {
+            return;
+        }
         if self.focus == Focus::Terminal && self.on_terminal_key(key) {
             return;
         }
@@ -130,6 +136,7 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::F(12) if shift => self.find_references(),
+            KeyCode::F(12) if alt => self.peek_definition(),
             KeyCode::F(12) => self.go_to_definition(),
             KeyCode::F(2) if !shift && !alt && !ctrl => self.rename_symbol(),
             // Distinct from `.` with the kitty protocol.

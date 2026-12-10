@@ -1,5 +1,6 @@
-//! Language features: diagnostics, hovers, definition (F12), references
-//! (Shift+F12), rename (F2), completion, signature help and formatting.
+//! Language features: diagnostics, hovers, definition (F12, peeked with
+//! Alt+F12), references (Shift+F12), rename (F2), completion, signature help
+//! and formatting.
 
 use std::{
     path::{Path, PathBuf},
@@ -12,7 +13,7 @@ use ratatui::{
 };
 use serde_json::{Value, json};
 
-use super::{App, Focus, Hover, HoverTarget, PromptAction};
+use super::{App, Focus, Hover, HoverTarget, PeekKind, PromptAction};
 use crate::{
     buffer::Buffer,
     editor::Editor,
@@ -243,6 +244,11 @@ impl App {
     fn on_response(&mut self, request: Request, result: Value, encoding: PosEncoding) {
         match request {
             Request::Hover { path, line, col } => self.hovered(&path, line, col, &result),
+            Request::Definition {
+                path,
+                line,
+                peek: true,
+            } => self.peek_locations(PeekKind::Definition, path, line, &result, encoding),
             Request::Definition { .. } => {
                 let locations = locations_of(&result);
                 match locations.as_slice() {
@@ -251,13 +257,8 @@ impl App {
                     _ => self.pick_location("Definitions", locations, encoding),
                 }
             }
-            Request::References { .. } => {
-                let locations = locations_of(&result);
-                if locations.is_empty() {
-                    self.message = Some("No references found".into());
-                } else {
-                    self.pick_location("References", locations, encoding);
-                }
+            Request::References { path, line } => {
+                self.peek_locations(PeekKind::References, path, line, &result, encoding)
             }
             Request::Rename {
                 path,
@@ -345,18 +346,42 @@ impl App {
 
     /// F12: go to definition.
     pub(super) fn go_to_definition(&mut self) {
-        let Some(path) = self.lsp_target("Go to Definition", "definitionProvider") else {
+        self.request_definition(false);
+    }
+
+    /// Alt+F12: the definition in a peek.
+    pub(super) fn peek_definition(&mut self) {
+        self.request_definition(true);
+    }
+
+    fn request_definition(&mut self, peek: bool) {
+        let feature = if peek {
+            "Peek Definition"
+        } else {
+            "Go to Definition"
+        };
+        let Some(path) = self.lsp_target(feature, "definitionProvider") else {
             return;
         };
         let Some(params) = self.position_params(&path) else {
             return;
         };
-        let request = Request::Definition { path: path.clone() };
+        let line = self.cursor_line();
+        let request = Request::Definition {
+            path: path.clone(),
+            line,
+            peek,
+        };
         self.lsp
             .request(&path, "textDocument/definition", params, request);
     }
 
-    /// Shift+F12: find references.
+    /// The active cursor's line.
+    fn cursor_line(&self) -> usize {
+        self.workspace.active().map_or(0, |ed| ed.cursor().line)
+    }
+
+    /// Shift+F12: the references in a peek.
     pub(super) fn find_references(&mut self) {
         let Some(path) = self.lsp_target("Find References", "referencesProvider") else {
             return;
@@ -365,7 +390,11 @@ impl App {
             return;
         };
         params["context"] = json!({"includeDeclaration": true});
-        let request = Request::References { path: path.clone() };
+        let line = self.cursor_line();
+        let request = Request::References {
+            path: path.clone(),
+            line,
+        };
         self.lsp
             .request(&path, "textDocument/references", params, request);
     }

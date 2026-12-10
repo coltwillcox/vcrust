@@ -88,6 +88,7 @@ impl Menu {
         Self {
             entries: vec![
                 item("Go to Definition", Command::GoToDefinition),
+                item("Peek Definition", Command::PeekDefinition),
                 item("Go to References", Command::FindReferences),
                 Entry::Separator,
                 item("Rename Symbol", Command::RenameSymbol),

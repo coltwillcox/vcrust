@@ -8,7 +8,7 @@ use ratatui::{
     layout::Position,
 };
 
-use super::{App, DOUBLE_CLICK, DiffButton, Focus, PeekButton, TabHit};
+use super::{App, DOUBLE_CLICK, DiffButton, Focus, PeekButton, PeekHit, TabHit};
 use crate::{diff::DiffKind, icons::Activity, minimap, search::Row, ui};
 
 /// Columns per sideways wheel step.
@@ -484,6 +484,22 @@ impl App {
         if self.press_settings(at) {
             return true;
         }
+        // The definition or references peek: its parts, else a click
+        // elsewhere closes it.
+        if let Some(&(_, hit)) = self
+            .view
+            .location_peek_hits
+            .iter()
+            .find(|(r, _)| r.contains(at))
+        {
+            let double = self.double_press(at);
+            self.press_location_peek(hit, double);
+            return true;
+        }
+        if self.view.location_peek.contains(at) {
+            return true;
+        }
+        self.location_peek = None;
         if let Some(&(_, button)) = self.view.peek_buttons.iter().find(|(r, _)| r.contains(at)) {
             let hunk = self.peek.as_ref().map(|peek| peek.hunk);
             match button {
@@ -594,6 +610,16 @@ impl App {
     /// redraw.
     fn scroll_wheel(&mut self, at: Position, delta: isize) -> bool {
         if self.scroll_tabs(at, delta) {
+            return true;
+        }
+        // Over the peek: the previous or next target.
+        if self.view.location_peek.contains(at) {
+            let hit = if delta < 0 {
+                PeekHit::Previous
+            } else {
+                PeekHit::Next
+            };
+            self.press_location_peek(hit, false);
             return true;
         }
         let areas = self.view.areas;

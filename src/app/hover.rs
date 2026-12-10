@@ -70,6 +70,10 @@ impl App {
         if let Some((area, lines)) = self.tape_tip(at) {
             return Some(HoverTarget::Tip { area, lines });
         }
+        // Nothing hides under the peeks.
+        if self.view.location_peek.contains(at) || self.view.peek.contains(at) {
+            return None;
+        }
         if let Some(area) = self.view.blame.filter(|r| r.contains(at))
             && let Some(lines) = self.blame_tip()
         {

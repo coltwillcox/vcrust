@@ -20,6 +20,7 @@ use super::{
     diff::{render_diff, render_peek},
     editor_view::{EditorExtras, render_editor},
     find_view::render_find,
+    location_peek_view::render_location_peek,
     logo_spans, lsp, markdown_view, settings_view, span_width,
 };
 use crate::{
@@ -198,6 +199,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         Constraint::Fill(1),
     ])
     .areas(body);
+    let focused_group = app.workspace.focused_group();
     if let Some(ed) = app.workspace.active_mut() {
         let found = if find.visible {
             let current = find.current(ed);
@@ -238,6 +240,15 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
                 None if ed.buffer.path() == Some(peek.path.as_path()) => app.peek = None,
                 None => {}
             }
+        }
+        if let Some(peek) = &mut app.location_peek
+            && group == focused_group
+            && let Some(drawn) =
+                render_location_peek(frame, app.icons, peek, ed, drawn.body, drawn.text)
+        {
+            app.view.location_peek = drawn.area;
+            app.view.location_peek_hits = drawn.hits;
+            app.view.highlight_pending |= drawn.pending;
         }
         app.view.groups.push(GroupHit {
             area,

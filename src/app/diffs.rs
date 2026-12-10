@@ -219,6 +219,7 @@ impl App {
         };
         let peek = Peek { path, hunk };
         self.peek = (self.peek.as_ref() != Some(&peek)).then_some(peek);
+        self.location_peek = None;
         true
     }
 
