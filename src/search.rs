@@ -431,6 +431,10 @@ fn search(
         let sink = UTF8(|line_number, line| {
             let line = line.trim_end_matches(['\n', '\r']);
             let _ = matcher.find_iter(line.as_bytes(), |m| {
+                // As Find: empty ones aren't matches (and may split a char).
+                if m.is_empty() {
+                    return true;
+                }
                 matches.push(line_match(
                     line_number as usize - 1,
                     line,
@@ -536,6 +540,11 @@ mod tests {
             ..plain
         };
         assert_eq!(found(&root, "fo+b", regex), [("src/a.rs".into(), 1, 0..4)]);
+        assert_eq!(
+            found(&root, "x*", regex),
+            [],
+            "empty matches don't count, as in Find"
+        );
         assert!(matcher("(", regex).is_err());
         assert_eq!(found(&root, "(", plain).len(), 0, "a literal paren");
         std::fs::remove_dir_all(&root).unwrap();
