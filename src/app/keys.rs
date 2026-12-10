@@ -247,6 +247,9 @@ impl App {
             KeyCode::Char(c @ '1'..='3') if ctrl => self.focus_group(c as usize - '1' as usize),
             // Ctrl+\ (kitty; legacy sends Ctrl+4, go to bracket).
             KeyCode::Char('\\') if ctrl && !shift => self.split(false),
+            // Ctrl+Shift+T; legacy terminals send it as Ctrl+T, and kitty
+            // keeps it for its own tabs, so Ctrl+T too.
+            KeyCode::Char('t' | 'T') if ctrl && !alt => self.reopen_closed_editor(),
             KeyCode::Char('w') if ctrl => {
                 if let Some(index) = self.workspace.active_index() {
                     self.close_tab(index, close_armed);

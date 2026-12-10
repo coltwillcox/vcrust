@@ -43,6 +43,7 @@ opens the file.
 | `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
 | `Ctrl+R` | Open Recent (or click a tape on the welcome page's shelf, or right-click it to copy its path or remove it): the other folders worked in, the last left first; `Enter` opens one in place of this one, as it was left (with unsaved changes, pick it again, with no edit between, to leave them). Not in the terminal panel, whose shell searches its history with it |
 | `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |
+| `Ctrl+Shift+T` / `Ctrl+T` | Reopen Closed Editor: the last closed file's tab again, at its cursor and scroll; again for the one before (up to 20; a file gone from disk is skipped). Legacy terminals send `Ctrl+Shift+T` as `Ctrl+T`, and kitty keeps `ctrl+shift+t` for its own tabs, so `Ctrl+T` does the same |
 | `Ctrl+B` | Show / hide the sidebar |
 | ``Ctrl+` `` | Show the terminal panel and move there (with a shell, the first time); there, hide it. Legacy terminals send it as `Ctrl+Space`, which works too |
 | ``Ctrl+Shift+` `` | A new terminal, in a tab of its own (*kitty*; or the `+` in the panel's header) |

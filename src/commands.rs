@@ -28,6 +28,7 @@ pub enum Command {
     CloseAllEditors,
     CopyPath,
     CopyRelativePath,
+    ReopenClosedEditor,
     RevealInExplorer,
     Quit,
     OpenRecent,
@@ -190,7 +191,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 168] = [
+    pub const ALL: [Self; 169] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -278,6 +279,7 @@ impl Command {
         Self::CloseAllEditors,
         Self::CopyPath,
         Self::CopyRelativePath,
+        Self::ReopenClosedEditor,
         Self::RevealInExplorer,
         Self::Quit,
         Self::OpenRecent,
@@ -387,6 +389,7 @@ impl Command {
             Self::CloseAllEditors => "View: Close All Editors in Group",
             Self::CopyPath => "File: Copy Path of Active File",
             Self::CopyRelativePath => "File: Copy Relative Path of Active File",
+            Self::ReopenClosedEditor => "View: Reopen Closed Editor",
             Self::RevealInExplorer => "File: Reveal Active File in Explorer View",
             Self::Save => "File: Save",
             Self::SaveAs => "File: Save As...",
@@ -568,6 +571,7 @@ impl Command {
             Self::CloseAllEditors => "Ctrl+K W",
             Self::CopyPath => "Ctrl+K P",
             Self::CopyRelativePath => "Ctrl+K Shift+P",
+            Self::ReopenClosedEditor => "Ctrl+Shift+T",
             Self::RevealInExplorer => "",
             Self::Save => "Ctrl+S",
             Self::SaveAs => "Ctrl+Shift+S",
@@ -730,6 +734,7 @@ impl Command {
             Self::CloseAllEditors => "workbench.action.closeEditorsInGroup",
             Self::CopyPath => "copyFilePath",
             Self::CopyRelativePath => "copyRelativeFilePath",
+            Self::ReopenClosedEditor => "workbench.action.reopenClosedEditor",
             Self::RevealInExplorer => "workbench.files.action.showActiveFileInExplorer",
             Self::Save => "workbench.action.files.save",
             Self::SaveAs => "workbench.action.files.saveAs",

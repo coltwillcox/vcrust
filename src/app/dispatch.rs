@@ -210,6 +210,7 @@ impl App {
             Command::CloseAllEditors => self.close_tabs(TabsToClose::All),
             Command::CopyPath => self.copy_active_path(false),
             Command::CopyRelativePath => self.copy_active_path(true),
+            Command::ReopenClosedEditor => self.reopen_closed_editor(),
             Command::ChangeLanguageMode => self.pick_language(),
             Command::IndentUsingSpaces | Command::IndentUsingTabs => {
                 let spaces = command == Command::IndentUsingSpaces;

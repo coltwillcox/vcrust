@@ -16,6 +16,8 @@ pub type GroupLayout = (Vec<(PathBuf, ViewState)>, Option<usize>);
 
 /// Max editor groups.
 pub const MAX_GROUPS: usize = 4;
+/// Closed tabs kept for Reopen Closed Editor.
+const CLOSED_KEPT: usize = 20;
 
 /// Tab content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +124,8 @@ pub struct Workspace {
     clock: u64,
     /// Commit diff tabs' files and commits, deduplicated.
     commit_tabs: Vec<CommitTab>,
+    /// Closed file tabs and their views, the last closed last.
+    closed: Vec<(PathBuf, ViewState)>,
 }
 
 impl Workspace {
@@ -134,6 +138,7 @@ impl Workspace {
             stacked: false,
             clock: 0,
             commit_tabs: Vec::new(),
+            closed: Vec::new(),
         }
     }
 
@@ -856,6 +861,18 @@ impl Workspace {
             return;
         }
         self.leave();
+        // A file's tab (not a diff or preview of it) is kept to reopen.
+        let removed = &self.groups[focused].tabs[tab];
+        if let Content::Doc { doc, diff: None } = removed.content
+            && let Some(path) = self.docs[doc].buffer.path()
+        {
+            let view = removed.view.unwrap_or_else(|| ViewState::at(0, 0, 0, 0));
+            self.closed.retain(|(p, _)| p != path);
+            self.closed.push((path.to_path_buf(), view));
+            if self.closed.len() > CLOSED_KEPT {
+                self.closed.remove(0);
+            }
+        }
         let g = &mut self.groups[focused];
         let closed = g.tabs.remove(tab).shown_doc();
         g.active = match g.active {
@@ -871,6 +888,21 @@ impl Workspace {
             self.close_doc_if_unshown(doc);
         }
         self.enter();
+    }
+
+    /// Ctrl+Shift+T: reopens the last closed file tab still on disk, at its
+    /// cursor and scroll. Returns its path.
+    pub fn reopen_closed(&mut self) -> Option<PathBuf> {
+        while let Some((path, view)) = self.closed.pop() {
+            if !path.is_file() || self.open(&path).is_err() {
+                continue;
+            }
+            if let Some(ed) = self.active_mut() {
+                ed.restore_view(view);
+            }
+            return Some(path);
+        }
+        None
     }
 
     /// Closes `doc` if no tab shows it.

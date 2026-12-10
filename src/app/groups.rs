@@ -111,6 +111,18 @@ impl App {
         self.reveal_active();
     }
 
+    /// Ctrl+Shift+T (Ctrl+T where kitty takes that): the last closed file
+    /// tab again, at its cursor.
+    pub(super) fn reopen_closed_editor(&mut self) {
+        match self.workspace.reopen_closed() {
+            Some(_) => {
+                self.focus = Focus::Editor;
+                self.reveal_active();
+            }
+            None => self.message = Some("No closed editor to reopen".into()),
+        }
+    }
+
     /// Closes some tabs; unsaved ones (not open elsewhere) stay.
     pub(super) fn close_tabs(&mut self, which: TabsToClose) {
         let active = self.workspace.active_index();

@@ -1736,3 +1736,51 @@ fn copy_relative_path_from_keys_and_the_tabs_menu() {
     fx.press(KeyCode::Enter);
     assert_eq!(copied(&mut fx), Some(relative));
 }
+
+#[test]
+fn closed_editors_reopen_last_first_at_their_cursor() {
+    let mut fx = Fixture::new(
+        "reopen",
+        &[
+            ("a.txt", "a\nb\nc\n"),
+            ("b.txt", "x\ny\n"),
+            ("c.txt", "c\n"),
+        ],
+    );
+    fx.open("a.txt");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Right);
+    fx.open("b.txt");
+    fx.press(KeyCode::Down);
+    fx.open("c.txt");
+    let name = |fx: &Fixture| fx.app.workspace.active().unwrap().buffer.name();
+
+    // Close a (not active) and b, then c's file goes from disk.
+    fx.app.workspace.activate(0);
+    fx.ctrl('w');
+    fx.app.workspace.activate(0);
+    fx.ctrl('w');
+    assert_eq!(
+        (fx.app.workspace.tab_count(), name(&fx)),
+        (1, "c.txt".to_string())
+    );
+    fs::remove_file(fx.path("c.txt")).unwrap();
+    fx.ctrl('w');
+
+    // Ctrl+Shift+T: the last closed still there first (c is gone), at its
+    // cursor; then Ctrl+T, kitty's stand-in.
+    fx.key(
+        KeyCode::Char('T'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!((name(&fx), fx.cursor()), ("b.txt".to_string(), (1, 0)));
+    fx.ctrl('t');
+    assert_eq!((name(&fx), fx.cursor()), ("a.txt".to_string(), (2, 1)));
+    fx.ctrl('t');
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("No closed editor to reopen")
+    );
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+}
