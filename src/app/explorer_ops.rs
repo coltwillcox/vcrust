@@ -160,6 +160,22 @@ impl App {
                 vec![from.clone(), to.clone()]
             }
         };
+        // Recent files and back / forward places follow, so none opens a new
+        // empty file where one was.
+        let follow = |path: &std::path::Path| match done {
+            Done::Created(_) => Some(path.to_path_buf()),
+            Done::Removed(gone) => (!path.starts_with(gone)).then(|| path.to_path_buf()),
+            Done::Moved { from, to } => Some(match path.strip_prefix(from) {
+                Ok(rest) if rest.as_os_str().is_empty() => to.clone(),
+                Ok(rest) => to.join(rest),
+                Err(_) => path.to_path_buf(),
+            }),
+        };
+        self.recent = std::mem::take(&mut self.recent)
+            .iter()
+            .filter_map(|path| follow(path))
+            .collect();
+        self.navigation.follow(follow);
         let mut paths = changed.clone();
         paths.extend(changed.iter().filter_map(|p| p.parent().map(PathBuf::from)));
         self.explorer.files_changed(&paths);

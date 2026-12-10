@@ -2,7 +2,7 @@
 //! many lines or to another file records a place; small moves update the
 //! current one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::editor::Position;
 
@@ -69,6 +69,25 @@ impl Navigation {
     pub fn arrived(&mut self, here: Option<Location>) {
         self.current = here;
     }
+
+    /// Files moved or were deleted: places follow them, or go (`moved`
+    /// returns a place's new path, `None` if gone).
+    pub fn follow(&mut self, moved: impl Fn(&Path) -> Option<PathBuf>) {
+        let follow = |location: Location| {
+            Some(Location {
+                path: moved(&location.path)?,
+                ..location
+            })
+        };
+        for list in [&mut self.back, &mut self.forward] {
+            *list = std::mem::take(list)
+                .into_iter()
+                .filter_map(follow)
+                .collect();
+            list.dedup();
+        }
+        self.current = self.current.take().and_then(follow);
+    }
 }
 
 fn push(list: &mut Vec<Location>, location: Location) {
@@ -106,6 +125,21 @@ mod tests {
         assert_eq!(nav.forward(), at("a", 100));
         assert_eq!(nav.forward(), at("b", 3));
         assert_eq!(nav.forward(), None);
+    }
+
+    #[test]
+    fn places_follow_moved_files_and_drop_deleted_ones() {
+        let mut nav = Navigation::default();
+        nav.track(at("d/a", 0));
+        nav.track(at("b", 0));
+        nav.track(at("c", 0));
+        nav.follow(|path| match path.strip_prefix("d") {
+            Ok(rest) => Some(Path::new("e").join(rest)),
+            Err(_) => (path != Path::new("b")).then(|| path.to_path_buf()),
+        });
+        assert_eq!(nav.back(), at("e/a", 0));
+        assert_eq!(nav.back(), None);
+        assert_eq!(nav.forward(), at("c", 0));
     }
 
     #[test]

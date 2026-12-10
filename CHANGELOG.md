@@ -19,6 +19,7 @@ All notable changes to VCRust will be documented in this file.
 - **Inline blame with staged changes** - lines were looked up at their place in the index but blamed at `HEAD`, so after staging lines above them the blame named the wrong commit, and staged lines got an old commit's; staged lines now show as uncommitted, the rest by where they are in `HEAD`
 - **Save All and auto save tell the language server** - files saved by `Ctrl+K S` or `files.autoSave` weren't reported as saved, so servers that check on save (rust-analyzer's `cargo check`) left their problems stale
 - **Search with a regex that can match nothing** - `x*`, `^` or `a?` in the Search view listed an empty match on almost every line, and in a file with non-ASCII text stopped the search for good, still showing it running
+- **Recent files after an Explorer move** - a file moved, renamed or deleted from the Explorer stayed in Quick Open's recent files and in `Alt+Left` / `Alt+Right` under its old path, where opening it started a new empty file; they now follow it, or drop it
 
 ## [0.18.0] - 2026-12-10
 

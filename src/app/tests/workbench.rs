@@ -1886,3 +1886,16 @@ fn the_gear_turns_the_minimap_and_inline_blame_on_and_off() {
     let screen = gear(&mut fx);
     assert!(screen.contains("✓ Minimap") && screen.contains("✓ Inline Blame"));
 }
+
+#[test]
+fn recent_files_follow_explorer_moves_and_deletions() {
+    let mut fx = Fixture::new("recent-follow", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    let (a, b, c) = (fx.path("a.txt"), fx.path("b.txt"), fx.path("c.txt"));
+    fx.app.recent = vec![a.clone(), b.clone()];
+    let moved = fx.app.file_ops.rename(&a, &c);
+    fx.app.apply_file_op(moved, "rename");
+    assert_eq!(fx.app.recent, [c.clone(), b.clone()]);
+    let removed = Ok(crate::fileops::Done::Removed(b));
+    fx.app.apply_file_op(removed, "delete");
+    assert_eq!(fx.app.recent, [c]);
+}
