@@ -11,7 +11,7 @@ Everything VCRust does, by part. The keys for each are in
 - **File operations** - new file and folder, rename (F2), delete to the trash, copy, cut and paste, drag and drop; Ctrl+Z undoes them
 - **Live** - files created, changed or deleted by other programs show up at once
 - **Tabs** - one per file, opened at the end, `●` while unsaved, `×` to close; files with the same name show their folder. With `workbench.editor.enablePreview` on (it is off by default), a file opened from the explorer or search is a preview, in italics, which the next takes until you edit it, double-click it or `Ctrl+K Enter`
-- **Session restore** - a folder reopens as you left it: tabs, cursors, scroll, sidebar, open folders, the graph folded or not, the panel open or not and its height (terminals come back as fresh shells in the folders they were in), and the Problems, diff, Find and Search toggles
+- **Session restore** - a folder reopens as you left it: tabs, cursors, scroll, sidebar, open folders, the palette's recent commands, the graph folded or not, the panel open or not and its height (terminals come back as fresh shells in the folders they were in), and the Problems, diff, Find and Search toggles
 - **Open Recent** - `Ctrl+R` lists the other folders worked in, the last left first, and opens one in place of the current, as it was left
 - **Split editors** - Ctrl+\ beside, Ctrl+K Ctrl+\ below; each group its own tabs, the same file kept in step. Ctrl+K Shift+M zooms the focused group over the whole window, the sidebar, panel and other groups hidden till pressed again
 - **Drag tabs** - drag a tab along its bar to reorder it, onto another group's tabs or editor to move it there, or onto an editor's edge to split it off beside (or above or below) it; a bar marks where it goes and the group or half it takes is tinted, as the explorer's drop folder
@@ -77,7 +77,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Back and forward** - Alt+← / Alt+→ through where the cursor has been, across tabs
 - **Go to line** - Ctrl+G, `line` or `line:column`, shown as you type, Esc to come back
 - **About** - `Help: About` in the palette, or the gear's `About`: the version, the commit and the Rust it was built from, the OS, the terminal (its colors, the kitty keyboard protocol), the theme and the config folder; `Copy` puts it all on the clipboard for a bug report
-- **Command palette** - Ctrl+Shift+P or F1: every action with its key, narrowed by words, the last used first; Ctrl+K Ctrl+S lists the keys
+- **Command palette** - Ctrl+Shift+P or F1: every action with its key, narrowed by words, the last used first (kept with the session); Ctrl+K Ctrl+S lists the keys
 - **Search in files** - the Search view, Ctrl+Shift+F: ripgrep's engine over the workspace, open files as edited, results grouped by file, a click away from the line; the title's buttons refresh, clear and collapse them
 - **Replace in files** - Ctrl+Alt+H (Ctrl+Shift+H) or the Search view's chevron: a replace input under the query, each match previewing its replacement; replace one match, a file's or all of them (once confirmed), with `$1` groups in regex mode. Open files change in place as one undo step each, the rest are written with their encoding and line endings kept
 - **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step

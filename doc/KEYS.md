@@ -187,7 +187,7 @@ key at the right. `Ctrl+K Ctrl+S` lists the commands that have a key.
 | Key | Action |
 |-----|--------|
 | *typing* | Narrow by words of the title, in any order (in the keyboard shortcuts list, of the key too) |
-| `↑` `↓` | Choose; the commands run last come first |
+| `↑` `↓` | Choose; the commands run last come first, kept with the folder's session |
 | `Enter` | Run the command |
 | `Esc` | Close |
 

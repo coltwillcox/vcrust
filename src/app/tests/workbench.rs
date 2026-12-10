@@ -650,9 +650,16 @@ fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     fx.app.run_command(Command::ToggleInlineDiff);
     fx.app.find.options.case = true;
     fx.app.search.options.regex = true;
+    // A command run from the palette.
+    fx.app.open_quick(">");
+    fx.type_text("toggle minimap");
+    fx.press(KeyCode::Enter);
+    fx.app.run_command(Command::ToggleMinimap);
     let session = fx.app.session();
     assert_eq!(session.groups[0].tabs.len(), 2);
     assert!(session.graph_collapsed);
+    assert_eq!(session.recent_commands, ["editor.action.toggleMinimap"]);
+    fx.app.recent_commands.clear();
 
     fx.ctrl('w');
     fx.ctrl('w');
@@ -673,6 +680,7 @@ fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     assert!(fx.app.diff_inline);
     assert!(fx.app.find.options.case && !fx.app.find.options.regex);
     assert!(fx.app.search.options.regex && !fx.app.search.options.case);
+    assert_eq!(fx.app.recent_commands, [Command::ToggleMinimap]);
 }
 
 #[test]

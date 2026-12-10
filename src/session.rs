@@ -34,6 +34,8 @@ pub struct Session {
     pub expanded: Vec<PathBuf>,
     /// Opened files, most recent first.
     pub recent: Vec<PathBuf>,
+    /// Commands run from the palette, most recent first, by VS Code id.
+    pub recent_commands: Vec<String>,
     /// `None` means yes.
     pub outline_follow_cursor: Option<bool>,
     /// `position` (or empty), `name` or `category`.

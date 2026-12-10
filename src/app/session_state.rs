@@ -62,6 +62,11 @@ impl App {
             sidebar_view: sidebar_view.into(),
             expanded: self.explorer.expanded(),
             recent: self.recent.clone(),
+            recent_commands: self
+                .recent_commands
+                .iter()
+                .map(|c| c.id().to_string())
+                .collect(),
             outline_follow_cursor: Some(self.outline.follow_cursor),
             outline_sort: self.outline.sort.name().into(),
             graph_collapsed: self.graph.collapsed,
@@ -145,6 +150,12 @@ impl App {
         self.find.options = session.find_options;
         self.search.options = session.search_options;
         self.recent = session.recent.into_iter().filter(|p| p.is_file()).collect();
+        // Commands this build no longer has drop out.
+        self.recent_commands = session
+            .recent_commands
+            .iter()
+            .filter_map(|id| crate::commands::Command::from_id(id))
+            .collect();
         self.reveal_active();
         self.refresh_git();
     }
