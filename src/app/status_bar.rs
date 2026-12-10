@@ -214,14 +214,9 @@ impl App {
                 let encoding = Encoding::ALL[chosen.min(Encoding::ALL.len() - 1)];
                 let name = ed.buffer.name();
                 self.message = Some(if save {
-                    let previous = ed.buffer.encoding();
-                    ed.buffer.set_encoding(encoding);
-                    match ed.save() {
+                    match ed.save_with(encoding) {
                         Ok(()) => format!("Recorded {name} in {}", encoding.label()),
-                        Err(err) => {
-                            ed.buffer.set_encoding(previous);
-                            format!("Cannot save in {}: {err}", encoding.label())
-                        }
+                        Err(err) => format!("Cannot save in {}: {err}", encoding.label()),
                     }
                 } else {
                     match ed.reopen_with(encoding) {

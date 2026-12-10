@@ -893,6 +893,22 @@ fn reload_takes_the_disk_text_as_one_undo_step() {
 }
 
 #[test]
+fn an_encoding_that_cannot_save_leaves_the_file_unmodified() {
+    let dir = std::env::temp_dir().join(format!("vcrust-save-with-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("f.txt");
+    std::fs::write(&path, "€\n").unwrap();
+    let mut ed = Editor::new(Buffer::open(&path).unwrap());
+    assert!(ed.save_with(crate::buffer::Encoding::Latin1).is_err());
+    assert_eq!(ed.buffer.encoding(), crate::buffer::Encoding::Utf8);
+    assert!(!ed.buffer.is_dirty());
+    assert!(ed.save_with(crate::buffer::Encoding::Utf16Le).is_ok());
+    assert_eq!(ed.buffer.encoding(), crate::buffer::Encoding::Utf16Le);
+    assert!(!ed.buffer.is_dirty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn selection_expands_word_string_brackets_line_block_file_and_shrinks_back() {
     let text = "fn main() {\n    let x = foo(\"hello world\", bar[1]);\n    y();\n}\n";
     let mut ed = editor(text);

@@ -36,6 +36,19 @@ impl Editor {
         Ok(())
     }
 
+    /// Save with Encoding: saves in `encoding`; on failure keeps the previous
+    /// one, and the file unmodified if it was.
+    pub fn save_with(&mut self, encoding: Encoding) -> std::io::Result<()> {
+        let (previous, edited) = (self.buffer.encoding(), self.buffer.is_edited());
+        self.buffer.set_encoding(encoding);
+        let saved = self.save();
+        if saved.is_err() {
+            self.buffer.set_encoding(previous);
+            self.buffer.set_dirty(edited || !self.history.is_saved());
+        }
+        saved
+    }
+
     fn tidy_for_save(&mut self) {
         let settings = crate::settings::current();
         let mut edits = Vec::new();
