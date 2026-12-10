@@ -114,7 +114,8 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
 #[test]
 fn completion_signature_help_rename_and_format() {
     let text = "fn main() {\n    add( 1\n}\n";
-    let mut fx = Fixture::new("lsp-edit", &[("a.rs", text), ("b.rs", "main\n")]).with_mock_lsp();
+    let mut fx =
+        Fixture::new("lsp-edit", &[("a.rs", text), ("b.rs", "main\nkept  ")]).with_mock_lsp();
     fx.open("a.rs");
     let path = fx.path("a.rs");
     fx.app.sync_lsp();
@@ -168,10 +169,15 @@ fn completion_signature_help_rename_and_format() {
         app.message.as_deref() == Some("Rename: the file changed meanwhile, nothing was renamed")
     });
     assert_eq!(fx.line(0), "xfn main() {");
-    assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "main\n");
+    assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "main\nkept  ");
     fx.ctrl('z');
 
-    // F2 renames in open and unopened files.
+    // F2 renames in open and unopened files, the unopened ones untidied.
+    crate::settings::apply(crate::settings::Settings {
+        trim_trailing_whitespace: true,
+        insert_final_newline: true,
+        ..Default::default()
+    });
     fx.app.workspace.active_mut().unwrap().go_to(0, 4);
     fx.press(KeyCode::F(2));
     assert_eq!(fx.app.prompt.as_ref().unwrap().field.text, "main");
@@ -181,7 +187,10 @@ fn completion_signature_help_rename_and_format() {
         app.message.as_deref() == Some("Renamed to 'start' in 2 files")
     });
     assert_eq!(fx.line(0), "fn start() {");
-    assert_eq!(fs::read_to_string(fx.path("b.rs")).unwrap(), "start\n");
+    assert_eq!(
+        fs::read_to_string(fx.path("b.rs")).unwrap(),
+        "start\nkept  "
+    );
 }
 
 #[test]

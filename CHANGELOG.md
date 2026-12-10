@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **Tab size picker past 8** - with `editor.tabSize` over 8 the picker selected no row, so `Enter` did nothing; it now lists sizes up to the current one
 - **Save with Encoding that fails** - a file that cannot be written in the chosen encoding (`€` in ISO 8859-1) was left marked modified though nothing changed
 - **Symlinked settings** - changing a setting from the Settings editor replaced a symlinked `settings.json` (as dotfile managers make) with a plain file; it now writes the file the link points to
+- **Renames in unopened files** - a language server's rename trimmed trailing whitespace and added a final newline in files that weren't open, when those save settings were on; like Replace in Files, it now changes only what the server asked
 
 ## [0.18.0] - 2026-12-10
 

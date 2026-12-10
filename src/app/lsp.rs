@@ -610,12 +610,13 @@ impl App {
                     let edits = lsp::text_edits(ed, &edits, encoding);
                     ed.replace_ranges(edits);
                 }
+                // Written as edited: unopened files aren't tidied on save.
                 None => {
                     let result = Buffer::open(&path).and_then(|buffer| {
                         let mut ed = Editor::new(buffer);
                         let edits = lsp::text_edits(&ed, &edits, encoding);
                         ed.replace_ranges(edits);
-                        ed.save()
+                        ed.buffer.save()
                     });
                     if let Err(err) = result {
                         errors.push(format!("{}: {err}", path.display()));
