@@ -72,6 +72,7 @@ impl App {
         let mut saved = 0;
         let mut untitled = 0;
         let mut failed = Vec::new();
+        let mut paths = Vec::new();
         for ed in self.workspace.docs_mut() {
             if !ed.buffer.is_dirty() {
                 continue;
@@ -81,9 +82,16 @@ impl App {
                 continue;
             }
             match ed.save() {
-                Ok(()) => saved += 1,
+                Ok(()) => {
+                    saved += 1;
+                    paths.extend(ed.buffer.path().map(PathBuf::from));
+                }
                 Err(err) => failed.push(format!("{}: {err}", ed.buffer.name())),
             }
+        }
+        // Servers check on save.
+        for path in &paths {
+            self.lsp.saved(path);
         }
         self.message = Some(if !failed.is_empty() {
             format!("Save failed: {}", failed.join(", "))
@@ -114,6 +122,7 @@ impl App {
             self.message = Some(format!("Auto save failed: {err}"));
             return false;
         }
+        self.lsp.saved(path);
         true
     }
 

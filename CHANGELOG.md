@@ -17,6 +17,7 @@ All notable changes to VCRust will be documented in this file.
 - **Symbols that start together** - from servers that list symbols flat, one starting where its container starts (`export default class`) could show beside it rather than in it, in the Outline, breadcrumbs and `Ctrl+Shift+O`
 - **Bracket match beside an unmatched one** - with an unmatched bracket just before the cursor, the matched one just after it was neither highlighted nor reached by `Ctrl+Shift+\`
 - **Inline blame with staged changes** - lines were looked up at their place in the index but blamed at `HEAD`, so after staging lines above them the blame named the wrong commit, and staged lines got an old commit's; staged lines now show as uncommitted, the rest by where they are in `HEAD`
+- **Save All and auto save tell the language server** - files saved by `Ctrl+K S` or `files.autoSave` weren't reported as saved, so servers that check on save (rust-analyzer's `cargo check`) left their problems stale
 
 ## [0.18.0] - 2026-12-10
 
