@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-10
+
 ### ✨ Added
 - **Command IDs** - `Ctrl+K Ctrl+S` lists every command, not only those with a key, with the ID `keybindings.json` takes; type to search titles, IDs or keys, `Ctrl+C` copies the selected ID. [COMMANDS.md](doc/COMMANDS.md) lists them all, generated from the code
 - **Keys kitty leaves alone** - kitty's default shortcuts take many `Ctrl+Shift` keys, so each now has another: `Ctrl+Alt+P` (Command Palette, besides `F1`), `Ctrl+K F` (Find in Files), `Ctrl+Alt+E` (Explorer), `Ctrl+Alt+G` (Source Control), `Ctrl+Alt+K` (Delete Line), `Ctrl+Alt+O` (Go to Symbol), `Ctrl+F2` (every occurrence, VS Code's Change All Occurrences), `Ctrl+Alt+[` / `]` (fold, unfold), `Ctrl+Alt+Enter` (line above), ``Ctrl+Alt+` `` (new terminal), `Ctrl+Alt+Space` (parameter hints), `Ctrl+K Alt+Z` (stash pop), `Ctrl+Alt+Shift+←` / `→` (select by word) and `Ctrl+Alt+Shift+Home` / `End` (select to the file's start or end). Or move kitty's own with `kitty_mod ctrl+alt+shift` in `kitty.conf`

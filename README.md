@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.17.0** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.18.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -202,5 +202,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.17.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.18.0 ▄▀▄▀▄▀</code>
 </p>
