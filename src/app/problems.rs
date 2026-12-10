@@ -131,6 +131,7 @@ impl App {
             return self.toggle_problem_severity(severity);
         }
         let panel = &mut self.panel;
+        panel.problem_follow = true;
         if panel.problem_filtering {
             match key.code {
                 // Clear the filter.

@@ -331,7 +331,9 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
         .unwrap_or(0);
     let height = area.height as usize;
     let mut scroll = app.panel.problem_scroll;
-    if selected_row < scroll {
+    if !app.panel.problem_follow {
+        scroll = scroll.min(rows.len().saturating_sub(height));
+    } else if selected_row < scroll {
         scroll = selected_row.saturating_sub(1);
     } else if selected_row >= scroll + height {
         scroll = selected_row + 1 - height;

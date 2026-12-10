@@ -214,6 +214,8 @@ pub struct Panel {
     /// Selected problem, and first visible row.
     pub problem_selected: usize,
     pub problem_scroll: usize,
+    /// Scroll to the selection; off after the wheel until the next key.
+    pub problem_follow: bool,
     /// Filter words (`!word` excludes), typed while `filtering`.
     pub problem_filter: crate::field::Field,
     pub problem_filtering: bool,
@@ -234,6 +236,7 @@ impl Panel {
             problems: false,
             problem_selected: 0,
             problem_scroll: 0,
+            problem_follow: true,
             problem_filter: crate::field::Field::new(""),
             problem_filtering: false,
             problem_severities: [true; 3],

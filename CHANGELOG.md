@@ -21,6 +21,7 @@ All notable changes to VCRust will be documented in this file.
 - **Search with a regex that can match nothing** - `x*`, `^` or `a?` in the Search view listed an empty match on almost every line, and in a file with non-ASCII text stopped the search for good, still showing it running
 - **Recent files after an Explorer move** - a file moved, renamed or deleted from the Explorer stayed in Quick Open's recent files and in `Alt+Left` / `Alt+Right` under its old path, where opening it started a new empty file; they now follow it, or drop it
 - **Change marker hover with staged changes** - hovering a gutter marker named the commit of the wrong line once lines above it were staged, like inline blame did; it now looks the old line up where it is in `HEAD`
+- **Wheel over the Problems view** - the mouse wheel scrolled the terminal hidden behind it, so a long list could only be scrolled with the keys
 
 ## [0.18.0] - 2026-12-10
 

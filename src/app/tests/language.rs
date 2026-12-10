@@ -654,6 +654,33 @@ fn the_problems_view_filters_by_typing_and_by_severity() {
 }
 
 #[test]
+fn the_wheel_scrolls_the_problems_view() {
+    let text: String = (0..60).map(|n| format!("meh({n});\n")).collect();
+    let mut fx = Fixture::new("problems-wheel", &[("a.rs", &text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        app.lsp.diagnostics(&path).len() == 60
+    });
+    fx.app.run_command(Command::ToggleProblems);
+    fx.draw();
+    let panel = fx.app.view.panel;
+    let inside = Position::new(panel.x + 2, panel.bottom() - 2);
+    fx.mouse(MouseEventKind::ScrollDown, inside);
+    fx.mouse(MouseEventKind::ScrollDown, inside);
+    fx.draw();
+    assert_eq!(fx.app.panel.problem_scroll, 6);
+    fx.mouse(MouseEventKind::ScrollUp, inside);
+    fx.draw();
+    assert_eq!(fx.app.panel.problem_scroll, 3);
+    // A key brings the selection back into view.
+    fx.press(KeyCode::Home);
+    fx.draw();
+    assert_eq!(fx.app.panel.problem_scroll, 0);
+}
+
+#[test]
 fn the_outline_sorts_and_follows_the_cursor_or_not() {
     let text = "struct Point {\n    x: i32,\n    y: i32,\n}\n\nfn main() {\n    let p = 1;\n}\n";
     let mut fx = Fixture::new("outline-sort", &[("a.rs", text)]).with_mock_lsp();

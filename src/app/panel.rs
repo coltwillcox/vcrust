@@ -172,7 +172,12 @@ impl App {
                 } else {
                     -3
                 };
-                if let Some(shell) = self.panel.active_mut() {
+                if self.panel.problems {
+                    // The view follows the selection again on the next key.
+                    let panel = &mut self.panel;
+                    panel.problem_follow = false;
+                    panel.problem_scroll = panel.problem_scroll.saturating_add_signed(-lines);
+                } else if let Some(shell) = self.panel.active_mut() {
                     shell.scroll(lines);
                 }
                 Some(true)
