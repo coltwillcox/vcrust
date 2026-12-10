@@ -855,6 +855,13 @@ fn brackets_pair_up_and_go_to_bracket_jumps() {
         pos(2, 0),
         "away from brackets: the closing one"
     );
+    let mut ed = editor("a](b)");
+    ed.go_to(0, 2);
+    assert_eq!(
+        ed.bracket_pair(),
+        Some((pos(0, 2), pos(0, 4))),
+        "an unmatched one before gives way"
+    );
 }
 
 #[test]

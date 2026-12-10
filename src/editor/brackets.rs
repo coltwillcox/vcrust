@@ -133,13 +133,11 @@ impl Editor {
             .col
             .checked_sub(1)
             .map(|col| Position { col, ..cursor });
-        for at in before.into_iter().chain([cursor]) {
-            if let Some(c) = self.bracket_at(at) {
-                let partner = self.partner(at, c)?;
-                return Some((at.min(partner), at.max(partner)));
-            }
-        }
-        None
+        // An unmatched bracket before gives way to the one after.
+        before.into_iter().chain([cursor]).find_map(|at| {
+            let partner = self.partner(at, self.bracket_at(at)?)?;
+            Some((at.min(partner), at.max(partner)))
+        })
     }
 
     /// Innermost enclosing pair, opener first: the active pair for guides.

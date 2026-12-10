@@ -15,6 +15,7 @@ All notable changes to VCRust will be documented in this file.
 - **Symlinked settings** - changing a setting from the Settings editor replaced a symlinked `settings.json` (as dotfile managers make) with a plain file; it now writes the file the link points to
 - **Renames in unopened files** - a language server's rename trimmed trailing whitespace and added a final newline in files that weren't open, when those save settings were on; like Replace in Files, it now changes only what the server asked
 - **Symbols that start together** - from servers that list symbols flat, one starting where its container starts (`export default class`) could show beside it rather than in it, in the Outline, breadcrumbs and `Ctrl+Shift+O`
+- **Bracket match beside an unmatched one** - with an unmatched bracket just before the cursor, the matched one just after it was neither highlighted nor reached by `Ctrl+Shift+\`
 
 ## [0.18.0] - 2026-12-10
 
