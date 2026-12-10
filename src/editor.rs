@@ -65,6 +65,7 @@ mod brackets;
 mod carets;
 mod conflict;
 mod editing;
+mod expand;
 mod fold;
 mod git_hunks;
 mod line_ops;
@@ -134,6 +135,10 @@ pub struct Editor {
     carets_revision: u64,
     /// The word Ctrl+D started from, matched whole.
     carets_word: Option<String>,
+    /// Expand Selection's steps, for Shrink.
+    expansion: Option<expand::Expansion>,
+    /// The server's selection ranges: revision, where asked, innermost first.
+    server_selection: Option<(u64, Position, Vec<std::ops::Range<usize>>)>,
 }
 
 impl Editor {
@@ -172,6 +177,8 @@ impl Editor {
             carets: Vec::new(),
             carets_revision: 0,
             carets_word: None,
+            expansion: None,
+            server_selection: None,
         }
     }
 

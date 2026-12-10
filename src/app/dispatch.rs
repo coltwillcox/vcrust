@@ -190,6 +190,8 @@ impl App {
             Command::GitStageRanges => self.stage_hunks(None),
             Command::GoToDefinition => self.go_to_definition(),
             Command::PeekDefinition => self.peek_definition(),
+            Command::ExpandSelection => self.expand_selection(),
+            Command::ShrinkSelection => self.shrink_selection(),
             Command::FindReferences => self.find_references(),
             Command::RenameSymbol => self.rename_symbol(),
             Command::QuickFix => self.quick_fix(),

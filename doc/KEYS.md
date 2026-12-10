@@ -86,6 +86,7 @@ opens the file.
 | `Shift+Alt+↑` / `Shift+Alt+↓` | Copy the selected lines, or the cursor's, above / below |
 | `Ctrl+Shift+K` / `Ctrl+K K` | Delete the selected lines, or the cursor's (`Ctrl+Shift+K`: *kitty*) |
 | `Ctrl+Enter` / `Ctrl+Shift+Enter` | New line below / above, with the line's indentation (*kitty*) |
+| `Shift+Alt+Right` / `Shift+Alt+Left` | Expand / shrink the selection: the word, a string's contents then the string, brackets' contents then the brackets, the line's text, a block (a folding region with its closing line), the file; with a language server, its selection ranges join in (asked on the first press, so they count from the second). Shrinking retraces the steps to where you began; moving or selecting otherwise starts afresh |
 | `Ctrl+Shift+\` / `Ctrl+\` | Go to the bracket matching the one at the cursor, or to the closing one of the pair around it (`Ctrl+Shift+\`: *kitty*; legacy terminals send `Ctrl+\` as `Ctrl+4`) |
 | `Ctrl+Shift+[` / `Ctrl+Shift+]` | Fold the innermost region the cursor is in / unfold the one on its line (*kitty*: legacy terminals send `Ctrl+[` as `Esc`; the palette's `Fold` and `Unfold`, or the chevrons) |
 | `Ctrl+K Ctrl+L` | Toggle the fold at the cursor |

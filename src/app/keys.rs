@@ -154,6 +154,8 @@ impl App {
             KeyCode::Char('f' | 'F') if shift && alt && !ctrl => {
                 self.format_document(false);
             }
+            KeyCode::Right if shift && alt && !ctrl => self.expand_selection(),
+            KeyCode::Left if shift && alt && !ctrl => self.shrink_selection(),
             _ => return false,
         }
         true

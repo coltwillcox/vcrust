@@ -85,6 +85,8 @@ pub enum Command {
     FindPrevious,
     ToggleComment,
     GoToBracket,
+    ExpandSelection,
+    ShrinkSelection,
     AddSelectionToNextFindMatch,
     SelectHighlights,
     InsertCursorAbove,
@@ -187,7 +189,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 165] = [
+    pub const ALL: [Self; 167] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -332,6 +334,8 @@ impl Command {
         Self::FindPrevious,
         Self::ToggleComment,
         Self::GoToBracket,
+        Self::ExpandSelection,
+        Self::ShrinkSelection,
         Self::AddSelectionToNextFindMatch,
         Self::SelectHighlights,
         Self::InsertCursorAbove,
@@ -438,6 +442,8 @@ impl Command {
             Self::FindPrevious => "Find Previous",
             Self::ToggleComment => "Toggle Line Comment",
             Self::GoToBracket => "Go to Bracket",
+            Self::ExpandSelection => "Expand Selection",
+            Self::ShrinkSelection => "Shrink Selection",
             Self::AddSelectionToNextFindMatch => "Add Selection to Next Find Match",
             Self::SelectHighlights => "Select All Occurrences of Find Match",
             Self::InsertCursorAbove => "Add Cursor Above",
@@ -607,6 +613,8 @@ impl Command {
             Self::FindPrevious => "Shift+F3",
             Self::ToggleComment => "Ctrl+/",
             Self::GoToBracket => "Ctrl+Shift+\\",
+            Self::ExpandSelection => "Shift+Alt+Right",
+            Self::ShrinkSelection => "Shift+Alt+Left",
             Self::AddSelectionToNextFindMatch => "Ctrl+D",
             Self::SelectHighlights => "Ctrl+Shift+L",
             Self::InsertCursorAbove => "Ctrl+Alt+Up",
@@ -775,6 +783,8 @@ impl Command {
             Self::FindPrevious => "editor.action.previousMatchFindAction",
             Self::ToggleComment => "editor.action.commentLine",
             Self::GoToBracket => "editor.action.jumpToBracket",
+            Self::ExpandSelection => "editor.action.smartSelect.expand",
+            Self::ShrinkSelection => "editor.action.smartSelect.shrink",
             Self::AddSelectionToNextFindMatch => "editor.action.addSelectionToNextFindMatch",
             Self::SelectHighlights => "editor.action.selectHighlights",
             Self::InsertCursorAbove => "editor.action.insertCursorAbove",
@@ -887,6 +897,8 @@ impl Command {
                     | Self::FindNext
                     | Self::FindPrevious
                     | Self::GoToBracket
+                    | Self::ExpandSelection
+                    | Self::ShrinkSelection
                     | Self::AddSelectionToNextFindMatch
                     | Self::SelectHighlights
                     | Self::InsertCursorAbove
@@ -929,6 +941,8 @@ impl Command {
                 | Self::FindPrevious
                 | Self::ToggleComment
                 | Self::GoToBracket
+                | Self::ExpandSelection
+                | Self::ShrinkSelection
                 | Self::AddSelectionToNextFindMatch
                 | Self::SelectHighlights
                 | Self::InsertCursorAbove

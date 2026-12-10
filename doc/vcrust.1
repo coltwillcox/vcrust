@@ -349,6 +349,11 @@ cannot send it: Ctrl+K K).
 Go to the matching bracket (in legacy terminals Ctrl+\e, which they send
 as Ctrl+4).
 .TP
+.BR Shift+Alt+Right ", " Shift+Alt+Left
+Expand the selection to the next region around it (word, string, brackets'
+contents, brackets, line, block, file, and the language server's selection
+ranges), or shrink it back a step.
+.TP
 .BR Ctrl+Shift+[ ", " Ctrl+Shift+]
 Fold the region at the cursor, or unfold it; the chevrons in the gutter
 do too.

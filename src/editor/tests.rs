@@ -891,3 +891,81 @@ fn reload_takes_the_disk_text_as_one_undo_step() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn selection_expands_word_string_brackets_line_block_file_and_shrinks_back() {
+    let text = "fn main() {\n    let x = foo(\"hello world\", bar[1]);\n    y();\n}\n";
+    let mut ed = editor(text);
+    ed.go_to(1, 25);
+    let mut steps = Vec::new();
+    while ed.expand_selection() {
+        steps.push(ed.selected_text().unwrap());
+    }
+    assert_eq!(
+        steps,
+        [
+            "world",
+            "hello world",
+            "\"hello world\"",
+            "\"hello world\", bar[1]",
+            "(\"hello world\", bar[1])",
+            "let x = foo(\"hello world\", bar[1]);",
+            "\n    let x = foo(\"hello world\", bar[1]);\n    y();\n",
+            "{\n    let x = foo(\"hello world\", bar[1]);\n    y();\n}",
+            "fn main() {\n    let x = foo(\"hello world\", bar[1]);\n    y();\n}",
+            text,
+        ]
+    );
+    // Shrinking retraces them, to the caret where it began.
+    for want in steps.iter().rev().skip(1) {
+        assert!(ed.shrink_selection());
+        assert_eq!(&ed.selected_text().unwrap(), want);
+    }
+    assert!(ed.shrink_selection());
+    assert_eq!(
+        (ed.selection(), ed.cursor()),
+        (None, Position { line: 1, col: 25 })
+    );
+    assert!(!ed.shrink_selection());
+
+    // A selection made otherwise starts afresh: nothing to shrink to.
+    ed.expand_selection();
+    ed.right(true);
+    assert!(!ed.shrink_selection());
+}
+
+#[test]
+fn rust_chars_are_strings_but_lifetimes_are_not() {
+    let mut ed = editor("fn f<'a>(s: &'a str) -> char { 'x' }\n");
+    ed.set_language("Rust");
+    ed.go_to(0, 33);
+    ed.expand_selection();
+    assert_eq!(ed.selected_text().unwrap(), "x");
+    ed.expand_selection();
+    assert_eq!(ed.selected_text().unwrap(), "'x'");
+    ed.go_to(0, 15);
+    ed.expand_selection();
+    assert_eq!(ed.selected_text().unwrap(), "a");
+    ed.expand_selection();
+    assert_eq!(ed.selected_text().unwrap(), "s: &'a str");
+}
+
+#[test]
+fn server_selection_ranges_join_the_steps() {
+    let text = "a = f(b + c)\n";
+    let mut ed = editor(text);
+    ed.go_to(0, 6);
+    let origin = ed.expand_origin();
+    assert!(ed.wants_server_selection(origin));
+    // `b + c` isn't one of ours; the server's `f(b + c)` call neither.
+    ed.set_server_selection(ed.buffer.revision(), origin, vec![6..7, 6..11, 4..12]);
+    assert!(!ed.wants_server_selection(origin));
+    let mut steps = Vec::new();
+    while ed.expand_selection() {
+        steps.push(ed.selected_text().unwrap());
+    }
+    assert_eq!(
+        steps,
+        ["b", "b + c", "(b + c)", "f(b + c)", "a = f(b + c)", text]
+    );
+}

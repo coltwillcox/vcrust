@@ -202,6 +202,20 @@ impl App {
                     if let Request::Folding { path, revision } = &request {
                         self.folding_came(path, *revision, None);
                     }
+                    if let Request::SelectionRange {
+                        path,
+                        revision,
+                        origin,
+                    } = &request
+                    {
+                        self.selection_ranges_came(
+                            path.clone(),
+                            *revision,
+                            *origin,
+                            None,
+                            PosEncoding::default(),
+                        );
+                    }
                     if let Request::InlayHints { path, revision } = &request {
                         self.inlay_hints_came(
                             path.clone(),
@@ -293,6 +307,11 @@ impl App {
             Request::Folding { path, revision } => {
                 self.folding_came(&path, revision, Some(&result))
             }
+            Request::SelectionRange {
+                path,
+                revision,
+                origin,
+            } => self.selection_ranges_came(path, revision, origin, Some(&result), encoding),
             Request::Format {
                 path,
                 revision,

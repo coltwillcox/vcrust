@@ -809,3 +809,49 @@ fn definitions_and_references_peek_under_the_line() {
     assert_eq!(ed.cursor().line, 0);
     assert_eq!(ed.selected_text().as_deref(), Some("main"));
 }
+
+#[test]
+fn selection_expands_and_shrinks_with_the_servers_ranges() {
+    let text = "fn main() {\n    ok(1, 2);\n}\n";
+    let mut fx = Fixture::new("smart-select", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the server", |app| {
+        app.lsp.diagnostics(&path).is_empty() && app.lsp.active()
+    });
+    fx.app.workspace.active_mut().unwrap().go_to(1, 5);
+    let expand = |fx: &mut Fixture| {
+        fx.key(KeyCode::Right, KeyModifiers::SHIFT | KeyModifiers::ALT);
+        fx.app.workspace.active().unwrap().selected_text().unwrap()
+    };
+
+    // The word at once; the server's ranges, asked there, come after.
+    assert_eq!(expand(&mut fx), "ok");
+    fx.wait_until("the selection ranges", |app| {
+        let ed = app.workspace.active().unwrap();
+        !ed.wants_server_selection(ed.expand_origin())
+    });
+    assert_eq!(expand(&mut fx), "ok(1, 2);");
+    // The server's whole line, indentation and all.
+    assert_eq!(expand(&mut fx), "    ok(1, 2);");
+    assert_eq!(expand(&mut fx), "\n    ok(1, 2);\n");
+    assert_eq!(expand(&mut fx), "{\n    ok(1, 2);\n}");
+    assert_eq!(expand(&mut fx), "fn main() {\n    ok(1, 2);\n}");
+
+    fx.key(KeyCode::Left, KeyModifiers::SHIFT | KeyModifiers::ALT);
+    fx.key(KeyCode::Left, KeyModifiers::SHIFT | KeyModifiers::ALT);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.selected_text().unwrap(), "\n    ok(1, 2);\n");
+
+    // From the palette too.
+    fx.app.run_command(Command::ShrinkSelection);
+    fx.app.run_command(Command::ShrinkSelection);
+    fx.app.run_command(Command::ShrinkSelection);
+    fx.app.run_command(Command::ShrinkSelection);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!((ed.selected_text(), ed.cursor().line), (None, 1));
+    fx.app.run_command(Command::ExpandSelection);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.selected_text().as_deref(), Some("ok"));
+}

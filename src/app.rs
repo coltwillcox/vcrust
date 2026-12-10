@@ -66,6 +66,7 @@ mod replace_in_files;
 mod search_view;
 mod session_state;
 pub mod settings_tab;
+mod smart_select;
 mod snippets;
 mod source_control;
 mod stash;

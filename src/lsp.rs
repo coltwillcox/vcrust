@@ -293,6 +293,12 @@ pub enum Request {
         path: PathBuf,
         revision: u64,
     },
+    /// Selection ranges at `origin`, for Expand Selection, at `revision`.
+    SelectionRange {
+        path: PathBuf,
+        revision: u64,
+        origin: crate::editor::Position,
+    },
 }
 
 /// An inlay hint: a type or parameter name.
@@ -962,6 +968,7 @@ fn client_capabilities() -> Value {
             "formatting": {},
             "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
             "foldingRange": {"lineFoldingOnly": true},
+            "selectionRange": {},
             "inlayHint": {},
             // No resolveSupport: actions arrive with full edits.
             "codeAction": {
@@ -1167,6 +1174,7 @@ pub mod mock {
                         "documentFormattingProvider": true,
                         "documentSymbolProvider": true,
                         "foldingRangeProvider": true,
+                        "selectionRangeProvider": true,
                         "codeActionProvider": true,
                         "inlayHintProvider": true,
                         "executeCommandProvider": {"commands": ["mock.mark"]},
@@ -1331,6 +1339,33 @@ pub mod mock {
                         ranges.push(json!({"startLine": 0, "endLine": 1, "kind": "comment"}));
                     }
                     Value::Array(ranges)
+                }
+                // The word at the position, then its line from the first
+                // non-blank char: one the local steps don't make on their own
+                // is the whole line, with its indentation.
+                "textDocument/selectionRange" => {
+                    let text = texts.get(&uri).cloned().unwrap_or_default();
+                    let at = &params["positions"][0];
+                    let (line, col) = (
+                        at["line"].as_u64().unwrap_or(0) as usize,
+                        at["character"].as_u64().unwrap_or(0) as usize,
+                    );
+                    let content = text.lines().nth(line).unwrap_or_default();
+                    let word = |c: char| c.is_alphanumeric() || c == '_';
+                    let chars: Vec<char> = content.chars().collect();
+                    let start = (0..col.min(chars.len()))
+                        .rev()
+                        .take_while(|&i| word(chars[i]))
+                        .last()
+                        .unwrap_or(col);
+                    let end = (col..chars.len())
+                        .find(|&i| !word(chars[i]))
+                        .unwrap_or(chars.len());
+                    let range = |l: usize, a: usize, b: usize| json!({"start": {"line": l, "character": a}, "end": {"line": l, "character": b}});
+                    json!([{
+                        "range": range(line, start, end),
+                        "parent": {"range": range(line, 0, chars.len())},
+                    }])
                 }
                 "textDocument/documentSymbol" => {
                     symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())
