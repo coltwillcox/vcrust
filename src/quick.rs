@@ -376,19 +376,42 @@ impl QuickOpen {
             .collect();
     }
 
+    /// Every command, with its ID (for `keybindings.json`) beside the title;
+    /// the query matches the title, the ID or the key.
     fn update_keys(&mut self) {
         let query = &self.field.text;
         self.items = Command::ALL
             .into_iter()
-            .filter(|c| !c.key_label().is_empty())
             .filter_map(|command| {
-                let text = format!("{} {}", command.title(), command.key_label());
+                let text = format!(
+                    "{} {} {}",
+                    command.title(),
+                    command.id(),
+                    command.key_label()
+                );
                 let hits = commands::match_words(query, &text)?;
                 let in_title = command.title().chars().count();
-                let hits = hits.into_iter().filter(|&i| i < in_title).collect();
-                Some(command_item(command, hits))
+                let in_id = in_title + 1 + command.id().chars().count();
+                let mut item = command_item(command, Vec::new());
+                for i in hits {
+                    if i < in_title {
+                        item.label_hits.push(i);
+                    } else if i > in_title && i < in_id {
+                        item.description_hits.push(i - in_title - 1);
+                    }
+                }
+                item.description = command.id().into();
+                Some(item)
             })
             .collect();
+    }
+
+    /// The selected row's command, in the keybindings list.
+    pub fn selected_command(&self) -> Option<Command> {
+        match self.items.get(self.selected)?.target {
+            Target::Command(command) => Some(command),
+            _ => None,
+        }
     }
 
     /// Items matching all words (label and description), in order.
@@ -734,6 +757,17 @@ mod tests {
         keys.update();
         assert!(keys.items.iter().all(|i| i.key.contains("Ctrl+Shift")));
         assert!(!keys.items.is_empty());
+
+        // Every command, keyed or not, with its ID; the ID matches too.
+        let mut keys = QuickOpen::keyboard_shortcuts(root);
+        assert_eq!(keys.items.len(), Command::ALL.len());
+        assert!(keys.items.iter().any(|i| i.key.is_empty()));
+        keys.field.insert("copylinesdown");
+        keys.update();
+        let item = &keys.items[0];
+        assert_eq!(item.description, "editor.action.copyLinesDownAction");
+        assert_eq!(item.description_hits.len(), "copylinesdown".len());
+        assert_eq!(keys.selected_command(), Some(Command::CopyLineDown));
     }
 
     #[test]

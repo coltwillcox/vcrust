@@ -272,7 +272,7 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     if quick.field.text.is_empty() {
         let placeholder = match quick.mode() {
             quick::Mode::List => quick.list_title().unwrap_or_default(),
-            quick::Mode::Keys => "Type to search in keybindings",
+            quick::Mode::Keys => "Type to search in keybindings (Ctrl+C copies the command ID)",
             quick::Mode::Symbols => "Go to symbol in the editor",
             quick::Mode::Branches if quick.create_only() => {
                 "Please provide a new branch name (Enter to confirm, Esc to cancel)"

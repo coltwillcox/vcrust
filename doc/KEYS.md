@@ -17,7 +17,8 @@ Your own keys go in `keybindings.json`, beside `settings.json`, in VS Code's
 format: `{ "key": "ctrl+shift+d", "command": "editor.action.copyLinesDownAction" }`,
 chords as `ctrl+k ctrl+c`, `-command` to free a key. They come before the
 keys below; `Preferences: Open Keyboard Shortcuts (JSON)` in the palette
-opens the file.
+opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
+`Ctrl+K Ctrl+S`, where `Ctrl+C` copies the selected one.
 
 ## 📼 Everywhere
 
@@ -32,7 +33,7 @@ opens the file.
 | `Alt+F5` / `Shift+Alt+F5` | Go to the next / previous change against git, wrapping: in a diff, or the gutter markers' changes in a file; an open peek follows |
 | `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
 | `Ctrl+Shift+P` / `F1` / `Ctrl+Alt+P` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*, with its own `ctrl+shift+p`, a hints prefix, unmapped; or `>` in Quick Open) |
-| `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its key, searchable |
+| `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its ID (for `keybindings.json`) and key, searchable by any of them; `Ctrl+C` copies the selected command's ID |
 | `Ctrl+,` | The Settings editor (*kitty*; or the gear's `Settings`, or `Preferences: Open Settings`); `Preferences: Open User Settings (JSON)` opens settings.json, made the first time with every setting commented out |
 | `Ctrl+K Ctrl+T` | Color theme: the 18 themes, each shown as it is chosen; `Enter` keeps it (as `workbench.colorTheme` in settings.json), `Esc` goes back to the one before (or the gear's `Themes`, or `Preferences: Color Theme`) |
 | `Ctrl+K S` | Save all: every file with unsaved changes (untitled ones need `Ctrl+S` for a name) |
@@ -190,7 +191,7 @@ first.
 ## 🎛️ Command palette
 
 `Ctrl+Shift+P`, `F1` or `Ctrl+Alt+P` opens Quick Open with `>` typed: every command, its
-key at the right. `Ctrl+K Ctrl+S` lists the commands that have a key.
+key at the right. `Ctrl+K Ctrl+S` lists every command with its ID and key.
 
 | Key | Action |
 |-----|--------|

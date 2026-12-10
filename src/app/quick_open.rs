@@ -80,6 +80,16 @@ impl App {
             KeyCode::PageUp => quick.move_selection(-page),
             KeyCode::PageDown => quick.move_selection(page),
             KeyCode::Enter => self.accept_quick(),
+            // The keybindings list: the command's ID, for keybindings.json.
+            KeyCode::Char('c') if ctrl && quick.mode() == Mode::Keys => {
+                if let Some(command) = quick.selected_command() {
+                    self.clipboard.copy(crate::clipboard::Clip {
+                        text: command.id().into(),
+                        linewise: false,
+                    });
+                    self.message = Some(format!("Copied command ID {}", command.id()));
+                }
+            }
             _ => {
                 if edit_field(&mut quick.field, key) {
                     quick.update();

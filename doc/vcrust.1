@@ -216,7 +216,9 @@ opens one at line 42.
 .BR Ctrl+Shift+P ", " F1
 The command palette: every action by name, with its key;
 .B Ctrl+K Ctrl+S
-lists every key.
+lists every command with its ID and key;
+.B Ctrl+C
+there copies the selected command's ID.
 .TP
 .B Ctrl+,
 Open the Settings editor: every setting by group, searchable, each change
@@ -563,6 +565,9 @@ entries in a list, chords as
 .BR "ctrl+k ctrl+c" ,
 .B \-command
 to free a key.
+Command IDs are listed by
+.BR "Ctrl+K Ctrl+S" ,
+and in doc/COMMANDS.md.
 They come before the built-in keys.
 Saved, it applies at once.
 .TP

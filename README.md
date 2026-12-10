@@ -145,6 +145,7 @@ Needs Rust 1.96 or newer to build, `git` on the `PATH` to stage and commit, and 
 
 - [FEATURES.md](doc/FEATURES.md) - everything VCRust does
 - [KEYS.md](doc/KEYS.md) - every key and mouse action
+- [COMMANDS.md](doc/COMMANDS.md) - every command's ID, for `keybindings.json`
 - [INSTALL.md](doc/INSTALL.md) - install, build, command line, releases, dependencies
 - [vcrust.1](doc/vcrust.1) - the manual page (`man ./doc/vcrust.1`)
 - [CHANGELOG.md](CHANGELOG.md) - what changed in each version

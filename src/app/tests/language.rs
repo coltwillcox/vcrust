@@ -1010,3 +1010,16 @@ fn kitty_safe_alternatives_to_ctrl_shift_keys() {
     fx.key(KeyCode::Char('`'), ctrl_alt);
     assert_eq!(fx.app.panel.shells.len(), 1);
 }
+
+#[test]
+fn keyboard_shortcuts_copy_the_command_id() {
+    let mut fx = Fixture::new("copy-id", &[("a.txt", "a\n")]);
+    fx.app.run_command(Command::KeyboardShortcuts);
+    fx.type_text("copylinesdown");
+    fx.ctrl('c');
+    assert_eq!(
+        fx.app.clipboard.paste().unwrap().text,
+        "editor.action.copyLinesDownAction"
+    );
+    assert!(fx.app.quick.is_some(), "the list stays open");
+}
