@@ -123,6 +123,8 @@ impl App {
                 self.set_setting("git.blame.editorDecoration.enabled", Some((!on).into()));
             }
             Command::ToggleTerminal => self.toggle_terminal(),
+            Command::ToggleMaximizedPanel => self.toggle_maximized_panel(),
+            Command::ToggleMaximizeEditorGroup => self.toggle_zoom(),
             // From Source Control: its selected file.
             Command::OpenChanges if self.scm_file_focused() => self.open_selected_change(true),
             Command::OpenFileOfDiff if self.scm_file_focused() => {

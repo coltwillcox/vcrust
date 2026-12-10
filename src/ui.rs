@@ -49,11 +49,16 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         frame.area(),
     );
 
-    let areas = Areas::compute(
-        frame.area(),
-        &app.layout,
-        crate::settings::current().outer_frame,
-    );
+    app.end_zoom_if_left();
+    let hidden;
+    let layout = match app.zoomed {
+        Some(_) => {
+            hidden = app.layout.without_sidebar();
+            &hidden
+        }
+        None => &app.layout,
+    };
+    let areas = Areas::compute(frame.area(), layout, crate::settings::current().outer_frame);
     app.view.search_hits.clear();
     app.view.search_actions.clear();
     app.view.search_replace.clear();
@@ -87,10 +92,13 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     if app.focus == Focus::Terminal && !app.panel.visible {
         app.focus = Focus::Editor;
     }
-    let (editor, panel) = if app.panel.visible {
-        crate::layout::split_panel(areas.editor)
-    } else {
+    // A zoomed group hides the panel; a maximized panel the editors.
+    let (editor, panel) = if !app.panel.visible || app.zoomed.is_some() {
         (areas.editor, None)
+    } else if app.panel.maximized {
+        (Rect::default(), Some(areas.editor))
+    } else {
+        crate::layout::split_panel(areas.editor)
     };
     render_editor_part(frame, app, editor);
     group::render_tab_drop(frame, app);

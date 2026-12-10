@@ -69,6 +69,8 @@ pub enum Command {
     FocusThirdGroup,
     SplitEditor,
     SplitEditorDown,
+    ToggleMaximizeEditorGroup,
+    ToggleMaximizedPanel,
     Undo,
     Redo,
     Cut,
@@ -183,7 +185,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 161] = [
+    pub const ALL: [Self; 163] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -312,6 +314,8 @@ impl Command {
         Self::FocusThirdGroup,
         Self::SplitEditor,
         Self::SplitEditorDown,
+        Self::ToggleMaximizeEditorGroup,
+        Self::ToggleMaximizedPanel,
         Self::Undo,
         Self::Redo,
         Self::Cut,
@@ -414,6 +418,8 @@ impl Command {
             Self::FocusThirdGroup => "View: Focus Third Editor Group",
             Self::SplitEditor => "View: Split Editor",
             Self::SplitEditorDown => "View: Split Editor Down",
+            Self::ToggleMaximizeEditorGroup => "View: Toggle Maximize Editor Group",
+            Self::ToggleMaximizedPanel => "View: Toggle Maximized Panel",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::Cut => "Cut",
@@ -579,6 +585,8 @@ impl Command {
             Self::FocusThirdGroup => "Ctrl+3",
             Self::SplitEditor => "Ctrl+\\",
             Self::SplitEditorDown => "Ctrl+K Ctrl+\\",
+            Self::ToggleMaximizeEditorGroup => "Ctrl+K Shift+M",
+            Self::ToggleMaximizedPanel => "",
             Self::Undo => "Ctrl+Z",
             Self::Redo => "Ctrl+Y",
             Self::Cut => "Ctrl+X",
@@ -743,6 +751,8 @@ impl Command {
             Self::FocusThirdGroup => "workbench.action.focusThirdEditorGroup",
             Self::SplitEditor => "workbench.action.splitEditor",
             Self::SplitEditorDown => "workbench.action.splitEditorDown",
+            Self::ToggleMaximizeEditorGroup => "workbench.action.toggleMaximizeEditorGroup",
+            Self::ToggleMaximizedPanel => "workbench.action.toggleMaximizedPanel",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::Cut => "editor.action.clipboardCutAction",

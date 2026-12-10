@@ -192,6 +192,8 @@ pub struct Panel {
     pub shells: Vec<Shell>,
     pub active: usize,
     pub visible: bool,
+    /// Takes the whole editor area (View: Toggle Maximized Panel).
+    pub maximized: bool,
     /// Show the Problems view instead.
     pub problems: bool,
     /// Selected problem, and first visible row.
@@ -212,6 +214,7 @@ impl Panel {
             shells: Vec::new(),
             active: 0,
             visible: false,
+            maximized: false,
             problems: false,
             problem_selected: 0,
             problem_scroll: 0,

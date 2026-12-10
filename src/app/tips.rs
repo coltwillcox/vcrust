@@ -90,6 +90,8 @@ fn panel_tip(button: PanelButton) -> Option<String> {
         PanelButton::New => with_key("New Terminal", Command::NewTerminal),
         PanelButton::Kill => with_key("Kill Terminal", Command::KillTerminal),
         PanelButton::Close => "Close Panel".into(),
+        PanelButton::Maximize => "Maximize Panel Size".into(),
+        PanelButton::Restore => "Restore Panel Size".into(),
         PanelButton::Filter => return None,
         PanelButton::Severity(0) => with_label("Show or Hide Errors", "Alt+E"),
         PanelButton::Severity(1) => with_label("Show or Hide Warnings", "Alt+W"),

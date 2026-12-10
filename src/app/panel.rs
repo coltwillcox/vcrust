@@ -57,6 +57,24 @@ impl App {
         }
     }
 
+    /// The panel takes the whole editor area, or its third again. Shows and
+    /// focuses it.
+    pub(super) fn toggle_maximized_panel(&mut self) {
+        if self.panel.visible && self.focus == Focus::Terminal && self.zoomed.is_none() {
+            self.panel.maximized = !self.panel.maximized;
+            return;
+        }
+        // Hidden or unfocused: bring it up maximized.
+        self.zoomed = None;
+        self.panel.maximized = true;
+        if self.panel.problems || !self.panel.shells.is_empty() {
+            self.panel.visible = true;
+            self.focus = Focus::Terminal;
+        } else {
+            self.new_terminal();
+        }
+    }
+
     /// New shell in the workspace folder.
     pub(super) fn new_terminal(&mut self) {
         let screen = self.view.panel_screen;
@@ -109,6 +127,9 @@ impl App {
                 match (button.map(|&(_, b)| b), tab.map(|&(_, t)| t)) {
                     (Some(PanelButton::New), _) => self.new_terminal(),
                     (Some(PanelButton::Kill), _) => self.kill_terminal(),
+                    (Some(PanelButton::Maximize | PanelButton::Restore), _) => {
+                        self.toggle_maximized_panel()
+                    }
                     (Some(PanelButton::Close), _) => {
                         self.panel.visible = false;
                         self.focus = Focus::Editor;

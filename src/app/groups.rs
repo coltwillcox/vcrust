@@ -25,6 +25,31 @@ impl App {
         self.focus = Focus::Editor;
     }
 
+    /// Ctrl+K Shift+M: the focused group fills the window, hiding the
+    /// sidebar, the panel and the other groups, till pressed again.
+    pub(super) fn toggle_zoom(&mut self) {
+        if self.zoomed.take().is_some() {
+            return;
+        }
+        self.zoomed = Some(self.workspace.group_count());
+        self.focus = Focus::Editor;
+        self.find.close();
+    }
+
+    /// Ends a zoom that no longer holds: a group came or went, or the sidebar
+    /// or panel took focus. A maximized panel restores when the editor takes
+    /// focus. Called before each draw.
+    pub(crate) fn end_zoom_if_left(&mut self) {
+        if let Some(count) = self.zoomed
+            && (count != self.workspace.group_count() || self.focus != Focus::Editor)
+        {
+            self.zoomed = None;
+        }
+        if self.panel.maximized && self.panel.visible && self.focus == Focus::Editor {
+            self.panel.maximized = false;
+        }
+    }
+
     /// Ctrl+1..3: focuses a group; one past the last splits.
     pub(super) fn focus_group(&mut self, group: usize) {
         self.focus = Focus::Editor;

@@ -17,6 +17,33 @@ use crate::{
 
 /// The terminal panel: header with title, shell tabs and buttons, over the
 /// active shell.
+/// Header buttons from the right edge leftwards, while they clear `x`.
+/// Returns the leftmost drawn button's x.
+fn render_buttons(
+    frame: &mut Frame,
+    app: &mut App,
+    header: Rect,
+    x: u16,
+    buttons: &[PanelButton],
+) -> u16 {
+    let mut right = header.right().saturating_sub(1);
+    for &button in buttons {
+        let icon = app.icons.panel_button(button);
+        let width = icon.width() as u16 + 2;
+        if right < x + width {
+            break;
+        }
+        right -= width;
+        let rect = Rect::new(right, header.y, width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {icon} "), Style::new().fg(theme::palette().info)),
+            rect,
+        );
+        app.view.panel_buttons.push((rect, button));
+    }
+    right
+}
+
 pub(super) fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.panel = area;
     let [header, screen] =
@@ -62,17 +89,14 @@ pub(super) fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.panel_views.push((rect, true));
     let rect = put(frame, " TERMINAL ", terminal_style);
     app.view.panel_views.push((rect, false));
+    let size = if app.panel.maximized {
+        PanelButton::Restore
+    } else {
+        PanelButton::Maximize
+    };
     if app.panel.problems {
-        let right = header.right().saturating_sub(1);
-        let icon = app.icons.panel_button(PanelButton::Close);
-        let width = icon.width() as u16 + 2;
-        let rect = Rect::new(right.saturating_sub(width), header.y, width, 1);
-        frame.render_widget(
-            Span::styled(format!(" {icon} "), Style::new().fg(theme::palette().info)),
-            rect,
-        );
-        app.view.panel_buttons.push((rect, PanelButton::Close));
-        render_problem_controls(frame, app, header, x, rect.x);
+        let left = render_buttons(frame, app, header, x, &[PanelButton::Close, size]);
+        render_problem_controls(frame, app, header, x, left);
         frame.render_widget(Clear, screen);
         lsp::render_problems(frame, app, screen);
         return;
@@ -90,21 +114,13 @@ pub(super) fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
         let rect = put(frame, &format!(" {label} "), style);
         app.view.panel_tabs.push((rect, i));
     }
-    let mut right = header.right().saturating_sub(1);
-    for button in [PanelButton::Close, PanelButton::Kill, PanelButton::New] {
-        let icon = app.icons.panel_button(button);
-        let width = icon.width() as u16 + 2;
-        if right < x + width {
-            break;
-        }
-        right -= width;
-        let rect = Rect::new(right, header.y, width, 1);
-        frame.render_widget(
-            Span::styled(format!(" {icon} "), Style::new().fg(theme::palette().info)),
-            rect,
-        );
-        app.view.panel_buttons.push((rect, button));
-    }
+    let buttons = [
+        PanelButton::Close,
+        size,
+        PanelButton::Kill,
+        PanelButton::New,
+    ];
+    render_buttons(frame, app, header, x, &buttons);
 
     frame.render_widget(Clear, screen);
     let Some(shell) = app.panel.active_mut() else {

@@ -43,6 +43,14 @@ impl LayoutState {
     pub fn set_sidebar_width(&mut self, width: u16) {
         self.sidebar_width = width.clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
     }
+
+    /// The same layout with the sidebar hidden, as a zoomed group shows.
+    pub fn without_sidebar(&self) -> Self {
+        Self {
+            sidebar_visible: false,
+            sidebar_width: self.sidebar_width,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

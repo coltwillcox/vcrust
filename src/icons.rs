@@ -132,6 +132,10 @@ impl IconSet {
             (Self::Nerd, PanelButton::New) => "\u{ea60}", // cod-add
             (Self::Nerd, PanelButton::Kill) => "\u{ea81}", // cod-trash
             (Self::Nerd, PanelButton::Close) => "\u{ea76}", // cod-close
+            (Self::Nerd, PanelButton::Maximize) => "\u{eab7}", // cod-chevron-up
+            (Self::Nerd, PanelButton::Restore) => "\u{eab4}", // cod-chevron-down
+            (Self::Plain, PanelButton::Maximize) => "▴",
+            (Self::Plain, PanelButton::Restore) => "▾",
             (Self::Plain, PanelButton::New) => "+",
             (Self::Plain, PanelButton::Kill) => "kill",
             (Self::Plain, PanelButton::Close) => "×",

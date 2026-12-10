@@ -141,6 +141,9 @@ pub struct DiffHit {
 pub enum PanelButton {
     New,
     Kill,
+    /// Maximize the panel, or restore it.
+    Maximize,
+    Restore,
     Close,
     /// Problems filter box.
     Filter,
@@ -500,6 +503,10 @@ pub struct App {
     pub tab_drag: Option<(usize, usize, Position)>,
     /// Where the dragged tab would land.
     pub tab_drop: Option<crate::workspace::TabDrop>,
+    /// The focused group fills the window, sidebar and panel hidden (View:
+    /// Toggle Maximize Editor Group), with the group count when zoomed: a
+    /// group coming or going ends it.
+    pub zoomed: Option<usize>,
     /// For background work.
     tx: Sender<AppEvent>,
     /// Integrated terminal.
@@ -669,6 +676,7 @@ impl App {
             drop_target: None,
             tab_drag: None,
             tab_drop: None,
+            zoomed: None,
             tx,
             ctrl_h_is_backspace: false,
             sidebar_view: Activity::Explorer,
@@ -959,6 +967,11 @@ impl App {
     }
 
     fn toggle_sidebar(&mut self) {
+        // Zoomed, the sidebar comes back.
+        if self.zoomed.take().is_some() {
+            self.layout.sidebar_visible = true;
+            return;
+        }
         self.layout.sidebar_visible = !self.layout.sidebar_visible;
         if !self.layout.sidebar_visible {
             self.focus = Focus::Editor;
@@ -1071,6 +1084,13 @@ impl App {
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
             KeyCode::Char('p' | 'P') if plain => self.run_command(Command::CopyPath),
+            // Zoom the group (Shift; VS Code's Ctrl+K Ctrl+M is the minimap).
+            KeyCode::Char('M') if !ctrl && !alt => {
+                self.run_command(Command::ToggleMaximizeEditorGroup)
+            }
+            KeyCode::Char('m') if plain && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::ToggleMaximizeEditorGroup)
+            }
             KeyCode::Char('m' | 'M') if plain => self.run_command(Command::ChangeLanguageMode),
             // Accept current, incoming or both.
             KeyCode::Char('c' | 'C') if plain && self.focus == Focus::Editor => {

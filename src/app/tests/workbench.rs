@@ -1406,3 +1406,93 @@ fn tabs_drag_to_reorder_split_and_move_between_groups() {
     assert_eq!(fx.app.workspace.group_count(), 1);
     assert_eq!(names(&fx, 0), ["c.txt", "a.txt", "b.txt"]);
 }
+
+#[test]
+fn the_panel_maximizes_from_its_header_and_restores() {
+    let mut fx = Fixture::new("max-panel", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.app.run_command(Command::ToggleProblems);
+    fx.draw();
+    let editor = fx.app.view.areas.editor;
+    assert!(fx.app.view.panel.height < editor.height / 2);
+    let button = |fx: &Fixture, which: PanelButton| {
+        fx.app
+            .view
+            .panel_buttons
+            .iter()
+            .find(|(_, b)| *b == which)
+            .map(|(r, _)| Position::new(r.x + 1, r.y))
+    };
+
+    // Maximize: the panel takes the editor area, the editors gone.
+    let at = button(&fx, PanelButton::Maximize).unwrap();
+    fx.click(at);
+    fx.draw();
+    assert!(fx.app.panel.maximized);
+    assert_eq!(fx.app.view.panel, editor);
+    assert!(fx.app.view.groups.is_empty() && fx.app.view.tabs.is_empty());
+    assert!(button(&fx, PanelButton::Maximize).is_none());
+
+    // Restore from the same button.
+    let at = button(&fx, PanelButton::Restore).unwrap();
+    fx.click(at);
+    fx.draw();
+    assert!(!fx.app.panel.maximized);
+    assert!(fx.app.view.panel.height < editor.height / 2);
+
+    // The command maximizes; the editor taking focus restores it.
+    fx.app.run_command(Command::ToggleMaximizedPanel);
+    fx.draw();
+    assert_eq!(fx.app.view.panel, editor);
+    fx.ctrl('1');
+    fx.draw();
+    assert!(!fx.app.panel.maximized);
+    assert!(fx.app.panel.visible);
+    assert!(!fx.app.view.groups.is_empty());
+}
+
+#[test]
+fn a_zoomed_group_hides_the_sidebar_panel_and_other_groups() {
+    let mut fx = Fixture::new("zoom-group", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.ctrl('\\');
+    fx.open("b.txt");
+    fx.app.run_command(Command::ToggleProblems);
+    fx.ctrl('2');
+    fx.draw();
+    assert!(fx.app.view.areas.sidebar.is_some());
+    let whole = fx.app.view.areas.editor;
+    let zoom = |fx: &mut Fixture| {
+        fx.ctrl('k');
+        fx.key(KeyCode::Char('M'), KeyModifiers::SHIFT);
+        fx.draw();
+    };
+
+    // Ctrl+K Shift+M: group 2 alone, over the sidebar's room too.
+    zoom(&mut fx);
+    assert!(fx.app.zoomed.is_some());
+    assert!(fx.app.view.areas.sidebar.is_none());
+    assert_eq!(fx.app.view.panel, Rect::default());
+    assert_eq!(fx.app.view.groups[0].area, Rect::default());
+    let zoomed = fx.app.view.groups[1].area;
+    assert_eq!(zoomed.width, fx.app.view.areas.editor.width);
+    assert!(zoomed.width > whole.width && zoomed.height > whole.height / 2);
+    assert!(fx.screen().contains("b.txt") && !fx.screen().contains("EXPLORER"));
+
+    // Again: all back.
+    zoom(&mut fx);
+    assert!(fx.app.zoomed.is_none());
+    assert!(fx.app.view.areas.sidebar.is_some());
+    assert!(fx.app.view.panel.height > 0);
+
+    // A new group, or the sidebar, ends it.
+    zoom(&mut fx);
+    fx.ctrl('\\');
+    fx.draw();
+    assert!(fx.app.zoomed.is_none());
+    zoom(&mut fx);
+    fx.ctrl('b');
+    fx.draw();
+    assert!(fx.app.zoomed.is_none());
+    assert!(fx.app.view.areas.sidebar.is_some());
+}

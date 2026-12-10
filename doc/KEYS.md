@@ -54,6 +54,7 @@ opens the file.
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
 | `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
 | `Ctrl+K Ctrl+\` | Split the editor down |
+| `Ctrl+K Shift+M` | Toggle Maximize Editor Group: the focused group fills the window, the sidebar, the panel and the other groups hidden, till pressed again (or a group comes or goes, or the sidebar or panel is brought back). VS Code's `Ctrl+K Ctrl+M` is the minimap here |
 | `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab |
 | `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab (*kitty*) |
 | `Alt+1`...`Alt+8` | Go to tab 1...8 |
@@ -513,8 +514,9 @@ the workbench keeps as VS Code does:
 | `Ctrl+1`...`Ctrl+3` | That editor group (*kitty*) |
 
 The header's PROBLEMS and TERMINAL switch the panel's view; the tabs after
-them switch shells, and its buttons start one, kill the active one and
-close the panel. The wheel scrolls back through 5000 lines; typing comes
+them switch shells, and its buttons start one, kill the active one,
+maximize the panel over the editors (View: Toggle Maximized Panel; the same
+button, or moving to an editor, restores it) and close the panel. The wheel scrolls back through 5000 lines; typing comes
 back to the bottom. A shell that exits closes its tab, and the last one the
 panel.
 

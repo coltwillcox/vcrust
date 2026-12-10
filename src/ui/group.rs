@@ -46,11 +46,29 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     // No tab open (Settings counts as one).
     app.view.welcome_animating = false;
     app.view.tapes.clear();
+    // Under a maximized panel.
+    if area.is_empty() {
+        return;
+    }
     if app.workspace.active_index().is_none() {
         return render_welcome(frame, app, area);
     }
     app.welcome_since = None;
 
+    // Zoomed: the focused group alone (the others' hits empty, so indices
+    // still match groups).
+    let focused = app.workspace.focused_group();
+    if app.zoomed.is_some() {
+        for group in 0..app.workspace.group_count() {
+            if group == focused {
+                render_group(frame, app, group, area);
+            } else {
+                app.view.groups.push(GroupHit::default());
+            }
+        }
+        set_focused_hit(app, focused);
+        return;
+    }
     // Groups side by side or stacked, divided by a line.
     let count = app.workspace.group_count();
     let stacked = app.workspace.stacked();
@@ -80,7 +98,11 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         render_group(frame, app, group, parts[2 * group]);
     }
-    let focused = app.workspace.focused_group();
+    set_focused_hit(app, focused);
+}
+
+/// The focused group's editor areas, for the editor's mouse and keys.
+fn set_focused_hit(app: &mut App, focused: usize) {
     if let Some(hit) = app.view.groups.get(focused).copied() {
         app.view.editor_body = hit.body;
         app.view.editor_text = hit.text;
