@@ -276,7 +276,7 @@ fn the_gear_leaves_a_terminal_too_short_for_it() {
     fx.screen();
     let bar = fx.app.view.areas.activity_bar;
     assert_eq!(crate::ui::manage_row(bar), None, "{bar:?}");
-    fx.app.menu = Some(crate::menu::Menu::manage());
+    fx.app.menu = Some(crate::menu::Menu::manage(true, true));
     fx.screen();
     assert!(fx.app.menu.is_none(), "its menu goes with it");
 }
@@ -1848,4 +1848,41 @@ fn close_saved_leaves_only_unsaved_tabs() {
     fx.app.menu.as_mut().unwrap().selected = Some(3);
     fx.press(KeyCode::Enter);
     assert_eq!(fx.app.workspace.tab_count(), 1);
+}
+
+#[test]
+fn the_gear_turns_the_minimap_and_inline_blame_on_and_off() {
+    let mut fx = Fixture::new("gear-toggles", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    let gear = |fx: &mut Fixture| {
+        fx.app.menu = None;
+        fx.app.click_activity(crate::ui::ActivityHit::Manage);
+        fx.screen()
+    };
+    let screen = gear(&mut fx);
+    assert!(screen.contains("✓ Minimap"), "{screen}");
+    assert!(screen.contains("✓ Inline Blame"), "{screen}");
+    let pick = |fx: &mut Fixture, command: Command| {
+        let menu = fx.app.menu.as_mut().unwrap();
+        menu.selected = (0..menu.entries.len()).find(|&i| menu.command(i) == Some(command));
+        fx.press(KeyCode::Enter);
+    };
+
+    pick(&mut fx, Command::ToggleMinimap);
+    assert!(!crate::settings::current().minimap);
+    let screen = gear(&mut fx);
+    assert!(
+        !screen.contains("✓ Minimap") && screen.contains("  Minimap"),
+        "{screen}"
+    );
+    pick(&mut fx, Command::ToggleBlame);
+    assert!(!crate::settings::current().blame);
+    assert!(!gear(&mut fx).contains("✓ Inline Blame"));
+
+    // And back on.
+    pick(&mut fx, Command::ToggleMinimap);
+    gear(&mut fx);
+    pick(&mut fx, Command::ToggleBlame);
+    let screen = gear(&mut fx);
+    assert!(screen.contains("✓ Minimap") && screen.contains("✓ Inline Blame"));
 }

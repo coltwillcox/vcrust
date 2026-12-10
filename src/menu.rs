@@ -10,6 +10,12 @@ pub enum Entry {
         label: &'static str,
         command: Command,
     },
+    /// An item that turns something on or off, checked while `on`.
+    Toggle {
+        label: &'static str,
+        command: Command,
+        on: bool,
+    },
     /// A code action, by index into the app's list.
     Action(usize),
     /// An action on a welcome page tape.
@@ -46,9 +52,10 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// The gear's Manage menu.
-    pub fn manage() -> Self {
+    /// The gear's Manage menu; the minimap and inline blame checked while on.
+    pub fn manage(minimap: bool, blame: bool) -> Self {
         let item = |label, command| Entry::Item { label, command };
+        let toggle = |label, command, on| Entry::Toggle { label, command, on };
         Self {
             entries: vec![
                 item("Command Palette...", Command::ShowAllCommands),
@@ -57,6 +64,9 @@ impl Menu {
                 item("Keyboard Shortcuts", Command::KeyboardShortcuts),
                 item("Snippets", Command::ConfigureSnippets),
                 item("Themes", Command::SelectTheme),
+                Entry::Separator,
+                toggle("Minimap", Command::ToggleMinimap, minimap),
+                toggle("Inline Blame", Command::ToggleBlame, blame),
                 Entry::Separator,
                 item("Settings (JSON)", Command::OpenSettingsJson),
                 item("Keyboard Shortcuts (JSON)", Command::OpenKeybindings),
@@ -256,7 +266,7 @@ impl Menu {
     /// Command at `index`; `None` for separators.
     pub fn command(&self, index: usize) -> Option<Command> {
         match self.entries.get(index)? {
-            Entry::Item { command, .. } => Some(*command),
+            Entry::Item { command, .. } | Entry::Toggle { command, .. } => Some(*command),
             Entry::Action(_) | Entry::Tape(_) | Entry::Separator => None,
         }
     }
@@ -341,7 +351,7 @@ mod tests {
 
     #[test]
     fn steps_skip_separators_and_wrap() {
-        let mut menu = Menu::manage();
+        let mut menu = Menu::manage(true, false);
         assert_eq!(menu.chosen(), None, "nothing selected at first");
         menu.step(true);
         assert_eq!(menu.chosen(), Some(Command::ShowAllCommands));
@@ -354,7 +364,7 @@ mod tests {
         assert_eq!(menu.selected, Some(0));
         menu.select(1);
         assert_eq!(menu.selected, Some(0), "a separator is not selected");
-        menu = Menu::manage();
+        menu = Menu::manage(true, false);
         menu.step(false);
         assert_eq!(menu.chosen(), Some(Command::ShowAbout), "up from none");
     }

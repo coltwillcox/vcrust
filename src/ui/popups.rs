@@ -161,6 +161,10 @@ pub(super) fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
         .iter()
         .map(|entry| match entry {
             menu::Entry::Item { label, command } => (label.to_string(), command.key_label()),
+            menu::Entry::Toggle { label, command, on } => {
+                let check = if *on { "✓" } else { " " };
+                (format!("{check} {label}"), command.key_label())
+            }
             menu::Entry::Action(i) => app
                 .code_action_choices
                 .get(*i)

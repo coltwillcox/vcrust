@@ -1020,7 +1020,10 @@ impl App {
             crate::ui::ActivityHit::Manage => {
                 self.menu = match self.menu {
                     Some(_) => None,
-                    None => Some(crate::menu::Menu::manage()),
+                    None => {
+                        let settings = crate::settings::current();
+                        Some(crate::menu::Menu::manage(settings.minimap, settings.blame))
+                    }
                 };
                 return;
             }
