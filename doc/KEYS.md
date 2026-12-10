@@ -48,7 +48,7 @@ opens the file.
 | `Ctrl+Shift+E` / `Ctrl+0` | Show the Explorer and move there (`Ctrl+0`: *kitty*) |
 | `Ctrl+Shift+G` | Show Source Control and move there (*kitty*; or click the activity bar's icon) |
 | `Ctrl+Shift+F` | Search in files: the Search view, in its input (*kitty*; or click its icon) |
-| `Ctrl+Shift+H` | Replace in files: the Search view with its replace input (*kitty*; or `Search: Replace in Files` in the palette, or the chevron left of the query) |
+| `Ctrl+Alt+H` / `Ctrl+Shift+H` | Replace in files: the Search view with its replace input (or `Search: Replace in Files` in the palette, or the chevron left of the query). `Ctrl+Shift+H` needs kitty with its own `ctrl+shift+h` (the scrollback) unmapped: `map ctrl+shift+h no_op` in `kitty.conf` |
 | `Ctrl+Shift+O` | Go to a symbol of the file: Quick Open with `@`, its functions, types, fields... filtered by what is typed (*kitty*; or type `@` in `Ctrl+P`) |
 | `Ctrl+Shift+M` | Show the Problems view in the panel and move there; again, hide it (*kitty*; or click the problem counts in the status bar) |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
@@ -295,7 +295,7 @@ The Search view searches the workspace's files (`.gitignore` respected),
 open ones as edited, as you type; a selection within a line becomes the
 query.
 
-Its chevron (or `Ctrl+Shift+H`) shows a replace input under the query. While
+Its chevron (or `Ctrl+Alt+H`) shows a replace input under the query. While
 it shows, each match previews its replacement: the match struck through, the
 new text after it. Replacing changes open files in place, one undo step per
 file, unsaved; the others are written, their encoding, line endings and other
@@ -308,7 +308,7 @@ lines kept. Large (read-only) files are left out. The search then runs again.
 | `Enter` *(in an input)* | Search again |
 | `Tab` / `↓` `↑` *(in an input)* | Go between the query and the replacement; `↓` from the last goes to the results |
 | `↑` `↓` | Move; up from the first row goes back to the input |
-| `Ctrl+Shift+1` | Replace the selected match, or every match in the selected file (*kitty*; or `Search: Replace` in the palette, or the button on the row) |
+| `Ctrl+Enter` / `Ctrl+Shift+1` | Replace the selected match, or every match in the selected file (*kitty*; or `Search: Replace` in the palette, or the button on the row). `Ctrl+Shift+1` also needs kitty's own (its first window) unmapped: `map ctrl+shift+1 no_op` |
 | `Ctrl+Alt+Enter` | Replace all, once confirmed; `$1` and `${name}` in regex mode (legacy terminals: `Alt+Enter`; or the button right of the replacement) |
 | `PageUp` / `PageDown`, `Home` / `End` | A screen up / down, first / last row |
 | `Enter` | Open the match, selected, and move to the editor; on a file, fold or unfold it |

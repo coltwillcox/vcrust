@@ -202,8 +202,9 @@ impl App {
             // Ctrl+, (kitty).
             KeyCode::Char(',') if ctrl => self.open_settings_editor(),
             KeyCode::Char('f' | 'F') if ctrl && shift => self.open_search(),
-            // Needs kitty: legacy terminals send Ctrl+Shift+H as Ctrl+H.
-            KeyCode::Char('h' | 'H') if ctrl && shift => self.open_replace_in_files(),
+            // Ctrl+Shift+H needs kitty with its scrollback shortcut unmapped
+            // (legacy terminals send it as Ctrl+H); Ctrl+Alt+H works in kitty.
+            KeyCode::Char('h' | 'H') if ctrl && (shift || alt) => self.open_replace_in_files(),
             KeyCode::Char('p') if ctrl && !alt => self.open_quick(""),
             KeyCode::Char('g') if ctrl && !alt && !shift => self.open_quick(":"),
             KeyCode::Char('n') if ctrl => {

@@ -47,7 +47,8 @@ impl App {
     /// Tab and Up / Down go between the query and the replacement, Down from
     /// the last to the results. Results: Enter opens (Space keeps focus), Left
     /// / Right fold, typing returns to the query. With the replacement shown,
-    /// Ctrl+Shift+1 replaces the selected match or file, Ctrl+Alt+Enter all.
+    /// Ctrl+Enter or Ctrl+Shift+1 replaces the selected match or file,
+    /// Ctrl+Alt+Enter all.
     pub(super) fn on_search_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -69,8 +70,12 @@ impl App {
             }
             // Legacy terminals send Ctrl+Alt+Enter as Alt+Enter.
             KeyCode::Enter if alt && search.replacing => self.replace_in_files(Scope::All),
-            // Kitty reports Ctrl+Shift+1 as `1` or `!`.
+            // Kitty reports Ctrl+Shift+1 as `1` or `!`, unless its own
+            // shortcut takes it; Ctrl+Enter is free there.
             KeyCode::Char('1' | '!') if ctrl && shift && search.replacing && !search.in_input => {
+                self.replace_selected()
+            }
+            KeyCode::Enter if ctrl && search.replacing && !search.in_input => {
                 self.replace_selected()
             }
             _ if search.in_input => match key.code {

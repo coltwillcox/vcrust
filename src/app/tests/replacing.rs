@@ -99,7 +99,12 @@ fn replacements_take_regex_groups_and_keep_line_endings() {
         "replace-regex",
         &[("d.txt", "key=1  \r\nother=2\r\n"), ("e.txt", "nothing\n")],
     );
-    fx.app.run_command(Command::ReplaceInFiles);
+    // Ctrl+Alt+H, where kitty keeps Ctrl+Shift+H.
+    fx.key(
+        KeyCode::Char('h'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    );
+    assert!(fx.app.search.replacing && fx.app.search_input_focused());
     fx.key(KeyCode::Char('r'), KeyModifiers::ALT);
     fx.type_text(r"(\w+)=");
     fx.wait_until("the results", |app| {
@@ -107,8 +112,11 @@ fn replacements_take_regex_groups_and_keep_line_endings() {
     });
     fx.press(KeyCode::Down);
     fx.type_text("$1: ");
-    fx.app.run_command(Command::SearchReplaceAll);
-    fx.press(KeyCode::Enter);
+    // Down to the file's row: Ctrl+Enter replaces its matches.
+    fx.press(KeyCode::Down);
+    assert_eq!(fx.app.search.selected_row(), Some(Row::File(0)));
+    fx.key(KeyCode::Enter, KeyModifiers::CONTROL);
+    assert!(fx.app.prompt.is_none(), "one file needs no asking");
     assert_eq!(
         fs::read_to_string(fx.path("d.txt")).unwrap(),
         "key: 1  \r\nother: 2\r\n",

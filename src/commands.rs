@@ -567,7 +567,7 @@ impl Command {
             Self::UnfoldAll => "Ctrl+K Ctrl+J",
             Self::FindInFiles => "Ctrl+Shift+F",
             Self::ReplaceInFiles => "Ctrl+Shift+H",
-            Self::SearchReplace => "Ctrl+Shift+1",
+            Self::SearchReplace => "Ctrl+Enter",
             Self::SearchReplaceAll => "Ctrl+Alt+Enter",
             Self::GoBack => "Alt+Left",
             Self::GoForward => "Alt+Right",
