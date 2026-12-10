@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Close Saved** - closes the group's tabs without unsaved changes; in the tabs' menu between Close to the Right and Close All, and `Ctrl+K U`
 - **Reopen Closed Editor** - `Ctrl+Shift+T` (or `Ctrl+T`, which kitty leaves alone) brings back the last closed file tab at its cursor and scroll, then the one before, up to 20; files gone from disk are skipped
 - **Copy Relative Path** - the path from the workspace folder, in the explorer's and the tabs' menus and the palette; `Ctrl+K Shift+P`, or VS Code's `Ctrl+K Ctrl+Shift+C` where the terminal lets it through
 - **Color swatches** - a cell of the color before `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` / `rgba()` and `hsl()` / `hsla()` literals, with its alpha blended into the background, and before the language server's colors (`textDocument/documentColor`); in any file, `settings.json` and themes too. `editor.colorDecorators` turns them off; in Markdown and plain text a bare `#123` stays an issue number

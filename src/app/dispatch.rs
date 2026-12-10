@@ -208,6 +208,7 @@ impl App {
             Command::CloseOtherEditors => self.close_tabs(TabsToClose::Others),
             Command::CloseEditorsToRight => self.close_tabs(TabsToClose::ToTheRight),
             Command::CloseAllEditors => self.close_tabs(TabsToClose::All),
+            Command::CloseSavedEditors => self.close_tabs(TabsToClose::Saved),
             Command::CopyPath => self.copy_active_path(false),
             Command::CopyRelativePath => self.copy_active_path(true),
             Command::ReopenClosedEditor => self.reopen_closed_editor(),

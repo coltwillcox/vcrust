@@ -138,6 +138,7 @@ impl Menu {
             item("Close", Command::CloseEditor),
             item("Close Others", Command::CloseOtherEditors),
             item("Close to the Right", Command::CloseEditorsToRight),
+            item("Close Saved", Command::CloseSavedEditors),
             item("Close All", Command::CloseAllEditors),
             Entry::Separator,
             item("Keep Open", Command::KeepEditor),

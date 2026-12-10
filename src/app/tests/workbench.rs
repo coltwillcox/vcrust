@@ -1784,3 +1784,60 @@ fn closed_editors_reopen_last_first_at_their_cursor() {
     );
     assert_eq!(fx.app.workspace.tab_count(), 2);
 }
+
+#[test]
+fn close_saved_leaves_only_unsaved_tabs() {
+    let mut fx = Fixture::new(
+        "close-saved",
+        &[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")],
+    );
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fx.open(name);
+    }
+    fx.app.workspace.activate(1);
+    fx.type_text("x");
+    // Ctrl+K U.
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('u'));
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "b.txt");
+    assert!(
+        fx.app.message.is_none(),
+        "nothing to say about the kept one"
+    );
+
+    // From the tab's menu, after Close Others and before Close All.
+    fx.open("a.txt");
+    fx.draw();
+    let tab = fx.app.view.tabs[0].area;
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Right),
+        Position::new(tab.x + 1, tab.y),
+    );
+    let labels: Vec<&str> = fx
+        .app
+        .menu
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            crate::menu::Entry::Item { label, .. } => Some(*label),
+            _ => None,
+        })
+        .take(5)
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Close",
+            "Close Others",
+            "Close to the Right",
+            "Close Saved",
+            "Close All"
+        ]
+    );
+    fx.app.menu.as_mut().unwrap().selected = Some(3);
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+}

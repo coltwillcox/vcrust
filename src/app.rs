@@ -441,6 +441,8 @@ enum TabsToClose {
     Others,
     ToTheRight,
     All,
+    /// Those without unsaved changes.
+    Saved,
 }
 
 /// What the prompt asks.
@@ -1108,6 +1110,7 @@ impl App {
             }
             KeyCode::Char('s' | 'S') if plain => self.save_all(),
             KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
+            KeyCode::Char('u' | 'U') if plain => self.run_command(Command::CloseSavedEditors),
             // Copy Relative Path: Shift+P, or VS Code's Ctrl+Shift+C where
             // it arrives (kitty's own copy takes it unless unmapped).
             KeyCode::Char('P') if !ctrl && !alt => self.run_command(Command::CopyRelativePath),

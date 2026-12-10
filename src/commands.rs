@@ -26,6 +26,7 @@ pub enum Command {
     CloseOtherEditors,
     CloseEditorsToRight,
     CloseAllEditors,
+    CloseSavedEditors,
     CopyPath,
     CopyRelativePath,
     ReopenClosedEditor,
@@ -191,7 +192,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 169] = [
+    pub const ALL: [Self; 170] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -277,6 +278,7 @@ impl Command {
         Self::CloseOtherEditors,
         Self::CloseEditorsToRight,
         Self::CloseAllEditors,
+        Self::CloseSavedEditors,
         Self::CopyPath,
         Self::CopyRelativePath,
         Self::ReopenClosedEditor,
@@ -387,6 +389,7 @@ impl Command {
             Self::CloseOtherEditors => "View: Close Other Editors in Group",
             Self::CloseEditorsToRight => "View: Close Editors to the Right in Group",
             Self::CloseAllEditors => "View: Close All Editors in Group",
+            Self::CloseSavedEditors => "View: Close Saved Editors in Group",
             Self::CopyPath => "File: Copy Path of Active File",
             Self::CopyRelativePath => "File: Copy Relative Path of Active File",
             Self::ReopenClosedEditor => "View: Reopen Closed Editor",
@@ -569,6 +572,7 @@ impl Command {
             Self::CloseOtherEditors => "",
             Self::CloseEditorsToRight => "",
             Self::CloseAllEditors => "Ctrl+K W",
+            Self::CloseSavedEditors => "Ctrl+K U",
             Self::CopyPath => "Ctrl+K P",
             Self::CopyRelativePath => "Ctrl+K Shift+P",
             Self::ReopenClosedEditor => "Ctrl+Shift+T",
@@ -732,6 +736,7 @@ impl Command {
             Self::CloseOtherEditors => "workbench.action.closeOtherEditors",
             Self::CloseEditorsToRight => "workbench.action.closeEditorsToTheRight",
             Self::CloseAllEditors => "workbench.action.closeEditorsInGroup",
+            Self::CloseSavedEditors => "workbench.action.closeUnmodifiedEditors",
             Self::CopyPath => "copyFilePath",
             Self::CopyRelativePath => "copyRelativeFilePath",
             Self::ReopenClosedEditor => "workbench.action.reopenClosedEditor",

@@ -133,6 +133,7 @@ impl App {
                 TabsToClose::All => true,
                 TabsToClose::Others => Some(index) != active,
                 TabsToClose::ToTheRight => active.is_some_and(|a| index > a),
+                TabsToClose::Saved => true,
             };
             if !close {
                 continue;
@@ -141,6 +142,10 @@ impl App {
                 .workspace
                 .tab_doc(index)
                 .is_some_and(|d| d.buffer.is_dirty());
+            // Unsaved ones are what Close Saved leaves, open elsewhere or not.
+            if dirty && which == TabsToClose::Saved {
+                continue;
+            }
             if dirty && !self.workspace.tab_shared(index) {
                 kept += 1;
                 continue;
