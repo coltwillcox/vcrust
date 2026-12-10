@@ -79,7 +79,8 @@ pub fn parse(result: &Value, ed: &Editor, encoding: PosEncoding) -> Vec<Symbol> 
             }
         })
         .collect();
-    symbols.sort_by_key(|s| s.start);
+    // Outer first where two start together, so it can hold the other.
+    symbols.sort_by_key(|s| (s.start, std::cmp::Reverse(s.end)));
     if flat { nest(symbols) } else { symbols }
 }
 
@@ -229,5 +230,17 @@ mod tests {
             .map(|(d, s)| (*d, s.name.as_str()))
             .collect();
         assert_eq!(names, [(0, "A"), (1, "x"), (0, "f")]);
+
+        // One starting where its container does nests in it, listed first or not.
+        let flat = json!([
+            {"name": "x", "kind": 8, "location": {"uri": uri, "range": range(0, 0, 0, 5)}},
+            {"name": "A", "kind": 23, "location": {"uri": uri, "range": range(0, 0, 2, 1)}},
+        ]);
+        let symbols = parse(&flat, &ed, PosEncoding::Utf16);
+        let names: Vec<(usize, &str)> = flatten(&symbols)
+            .iter()
+            .map(|(d, s)| (*d, s.name.as_str()))
+            .collect();
+        assert_eq!(names, [(0, "A"), (1, "x")]);
     }
 }
