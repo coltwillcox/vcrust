@@ -31,13 +31,18 @@ pub enum ActivityHit {
     Manage,
 }
 
+/// A view's slot's first row.
+fn view_top(area: Rect, index: usize, bar: ActivityBarSize) -> u16 {
+    area.y + index as u16 * bar.pitch
+}
+
 /// The gear's slot, as high as a view's: the bar's last rows, if below the
-/// views. Its first row.
+/// views (sharing the last one's edge, as views do). Its first row.
 fn manage_slot(area: Rect) -> Option<u16> {
     let bar = ActivityBarSize::current();
     let top = area.bottom().checked_sub(bar.slot)?;
-    let views_end = area.y + Activity::ALL.len() as u16 * bar.slot;
-    (top >= views_end).then_some(top)
+    let last = view_top(area, Activity::ALL.len() - 1, bar);
+    (top >= last + bar.pitch).then_some(top)
 }
 
 /// The gear's row, in the middle of its slot.
@@ -54,9 +59,14 @@ pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
     }
     let bar = ActivityBarSize::current();
     let offset = at.y.checked_sub(area.y)?;
-    Activity::ALL
-        .get((offset / bar.slot) as usize)
-        .map(|&activity| ActivityHit::View(activity))
+    // A shared edge goes to the view below; the last view's bottom edge to it.
+    let last = Activity::ALL.len() - 1;
+    let index = match (offset / bar.pitch) as usize {
+        i if i <= last => i,
+        _ if offset < last as u16 * bar.pitch + bar.slot => last,
+        _ => return None,
+    };
+    Some(ActivityHit::View(Activity::ALL[index]))
 }
 
 /// Active view icon yellow with a marker, others magenta. Source Control shows
@@ -82,7 +92,7 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
                 .iter()
                 .position(|&a| a == activity)
                 .unwrap_or(0);
-            tint(frame, area.y + i as u16 * bar.slot, bar.slot);
+            tint(frame, view_top(area, i, bar), bar.slot);
         }
         None => {}
     }
@@ -110,8 +120,11 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
         }
     }
     let sidebar_shown = app.view.areas.sidebar.is_some();
+    // Source Control's change count, drawn over the boxes: its row may be the
+    // next view's top edge.
+    let mut badge = None;
     for (i, activity) in Activity::ALL.into_iter().enumerate() {
-        let y = area.y + i as u16 * bar.slot + bar.icon_row;
+        let y = view_top(area, i, bar) + bar.icon_row;
         if y >= area.bottom() {
             break;
         }
@@ -140,36 +153,42 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
 
         let count = app.git.snapshot.change_count();
         if activity == Activity::SourceControl && count > 0 && y + 1 < area.bottom() {
-            let badge = if count > 99 {
+            let text = if count > 99 {
                 "99+".to_owned()
             } else {
                 count.to_string()
             };
             // At the icon's bottom-right corner, moved left as far as it
-            // must (short of the box's corner, set into its edge); with
-            // labels under the icons, beside it.
+            // must (short of a box's corner, set into its edge: its own, or
+            // the view's below, which shares it); with labels under the icons,
+            // beside it.
             let inner = area.width.saturating_sub(1);
-            let boxed = active && bar.slot >= 3;
+            let below_open =
+                !bar.labels && sidebar_shown && Activity::ALL.get(i + 1) == Some(&app.sidebar_view);
+            let boxed = (active || below_open) && bar.slot >= 3;
             let end = if boxed {
                 inner.saturating_sub(1)
             } else {
                 inner
             };
-            let width = (badge.len() as u16).min(end);
+            let width = (text.len() as u16).min(end);
             let (x, row) = if bar.labels {
                 ((bar.icon_col + 2).min(end - width), y)
             } else {
                 ((bar.icon_col + 1).min(end - width), y + 1)
             };
-            frame.render_widget(
-                Line::from(gradient_spans(
-                    &badge,
-                    &theme::palette().badge_gradient(),
-                    true,
-                )),
-                Rect::new(area.x + x, row, width, 1),
-            );
+            badge = Some((text, Rect::new(area.x + x, row, width, 1)));
         }
+    }
+    if let Some((text, rect)) = badge {
+        frame.render_widget(
+            Line::from(gradient_spans(
+                &text,
+                &theme::palette().badge_gradient(),
+                true,
+            )),
+            rect,
+        );
     }
 }
 
@@ -245,8 +264,18 @@ fn render_activity_box(
             (0, _) => set.vertical_left,
             _ => set.vertical_right,
         };
-        buf[(rect.x + x, rect.y + y)]
-            .set_symbol(symbol)
+        // On a neighbor's edge (the gear's box), joined to it.
+        let cell = &mut buf[(rect.x + x, rect.y + y)];
+        let symbol = match (
+            super::status::strokes(cell.symbol()),
+            super::status::strokes(symbol),
+        ) {
+            (Some(old), Some(new)) => {
+                super::status::stroke_symbol(std::array::from_fn(|k| old[k] || new[k]), &set)
+            }
+            _ => symbol,
+        };
+        cell.set_symbol(symbol)
             .set_fg(theme::gradient(&stops, i as f32 / last));
     }
 }

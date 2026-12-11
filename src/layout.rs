@@ -13,11 +13,13 @@
 use ratatui::layout::{Constraint, Layout, Rect};
 
 /// The activity bar's shape: its width (right border included), the rows
-/// each view's slot takes, and where in a slot its icon goes.
+/// each view's slot takes, how far apart slots start (boxed slots overlap a
+/// row, neighbors sharing their edge) and where in a slot its icon goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActivityBarSize {
     pub width: u16,
     pub slot: u16,
+    pub pitch: u16,
     pub icon_row: u16,
     pub icon_col: u16,
     /// A word under each icon.
@@ -32,22 +34,27 @@ impl ActivityBarSize {
             "compact" => Self {
                 width: 4,
                 slot: 2,
+                pitch: 2,
                 icon_row: 0,
                 icon_col: 1,
                 labels: false,
             },
-            // Room for "Outline" under the icon; four rows a view.
+            // Room for "Outline" under the icon; four rows a view, three
+            // apart.
             "wide" => Self {
                 width: 10,
                 slot: 4,
+                pitch: 3,
                 icon_row: 1,
                 icon_col: 4,
                 labels: true,
             },
-            // Marker, a space, the icon, two spaces, the border; three rows.
+            // Marker, a space, the icon, two spaces, the border; three rows,
+            // two apart.
             _ => Self {
                 width: 6,
                 slot: 3,
+                pitch: 2,
                 icon_row: 1,
                 icon_col: 2,
                 labels: false,

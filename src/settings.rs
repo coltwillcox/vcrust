@@ -941,7 +941,7 @@ pub static SPECS: &[Spec] = &[
         key: "vcrust.activityBarSize",
         group: Group::Workbench,
         title: "Activity Bar Size",
-        description: "Default: six columns, three rows a view. Compact: four columns, two rows, for small terminals. Wide: ten columns, a word under each icon.",
+        description: "Default: six columns, icons two rows apart. Compact: four columns, two rows apart, for small terminals. Wide: ten columns, three rows apart, a word under each icon.",
         kind: Kind::Choice(&["default", "compact", "wide"]),
         get: |s| Value::from(s.activity_bar_size.clone()),
         set: |s, v| s.activity_bar_size = v.as_str().unwrap_or("default").to_string(),

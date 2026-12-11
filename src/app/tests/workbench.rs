@@ -2296,15 +2296,16 @@ fn the_active_view_is_boxed() {
             })
             .collect()
     };
+    // Slots two rows apart: a box's edges are its neighbors'.
     assert_eq!(
         rows(&mut fx)[..4],
-        ["┌───┐│", "│ E ││", "└───┘│", "     │"],
+        ["┌───┐│", "│ E ││", "└───┘│", "  S  │"],
         "Explorer's slot"
     );
     fx.app.sidebar_view = crate::icons::Activity::Search;
     assert_eq!(
-        rows(&mut fx)[..6],
-        ["     │", "  E  │", "     │", "┌───┐│", "│ S ││", "└───┘│"]
+        rows(&mut fx)[..5],
+        ["     │", "  E  │", "┌───┐│", "│ S ││", "└───┘│"]
     );
     // The change count: at the icon's corner, or set into the box's bottom
     // edge short of its corner.
@@ -2315,9 +2316,15 @@ fn the_active_view_is_boxed() {
             kind: crate::git::ChangeKind::Modified,
         })
         .collect();
-    assert_eq!(rows(&mut fx)[8], "   12│", "unboxed");
+    assert_eq!(rows(&mut fx)[6], "   12│", "unboxed");
     fx.app.sidebar_view = crate::icons::Activity::SourceControl;
-    assert_eq!(rows(&mut fx)[6..9], ["┌───┐│", "│ G ││", "└─12┘│"]);
+    assert_eq!(rows(&mut fx)[4..7], ["┌───┐│", "│ G ││", "└─12┘│"]);
+    // Below, on Outline's top edge: still over it.
+    fx.app.sidebar_view = crate::icons::Activity::Outline;
+    assert_eq!(
+        rows(&mut fx)[5..9],
+        ["  G  │", "┌─12┐│", "│ O ││", "└───┘│"]
+    );
     fx.app.layout.sidebar_visible = false;
     assert!(
         !rows(&mut fx).concat().contains('┌'),
@@ -2353,7 +2360,7 @@ fn the_activity_bar_comes_compact_default_or_wide() {
     assert_eq!(rows[..4], ["[E]│", "   │", " S │", "   │"]);
     let (width, rows) = column(&mut fx, "default");
     assert_eq!(width, 6);
-    assert_eq!(rows[..4], ["┌───┐│", "│ E ││", "└───┘│", "     │"]);
+    assert_eq!(rows[..4], ["┌───┐│", "│ E ││", "└───┘│", "  S  │"]);
     let (width, rows) = column(&mut fx, "wide");
     assert_eq!(width, 10);
     assert_eq!(
@@ -2363,16 +2370,16 @@ fn the_activity_bar_comes_compact_default_or_wide() {
             "│   E   ││",
             "│ Files ││",
             "└───────┘│",
-            "         │",
             "    S    │",
             "  Search │",
-            "         │"
+            "         │",
+            "    G    │"
         ]
     );
     // A click anywhere in a slot picks its view.
     let bar = fx.app.view.areas.activity_bar;
     assert_eq!(
-        crate::ui::activity_at(bar, Position::new(bar.x + 7, bar.y + 7)),
+        crate::ui::activity_at(bar, Position::new(bar.x + 7, bar.y + 5)),
         Some(crate::ui::ActivityHit::View(crate::icons::Activity::Search))
     );
     settings::apply(settings::Settings::default());
@@ -2393,12 +2400,12 @@ fn the_activity_entry_under_the_mouse_is_tinted() {
     };
     assert_eq!(tinted(&mut fx), Vec::<u16>::new());
     // Search's slot, from anywhere in it.
-    fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 3, bar.y + 5));
+    fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 3, bar.y + 3));
     assert_eq!(
         fx.app.activity_hover,
         Some(crate::ui::ActivityHit::View(crate::icons::Activity::Search))
     );
-    assert_eq!(tinted(&mut fx), [3, 4, 5]);
+    assert_eq!(tinted(&mut fx), [2, 3, 4]);
     let gear = crate::ui::manage_row(bar).unwrap();
     fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 1, gear));
     let row = gear - bar.y;
@@ -2662,14 +2669,14 @@ fn a_git_operations_progress_is_no_toast() {
 #[test]
 fn a_cut_off_open_view_is_bracketed_rather_than_unmarked() {
     let mut fx = Fixture::new("cut-slot", &[]);
-    fx.resize(100, 9);
+    fx.resize(100, 8);
     fx.app.sidebar_view = crate::icons::Activity::Search;
     let screen = fx.screen();
     let bar = fx.app.view.areas.activity_bar;
-    assert_eq!(bar.height, 5, "Search's slot cut after its icon row");
+    assert_eq!(bar.height, 4, "Search's slot cut after its icon row");
     let row: String = screen
         .lines()
-        .nth(bar.y as usize + 4)
+        .nth(bar.y as usize + 3)
         .unwrap()
         .chars()
         .skip(bar.x as usize)
@@ -2729,4 +2736,40 @@ fn inactive_tabs_are_dimmed_unless_turned_off() {
     fx.draw();
     assert_eq!(fg(&fx, a.x, "a"), palette.fg, "vcrust.dimInactiveTabs off");
     crate::settings::apply(crate::settings::Settings::default());
+}
+
+#[test]
+fn neighboring_boxes_share_their_edge() {
+    let mut fx = Fixture::new("shared-edge", &[]);
+    // The gear's slot right under Outline's: they share a row.
+    fx.resize(100, 15);
+    fx.app.sidebar_view = crate::icons::Activity::Outline;
+    fx.app.click_activity(crate::ui::ActivityHit::Manage);
+    assert!(fx.app.menu.is_some());
+    let screen = fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    assert_eq!(bar.height, 11, "{screen}");
+    let rows: Vec<String> = screen
+        .lines()
+        .skip(bar.y as usize + 6)
+        .take(5)
+        .map(|line| {
+            line.chars()
+                .skip(bar.x as usize)
+                .take(bar.width as usize)
+                .collect()
+        })
+        .collect();
+    let gear = fx.app.icons.manage();
+    assert_eq!(
+        rows,
+        [
+            "┌───┐│".to_string(),
+            "│ O ││".into(),
+            "├───┤│".into(),
+            format!("│ {gear} ││"),
+            "└───┘│".into(),
+        ],
+        "{screen}"
+    );
 }
