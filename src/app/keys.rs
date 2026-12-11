@@ -22,6 +22,9 @@ impl App {
         if self.about.is_some() {
             return self.on_about_key(key);
         }
+        if !self.chord && self.zen_escape(&key) {
+            return;
+        }
         if self.location_peek.is_some()
             && self.focus == Focus::Editor
             && self.on_location_peek_key(key)

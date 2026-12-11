@@ -32,6 +32,7 @@ mod sidebar;
 mod status;
 mod toasts;
 mod undercurl;
+mod zen;
 
 use group::render_editor_part;
 use panel::render_panel;
@@ -41,6 +42,7 @@ use sidebar::{render_activity_bar, render_sidebar};
 use status::{render_outer_frame, render_status, render_status_border};
 #[cfg(test)]
 pub use undercurl::{SUPPORTED as UNDERCURL_SUPPORTED, unwaved};
+pub use zen::FRAME as ZEN_FRAME;
 
 use crate::{
     app::{App, Focus},
@@ -63,7 +65,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
         None => &app.layout,
     };
-    let areas = Areas::compute(frame.area(), layout, crate::settings::current().outer_frame);
+    let areas = match app.zen {
+        true => zen::areas(frame.area()),
+        false => Areas::compute(frame.area(), layout, crate::settings::current().outer_frame),
+    };
     app.view.search_hits.clear();
     app.view.search_actions.clear();
     app.view.search_replace.clear();
@@ -94,7 +99,12 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     app.view.areas = areas;
 
-    render_activity_bar(frame, app, areas.activity_bar);
+    if app.zen {
+        let screen = frame.area();
+        zen::glow(frame.buffer_mut(), screen);
+    } else {
+        render_activity_bar(frame, app, areas.activity_bar);
+    }
     match areas.sidebar {
         Some(sidebar) => {
             render_sidebar(frame, app, sidebar);
@@ -106,7 +116,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         app.focus = Focus::Editor;
     }
     // A zoomed group hides the panel; a maximized panel the editors.
-    let (editor, panel) = if !app.panel.visible || app.zoomed.is_some() {
+    let (editor, panel) = if !app.panel.visible || app.zoomed.is_some() || app.zen {
         (areas.editor, None)
     } else if app.panel.maximized {
         (Rect::default(), Some(areas.editor))
@@ -114,6 +124,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         crate::layout::split_panel(areas.editor, app.panel.height)
     };
     render_editor_part(frame, app, editor);
+    app.view.zen_grid = app.zen && render_zen_grid(frame, app);
     group::render_tab_drop(frame, app);
     app.view.panel_tabs.clear();
     app.view.panel_buttons.clear();
@@ -126,13 +137,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             app.view.panel_screen = Rect::default();
         }
     }
-    render_status_border(frame, &areas);
-    render_status(frame, app, areas.status);
-    // Drawn around everything, joined to inner lines, under popups.
-    if let Some(area) = areas.frame {
-        render_outer_frame(frame.buffer_mut(), area);
+    if !app.zen {
+        render_status_border(frame, &areas);
+        render_status(frame, app, areas.status);
+        // Drawn around everything, joined to inner lines, under popups.
+        if let Some(area) = areas.frame {
+            render_outer_frame(frame.buffer_mut(), area);
+        }
+        render_title(frame, app, &areas);
     }
-    render_title(frame, app, &areas);
     toasts::render_toasts(frame, app, &areas);
     if app.focus == Focus::Editor && app.prompt.is_none() && app.quick.is_none() {
         lsp::render_signature(frame, app);
@@ -366,6 +379,17 @@ fn spinner() -> &'static str {
     }
     let elapsed = START.get_or_init(std::time::Instant::now).elapsed();
     FRAMES[(elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % FRAMES.len()]
+}
+
+/// Zen mode's grid below the text's last row; none for other tabs.
+fn render_zen_grid(frame: &mut Frame, app: &App) -> bool {
+    let text = app.view.editor_text;
+    let Some(ed) = app.workspace.active().filter(|_| !text.is_empty()) else {
+        return false;
+    };
+    let top = text.y + ed.view_rows().len() as u16 + 1;
+    let screen = frame.area();
+    zen::render_grid(frame.buffer_mut(), screen, top)
 }
 
 /// Fades the editor background to plum over the bottom third.

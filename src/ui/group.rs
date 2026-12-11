@@ -64,7 +64,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     // Zoomed: the focused group alone (the others' hits empty, so indices
     // still match groups).
     let focused = app.workspace.focused_group();
-    if app.zoomed.is_some() {
+    if app.zoomed.is_some() || app.zen {
         for group in 0..app.workspace.group_count() {
             if group == focused {
                 render_group(frame, app, group, area);
@@ -120,11 +120,12 @@ fn set_focused_hit(app: &mut App, focused: usize) {
 /// An editor group: tabs, breadcrumbs, editor. Only the focused group shows
 /// find and the cursor.
 fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
-    // `workbench.editor.showTabs`: none hides the bar.
-    let bar = u16::from(crate::settings::current().show_tabs != "none");
+    // `workbench.editor.showTabs`: none hides the bar. Zen mode hides it and
+    // the breadcrumbs.
+    let bar = u16::from(crate::settings::current().show_tabs != "none" && !app.zen);
     let [tabs, breadcrumbs, body] = Layout::vertical([
         Constraint::Length(bar),
-        Constraint::Length(1),
+        Constraint::Length(u16::from(!app.zen)),
         Constraint::Fill(1),
     ])
     .areas(area);
@@ -154,7 +155,9 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         });
         return;
     }
-    render_breadcrumbs(frame, app, breadcrumbs, group);
+    if !breadcrumbs.is_empty() {
+        render_breadcrumbs(frame, app, breadcrumbs, group);
+    }
 
     if let Some(kind) = app.workspace.group_diff(group) {
         let focused = group == app.workspace.focused_group() && app.focus == Focus::Editor;
@@ -189,6 +192,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
                 lightbulb: false,
                 hints: crate::app::hints_for(inlay_hints, ed),
                 colors: crate::app::colors_for(document_colors, ed),
+                zen: false,
             };
             render_editor(frame, ed, body, false, extras)
         });
@@ -252,6 +256,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
             lightbulb,
             hints: crate::app::hints_for(&app.inlay_hints, ed),
             colors: crate::app::colors_for(&app.document_colors, ed),
+            zen: app.zen,
         };
         let drawn = render_editor(frame, ed, body, focused, extras);
         app.view.highlight_pending |= drawn.highlight_pending;

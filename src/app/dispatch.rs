@@ -113,6 +113,7 @@ impl App {
                 let on = settings::current().minimap;
                 self.set_setting("editor.minimap.enabled", Some((!on).into()));
             }
+            Command::ToggleZenMode => self.toggle_zen(),
             Command::ToggleWordWrap => self.toggle_word_wrap(),
             Command::KeepEditor => {
                 if let Some(tab) = self.workspace.active_index() {

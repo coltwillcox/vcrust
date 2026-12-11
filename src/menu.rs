@@ -67,6 +67,8 @@ impl Menu {
                 Entry::Separator,
                 toggle("Minimap", Command::ToggleMinimap, minimap),
                 toggle("Inline Blame", Command::ToggleBlame, blame),
+                // Off whenever the gear shows.
+                item("Zen Mode", Command::ToggleZenMode),
                 Entry::Separator,
                 item("Settings (JSON)", Command::OpenSettingsJson),
                 item("Keyboard Shortcuts (JSON)", Command::OpenKeybindings),

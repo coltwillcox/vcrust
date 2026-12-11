@@ -61,6 +61,8 @@ pub(super) struct EditorExtras<'a> {
     pub(super) hints: Option<(&'a [crate::lsp::InlayHint], Option<usize>)>,
     /// The server's color swatches.
     pub(super) colors: &'a [crate::lsp::InlayHint],
+    /// Zen mode: the text alone, no line numbers, minimap or scrollbar.
+    pub(super) zen: bool,
 }
 
 /// Chars of a line searched for color literals.
@@ -116,6 +118,7 @@ pub(super) fn render_editor(
         lightbulb,
         hints,
         colors,
+        zen,
     } = extras;
     let inner = area;
 
@@ -123,15 +126,18 @@ pub(super) fn render_editor(
 
     let buffer_lines = ed.buffer.len_lines();
     // Padded line numbers, then chevrons and a space.
-    let line_numbers = LineNumbers::of(ed);
+    let line_numbers = match zen {
+        true => LineNumbers::Off,
+        false => LineNumbers::of(ed),
+    };
     let gutter_width = match line_numbers {
         LineNumbers::Off => 4,
         _ => buffer_lines.to_string().len() as u16 + 4,
     };
     let [body, scrollbar] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(u16::from(!zen))]).areas(inner);
     let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
-    let minimap_on = ed.settings().minimap && !ed.buffer.is_large();
+    let minimap_on = ed.settings().minimap && !ed.buffer.is_large() && !zen;
     let (body, minimap_area) = if minimap_on && body.width >= room {
         let [body, minimap_area] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(minimap::WIDTH)])
@@ -364,7 +370,7 @@ pub(super) fn render_editor(
     };
     paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
 
-    if buffer_lines > text.height as usize {
+    if buffer_lines > text.height as usize && !zen {
         let mut state = ScrollbarState::new(buffer_lines.saturating_sub(text.height as usize))
             .position(scroll_line)
             .viewport_content_length(text.height as usize);
@@ -376,8 +382,10 @@ pub(super) fn render_editor(
             .thumb_style(Style::new().fg(theme::palette().scroll_thumb));
         frame.render_stateful_widget(bar, scrollbar, &mut state);
     }
-    lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
-    paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
+    if !zen {
+        lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
+        paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
+    }
 
     let mut blame_area = None;
     let mut lightbulb_area = None;

@@ -354,6 +354,8 @@ pub struct View {
     pub welcome_animating: bool,
     /// An editor glides to a new scroll: redraw for its next frame.
     pub gliding: bool,
+    /// Zen mode's grid is on screen, scrolling.
+    pub zen_grid: bool,
     /// The status bar shows a spinner: redraw for its next frame.
     pub spinning: bool,
     /// Toasts drawn, newest last; a click dismisses one.
@@ -632,6 +634,11 @@ pub struct App {
     /// Toggle Maximize Editor Group), with the group count when zoomed: a
     /// group coming or going ends it.
     pub zoomed: Option<usize>,
+    /// Zen mode (Ctrl+K Z): the focused editor alone, centered, over a
+    /// sunset grid.
+    pub zen: bool,
+    /// Esc pressed in Zen mode: a second leaves it.
+    zen_escape: bool,
     /// For background work.
     tx: Sender<AppEvent>,
     /// Integrated terminal.
@@ -850,6 +857,8 @@ impl App {
             tab_drag: None,
             tab_drop: None,
             zoomed: None,
+            zen: false,
+            zen_escape: false,
             tx,
             ctrl_h_is_backspace: false,
             sidebar_view: Activity::Explorer,
@@ -976,6 +985,7 @@ impl App {
                 .chain(self.autofetch_wait())
                 .chain(self.welcome_wait())
                 .chain(self.glide_wait())
+                .chain(self.zen_wait())
                 .chain(self.tape_flash_wait())
                 .chain(self.view.spinning.then_some(crate::ui::SPINNER_FRAME))
                 .chain(self.notifications.toast_wait(crate::ui::cassette::still()))
@@ -1038,6 +1048,11 @@ impl App {
     /// Time to the next frame of an editor's smooth scroll.
     fn glide_wait(&self) -> Option<Duration> {
         self.view.gliding.then_some(crate::editor::GLIDE_FRAME)
+    }
+
+    /// Time to Zen mode's grid's next frame.
+    fn zen_wait(&self) -> Option<Duration> {
+        (self.view.zen_grid && !crate::ui::cassette::still()).then_some(crate::ui::ZEN_FRAME)
     }
 
     /// Time to the cassette's next frame, while animating.
@@ -1322,6 +1337,7 @@ impl App {
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
             KeyCode::Char('v' | 'V') if !ctrl => self.run_command(Command::MarkdownPreviewToSide),
+            KeyCode::Char('z' | 'Z') if plain => self.run_command(Command::ToggleZenMode),
             // Stash; with Shift (kitty), pop; Alt+Z pops where kitty keeps
             // Ctrl+Shift+Z.
             KeyCode::Char('z' | 'Z') if alt && !ctrl => self.run_command(Command::GitStashPop),

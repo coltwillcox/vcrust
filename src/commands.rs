@@ -184,6 +184,7 @@ pub enum Command {
     ProblemsGoTo,
     ProblemsCopyMessage,
     ToggleMinimap,
+    ToggleZenMode,
     ToggleWordWrap,
     ToggleBlame,
     KeepEditor,
@@ -195,7 +196,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 173] = [
+    pub const ALL: [Self; 174] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -207,6 +208,7 @@ impl Command {
         Self::ResetSettings,
         Self::OpenKeybindings,
         Self::ToggleMinimap,
+        Self::ToggleZenMode,
         Self::ToggleWordWrap,
         Self::ToggleBlame,
         Self::KeepEditor,
@@ -543,6 +545,7 @@ impl Command {
             Self::PreviousProblem => "Go to Previous Problem (Error, Warning, Info)",
             Self::ToggleProblems => "View: Toggle Problems",
             Self::ToggleMinimap => "View: Toggle Minimap",
+            Self::ToggleZenMode => "View: Toggle Zen Mode",
             Self::ToggleWordWrap => "View: Toggle Word Wrap",
             Self::ToggleBlame => "Git: Toggle Blame Editor Decoration",
             Self::KeepEditor => "View: Keep Editor",
@@ -556,6 +559,7 @@ impl Command {
             Self::OpenRecent => "Ctrl+R",
             Self::QuickFix => "Ctrl+.",
             Self::ToggleMinimap => "Ctrl+K Ctrl+M",
+            Self::ToggleZenMode => "Ctrl+K Z",
             Self::ToggleBlame => "Ctrl+K Ctrl+B",
             Self::OpenChanges => "Ctrl+K Ctrl+D",
             Self::GitCommit => "Ctrl+K Ctrl+Enter",
@@ -898,6 +902,7 @@ impl Command {
             Self::PreviousProblem => "editor.action.marker.prev",
             Self::ToggleProblems => "workbench.actions.view.problems",
             Self::ToggleMinimap => "editor.action.toggleMinimap",
+            Self::ToggleZenMode => "workbench.action.toggleZenMode",
             Self::ToggleWordWrap => "editor.action.toggleWordWrap",
             Self::ToggleBlame => "git.blame.toggleEditorDecoration",
             Self::KeepEditor => "workbench.action.keepEditor",

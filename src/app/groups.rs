@@ -36,6 +36,34 @@ impl App {
         self.find.close();
     }
 
+    /// Ctrl+K Z: Zen mode on or off.
+    pub(super) fn toggle_zen(&mut self) {
+        self.zen = !self.zen;
+        self.zen_escape = false;
+        if self.zen {
+            self.focus = Focus::Editor;
+            self.find.close();
+        }
+    }
+
+    /// Esc Esc leaves Zen mode; the first Esc still does its own thing.
+    /// Returns whether it left.
+    pub(super) fn zen_escape(&mut self, key: &ratatui::crossterm::event::KeyEvent) -> bool {
+        use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+        if !self.zen {
+            return false;
+        }
+        if key.code != KeyCode::Esc || key.modifiers != KeyModifiers::NONE {
+            self.zen_escape = false;
+            return false;
+        }
+        if std::mem::replace(&mut self.zen_escape, true) {
+            self.toggle_zen();
+            return true;
+        }
+        false
+    }
+
     /// Ends a zoom that no longer holds: a group came or went, or the sidebar
     /// or panel took focus. A maximized panel restores when the editor takes
     /// focus. Called before each draw.
@@ -44,6 +72,10 @@ impl App {
             && (count != self.workspace.group_count() || self.focus != Focus::Editor)
         {
             self.zoomed = None;
+        }
+        // Zen mode is the editor's alone.
+        if self.zen && self.focus != Focus::Editor {
+            self.zen = false;
         }
         if self.panel.maximized && self.panel.visible && self.focus == Focus::Editor {
             self.panel.maximized = false;

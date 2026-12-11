@@ -2840,3 +2840,63 @@ fn the_sidebar_row_under_the_mouse_is_highlighted_as_quick_opens() {
     fx.draw();
     assert!(!highlighted(&fx, a.y), "gone when the mouse leaves");
 }
+
+#[test]
+fn zen_mode_shows_the_text_alone_over_a_grid() {
+    let mut fx = Fixture::new(
+        "zen",
+        &[("a.txt", "first line\nsecond line\n"), ("b.txt", "b\n")],
+    );
+    fx.open("b.txt");
+    fx.ctrl('\\');
+    fx.open("a.txt");
+    fx.app.run_command(Command::ToggleProblems);
+    fx.ctrl('2');
+    let zen = |fx: &mut Fixture| {
+        fx.ctrl('k');
+        fx.press(KeyCode::Char('z'));
+        fx.screen()
+    };
+
+    // Ctrl+K Z: the focused editor's text, centered; no tabs, numbers,
+    // bars or other groups.
+    let screen = zen(&mut fx);
+    assert!(fx.app.zen);
+    let text = find_on(&screen, "first line").expect(&screen);
+    assert!(text.x > 0 && text.x < 10, "{screen}");
+    for chrome in ["EXPLORER", "a.txt", "b.txt", " 1 ", "PROBLEMS", "VCRust"] {
+        assert!(!screen.contains(chrome), "{chrome}: {screen}");
+    }
+    // The grid a row below the text (its empty last line too): its
+    // horizon, then lines.
+    let rows: Vec<&str> = screen.lines().collect();
+    assert_eq!(rows[text.y as usize + 3], "", "{screen}");
+    assert!(rows[text.y as usize + 4].starts_with('─'), "{screen}");
+    assert!(rows[29].contains('╱') && rows[29].contains('╲'), "{screen}");
+    assert!(fx.app.view.zen_grid);
+    // Typing still edits.
+    fx.press(KeyCode::Char('x'));
+    assert!(fx.screen().contains("xfirst line"));
+
+    // Esc Esc leaves; a single one doesn't.
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.zen);
+    fx.press(KeyCode::Esc);
+    assert!(!fx.app.zen);
+    let screen = fx.screen();
+    assert!(
+        screen.contains("EXPLORER") && screen.contains("b.txt"),
+        "{screen}"
+    );
+    assert!(!fx.app.view.zen_grid);
+
+    // Ctrl+K Z again leaves too, as does the sidebar taking focus.
+    zen(&mut fx);
+    let screen = zen(&mut fx);
+    assert!(!fx.app.zen && screen.contains("EXPLORER"));
+    zen(&mut fx);
+    fx.ctrl('b');
+    fx.ctrl('b');
+    fx.app.focus = crate::app::Focus::Sidebar;
+    assert!(fx.screen().contains("EXPLORER") && !fx.app.zen);
+}
