@@ -351,10 +351,11 @@ lines kept. Large (read-only) files are left out. The search then runs again.
 
 | Key | Action |
 |-----|--------|
-| `↑` `↓` | Move between files (section headers are skipped); `↑` from the first file goes to the message |
+| `↑` `↓` | Move between files and section headings; `↑` from the first row goes to the message |
 | `PageUp` / `PageDown` | A screen up / down |
-| `Home` / `End` | First / last file |
-| `Enter` | Open the change and move to the editor: a changed file as a diff against the index (a staged one, the index against HEAD), a new one as itself |
+| `Home` / `End` | First / last row |
+| `←` / `→` | On a heading: fold / unfold its section; `←` from a file goes to its heading |
+| `Enter` | On a heading: fold or unfold its section. Else open the change and move to the editor: a changed file as a diff against the index (a staged one, the index against HEAD), a new one as itself |
 | `Space` | Open the change and stay in the list |
 | `+` / `-` | Stage / unstage the selected file |
 | `Delete` | Discard the selected file's changes, once confirmed: a tracked file goes back to the index, an untracked one to the trash |
@@ -567,7 +568,7 @@ panel.
 | Any button | (Unless `vcrust.workbenchHovers` is off, as every hover but the text's; `editor.hover.enabled` is the text's; `workbench.hover.delay` and `editor.hover.delay`, 500 ms each, how long to rest) Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)`; a merge conflict's actions too, whole when shortened |
 | Status bar item | Rest on it for what it shows in full and what a click does: the branch and its upstream, the commits to pull and push, the problems counted, the unsaved changes behind `● REC`, a language server's whole progress |
 | Gear (bottom of the activity bar, anywhere in its slot) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Minimap and Inline Blame (checked while on; a pick turns it off or on, as `editor.minimap.enabled` and `git.blame.editorDecoration.enabled`), Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
-| Explorer / Source Control | Click a file to open it, a folder to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it, a stash for its whole message, name and files; in the Outline, a symbol for its kind, lines and detail |
+| Explorer / Source Control | Click a file to open it, a folder or a Source Control heading to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it, a stash for its whole message, name and files; in the Outline, a symbol for its kind, lines and detail |
 | Explorer | Drag an entry onto a folder to move it there, once confirmed (`explorer.confirmDragAndDrop`); right click one for its menu; the header's buttons: new file, new folder, collapse |
 | Search | Click an input or a toggle; a match to open it, a file to fold it; rest on a match for its whole line and place, on a file for its count; the title's buttons search again, clear the results and collapse (or expand) every file; the chevron shows or hides the replace input, the button at its right replaces all, and the selected row's button replaces its match or its file's |
 | Sidebar's right edge | Drag to resize |

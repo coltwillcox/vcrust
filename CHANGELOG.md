@@ -10,6 +10,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### ✨ Added
 - **Graph splitter** - a line between Source Control's changes and its Graph, joined to the borders on either side; drag it to give either more room (the changes keep a row and the graph a commit; dragging a folded graph unfolds it). The height stays for the session and the folder's next one
+- **Foldable Source Control sections** - Merge Changes, Staged Changes, Changes and Stashes fold to their heading (its count and buttons kept) with a click on it, Enter or Space, or `←` / `→`; headings are selectable, `←` from a file goes to its heading, and folded sections come back with the session
 - **Sidebar row hover** - the Explorer, Search, Source Control, Graph or Outline row under the mouse is highlighted as Quick Open's selection: on the border color, its quiet text white; hovering only shows, it doesn't select
 - **Dim inactive tabs** - the names of tabs other than the active one are drawn darker, the text color faded toward the background; `vcrust.dimInactiveTabs` (on by default) turns it off
 
