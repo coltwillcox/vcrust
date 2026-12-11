@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Hyperlinks** - `http(s)://`, `ftp://`, `file://` and `mailto:` URLs in the editor, the Markdown preview and hovers are OSC 8 links, so the terminal opens them with its own link click (with the mouse in VCRust's use, Shift held too: Ctrl+Shift+click in kitty). The editor links the whole URL even where scrolling cuts it off; the preview links a `[text](url)` link's text to its destination (not relative paths) and keeps a wrapped URL whole. Each character keeps its colors. `vcrust.hyperlinks` (on by default) turns them off for terminals that show the sequences
 - **Pause badge** - the status bar's badge shows `❚❚ PAUSE` while the terminal is in the background (where it reports focus, as kitty, WezTerm, Ghostty and most others do), back to `▶ PLAY` or `● REC` on return; `vcrust.pauseBadge` (on by default) turns it off
 - **Graph splitter** - a line between Source Control's changes and its Graph, joined to the borders on either side; drag it to give either more room (the changes keep a row and the graph a commit; dragging a folded graph unfolds it). The height stays for the session and the folder's next one
 - **Foldable Source Control sections** - Merge Changes, Staged Changes, Changes and Stashes fold to their heading (its count and buttons kept) with a click on it, Enter or Space, or `←` / `→`; headings are selectable, `←` from a file goes to its heading, and folded sections come back with the session
