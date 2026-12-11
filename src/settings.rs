@@ -1238,14 +1238,11 @@ pub fn write(
     Ok(settings)
 }
 
-/// The 0-based line where `key` is set in `text`, outside comments.
+/// The 0-based line where the top-level `key` is set in `text` (the last,
+/// which applies), not in comments or a language's block.
 pub fn line_of(text: &str, key: &str) -> Option<usize> {
-    let quoted = Value::from(key).to_string();
-    strip_jsonc(text).lines().position(|line| {
-        line.trim_start()
-            .strip_prefix(&quoted)
-            .is_some_and(|rest| rest.trim_start().starts_with(':'))
-    })
+    let start = jsonc::member_start(text, key)?;
+    Some(text[..start].matches('\n').count())
 }
 
 /// Lists with spaces: `[80, 100]`.
@@ -1892,8 +1889,8 @@ mod tests {
 
     #[test]
     fn finds_the_line_of_a_key() {
-        let text = "{\n  // \"a.b\": 1,\n  \"x\": \"a.b\",\n  \"a.b\" : 2\n}";
-        assert_eq!(line_of(text, "a.b"), Some(3));
+        let text = "{\n  // \"a.b\": 1,\n  \"x\": \"a.b\",\n  \"[go]\": {\n    \"a.b\": 3\n  },\n  \"a.b\" : 2\n}";
+        assert_eq!(line_of(text, "a.b"), Some(6));
         assert_eq!(line_of(text, "none"), None);
     }
 

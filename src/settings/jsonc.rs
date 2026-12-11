@@ -65,6 +65,16 @@ pub fn set_member(text: &str, key: &str, value: Option<&str>) -> Result<String, 
     Ok(text)
 }
 
+/// The byte where the top-level member `key` that applies (the last) starts.
+pub fn member_start(text: &str, key: &str) -> Option<usize> {
+    let object = scan(text).ok()?;
+    object
+        .members
+        .iter()
+        .rfind(|m| m.key == key)
+        .map(|m| m.start)
+}
+
 fn quoted(key: &str) -> String {
     serde_json::Value::from(key).to_string()
 }
