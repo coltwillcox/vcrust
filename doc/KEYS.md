@@ -268,7 +268,9 @@ the file (your comments too) left as it was; one changed from its default
 is marked `• Modified`. A wrong value in settings.json (`"editor.tabSize": 0`)
 is marked `• Invalid`, why said under its title, and keeps the default while
 the rest of the file applies; `Delete` takes it out. A settings.json that
-isn't JSON is not written over.
+isn't JSON is not written over. Keys settings.json sets that VCRust doesn't use
+(VS Code's others) are listed last, under `Not Used by VCRust`: a click opens
+settings.json at the line.
 
 | Key | Action |
 |-----|--------|

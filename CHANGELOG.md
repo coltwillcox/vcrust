@@ -35,6 +35,7 @@ All notable changes to VCRust will be documented in this file.
 - **Settings by language** - VS Code's `"[markdown]": {"editor.wordWrap": "on"}` (or `"[markdown][plaintext]"`) gives a language its own editor and file settings: wrap, rulers, indentation, tab size, save tidying, format on save, auto closing and the rest; the tab size follows the active file's
 - **Settings by group** - `@group:git` in the Settings editor's search (or the start of a group's name, `@group:text`) shows that group's settings; a click on a group's heading types it
 - **Reset Modified Settings** - `Reset N Modified` beside the Settings editor's settings.json link, or `Preferences: Reset Modified Settings` in the palette, takes every changed setting back to its default once confirmed, the rest of settings.json kept
+- **Keys VCRust doesn't use** - the Settings editor lists the keys settings.json sets that VCRust doesn't use (VS Code's others) last, under `Not Used by VCRust`, when the search matches them; a click opens settings.json at the line
 
 ### 🔧 Changed
 - **Wrong values in settings.json** - one setting of the wrong type or out of range no longer keeps the whole file from applying: it keeps its default, the status bar says why, and the Settings editor marks it `• Invalid` with the reason under its title

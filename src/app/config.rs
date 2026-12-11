@@ -205,6 +205,17 @@ impl App {
         self.open_config(path, &settings::template());
     }
 
+    /// Opens settings.json at the line that sets `key`.
+    pub(super) fn open_settings_at(&mut self, key: &str) {
+        self.open_settings_json();
+        let Some(ed) = self.workspace.active_mut() else {
+            return;
+        };
+        if let Some(line) = settings::line_of(&ed.buffer.contents(), key) {
+            ed.go_to(line, 0);
+        }
+    }
+
     /// Opens keybindings.json, creating it from the template.
     pub(super) fn open_keybindings(&mut self) {
         let Some(path) = keybindings::path() else {

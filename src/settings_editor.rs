@@ -15,11 +15,15 @@ pub const MODIFIED: &str = "@modified";
 /// Search term prefix for a group's settings: `@group:git`.
 pub const GROUP: &str = "@group:";
 
-/// A list line: a group heading or a setting's [`SPECS`] index.
+/// A list line: a group heading, a setting's [`SPECS`] index, or after them
+/// the keys settings.json sets that VCRust doesn't use, by their
+/// [`Settings::unknown`] index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Group(Group),
     Setting(usize),
+    Unused,
+    Unknown(usize),
 }
 
 #[derive(Debug)]
@@ -251,18 +255,29 @@ impl SettingsEditor {
             .collect()
     }
 
-    /// The list: each non-empty group's heading, then its settings.
+    /// The list: each non-empty group's heading, then its settings; then
+    /// the unknown keys the search's words match (none for `@` terms).
     pub fn rows(&self, settings: &Settings) -> Vec<Row> {
         let mut rows = Vec::new();
         for i in self.shown(settings) {
             let group = SPECS[i].group;
             if rows.last().is_none_or(|row| match row {
                 Row::Setting(last) => SPECS[*last].group != group,
-                Row::Group(_) => false,
+                _ => false,
             }) {
                 rows.push(Row::Group(group));
             }
             rows.push(Row::Setting(i));
+        }
+        let query = &self.search.text;
+        if !query.contains('@') {
+            let unknown: Vec<usize> = (0..settings.unknown.len())
+                .filter(|&i| match_words(query, &settings.unknown[i]).is_some())
+                .collect();
+            if !unknown.is_empty() {
+                rows.push(Row::Unused);
+                rows.extend(unknown.into_iter().map(Row::Unknown));
+            }
         }
         rows
     }
@@ -376,6 +391,24 @@ mod tests {
                 .iter()
                 .all(|&i| SPECS[i].group == Group::TextEditor)
         );
+    }
+
+    #[test]
+    fn unknown_keys_come_last_when_searched_for() {
+        let settings = Settings {
+            unknown: vec!["editor.fontSize".into(), "git.enableSmartCommit".into()],
+            ..Settings::default()
+        };
+        let mut editor = SettingsEditor::default();
+        let rows = editor.rows(&settings);
+        assert_eq!(
+            rows[rows.len() - 3..],
+            [Row::Unused, Row::Unknown(0), Row::Unknown(1)]
+        );
+        editor.search = Field::new("font");
+        assert_eq!(editor.rows(&settings), [Row::Unused, Row::Unknown(0)]);
+        editor.search = Field::new("@modified");
+        assert!(editor.rows(&settings).is_empty());
     }
 
     #[test]

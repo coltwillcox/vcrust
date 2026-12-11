@@ -153,6 +153,8 @@ pub struct Settings {
     /// Keys whose values settings.json gets wrong, kept at their defaults,
     /// and why.
     pub invalid: Vec<(String, String)>,
+    /// Keys in settings.json VCRust doesn't use (VS Code's others).
+    pub unknown: Vec<String>,
 }
 
 impl Settings {
@@ -255,6 +257,7 @@ impl Default for Settings {
             workbench_hover_delay: 500,
             languages: Vec::new(),
             invalid: Vec::new(),
+            unknown: Vec::new(),
         }
     }
 }
@@ -1226,6 +1229,16 @@ pub fn write(path: &Path, key: &str, value: Option<&Value>) -> Result<Settings, 
     Ok(settings)
 }
 
+/// The 0-based line where `key` is set in `text`, outside comments.
+pub fn line_of(text: &str, key: &str) -> Option<usize> {
+    let quoted = Value::from(key).to_string();
+    strip_jsonc(text).lines().position(|line| {
+        line.trim_start()
+            .strip_prefix(&quoted)
+            .is_some_and(|rest| rest.trim_start().starts_with(':'))
+    })
+}
+
 /// Lists with spaces: `[80, 100]`.
 fn json_text(value: &Value) -> String {
     match value {
@@ -1255,8 +1268,9 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             settings.languages.push((ids, values));
             continue;
         }
-        // Ignore unknown keys.
+        // Unknown keys are listed, not used.
         let Some(spec) = spec(name) else {
+            settings.unknown.push(name.clone());
             continue;
         };
         // A wrong value keeps the default, and is listed.
@@ -1402,6 +1416,7 @@ mod tests {
             "workbench.colorTheme": "x // not a comment",
         }"##;
         let settings = parse(text).unwrap();
+        assert!(settings.unknown.is_empty());
         assert_eq!(settings.tab_size, 2);
         assert_eq!(settings.rulers, [80, 100]);
         assert!(settings.trim_trailing_whitespace);
@@ -1502,6 +1517,7 @@ mod tests {
             recent_folders,
             languages: _,
             invalid: _,
+            unknown: _,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -1679,6 +1695,13 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_line_of_a_key() {
+        let text = "{\n  // \"a.b\": 1,\n  \"x\": \"a.b\",\n  \"a.b\" : 2\n}";
+        assert_eq!(line_of(text, "a.b"), Some(3));
+        assert_eq!(line_of(text, "none"), None);
+    }
+
+    #[test]
     fn says_what_is_wrong() {
         let settings =
             parse("{\n  \"editor.tabSize\": 0, \"editor.insertSpaces\": true\n}").unwrap();
@@ -1702,6 +1725,8 @@ mod tests {
         assert!(err.contains("over 0"), "{err}");
         let err = problem(r#"{"vcrust.languageServers": {"x": {"args": "-l"}}}"#);
         assert!(err.contains("servers by name"), "{err}");
+        let settings = parse(r#"{"editor.fontSize": 14, "[go]": {}}"#).unwrap();
+        assert_eq!(settings.unknown, ["editor.fontSize"]);
         // Older true and false, for choices with off.
         let settings = parse(r#"{"editor.occurrencesHighlight": false}"#).unwrap();
         assert_eq!(settings.occurrences_highlight, "off");

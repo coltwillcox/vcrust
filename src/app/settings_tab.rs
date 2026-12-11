@@ -28,6 +28,8 @@ pub struct SettingsHits {
     pub settings: Vec<(Rect, usize, Rect)>,
     /// Group headings: a click shows the group's settings alone.
     pub headings: Vec<(Rect, settings::Group)>,
+    /// Unknown keys: a click opens settings.json at one.
+    pub unknown: Vec<(Rect, String)>,
 }
 
 impl App {
@@ -173,6 +175,8 @@ impl App {
             self.run_command(Command::OpenSettingsJson);
         } else if hits.reset.contains(at) {
             self.run_command(Command::ResetSettings);
+        } else if let Some((_, key)) = hits.unknown.iter().find(|(r, _)| r.contains(at)) {
+            self.open_settings_at(key);
         } else if let Some(&(_, group)) = hits.headings.iter().find(|(r, _)| r.contains(at)) {
             let search = format!("{}{}", crate::settings_editor::GROUP, group.id());
             editor.search = crate::field::Field::new(search);

@@ -27,6 +27,9 @@ enum Item {
     Problem(usize),
     Description(usize),
     Control(usize),
+    /// The heading of the keys VCRust doesn't use.
+    Unused,
+    Unknown(usize),
     Gap,
 }
 
@@ -126,6 +129,8 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 }
                 items.extend([Item::Description(i), Item::Control(i), Item::Gap]);
             }
+            Row::Unused => items.extend([Item::Unused, Item::Gap]),
+            Row::Unknown(i) => items.push(Item::Unknown(i)),
         }
     }
     if items.is_empty() {
@@ -180,6 +185,37 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 continue;
             }
             Item::Gap => continue,
+            Item::Unused => {
+                let spans = vec![
+                    Span::styled(
+                        "Not Used by VCRust",
+                        Style::new()
+                            .fg(theme::palette().emphasis)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        "  set in settings.json, kept there; click one to go to it",
+                        Style::new().fg(theme::palette().muted),
+                    ),
+                ];
+                frame.render_widget(Line::from(spans), Rect::new(x, y, width, 1));
+                continue;
+            }
+            Item::Unknown(i) => {
+                let key = current.unknown[i].clone();
+                let at = Rect::new(content, y, (key.width() as u16).min(content_width), 1);
+                frame.render_widget(
+                    Span::styled(
+                        key.clone(),
+                        Style::new()
+                            .fg(theme::palette().info)
+                            .add_modifier(Modifier::UNDERLINED),
+                    ),
+                    at,
+                );
+                hits.unknown.push((at, key));
+                continue;
+            }
             Item::Title(i) | Item::Problem(i) | Item::Description(i) | Item::Control(i) => i,
         };
         let spec = &SPECS[index];
@@ -341,7 +377,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                     }
                 }
             }
-            Item::Heading(_) | Item::Gap => {}
+            Item::Heading(_) | Item::Gap | Item::Unused | Item::Unknown(_) => {}
         }
         hits.settings
             .push((Rect::new(area.x, y, area.width, 1), index, control));

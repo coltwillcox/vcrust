@@ -2087,7 +2087,12 @@ fn reset_modified_puts_every_setting_back() {
     );
     fx.press(KeyCode::Enter);
     assert_eq!(fx.app.message.as_deref(), Some("2 settings reset"));
-    assert_eq!(*settings::current(), settings::Settings::default());
+    let unknown = vec!["other.key".to_string()];
+    let defaults = settings::Settings {
+        unknown,
+        ..Default::default()
+    };
+    assert_eq!(*settings::current(), defaults);
     let text = fs::read_to_string(&file).unwrap();
     assert!(
         text.contains("// mine") && text.contains("\"other.key\": 1"),
@@ -2130,4 +2135,25 @@ fn a_wrong_value_in_settings_json_is_flagged_and_the_rest_read() {
     assert!(settings::current().invalid.is_empty());
     assert!(!fs::read_to_string(&file).unwrap().contains("tabSize"));
     assert!(!fx.screen().contains("Invalid"));
+}
+
+#[test]
+fn keys_vcrust_does_not_use_are_listed_and_lead_to_their_line() {
+    let mut fx = Fixture::new("settings-unknown", &[]);
+    let file = fx.app.settings_path.clone().unwrap();
+    fs::write(
+        &file,
+        "{\n    \"editor.tabSize\": 2,\n    \"editor.fontSize\": 14,\n}\n",
+    )
+    .unwrap();
+    fx.app.load_settings();
+    fx.ctrl(',');
+    fx.type_text("font");
+    let screen = fx.screen();
+    assert!(screen.contains("Not Used by VCRust"), "{screen}");
+    let key = find_on(&screen, "editor.fontSize").unwrap();
+    fx.click(key);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.buffer.path(), Some(file.as_path()));
+    assert_eq!(ed.cursor().line, 2);
 }
