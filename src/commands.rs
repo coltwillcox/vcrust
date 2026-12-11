@@ -1091,7 +1091,10 @@ mod tests {
         if std::env::var_os("UPDATE_DOCS").is_some() {
             std::fs::write(&path, &doc).unwrap();
         }
-        let current = std::fs::read_to_string(&path).unwrap_or_default();
+        // A Windows checkout may have turned the newlines into CRLF.
+        let current = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert!(
             current == doc,
             "doc/COMMANDS.md is out of date: run `UPDATE_DOCS=1 cargo test commands_doc`"
