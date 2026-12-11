@@ -52,11 +52,16 @@ impl App {
         self.prompt_action = PromptAction::Rename(path);
     }
 
-    /// Delete: trash after confirming.
+    /// Delete: trash, after confirming (`explorer.confirmDelete`).
     pub(super) fn ask_delete(&mut self) {
         let Some(entry) = self.explorer.selected_entry() else {
             return;
         };
+        if !crate::settings::current().confirm_delete {
+            let path = entry.path.clone();
+            let result = self.file_ops.trash(&path);
+            return self.apply_file_op(result, "delete");
+        }
         let what = if entry.is_dir {
             "the folder and its contents"
         } else {
@@ -236,6 +241,45 @@ impl App {
     }
 
     /// Delete prompt: Enter on the first choice trashes.
+    /// A dropped explorer entry: moves it into `dir`, after confirming
+    /// (`explorer.confirmDragAndDrop`).
+    pub(super) fn drop_entry(&mut self, source: PathBuf, dir: PathBuf) {
+        if !crate::settings::current().confirm_drag_and_drop {
+            let result = self.file_ops.move_into(&source, &dir);
+            return self.apply_file_op(result, "move");
+        }
+        let name = |path: &std::path::Path| {
+            path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            )
+        };
+        self.prompt = Some(Prompt::choice(
+            format!("Move '{}' into '{}'?", name(&source), name(&dir)),
+            &["Move (Ctrl+Z moves it back)", "Cancel"],
+        ));
+        self.prompt_action = PromptAction::MoveEntry { source, dir };
+    }
+
+    pub(super) fn on_move_entry_key(&mut self, key: KeyEvent, source: PathBuf, dir: PathBuf) {
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let accept = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = PromptAction::SaveAs;
+        if accept {
+            let result = self.file_ops.move_into(&source, &dir);
+            self.apply_file_op(result, "move");
+        }
+    }
+
     pub(super) fn on_delete_key(&mut self, key: KeyEvent, path: PathBuf) {
         let Some(prompt) = &mut self.prompt else {
             return;

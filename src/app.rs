@@ -459,6 +459,11 @@ enum PromptAction {
     Rename(PathBuf),
     /// Trash or cancel.
     Delete(PathBuf),
+    /// Move an explorer entry into a folder, or cancel.
+    MoveEntry {
+        source: PathBuf,
+        dir: PathBuf,
+    },
     /// Reopen or save with encoding.
     EncodingAction,
     /// Encoding to reopen in (`save`: save in).
@@ -1243,6 +1248,9 @@ impl App {
         match self.prompt_action.clone() {
             PromptAction::Conflict(path) => return self.on_conflict_key(key, path),
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
+            PromptAction::MoveEntry { source, dir } => {
+                return self.on_move_entry_key(key, source, dir);
+            }
             PromptAction::Discard(changes) => return self.on_discard_key(key, changes),
             PromptAction::CommitAll => return self.on_commit_all_key(key),
             PromptAction::ConfirmSync => return self.on_confirm_sync_key(key),

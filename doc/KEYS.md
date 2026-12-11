@@ -292,7 +292,7 @@ Click a control to change it, `Edit in settings.json` to open the file.
 | `Enter` | Open or close a folder, or open a file and move to the editor |
 | `Space` | Open or close a folder, or open a file and stay in the explorer |
 | `F2` | Rename the entry; a path moves it |
-| `Delete` | Move the entry to the trash, once confirmed |
+| `Delete` | Move the entry to the trash, once confirmed (`explorer.confirmDelete`) |
 | `Ctrl+C` / `Ctrl+X` | Copy / cut the entry |
 | `Ctrl+V` | Paste it into the selected folder (a copy of a taken name as `name copy.ext`) |
 | `Ctrl+Enter` | Open the file to the side: in the next group, made when there is none |
@@ -551,7 +551,7 @@ panel.
 | Status bar item | Rest on it for what it shows in full and what a click does: the branch and its upstream, the commits to pull and push, the problems counted, the unsaved changes behind `● REC`, a language server's whole progress |
 | Gear (bottom of the activity bar) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Minimap and Inline Blame (checked while on; a pick turns it off or on, as `editor.minimap.enabled` and `git.blame.editorDecoration.enabled`), Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it, a stash for its whole message, name and files; in the Outline, a symbol for its kind, lines and detail |
-| Explorer | Drag an entry onto a folder to move it there; right click one for its menu; the header's buttons: new file, new folder, collapse |
+| Explorer | Drag an entry onto a folder to move it there, once confirmed (`explorer.confirmDragAndDrop`); right click one for its menu; the header's buttons: new file, new folder, collapse |
 | Search | Click an input or a toggle; a match to open it, a file to fold it; rest on a match for its whole line and place, on a file for its count; the title's buttons search again, clear the results and collapse (or expand) every file; the chevron shows or hides the replace input, the button at its right replaces all, and the selected row's button replaces its match or its file's |
 | Sidebar's right edge | Drag to resize |
 | Panel's top edge | Drag the header's free space (not its labels, tabs or buttons) up or down to resize the panel; the editor keeps at least six rows and the panel its header and five |

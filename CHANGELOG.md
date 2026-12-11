@@ -21,6 +21,7 @@ All notable changes to VCRust will be documented in this file.
 - **Trim Final Newlines** - `files.trimFinalNewlines` takes the blank lines off the end of a file when saving, keeping the line break after its last text, in the same undo step as the other save tidying
 - **Eol** - `files.eol` picks the line break of new files and files without one: `"\n"` (LF), `"\r\n"` (CRLF) or `"auto"`, the system's, as before
 - **Encoding** - `files.encoding` sets the encoding of new files (`utf8`, `utf8bom`, `utf16le`, `utf16be`, `iso88591`, `windows1252`); with `iso88591`, files that aren't UTF-8 read as ISO 8859-1 rather than Windows 1252
+- **Explorer confirmations** - an entry dropped on a folder is moved once confirmed, as in VS Code; `explorer.confirmDragAndDrop` and `explorer.confirmDelete` turned off move or trash without asking. Both are in the Settings editor's new Explorer group
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

@@ -683,8 +683,7 @@ impl App {
         }
         let dropped = match (self.explorer_drag.take(), self.drop_target.take()) {
             (Some(source), Some(dir)) => {
-                let result = self.file_ops.move_into(&source, &dir);
-                self.apply_file_op(result, "move");
+                self.drop_entry(source, dir);
                 true
             }
             _ => false,

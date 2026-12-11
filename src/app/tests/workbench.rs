@@ -1936,3 +1936,39 @@ fn after_delay_saves_once_typing_pauses() {
     assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "xya\n");
     assert!(fx.app.auto_save_wait().is_none());
 }
+
+#[test]
+fn dropping_an_entry_asks_unless_told_not_to() {
+    let mut fx = Fixture::new("confirm-drop", &[("a.txt", "a\n"), ("d/b.txt", "b\n")]);
+    let (a, d) = (fx.path("a.txt"), fx.path("d"));
+    fx.app.drop_entry(a.clone(), d.clone());
+    assert!(
+        fx.screen().contains("Move 'a.txt' into 'd'?"),
+        "{}",
+        fx.screen()
+    );
+    fx.press(KeyCode::Esc);
+    assert!(a.exists(), "cancelled");
+    fx.app.drop_entry(a.clone(), d.clone());
+    fx.press(KeyCode::Enter);
+    assert!(!a.exists() && d.join("a.txt").exists());
+
+    settings::apply(settings::Settings {
+        confirm_drag_and_drop: false,
+        ..Default::default()
+    });
+    fx.app.drop_entry(d.join("b.txt"), fx.root.clone());
+    assert!(fx.app.prompt.is_none());
+    assert!(fx.path("b.txt").exists());
+    settings::apply(settings::Settings::default());
+
+    // Delete asks by default.
+    fx.key(
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    fx.press(KeyCode::Home);
+    fx.press(KeyCode::Delete);
+    assert!(matches!(fx.app.prompt_action, PromptAction::Delete(_)));
+    fx.press(KeyCode::Esc);
+}

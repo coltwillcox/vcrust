@@ -87,6 +87,10 @@ pub struct Settings {
     pub quick_suggestions: bool,
     /// Source Control Graph.
     pub show_history_graph: bool,
+    /// Ask before trashing from the explorer.
+    pub confirm_delete: bool,
+    /// Ask before moving a dragged explorer entry.
+    pub confirm_drag_and_drop: bool,
     /// Theme name (unknown means the first).
     pub color_theme: String,
     /// Globs hidden from explorer, Quick Open and search; settings.json's over
@@ -165,6 +169,8 @@ impl Default for Settings {
             quick_suggestions: true,
             show_history_graph: true,
             color_theme: theme::NAMES[0].into(),
+            confirm_delete: true,
+            confirm_drag_and_drop: true,
             terminal_background: false,
             outer_frame: true,
             files_exclude: crate::exclude::defaults(),
@@ -187,6 +193,7 @@ pub enum Group {
     TextEditor,
     Workbench,
     Files,
+    Explorer,
     SourceControl,
     Git,
 }
@@ -197,6 +204,7 @@ impl Group {
             Self::TextEditor => "Text Editor",
             Self::Workbench => "Workbench",
             Self::Files => "Files",
+            Self::Explorer => "Explorer",
             Self::SourceControl => "Source Control",
             Self::Git => "Git",
         }
@@ -716,6 +724,24 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.encoding = v.as_str().unwrap_or("utf8").to_string(),
     },
     Spec {
+        key: "explorer.confirmDelete",
+        group: Group::Explorer,
+        title: "Confirm Delete",
+        description: "The explorer asks before moving a file or folder to the trash.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.confirm_delete),
+        set: |s, v| s.confirm_delete = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "explorer.confirmDragAndDrop",
+        group: Group::Explorer,
+        title: "Confirm Drag And Drop",
+        description: "The explorer asks before moving a file or folder dropped on another folder.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.confirm_drag_and_drop),
+        set: |s, v| s.confirm_drag_and_drop = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "scm.showHistoryGraph",
         group: Group::SourceControl,
         title: "Show History Graph",
@@ -1074,6 +1100,8 @@ mod tests {
             quick_suggestions,
             show_history_graph,
             color_theme,
+            confirm_delete,
+            confirm_drag_and_drop,
             terminal_background,
             outer_frame,
             files_exclude,
@@ -1127,6 +1155,8 @@ mod tests {
         assert_ne!(*reduce_motion, defaults.reduce_motion);
         assert_ne!(*recent_folders, defaults.recent_folders);
         assert_ne!(*color_theme, defaults.color_theme);
+        assert_ne!(*confirm_delete, defaults.confirm_delete);
+        assert_ne!(*confirm_drag_and_drop, defaults.confirm_drag_and_drop);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
         assert_ne!(*files_exclude, defaults.files_exclude);
