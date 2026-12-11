@@ -303,6 +303,9 @@ pub struct View {
     pub scm_hits: Vec<(Rect, ScmButton)>,
     /// Graph commits.
     pub graph_list: Rect,
+    /// The line between the changes and the graph, and what it splits.
+    pub graph_sash: Rect,
+    pub graph_split: Rect,
     /// Active cursor cell, for popups.
     pub cursor_cell: Option<Position>,
     /// PROBLEMS and TERMINAL titles (`true`: Problems).
@@ -757,6 +760,8 @@ pub struct App {
     resizing_sidebar: bool,
     /// Dragging the panel's top edge.
     resizing_panel: bool,
+    /// Dragging the line above the Source Control Graph.
+    pub resizing_graph: bool,
     /// Dragging the minimap slider: grab offset in lines.
     minimap_grab: Option<isize>,
     /// A text press is held: drags select.
@@ -885,6 +890,7 @@ impl App {
             replace_armed: None,
             resizing_sidebar: false,
             resizing_panel: false,
+            resizing_graph: false,
             minimap_grab: None,
             selecting_text: false,
             last_click: None,

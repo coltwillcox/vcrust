@@ -1454,3 +1454,61 @@ fn a_commit_can_push_after_itself() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Second");
     let _ = fs::remove_dir_all(&bare);
 }
+
+#[test]
+fn a_line_between_the_changes_and_the_graph_moves_it() {
+    let Some(mut fx) = Fixture::with_git("graphsash", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    fs::write(fx.path("c.txt"), "c\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the history", |app| app.graph.commits.len() == 1);
+    fx.key(
+        KeyCode::Char('g'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let screen = fx.screen();
+    let sash = fx.app.view.graph_sash;
+    assert_eq!(sash.height, 1, "{screen}");
+    let heading = find_on(&screen, "Graph").expect(&screen);
+    assert_eq!(heading.y, sash.y + 1, "the line right over the heading");
+    let row: String = screen.lines().nth(sash.y as usize).unwrap().into();
+    assert!(row.contains("───"), "{row}");
+
+    // Dragged down, the graph shrinks under it and stays so.
+    let split = fx.app.view.graph_split;
+    let to = sash.y + 5;
+    fx.mouse(MouseEventKind::Down(MouseButton::Left), sash.as_position());
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(sash.x, to),
+    );
+    fx.mouse(
+        MouseEventKind::Up(MouseButton::Left),
+        Position::new(sash.x, to),
+    );
+    assert_eq!(fx.app.graph.size, split.bottom() - to - 1);
+    let screen = fx.screen();
+    assert_eq!(fx.app.view.graph_sash.y, to, "{screen}");
+    assert_eq!(find_on(&screen, "Graph").unwrap().y, to + 1);
+
+    // Not past the last change, nor folding the graph to its heading.
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        Position::new(sash.x, to),
+    );
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(sash.x, 0),
+    );
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(sash.x, 200),
+    );
+    fx.mouse(
+        MouseEventKind::Up(MouseButton::Left),
+        Position::new(sash.x, 200),
+    );
+    fx.draw();
+    assert_eq!(fx.app.graph.size, 2, "a commit row kept");
+}

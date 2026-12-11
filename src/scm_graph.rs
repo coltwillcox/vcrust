@@ -42,6 +42,8 @@ pub struct GraphList {
     pub active: bool,
     /// Folded to its heading.
     pub collapsed: bool,
+    /// Its dragged height, heading included (0: by its commits).
+    pub size: u16,
     selected: Option<Item>,
     scroll: usize,
     height: usize,

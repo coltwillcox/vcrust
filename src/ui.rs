@@ -65,6 +65,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.search_replace.clear();
     app.view.scm_hits.clear();
     app.view.graph_list = Rect::default();
+    app.view.graph_sash = Rect::default();
+    app.view.graph_split = Rect::default();
     app.view.explorer_hits.clear();
     app.view.outline_hits.clear();
     app.view.diff_hits.clear();

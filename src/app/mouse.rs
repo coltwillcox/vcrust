@@ -240,6 +240,9 @@ impl App {
         if areas.sidebar_border().is_some_and(|r| r.contains(at)) {
             self.resizing_sidebar = true;
             false
+        } else if self.view.graph_sash.contains(at) {
+            self.resizing_graph = true;
+            true
         } else if areas.activity_bar.contains(at) {
             match ui::activity_at(areas.activity_bar, at) {
                 Some(hit) => {
@@ -594,6 +597,9 @@ impl App {
             self.panel.height = height.min(most).max(crate::layout::MIN_PANEL_HEIGHT);
             self.panel.maximized = false;
             true
+        } else if self.resizing_graph {
+            self.drag_graph_sash(at);
+            true
         } else if self.selecting_text {
             self.click_editor(at, true);
             true
@@ -602,6 +608,20 @@ impl App {
         } else {
             self.drag_entry(at)
         }
+    }
+
+    /// The line above the graph follows the mouse: the graph keeps a commit
+    /// row and the changes one; unfolds a folded graph.
+    fn drag_graph_sash(&mut self, at: Position) {
+        let area = self.view.graph_split;
+        // Changes, the line, the heading and a commit.
+        if area.height < 4 {
+            return;
+        }
+        let most = area.height - 2;
+        let below = area.bottom().saturating_sub(at.y + 1);
+        self.graph.size = below.clamp(2, most);
+        self.graph.collapsed = false;
     }
 
     /// Dragging a tab: where it would land, if that moves it. Returns whether
@@ -711,6 +731,7 @@ impl App {
         };
         self.resizing_sidebar = false;
         self.resizing_panel = false;
+        self.resizing_graph = false;
         self.minimap_grab = None;
         self.selecting_text = false;
         dropped

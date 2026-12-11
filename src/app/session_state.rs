@@ -70,6 +70,7 @@ impl App {
             outline_follow_cursor: Some(self.outline.follow_cursor),
             outline_sort: self.outline.sort.name().into(),
             graph_collapsed: self.graph.collapsed,
+            graph_height: self.graph.size,
             problem_severities: Some(self.panel.problem_severities),
             diff_inline: self.diff_inline,
             find_options: self.find.options,
@@ -174,6 +175,7 @@ impl App {
         self.outline.follow_cursor = session.outline_follow_cursor.unwrap_or(true);
         self.outline.sort = OutlineSort::from_name(&session.outline_sort);
         self.graph.collapsed = session.graph_collapsed;
+        self.graph.size = session.graph_height;
         self.panel.problem_severities = session.problem_severities.unwrap_or([true; 3]);
         self.diff_inline = session.diff_inline;
         self.find.options = session.find_options;

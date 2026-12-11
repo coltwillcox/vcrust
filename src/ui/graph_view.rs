@@ -31,24 +31,47 @@ fn lanes() -> [Color; 6] {
     ]
 }
 
-/// Splits `height` between changes and graph: the graph gets at least half when
-/// it has commits, only its heading when folded.
-pub(super) fn split(app: &App, height: u16) -> (u16, u16) {
+/// Splits `height` between the changes, the line between them (when there is
+/// room for it) and the graph, its heading included: the graph as high as it
+/// was dragged, else at least half when it has commits; only its heading when
+/// folded.
+pub(super) fn split(app: &App, height: u16) -> (u16, u16, u16) {
     // `scm.showHistoryGraph` off.
     if !crate::settings::current().show_history_graph {
-        return (height, 0);
+        return (height, 0, 0);
     }
     if height == 0 {
-        return (0, 0);
+        return (0, 0, 0);
     }
-    let room = height - 1;
-    let changes = app.scm.rows().len() as u16;
+    let line = u16::from(height >= 3);
+    // Changes and commits.
+    let room = height - line - 1;
     if app.graph.collapsed {
-        return (room, 1);
+        return (room, line, 1);
     }
-    let graph = (app.graph.commits.len() as u16).max(1);
-    let changes = changes.min((room / 2).max(room.saturating_sub(graph)));
-    (changes, height - changes)
+    let changes = match app.graph.size {
+        0 => {
+            let changes = app.scm.rows().len() as u16;
+            let graph = (app.graph.commits.len() as u16).max(1);
+            changes.min((room / 2).max(room.saturating_sub(graph)))
+        }
+        size => room - (size - 1).min(room),
+    };
+    (changes, line, height - line - changes)
+}
+
+/// The line between the changes and the graph: brighter while dragged.
+pub(super) fn render_sash(frame: &mut Frame, app: &mut App, area: Rect, split: Rect) {
+    let color = match app.resizing_graph {
+        true => theme::palette().accent,
+        false => theme::palette().border,
+    };
+    frame.render_widget(
+        Span::styled("─".repeat(area.width as usize), Style::new().fg(color)),
+        area,
+    );
+    app.view.graph_sash = area;
+    app.view.graph_split = split;
 }
 
 /// Draws the heading and the commits.

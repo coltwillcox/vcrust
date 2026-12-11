@@ -77,8 +77,10 @@ pub(super) fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rec
     }
 
     // Changes, then the graph.
-    let (changes, graph) = graph_view::split(app, list.height);
-    let heading = Rect::new(list.x, list.y + changes, list.width, graph.min(1));
+    let (changes, line, graph) = graph_view::split(app, list.height);
+    let split = list;
+    let sash = Rect::new(list.x, list.y + changes, list.width, line);
+    let heading = Rect::new(list.x, sash.bottom(), list.width, graph.min(1));
     let graph = Rect::new(
         list.x,
         heading.bottom(),
@@ -319,6 +321,9 @@ pub(super) fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rec
         }
     }
     app.view.scm_hits.extend(hits);
+    if sash.height > 0 {
+        graph_view::render_sash(frame, app, sash, split);
+    }
     if heading.height > 0 {
         graph_view::render_graph(frame, app, heading, graph, focused);
     }
