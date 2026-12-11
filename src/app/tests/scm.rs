@@ -1389,9 +1389,13 @@ fn a_running_fetch_spins_in_the_status_bar() {
     let screen = fx.screen();
     assert!(spun(&screen), "{screen}");
     assert!(fx.app.view.spinning, "redraws for the next frame");
-    // A key clears the message; the spinner stays till the fetch is done.
+    // A key clears the message; the spinner stays till the fetch is done,
+    // the key hints kept away from it.
+    fx.app.key_hints = vec![(Command::Save, "save")];
     fx.press(KeyCode::Right);
-    assert!(spun(&fx.screen()));
+    let screen = fx.screen();
+    assert!(spun(&screen));
+    assert!(!screen.contains("Ctrl+S save"), "{screen}");
     fx.wait_until("the fetch", |app| app.remote_progress.is_none());
     assert!(!fx.screen().contains("Fetching..."));
     assert!(!fx.app.view.spinning);

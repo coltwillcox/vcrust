@@ -253,8 +253,11 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             Style::new().fg(theme::palette().emphasis),
         )),
         // `vcrust.keyHints`: three keys, drawn anew each run; a click runs
-        // one (but quit). Unbound ones are passed over.
-        None if crate::settings::current().key_hints => {
+        // one (but quit). Unbound ones are passed over. Not beside a git
+        // spinner, which says what is going on.
+        None if crate::settings::current().key_hints
+            && !(spinners && app.remote_progress.is_some()) =>
+        {
             let faint = Style::new().fg(theme::palette().border);
             let parts = app
                 .key_hints
