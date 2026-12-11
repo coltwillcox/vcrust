@@ -124,6 +124,8 @@ pub struct Settings {
     pub enable_preview: bool,
     /// `multiple`, `single` (the active tab) or `none` (no tab bar).
     pub show_tabs: String,
+    /// Tabs other than the active one in a darker font color.
+    pub dim_inactive_tabs: bool,
     /// Close the least recently used tabs past `editor_limit_value`.
     pub editor_limit: bool,
     /// Tabs a group keeps.
@@ -271,6 +273,7 @@ impl Default for Settings {
             search_exclude: crate::exclude::on(crate::exclude::SEARCH_DEFAULTS),
             enable_preview: false,
             show_tabs: "multiple".into(),
+            dim_inactive_tabs: true,
             startup_editor: "welcomePage".into(),
             editor_limit: false,
             editor_limit_value: 10,
@@ -816,6 +819,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&["multiple", "single", "none"]),
         get: |s| Value::from(s.show_tabs.clone()),
         set: |s, v| s.show_tabs = v.as_str().unwrap_or("multiple").to_string(),
+    },
+    Spec {
+        key: "vcrust.dimInactiveTabs",
+        group: Group::Workbench,
+        title: "Dim Inactive Tabs",
+        description: "The names of tabs other than the active one are drawn darker, so the active one stands out.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.dim_inactive_tabs),
+        set: |s, v| s.dim_inactive_tabs = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "workbench.editor.limit.enabled",
@@ -1797,6 +1809,7 @@ mod tests {
             search_exclude,
             enable_preview,
             show_tabs,
+            dim_inactive_tabs,
             startup_editor,
             editor_limit,
             editor_limit_value,
@@ -1878,6 +1891,7 @@ mod tests {
         assert_ne!(*search_exclude, defaults.search_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);
         assert_ne!(*show_tabs, defaults.show_tabs);
+        assert_ne!(*dim_inactive_tabs, defaults.dim_inactive_tabs);
         assert_ne!(*startup_editor, defaults.startup_editor);
         assert_ne!(*editor_limit, defaults.editor_limit);
         assert_ne!(*editor_limit_value, defaults.editor_limit_value);

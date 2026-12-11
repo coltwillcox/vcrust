@@ -531,6 +531,8 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
             Style::new()
                 .fg(theme::palette().fg)
                 .add_modifier(Modifier::BOLD)
+        } else if crate::settings::current().dim_inactive_tabs {
+            Style::new().fg(dimmed_tab_color())
         } else {
             Style::new().fg(theme::palette().fg)
         };
@@ -664,6 +666,16 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         let more_right = last_whole.is_none_or(|last| last + 1 < tab_count);
         frame.render_widget(Span::styled("‹", style(first > 0)), left);
         frame.render_widget(Span::styled("›", style(more_right)), right);
+    }
+}
+
+/// `vcrust.dimInactiveTabs`: the text color faded toward the background, or
+/// the quiet border color where colors can't be mixed.
+fn dimmed_tab_color() -> ratatui::style::Color {
+    let palette = theme::palette();
+    match theme::lerp(palette.fg, palette.bg, 0.45) {
+        color if color == palette.fg => palette.border,
+        color => color,
     }
 }
 

@@ -2704,3 +2704,29 @@ fn the_active_tab_has_a_tape_marker_between_lit_separators() {
     assert_eq!(cell(&fx, b.x), ("●".to_owned(), palette.emphasis));
     assert_eq!(cell(&fx, close.x).0, "×");
 }
+
+#[test]
+fn inactive_tabs_are_dimmed_unless_turned_off() {
+    let mut fx = Fixture::new("tabdim", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let palette = crate::theme::palette();
+    let (a, b) = (fx.app.view.tabs[0].area, fx.app.view.tabs[1].area);
+    let fg = |fx: &Fixture, x: u16, name: &str| {
+        let buffer = fx.terminal.backend().buffer();
+        let x = (x..x + 6)
+            .find(|&x| buffer[(x, a.y)].symbol() == name)
+            .unwrap();
+        buffer[(x, a.y)].fg
+    };
+    assert_ne!(fg(&fx, a.x, "a"), palette.fg, "dimmed");
+    assert_eq!(fg(&fx, b.x, "b"), palette.fg, "the active one");
+    crate::settings::apply(crate::settings::Settings {
+        dim_inactive_tabs: false,
+        ..Default::default()
+    });
+    fx.draw();
+    assert_eq!(fg(&fx, a.x, "a"), palette.fg, "vcrust.dimInactiveTabs off");
+    crate::settings::apply(crate::settings::Settings::default());
+}
