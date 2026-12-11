@@ -1487,10 +1487,15 @@ fn a_line_between_the_changes_and_the_graph_moves_it() {
         MouseEventKind::Drag(MouseButton::Left),
         Position::new(sash.x, to),
     );
-    fx.mouse(
-        MouseEventKind::Up(MouseButton::Left),
-        Position::new(sash.x, to),
-    );
+    // Let go, it is redrawn in its own color.
+    let up = Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: sash.x,
+        row: to,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert!(fx.app.handle(AppEvent::Input(up)).unwrap(), "redrawn");
+    assert!(!fx.app.resizing_graph);
     assert_eq!(fx.app.graph.size, split.bottom() - to - 1);
     let screen = fx.screen();
     assert_eq!(fx.app.view.graph_sash.y, to, "{screen}");

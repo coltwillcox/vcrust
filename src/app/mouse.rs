@@ -731,10 +731,11 @@ impl App {
         };
         self.resizing_sidebar = false;
         self.resizing_panel = false;
-        self.resizing_graph = false;
+        // The line above the graph goes back to its color.
+        let graph_line = std::mem::take(&mut self.resizing_graph);
         self.minimap_grab = None;
         self.selecting_text = false;
-        dropped
+        dropped || graph_line
     }
 
     /// Wheel over the sidebar list or an editor group. Returns whether to
