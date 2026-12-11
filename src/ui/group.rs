@@ -437,8 +437,9 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// The tab bar: active tab bold with an underline, purple separators, a dot for
-/// unsaved tabs.
+/// The tab bar: the active tab bold behind a tape marker, `▶` or `●` while
+/// unsaved as the status bar's badge, between separators in the badge
+/// gradient's colors; purple separators, a dot for unsaved tabs.
 fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
     // Split button at the right end.
     let area = if area.width > 12 {
@@ -498,7 +499,18 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
     for (i, (name, description)) in tab_labels(app, group).into_iter().enumerate() {
         let doc = tab_docs[i].map(|doc| &app.workspace.docs()[doc]);
         let is_active = active == Some(i);
-        let mut spans = vec![Span::raw(" ")];
+        let dirty = doc.is_some_and(|doc| doc.buffer.is_dirty());
+        // The active tab's marker: lit in the focused group, quiet in others.
+        let mut spans = vec![match is_active {
+            true => Span::styled(
+                if dirty { "●" } else { "▶" },
+                Style::new().fg(match focused_group {
+                    true => theme::palette().emphasis,
+                    false => theme::palette().border,
+                }),
+            ),
+            false => Span::raw(" "),
+        }];
         // A commit file or a preview: the file's icon; Settings: the gear.
         let file = app.workspace.tab_commit(group, i).is_some()
             || app.workspace.tab_markdown(group, i).is_some();
@@ -539,10 +551,10 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         }
         spans.push(Span::raw(" "));
         let close_offset = span_width(&spans);
-        let dirty = doc.is_some_and(|doc| doc.buffer.is_dirty());
+        // The active tab's marker shows it unsaved: its close button stays.
         spans.push(match (dirty, is_active) {
-            (true, _) => Span::styled("●", Style::new().fg(theme::palette().accent)),
-            (false, true) => Span::styled("×", Style::new().fg(theme::palette().fg)),
+            (_, true) => Span::styled("×", Style::new().fg(theme::palette().fg)),
+            (true, false) => Span::styled("●", Style::new().fg(theme::palette().accent)),
             (false, false) => Span::raw(" "),
         });
         spans.push(Span::raw(" "));
@@ -617,15 +629,6 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         }
         let tab_area = Rect::new(x, area.y, width, 1);
         frame.render_widget(Line::from(spans), tab_area);
-        // The focused group's active tab is underlined; others only bold.
-        if active == Some(i) && focused_group {
-            frame.buffer_mut().set_style(
-                tab_area,
-                Style::new()
-                    .add_modifier(Modifier::UNDERLINED)
-                    .underline_color(theme::palette().fg),
-            );
-        }
         app.view.tabs.push(TabHit {
             group,
             index: i,
@@ -634,8 +637,16 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         });
         x += width;
         if x < area.right() {
+            // Round the focused group's active tab: the badge gradient's ends,
+            // as the activity bar's brackets.
+            let palette = theme::palette();
+            let color = match focused_group {
+                true if active == Some(i + 1) => palette.emphasis,
+                true if active == Some(i) => palette.highlight,
+                _ => palette.border,
+            };
             frame.render_widget(
-                Span::styled("│", Style::new().fg(theme::palette().border)),
+                Span::styled("│", Style::new().fg(color)),
                 Rect::new(x, area.y, 1, 1),
             );
             x += 1;

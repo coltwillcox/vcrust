@@ -2677,3 +2677,30 @@ fn a_cut_off_open_view_is_bracketed_rather_than_unmarked() {
         .collect();
     assert_eq!(row, " [S] │", "{screen}");
 }
+
+#[test]
+fn the_active_tab_has_a_tape_marker_between_lit_separators() {
+    let mut fx = Fixture::new("tabmarker", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let palette = crate::theme::palette();
+    let (a, b) = (fx.app.view.tabs[0].area, fx.app.view.tabs[1].area);
+    let close = fx.app.view.tabs[1].close;
+    let cell = |fx: &Fixture, x: u16| {
+        let cell = &fx.terminal.backend().buffer()[(x, b.y)];
+        (cell.symbol().to_owned(), cell.fg)
+    };
+    // `▶` before the active tab, a space before the other.
+    assert_eq!(cell(&fx, b.x), ("▶".to_owned(), palette.emphasis));
+    assert_eq!(cell(&fx, a.x).0, " ");
+    // Its separators in the badge gradient's ends.
+    assert_eq!(cell(&fx, a.right()), ("│".to_owned(), palette.emphasis));
+    assert_eq!(cell(&fx, b.right()), ("│".to_owned(), palette.highlight));
+
+    // Unsaved: `●` as the status bar's REC, the close button kept.
+    fx.press(KeyCode::Char('x'));
+    fx.draw();
+    assert_eq!(cell(&fx, b.x), ("●".to_owned(), palette.emphasis));
+    assert_eq!(cell(&fx, close.x).0, "×");
+}
