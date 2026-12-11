@@ -142,7 +142,7 @@ impl App {
             Kind::Number { .. }
             | Kind::Decimal { .. }
             | Kind::Columns
-            | Kind::Patterns
+            | Kind::Patterns(_)
             | Kind::Text
             | Kind::Strings => editor.start_editing(&current),
         }

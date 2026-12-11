@@ -211,7 +211,7 @@ impl SearchView {
         let root = root.to_path_buf();
         let tx = tx.clone();
         // Read here: tests have per-thread settings.
-        let exclude = Exclude::new(&root);
+        let exclude = Exclude::for_search(&root);
         thread::spawn(move || {
             let limited = search(&root, &exclude, &matcher, &unsaved, |file| {
                 current.load(Ordering::SeqCst) == generation
@@ -499,7 +499,7 @@ mod tests {
         let mut out = Vec::new();
         search(
             root,
-            &Exclude::new(root),
+            &Exclude::for_search(root),
             &matcher(query, options).unwrap(),
             &HashMap::new(),
             |file| {
@@ -598,6 +598,34 @@ mod tests {
         assert_eq!(view.selected_row(), Some(Row::File(0)));
         view.move_selection(-1);
         assert!(view.in_input, "up from the first row");
+    }
+
+    #[test]
+    fn search_exclude_is_left_out_of_search_only() {
+        let root = temp_dir("search-exclude");
+        std::fs::create_dir_all(root.join("node_modules")).unwrap();
+        std::fs::create_dir_all(root.join("gen")).unwrap();
+        std::fs::write(root.join("node_modules/m.txt"), "needle\n").unwrap();
+        std::fs::write(root.join("gen/g.txt"), "needle\n").unwrap();
+        let files = || {
+            let mut files: Vec<String> = found(&root, "needle", Options::default())
+                .into_iter()
+                .map(|(file, ..)| file.replace('\\', "/"))
+                .collect();
+            files.dedup();
+            files
+        };
+        assert_eq!(files(), ["gen/g.txt"], "node_modules by default");
+        let mut settings = crate::settings::Settings::default();
+        settings.search_exclude.insert("**/gen".into(), true.into());
+        settings
+            .search_exclude
+            .insert("**/node_modules".into(), false.into());
+        crate::settings::apply(settings);
+        assert_eq!(files(), ["node_modules/m.txt"]);
+        assert!(!crate::exclude::Exclude::new(&root).excludes(&root.join("gen")));
+        crate::settings::apply(crate::settings::Settings::default());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

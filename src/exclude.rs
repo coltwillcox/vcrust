@@ -17,9 +17,18 @@ pub const DEFAULTS: &[&str] = &[
     "**/Thumbs.db",
 ];
 
+/// VS Code's default `search.exclude`.
+pub const SEARCH_DEFAULTS: &[&str] =
+    &["**/node_modules", "**/bower_components", "**/*.code-search"];
+
 /// The default patterns, each on.
 pub fn defaults() -> Map<String, Value> {
-    DEFAULTS
+    on(DEFAULTS)
+}
+
+/// `patterns`, each on.
+pub fn on(patterns: &[&str]) -> Map<String, Value> {
+    patterns
         .iter()
         .map(|pattern| (pattern.to_string(), Value::Bool(true)))
         .collect()
@@ -44,6 +53,14 @@ impl Exclude {
     /// The configured patterns, from `root`.
     pub fn new(root: &Path) -> Self {
         Self::of(root, &patterns(&crate::settings::current().files_exclude))
+    }
+
+    /// For the Search view: `files.exclude` and `search.exclude`.
+    pub fn for_search(root: &Path) -> Self {
+        let settings = crate::settings::current();
+        let mut all = patterns(&settings.files_exclude);
+        all.extend(patterns(&settings.search_exclude));
+        Self::of(root, &all)
     }
 
     /// `patterns` from `root`; invalid globs are skipped.

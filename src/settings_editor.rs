@@ -96,9 +96,9 @@ pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
                 .map(number)
                 .collect::<Result<Vec<_>, _>>()?,
         ),
-        Kind::Patterns => {
+        Kind::Patterns(defaults) => {
             let typed = split_patterns(text);
-            let mut patterns: serde_json::Map<String, Value> = crate::exclude::DEFAULTS
+            let mut patterns: serde_json::Map<String, Value> = defaults
                 .iter()
                 .filter(|default| !typed.contains(&default.to_string()))
                 .map(|default| (default.to_string(), Value::Bool(false)))
@@ -272,7 +272,7 @@ impl SettingsEditor {
             Kind::Number { .. }
                 | Kind::Decimal { .. }
                 | Kind::Columns
-                | Kind::Patterns
+                | Kind::Patterns(_)
                 | Kind::Text
                 | Kind::Strings
         ) {
@@ -306,7 +306,7 @@ mod tests {
             .iter()
             .filter(|r| matches!(r, Row::Group(_)))
             .count();
-        assert_eq!(groups, 7);
+        assert_eq!(groups, 8);
 
         editor.search = Field::new("tab SIZE");
         assert_eq!(editor.shown(&settings), [index("editor.tabSize")]);
@@ -415,7 +415,11 @@ mod tests {
 
     #[test]
     fn patterns_are_typed_apart_by_commas() {
-        let value = typed_value(Kind::Patterns, "**/node_modules, **/.git, *.{js,ts}").unwrap();
+        let value = typed_value(
+            Kind::Patterns(crate::exclude::DEFAULTS),
+            "**/node_modules, **/.git, *.{js,ts}",
+        )
+        .unwrap();
         let map = value.as_object().unwrap();
         assert_eq!(map["**/node_modules"], Value::Bool(true));
         assert_eq!(map["**/.git"], Value::Bool(true));

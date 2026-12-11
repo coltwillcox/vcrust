@@ -111,6 +111,9 @@ pub struct Settings {
     /// Globs hidden from explorer, Quick Open and search; settings.json's over
     /// VS Code's defaults.
     pub files_exclude: serde_json::Map<String, Value>,
+    /// Globs the Search view leaves out besides `files_exclude`, over VS
+    /// Code's defaults.
+    pub search_exclude: serde_json::Map<String, Value>,
     /// Preview tabs for explorer and search opens. Off by default.
     pub enable_preview: bool,
     /// `multiple`, `single` (the active tab) or `none` (no tab bar).
@@ -205,6 +208,7 @@ impl Default for Settings {
             terminal_background: false,
             outer_frame: true,
             files_exclude: crate::exclude::defaults(),
+            search_exclude: crate::exclude::on(crate::exclude::SEARCH_DEFAULTS),
             enable_preview: false,
             show_tabs: "multiple".into(),
             startup_editor: "welcomePage".into(),
@@ -229,6 +233,7 @@ pub enum Group {
     Workbench,
     Terminal,
     Files,
+    Search,
     Explorer,
     SourceControl,
     Git,
@@ -242,6 +247,7 @@ impl Group {
             Self::Terminal => "Terminal",
             Self::Files => "Files",
             Self::Explorer => "Explorer",
+            Self::Search => "Search",
             Self::SourceControl => "Source Control",
             Self::Git => "Git",
         }
@@ -264,8 +270,8 @@ pub enum Kind {
     Choice(&'static [&'static str]),
     /// Numbers, or VS Code's `{"column": 80, ...}`.
     Columns,
-    /// `{"**/.git": true}`.
-    Patterns,
+    /// `{"**/.git": true}`, over these defaults.
+    Patterns(&'static [&'static str]),
     /// Any text.
     Text,
     /// A list of texts, as a command's arguments.
@@ -345,7 +351,7 @@ impl Kind {
                 .filter(|items| items.iter().all(Value::is_string))
                 .map(|items| Value::Array(items.clone()))
                 .ok_or_else(|| "a list of texts, as [\"-l\"]".into()),
-            Self::Patterns => value
+            Self::Patterns(_) => value
                 .as_object()
                 .map(|patterns| Value::Object(patterns.clone()))
                 .ok_or_else(|| "patterns, as {\"**/.git\": true}".into()),
@@ -816,7 +822,7 @@ pub static SPECS: &[Spec] = &[
         group: Group::Files,
         title: "Exclude",
         description: "Glob patterns of files and folders the explorer, Quick Open and search leave out, from the workspace's folder (**/ for any folder).",
-        kind: Kind::Patterns,
+        kind: Kind::Patterns(crate::exclude::DEFAULTS),
         get: |s| Value::Object(s.files_exclude.clone()),
         set: |s, v| {
             // Merged over VS Code's defaults; `false` removes one.
@@ -878,6 +884,21 @@ pub static SPECS: &[Spec] = &[
         ]),
         get: |s| Value::from(s.encoding.clone()),
         set: |s, v| s.encoding = v.as_str().unwrap_or("utf8").to_string(),
+    },
+    Spec {
+        key: "search.exclude",
+        group: Group::Search,
+        title: "Exclude",
+        description: "Glob patterns the Search view leaves out besides Files: Exclude's, from the workspace's folder; the explorer and Quick Open still show them.",
+        kind: Kind::Patterns(crate::exclude::SEARCH_DEFAULTS),
+        get: |s| Value::Object(s.search_exclude.clone()),
+        set: |s, v| {
+            let mut patterns = crate::exclude::on(crate::exclude::SEARCH_DEFAULTS);
+            if let Some(map) = v.as_object() {
+                patterns.extend(map.clone());
+            }
+            s.search_exclude = patterns;
+        },
     },
     Spec {
         key: "explorer.confirmDelete",
@@ -1266,9 +1287,9 @@ mod tests {
                 Kind::Columns => serde_json::json!([7, {"column": 9}]),
                 Kind::Text => Value::from("fish"),
                 Kind::Strings => serde_json::json!(["-l", "-i"]),
-                Kind::Patterns => {
-                    let mut patterns = crate::exclude::defaults();
-                    patterns.insert("**/node_modules".into(), Value::Bool(true));
+                Kind::Patterns(defaults) => {
+                    let mut patterns = crate::exclude::on(defaults);
+                    patterns.insert("**/elsewhere".into(), Value::Bool(true));
                     Value::Object(patterns)
                 }
             };
@@ -1323,6 +1344,7 @@ mod tests {
             terminal_background,
             outer_frame,
             files_exclude,
+            search_exclude,
             enable_preview,
             show_tabs,
             startup_editor,
@@ -1390,6 +1412,7 @@ mod tests {
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
         assert_ne!(*files_exclude, defaults.files_exclude);
+        assert_ne!(*search_exclude, defaults.search_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);
         assert_ne!(*show_tabs, defaults.show_tabs);
         assert_ne!(*startup_editor, defaults.startup_editor);

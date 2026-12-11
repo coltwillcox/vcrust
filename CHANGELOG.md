@@ -30,6 +30,7 @@ All notable changes to VCRust will be documented in this file.
 - **Confirm Discard** - `vcrust.confirmDiscard` off discards changes from Source Control without asking (tracked changes are lost, untracked files go to the trash)
 - **Inline blame template** - `git.blame.editorDecoration.template` sets inline blame's text with VS Code's `${authorName}`, `${authorDateAgo}`, `${authorDate}`, `${subject}`, `${hash}` and `${hashShort}`; by default `${authorName}, ${authorDateAgo} • ${subject}`, as before
 - **Post Commit Command** - `git.postCommitCommand`: `push` or `sync` runs after each commit
+- **Search exclude** - `search.exclude` leaves globs out of the Search view (and Replace in Files) only, the explorer and Quick Open still showing them; VS Code's defaults, `**/node_modules`, `**/bower_components` and `**/*.code-search`, are on unless set `false`
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
