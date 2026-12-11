@@ -9,12 +9,15 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Activity bar sizes** - `vcrust.activityBarSize`: `default`, `compact` (the old four columns and two rows a view, for small terminals) or `wide` (ten columns, a word under each icon: Files, Search, Git, Outline)
+- **Activity bar hover** - the view or gear under the mouse is tinted, its icon brightened
 - **Key Hints setting** - `vcrust.keyHints` (on by default) hides the status bar's idle key hints
 - **Spinners** - a braille spinner turns in the status bar before a running push, pull, fetch or sync (kept till it is done, past other messages) and before a busy language server's progress; still with `workbench.reduceMotion`, gone with `vcrust.spinners` (on by default) off
 - **Tape flash** - undo and Ctrl+Home flash `◀◀ REW` in the status bar's badge for a moment, redo and Ctrl+End `▶▶ FF`, before it goes back to `▶ PLAY` / `● REC`; `vcrust.tapeFlash` (on by default) turns it off
 - **Smooth scrolling** - Page Up / Down, jumps (to a definition, a match, a line) and minimap clicks glide to where they go over a few frames, easing out, instead of snapping; a far jump glides its last screen. The wheel and dragging the minimap stay immediate. `"editor.smoothScrolling": true` turns it on (it is off by default, as in VS Code); `workbench.reduceMotion` keeps it off
 
 ### 🔧 Changed
+- **Roomier activity bar** - six columns wide with each view in a three-row slot, the icon centered and the whole slot clickable; the open view's marker runs down the slot in the badge gradient, and the change count sits at Source Control's icon's corner
 - **Random key hints** - the idle status bar names three keys drawn anew each run from some thirty (`Ctrl+P open file`, `Alt+Z word wrap`, `Ctrl+K Ctrl+T themes`...), in your keybindings, instead of always `Ctrl+S save · Ctrl+B sidebar · Ctrl+Q quit`
 
 ## [0.19.1] - 2026-12-11
