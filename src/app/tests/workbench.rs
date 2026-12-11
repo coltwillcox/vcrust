@@ -2658,3 +2658,22 @@ fn a_git_operations_progress_is_no_toast() {
     );
     assert_eq!(fx.app.notifications.unseen(None), 0, "not news");
 }
+
+#[test]
+fn a_cut_off_open_view_is_bracketed_rather_than_unmarked() {
+    let mut fx = Fixture::new("cut-slot", &[]);
+    fx.resize(100, 9);
+    fx.app.sidebar_view = crate::icons::Activity::Search;
+    let screen = fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    assert_eq!(bar.height, 5, "Search's slot cut after its icon row");
+    let row: String = screen
+        .lines()
+        .nth(bar.y as usize + 4)
+        .unwrap()
+        .chars()
+        .skip(bar.x as usize)
+        .take(bar.width as usize)
+        .collect();
+    assert_eq!(row, " [S] │", "{screen}");
+}

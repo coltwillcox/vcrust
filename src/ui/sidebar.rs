@@ -197,8 +197,8 @@ fn activity_label(activity: Activity) -> &'static str {
 }
 
 /// The active view's box: around its whole slot from `top`, colored along
-/// the badge gradient clockwise from the top-left corner. Too low a slot
-/// (compact) brackets the icon instead.
+/// the badge gradient clockwise from the top-left corner. A slot too low
+/// (compact) or cut off by the bar's end brackets the icon instead.
 fn render_activity_box(
     buf: &mut ratatui::buffer::Buffer,
     area: Rect,
@@ -206,7 +206,9 @@ fn render_activity_box(
     bar: ActivityBarSize,
 ) {
     let stops = theme::palette().badge_gradient();
-    if bar.slot < 3 {
+    let rect = Rect::new(area.x, top, area.width.saturating_sub(1), bar.slot);
+    // Compact, or cut off by the bar's end: brackets round the icon.
+    if bar.slot < 3 || rect.bottom() > area.bottom() {
         let y = top + bar.icon_row;
         if y < area.bottom() {
             for (i, (x, symbol)) in [(bar.icon_col - 1, "["), (bar.icon_col + 1, "]")]
@@ -220,8 +222,7 @@ fn render_activity_box(
         }
         return;
     }
-    let rect = Rect::new(area.x, top, area.width.saturating_sub(1), bar.slot);
-    if rect.width < 2 || rect.bottom() > area.bottom() {
+    if rect.width < 2 {
         return;
     }
     let set = super::border_set();
