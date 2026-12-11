@@ -2277,3 +2277,26 @@ fn alt_z_toggles_wrap_in_the_language_s_block_when_it_sets_it() {
     let md = settings::current().for_language("markdown");
     assert_eq!(md.word_wrap, "off");
 }
+
+#[test]
+fn the_active_views_marker_runs_down_its_slot() {
+    let mut fx = Fixture::new("activity-marker", &[]);
+    let markers = |fx: &mut Fixture| -> Vec<u16> {
+        fx.draw();
+        let bar = fx.app.view.areas.activity_bar;
+        let buffer = fx.terminal.backend().buffer();
+        (bar.y..bar.bottom())
+            .filter(|&y| buffer[(bar.x, y)].symbol() == "▎")
+            .map(|y| y - bar.y)
+            .collect()
+    };
+    assert_eq!(markers(&mut fx), [0, 1, 2], "Explorer's three rows");
+    fx.app.sidebar_view = crate::icons::Activity::Search;
+    assert_eq!(markers(&mut fx), [3, 4, 5]);
+    fx.app.layout.sidebar_visible = false;
+    assert_eq!(
+        markers(&mut fx),
+        Vec::<u16>::new(),
+        "none with the sidebar hidden"
+    );
+}

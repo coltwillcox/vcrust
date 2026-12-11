@@ -74,23 +74,21 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             break;
         }
         let active = sidebar_shown && activity == app.sidebar_view;
-        let (marker, style) = if active {
-            (
-                "▎",
-                Style::new()
-                    .fg(theme::palette().emphasis)
-                    .add_modifier(Modifier::BOLD),
-            )
+        let style = if active {
+            Style::new()
+                .fg(theme::palette().emphasis)
+                .add_modifier(Modifier::BOLD)
         } else {
-            (" ", Style::new().fg(theme::palette().accent))
+            Style::new().fg(theme::palette().accent)
         };
-        let gap = " ".repeat(ACTIVITY_BAR.icon_col.saturating_sub(1) as usize);
         let line = Line::from(vec![
-            Span::styled(marker, Style::new().fg(theme::palette().accent)),
-            Span::raw(gap),
+            Span::raw(" ".repeat(ACTIVITY_BAR.icon_col as usize)),
             Span::styled(app.icons.activity(activity), style),
         ]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+        if active {
+            render_activity_marker(frame.buffer_mut(), area, y - ACTIVITY_BAR.icon_row);
+        }
 
         let count = app.git.snapshot.change_count();
         if activity == Activity::SourceControl && count > 0 && y + 1 < area.bottom() {
@@ -112,6 +110,19 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
                 Rect::new(area.x + x, y + 1, width, 1),
             );
         }
+    }
+}
+
+/// The active view's marker: a bar down its whole slot from `top`, along the
+/// badge gradient.
+fn render_activity_marker(buf: &mut ratatui::buffer::Buffer, area: Rect, top: u16) {
+    let rows = ACTIVITY_BAR.slot.min(area.bottom().saturating_sub(top));
+    let stops = theme::palette().badge_gradient();
+    for row in 0..rows {
+        let t = row as f32 / (ACTIVITY_BAR.slot - 1).max(1) as f32;
+        buf[(area.x, top + row)]
+            .set_symbol("▎")
+            .set_fg(theme::gradient(&stops, t));
     }
 }
 
