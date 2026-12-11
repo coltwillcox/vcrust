@@ -789,3 +789,79 @@ fn urls_in_the_editor_and_the_preview_are_terminal_links() {
     assert_eq!(linked.len(), "the docs".len(), "{screen}");
     assert!(linked.iter().all(|url| url == "https://docs.example/x"));
 }
+
+#[test]
+fn links_are_followed_with_ctrl_click_and_in_a_preview_with_a_click() {
+    let mut fx = Fixture::new(
+        "follow-links",
+        &[
+            ("a.txt", "see https://example.com/a here\n"),
+            (
+                "doc/b.md",
+                "Go [home](https://home.example) or [c](c%20d.md#top), [gone](x.md)\n\n```\nhttps://code.example/z\n```\n",
+            ),
+            ("doc/c d.md", "# C\n"),
+        ],
+    );
+    let opened = || crate::opener::OPENED.with(|o| std::mem::take(&mut *o.borrow_mut()));
+    opened();
+    fx.open("a.txt");
+    let screen = fx.screen();
+    let url = find_on(&screen, "https://example.com/a").expect(&screen);
+    let press = |fx: &mut Fixture, at: Position, modifiers: KeyModifiers| {
+        for kind in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+        ] {
+            fx.event(Event::Mouse(MouseEvent {
+                kind,
+                column: at.x,
+                row: at.y,
+                modifiers,
+            }));
+        }
+    };
+    // In the editor a click places the cursor; Ctrl+click opens.
+    press(&mut fx, url, KeyModifiers::NONE);
+    assert!(opened().is_empty());
+    press(
+        &mut fx,
+        Position::new(url.x + 3, url.y),
+        KeyModifiers::CONTROL,
+    );
+    assert_eq!(opened(), ["https://example.com/a"]);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Opening https://example.com/a")
+    );
+
+    // In the preview a click follows a link: a URL, one in code, a file.
+    fx.open("doc/b.md");
+    fx.app
+        .run_command(crate::commands::Command::MarkdownPreview);
+    let screen = fx.screen();
+    press(
+        &mut fx,
+        find_on(&screen, "home").expect(&screen),
+        KeyModifiers::NONE,
+    );
+    assert_eq!(opened(), ["https://home.example"]);
+    press(
+        &mut fx,
+        find_on(&screen, "https://code").expect(&screen),
+        KeyModifiers::NONE,
+    );
+    assert_eq!(opened(), ["https://code.example/z"]);
+    press(
+        &mut fx,
+        find_on(&screen, "gone").expect(&screen),
+        KeyModifiers::NONE,
+    );
+    assert_eq!(fx.app.message.as_deref(), Some("doc/x.md doesn't exist"));
+    let c = find_on(&screen, " c,").map(|p| Position::new(p.x + 1, p.y));
+    press(&mut fx, c.expect(&screen), KeyModifiers::NONE);
+    assert!(opened().is_empty(), "a file opens in VCRust");
+    assert!(fx.app.workspace.markdown_active(), "previewed");
+    let screen = fx.screen();
+    assert!(screen.contains("c d.md"), "{screen}");
+}

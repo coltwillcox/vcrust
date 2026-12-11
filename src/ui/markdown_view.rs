@@ -11,7 +11,10 @@ use ratatui::{
 };
 
 use super::paint_background_glow;
-use crate::{app::App, markdown, theme};
+use crate::{
+    app::{App, LinkTarget},
+    markdown, theme,
+};
 
 /// Text wider than this is hard to read.
 const MAX_WIDTH: usize = 100;
@@ -25,6 +28,13 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
     let Some((ed, scroll)) = app.workspace.group_markdown(group) else {
         return 0;
     };
+    // Relative links are to files beside the document.
+    let folder = ed
+        .buffer
+        .path()
+        .and_then(|path| path.parent())
+        .unwrap_or(app.workspace.root())
+        .to_path_buf();
     paint_background_glow(frame.buffer_mut(), area);
     // A margin each side, the scrollbar right.
     let width = (area.width as usize).saturating_sub(4).min(MAX_WIDTH);
@@ -62,21 +72,35 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
     let shown: Vec<_> = lines.iter().skip(scroll).take(height).cloned().collect();
     let base = Style::new().fg(theme::palette().fg);
     frame.render_widget(Paragraph::new(shown).style(base), text);
-    // Links, a wrapped one's pieces under one id.
-    if super::links::enabled() {
-        let buf = frame.buffer_mut();
-        for spot in &rendered.links {
-            let Some(row) = spot.line.checked_sub(scroll).filter(|&r| r < height) else {
-                continue;
-            };
-            let y = text.y + row as u16;
-            let id = format!("m{:x}", Rc::as_ptr(&spot.url).cast::<u8>() as usize);
-            let from = text.x + spot.col as u16;
-            let to = (from + spot.width as u16).min(text.right());
-            for x in from..to {
-                super::links::link_cell(&mut buf[(x, y)], &spot.url, &id);
-            }
+    // Links, followed with a click: URLs by the system (and the terminal,
+    // a wrapped one's pieces under one id), paths by VCRust.
+    let hyperlinks = super::links::enabled();
+    let buf = frame.buffer_mut();
+    for spot in &rendered.links {
+        let Some(row) = spot.line.checked_sub(scroll).filter(|&r| r < height) else {
+            continue;
+        };
+        let y = text.y + row as u16;
+        let from = text.x + spot.col as u16;
+        let to = (from + spot.width as u16).min(text.right());
+        if from >= to {
+            continue;
         }
+        let url = crate::text::urls(&spot.url).first() == Some(&(0..spot.url.chars().count()));
+        let target = if url {
+            if hyperlinks {
+                let id = format!("m{:x}", Rc::as_ptr(&spot.url).cast::<u8>() as usize);
+                for x in from..to {
+                    super::links::link_cell(&mut buf[(x, y)], &spot.url, &id);
+                }
+            }
+            LinkTarget::Url(spot.url.to_string())
+        } else {
+            LinkTarget::File(folder.join(link_path(&spot.url)))
+        };
+        app.view
+            .links
+            .push((Rect::new(from, y, to - from, 1), target, true));
     }
     if lines.len() > height {
         let bar = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
@@ -92,4 +116,46 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
         frame.render_stateful_widget(scrollbar, bar, &mut state);
     }
     lines.len()
+}
+
+/// A relative link's path: without its `#place` or `?query`, `%20` and the
+/// like decoded.
+fn link_path(link: &str) -> std::path::PathBuf {
+    let path = link.split(['#', '?']).next().unwrap_or_default();
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                decoded.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                decoded.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned().into()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_link_path_loses_its_place_and_is_decoded() {
+        assert_eq!(
+            super::link_path("doc/My%20Notes.md#setup"),
+            std::path::PathBuf::from("doc/My Notes.md")
+        );
+        assert_eq!(
+            super::link_path("a.md?raw=1"),
+            std::path::PathBuf::from("a.md")
+        );
+        assert_eq!(super::link_path("100%"), std::path::PathBuf::from("100%"));
+    }
 }

@@ -2,9 +2,49 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::{App, Focus};
+use super::{App, Focus, LinkTarget};
 
 impl App {
+    /// The link under `at` to follow: with Ctrl anywhere, without in a
+    /// Markdown preview.
+    pub(super) fn link_at(&self, at: ratatui::layout::Position, ctrl: bool) -> Option<LinkTarget> {
+        self.view
+            .links
+            .iter()
+            .find(|(rect, _, preview)| rect.contains(at) && (ctrl || *preview))
+            .map(|(_, target, _)| target.clone())
+    }
+
+    /// Opens a URL with the system's handler; a file in VCRust, previewed if
+    /// Markdown, as a link from a preview leads.
+    pub(super) fn follow_link(&mut self, target: LinkTarget) {
+        match target {
+            LinkTarget::Url(url) => {
+                self.message = Some(match crate::opener::open(&url) {
+                    Ok(()) => format!("Opening {url}"),
+                    Err(err) => format!("Couldn't open {url}: {err}"),
+                });
+            }
+            LinkTarget::File(path) if path.is_file() => {
+                self.open_file(path, true);
+                let markdown = self
+                    .workspace
+                    .active()
+                    .is_some_and(|ed| ed.language() == "Markdown");
+                if markdown && !self.workspace.markdown_active() {
+                    self.open_markdown_preview(false);
+                }
+            }
+            LinkTarget::File(path) => {
+                let name = self.relative(&path);
+                self.message = Some(match path.is_dir() {
+                    true => format!("{name} is a folder"),
+                    false => format!("{name} doesn't exist"),
+                });
+            }
+        }
+    }
+
     /// Ctrl+Alt+V: previews the active Markdown file (`beside`: Ctrl+K V,
     /// in the next group); in a preview, back to its file.
     pub(super) fn open_markdown_preview(&mut self, beside: bool) {

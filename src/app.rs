@@ -254,6 +254,15 @@ impl View {
     }
 }
 
+/// Where a link on screen goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// For the system to open.
+    Url(String),
+    /// A file a Markdown preview links to, for VCRust to open.
+    File(PathBuf),
+}
+
 /// Last render geometry, for hit testing.
 #[derive(Default)]
 pub struct View {
@@ -307,6 +316,9 @@ pub struct View {
     /// them that aren't (section headings).
     pub hover_lists: Vec<Rect>,
     pub no_hover: Vec<Rect>,
+    /// Links on screen; `true`: in a Markdown preview, where a plain click
+    /// follows one (elsewhere Ctrl+click).
+    pub links: Vec<(Rect, LinkTarget, bool)>,
     /// The line between the changes and the graph, and what it splits.
     pub graph_sash: Rect,
     pub graph_split: Rect,

@@ -10,7 +10,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use crate::{editor::Editor, text};
+use crate::{app::LinkTarget, editor::Editor, text};
 
 /// Lines longer than this aren't searched for URLs every frame.
 const LONGEST_LINE: usize = 4096;
@@ -36,7 +36,6 @@ pub fn link_cell(cell: &mut Cell, url: &str, id: &str) {
 }
 
 /// The link a cell is part of, if any.
-#[cfg(test)]
 pub fn url_of(cell: &Cell) -> Option<&str> {
     let rest = cell.symbol().strip_prefix(OPEN)?;
     let (_, rest) = rest.split_once(';')?;
@@ -115,6 +114,29 @@ pub fn link_rows(buf: &mut Buffer, area: Rect) {
                     last = Some(x);
                 }
             }
+        }
+    }
+}
+
+/// Notes where the links drawn are, a run of cells to the same URL as one,
+/// for Ctrl+click. After those a preview noted.
+pub fn record(buf: &Buffer, links: &mut Vec<(Rect, LinkTarget, bool)>) {
+    let area = buf.area;
+    for y in area.top()..area.bottom() {
+        let mut run: Option<(u16, &str)> = None;
+        for x in area.left()..=area.right() {
+            let url = (x < area.right()).then(|| url_of(&buf[(x, y)])).flatten();
+            match (run, url) {
+                (Some((_, open)), Some(url)) if open == url => continue,
+                _ => {}
+            }
+            if let Some((start, open)) = run.take() {
+                let rect = Rect::new(start, y, x - start, 1);
+                if !links.iter().any(|(r, ..)| r.intersects(rect)) {
+                    links.push((rect, LinkTarget::Url(open.to_owned()), false));
+                }
+            }
+            run = url.map(|url| (x, url));
         }
     }
 }

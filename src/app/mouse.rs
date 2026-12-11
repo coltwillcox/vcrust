@@ -246,6 +246,11 @@ impl App {
 
     /// Left press. Returns whether to redraw.
     fn press(&mut self, at: Position, modifiers: KeyModifiers, close_armed: Option<usize>) -> bool {
+        // A link: Ctrl+click anywhere, a click in a preview.
+        if let Some(target) = self.link_at(at, modifiers.contains(KeyModifiers::CONTROL)) {
+            self.follow_link(target);
+            return true;
+        }
         if self.press_tab_arrow(at) || self.press_button(at, close_armed) || self.press_tape(at) {
             return true;
         }

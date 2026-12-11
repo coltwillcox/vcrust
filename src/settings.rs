@@ -929,7 +929,7 @@ pub static SPECS: &[Spec] = &[
         key: "vcrust.hyperlinks",
         group: Group::Workbench,
         title: "Hyperlinks",
-        description: "URLs in the editor, the Markdown preview and hovers are links the terminal can open (OSC 8), with its own link click: while VCRust has the mouse, Shift is held too (Ctrl+Shift+click in kitty). Off for terminals that show them garbled.",
+        description: "URLs in the editor, the Markdown preview and hovers are also links the terminal itself opens (OSC 8; kitty: Ctrl+Shift+click). Ctrl+click opens them from VCRust either way. Off for terminals that show the sequences garbled.",
         kind: Kind::Flag,
         get: |s| Value::from(s.hyperlinks),
         set: |s, v| s.hyperlinks = v.as_bool().unwrap_or(true),

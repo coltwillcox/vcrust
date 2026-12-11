@@ -208,7 +208,7 @@ impl App {
     }
 
     /// `path` relative to the workspace.
-    fn relative(&self, path: &Path) -> String {
+    pub(super) fn relative(&self, path: &Path) -> String {
         path.strip_prefix(self.workspace.root())
             .unwrap_or(path)
             .display()

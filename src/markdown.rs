@@ -220,10 +220,13 @@ impl Renderer {
                 .styles
                 .push(self.style().add_modifier(Modifier::CROSSED_OUT)),
             Tag::Link { dest_url, .. } => {
-                // Only where a terminal can go: not a relative path.
-                let whole =
+                // A URL or a path; not a place in this document, nor another
+                // scheme.
+                let url =
                     crate::text::urls(&dest_url).first() == Some(&(0..dest_url.chars().count()));
-                self.link = whole.then(|| Rc::from(dest_url.as_ref()));
+                let path =
+                    !dest_url.is_empty() && !dest_url.starts_with('#') && !dest_url.contains(':');
+                self.link = (url || path).then(|| Rc::from(dest_url.as_ref()));
                 self.styles.push(
                     self.style()
                         .fg(palette.info)
@@ -373,15 +376,18 @@ impl Renderer {
 
     /// Cells left after the containers' prefixes.
     fn room(&self) -> usize {
-        let prefix: usize = self
-            .containers
+        self.width.saturating_sub(self.prefix_width()).max(4)
+    }
+
+    /// The containers' prefixes' cells.
+    fn prefix_width(&self) -> usize {
+        self.containers
             .iter()
             .map(|c| match c {
                 Container::Quote => 2,
                 Container::Item { marker, .. } => marker.width(),
             })
-            .sum();
-        self.width.saturating_sub(prefix).max(4)
+            .sum()
     }
 
     /// The containers' prefix for the next line; `marked`: list markers
@@ -492,6 +498,21 @@ impl Renderer {
                 " ".repeat(room.saturating_sub(used)),
                 Style::new().bg(background),
             ));
+            // URLs in the code, as far as they show (after its one-cell pad).
+            let chars: Vec<char> = text.chars().collect();
+            let cells = |chars: &[char]| chars.iter().collect::<String>().width();
+            for range in crate::text::urls(text) {
+                let col = 1 + cells(&chars[..range.start]);
+                let width = cells(&chars[range.clone()]).min(room.saturating_sub(col));
+                if width > 0 {
+                    self.links.push(LinkSpot {
+                        line: self.out.len(),
+                        col: self.prefix_width() + col,
+                        width,
+                        url: Rc::from(chars[range].iter().collect::<String>()),
+                    });
+                }
+            }
             self.line(spans, true);
         }
     }
@@ -837,11 +858,11 @@ mod tests {
                 .collect()
         };
         let urls: Vec<&str> = rendered.links.iter().map(|l| l.url.as_ref()).collect();
-        // The named link's text goes to its destination; the relative one
-        // nowhere.
+        // A named link's text goes to its destination, a URL or a path.
         assert_eq!(urls[0], "https://a.io/x");
         assert_eq!(piece(&rendered.links[0]), "site");
-        assert!(!urls.contains(&"docs/notes.md"));
+        assert_eq!(urls[1], "docs/notes.md");
+        assert_eq!(piece(&rendered.links[1]), "notes");
         // The bare URL, wrapped: each piece the whole of it, one shared.
         let bare: Vec<&LinkSpot> = rendered
             .links
@@ -852,5 +873,19 @@ mod tests {
         assert!(Rc::ptr_eq(&bare[0].url, &bare[1].url));
         let joined: String = bare.iter().map(|spot| piece(spot)).collect();
         assert_eq!(joined, "https://example.com/a/long/path/to/somewhere");
+        // Not a place in the document, nor another scheme.
+        let rendered = render_linked("[up](#top) [js](javascript:x)\n", 40);
+        assert!(rendered.links.is_empty());
+        // In code, as far as it shows.
+        let rendered = render_linked("```\ncurl https://a.io/x\n```\n", 40);
+        let spot = &rendered.links[0];
+        assert_eq!(spot.url.as_ref(), "https://a.io/x");
+        let text: String = rendered.lines[spot.line]
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        let shown: String = text.chars().skip(spot.col).take(spot.width).collect();
+        assert_eq!(shown, "https://a.io/x");
     }
 }

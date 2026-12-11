@@ -26,6 +26,7 @@ mod markdown;
 mod menu;
 mod minimap;
 mod navigation;
+mod opener;
 mod paths;
 mod prompt;
 mod quick;

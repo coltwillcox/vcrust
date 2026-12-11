@@ -68,6 +68,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.graph_list = Rect::default();
     app.view.hover_lists.clear();
     app.view.no_hover.clear();
+    app.view.links.clear();
     app.view.graph_sash = Rect::default();
     app.view.graph_split = Rect::default();
     app.view.explorer_hits.clear();
@@ -161,6 +162,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     render_hover(frame, app);
     links::unlink_overwritten(frame.buffer_mut());
+    links::record(frame.buffer_mut(), &mut app.view.links);
 
     // Use the terminal's own background.
     if crate::settings::current().terminal_background {

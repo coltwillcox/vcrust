@@ -164,16 +164,27 @@ impl Fixture {
         panic!("highlighting never finished");
     }
 
-    /// Screen text, one line per row, right-trimmed.
+    /// Screen text, one line per row, right-trimmed; a link's cells as the
+    /// text they show.
     fn screen(&mut self) -> String {
         self.draw();
         let buffer = self.terminal.backend().buffer();
         let width = buffer.area.width as usize;
+        let shown = |symbol: &str| -> String {
+            match symbol.strip_prefix("\x1b]8;") {
+                Some(rest) => rest
+                    .split_once("\x1b\\")
+                    .and_then(|(_, text)| text.strip_suffix("\x1b]8;;\x1b\\"))
+                    .unwrap_or(symbol)
+                    .to_owned(),
+                None => symbol.to_owned(),
+            }
+        };
         buffer
             .content
             .chunks(width)
             .map(|row| {
-                let line: String = row.iter().map(|cell| cell.symbol()).collect();
+                let line: String = row.iter().map(|cell| shown(cell.symbol())).collect();
                 line.trim_end().to_string()
             })
             .collect::<Vec<_>>()
