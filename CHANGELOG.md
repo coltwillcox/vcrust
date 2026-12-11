@@ -36,6 +36,9 @@ All notable changes to VCRust will be documented in this file.
 - **Settings by group** - `@group:git` in the Settings editor's search (or the start of a group's name, `@group:text`) shows that group's settings; a click on a group's heading types it
 - **Reset Modified Settings** - `Reset N Modified` beside the Settings editor's settings.json link, or `Preferences: Reset Modified Settings` in the palette, takes every changed setting back to its default once confirmed, the rest of settings.json kept
 
+### 🔧 Changed
+- **Wrong values in settings.json** - one setting of the wrong type or out of range no longer keeps the whole file from applying: it keeps its default, the status bar says why, and the Settings editor marks it `• Invalid` with the reason under its title
+
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
 - **Tab size picker past 8** - with `editor.tabSize` over 8 the picker selected no row, so `Enter` did nothing; it now lists sizes up to the current one

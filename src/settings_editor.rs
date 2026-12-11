@@ -53,9 +53,18 @@ impl Default for SettingsEditor {
     }
 }
 
-/// Whether `spec` differs from its default.
+/// Whether `spec` differs from its default, or settings.json gets it wrong.
 pub fn modified(spec: &Spec, settings: &Settings) -> bool {
-    (spec.get)(settings) != (spec.get)(&Settings::default())
+    (spec.get)(settings) != (spec.get)(&Settings::default()) || invalid(spec, settings).is_some()
+}
+
+/// Why settings.json's value for `spec` is wrong, if it is.
+pub fn invalid<'a>(spec: &Spec, settings: &'a Settings) -> Option<&'a str> {
+    settings
+        .invalid
+        .iter()
+        .find(|(key, _)| key == spec.key)
+        .map(|(_, why)| why.as_str())
 }
 
 /// Whether every `query` word is in the title, name or description; `@modified`

@@ -2097,3 +2097,37 @@ fn reset_modified_puts_every_setting_back() {
     fx.app.run_command(Command::ResetSettings);
     assert_eq!(fx.app.message.as_deref(), Some("No setting is modified"));
 }
+
+#[test]
+fn a_wrong_value_in_settings_json_is_flagged_and_the_rest_read() {
+    let mut fx = Fixture::new("settings-invalid", &[]);
+    let file = fx.app.settings_path.clone().unwrap();
+    fs::write(
+        &file,
+        "{\n    \"editor.tabSize\": 0,\n    \"editor.minimap.enabled\": false,\n}\n",
+    )
+    .unwrap();
+    fx.app.load_settings();
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("settings.json: \"editor.tabSize\" takes a number from 1 to 16, the default is used")
+    );
+    assert!(!settings::current().minimap, "the rest read");
+    fx.ctrl(',');
+    fx.type_text("editor.tabSize");
+    let screen = fx.screen();
+    assert!(
+        screen.contains("Tab Size  editor.tabSize  • Invalid"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("settings.json: \"editor.tabSize\" takes a number from 1"),
+        "{screen}"
+    );
+    // Delete takes it out.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Delete);
+    assert!(settings::current().invalid.is_empty());
+    assert!(!fs::read_to_string(&file).unwrap().contains("tabSize"));
+    assert!(!fx.screen().contains("Invalid"));
+}

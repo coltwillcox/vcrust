@@ -14,7 +14,7 @@ use super::popups::render_field;
 use crate::{
     app::{App, settings_tab::SettingsHits},
     settings::{self, Kind, SPECS},
-    settings_editor::{Row, input_text, modified, servers_text},
+    settings_editor::{Row, input_text, invalid, modified, servers_text},
     theme,
 };
 
@@ -23,6 +23,8 @@ use crate::{
 enum Item {
     Heading(settings::Group),
     Title(usize),
+    /// Why settings.json's value is wrong.
+    Problem(usize),
     Description(usize),
     Control(usize),
     Gap,
@@ -117,12 +119,13 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
     for row in editor.rows(&current) {
         match row {
             Row::Group(group) => items.extend([Item::Heading(group), Item::Gap]),
-            Row::Setting(i) => items.extend([
-                Item::Title(i),
-                Item::Description(i),
-                Item::Control(i),
-                Item::Gap,
-            ]),
+            Row::Setting(i) => {
+                items.push(Item::Title(i));
+                if invalid(&SPECS[i], &current).is_some() {
+                    items.push(Item::Problem(i));
+                }
+                items.extend([Item::Description(i), Item::Control(i), Item::Gap]);
+            }
         }
     }
     if items.is_empty() {
@@ -147,10 +150,12 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
             Some(Item::Heading(_)) => first - 2,
             _ => first,
         };
+        // Its title, description, control, and any problem.
+        let end = first + 3 + usize::from(matches!(items.get(first + 1), Some(Item::Problem(_))));
         if top < editor.scroll {
             editor.scroll = top;
-        } else if first + 3 > editor.scroll + height {
-            editor.scroll = first + 3 - height.min(first + 3);
+        } else if end > editor.scroll + height {
+            editor.scroll = end - height.min(end);
         }
     }
     editor.scroll = editor.scroll.min(items.len().saturating_sub(height));
@@ -175,7 +180,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 continue;
             }
             Item::Gap => continue,
-            Item::Title(i) | Item::Description(i) | Item::Control(i) => i,
+            Item::Title(i) | Item::Problem(i) | Item::Description(i) | Item::Control(i) => i,
         };
         let spec = &SPECS[index];
         let selected = index == editor.selected && !editor.in_search;
@@ -204,13 +209,29 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                         Style::new().fg(theme::palette().border),
                     ),
                 ];
-                if modified(spec, &current) {
+                if invalid(spec, &current).is_some() {
+                    spans.push(Span::styled(
+                        "  • Invalid",
+                        Style::new().fg(theme::palette().error),
+                    ));
+                } else if modified(spec, &current) {
                     spans.push(Span::styled(
                         "  • Modified",
                         Style::new().fg(theme::palette().info),
                     ));
                 }
                 frame.render_widget(Line::from(spans), line);
+            }
+            Item::Problem(_) => {
+                let why = invalid(spec, &current).unwrap_or_default();
+                let text = format!("settings.json: {why}; the default is used");
+                frame.render_widget(
+                    Span::styled(
+                        fit(&text, content_width as usize),
+                        Style::new().fg(theme::palette().error),
+                    ),
+                    line,
+                );
             }
             Item::Description(_) => {
                 frame.render_widget(

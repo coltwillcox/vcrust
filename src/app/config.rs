@@ -18,7 +18,17 @@ impl App {
     pub fn load_settings(&mut self) {
         self.settings_stamp = stamp_of(self.settings_path.clone());
         match settings::load(self.settings_path.as_deref()) {
-            Ok(loaded) => self.put_settings_in_force(loaded),
+            Ok(loaded) => {
+                // Wrong values keep their defaults: say so.
+                if let Some((_, why)) = loaded.invalid.first() {
+                    let more = match loaded.invalid.len() {
+                        1 => String::new(),
+                        n => format!(" (and {} more)", n - 1),
+                    };
+                    self.message = Some(format!("settings.json: {why}, the default is used{more}"));
+                }
+                self.put_settings_in_force(loaded);
+            }
             Err(err) => self.message = Some(err),
         }
     }

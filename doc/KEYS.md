@@ -265,7 +265,10 @@ config folder.
 Every setting by group (Text Editor, Workbench, Terminal, Files, Search,
 Explorer, Source Control, Git), each with its name in settings.json, what it does and its value. A change is written to settings.json at once, the rest of
 the file (your comments too) left as it was; one changed from its default
-is marked `• Modified`. A settings.json in error is not written over.
+is marked `• Modified`. A wrong value in settings.json (`"editor.tabSize": 0`)
+is marked `• Invalid`, why said under its title, and keeps the default while
+the rest of the file applies; `Delete` takes it out. A settings.json that
+isn't JSON is not written over.
 
 | Key | Action |
 |-----|--------|

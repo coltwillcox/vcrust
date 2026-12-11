@@ -150,6 +150,9 @@ pub struct Settings {
     /// `"[markdown]": {...}`: language ids, and the editor and file settings
     /// they change, as checked.
     pub languages: Vec<(Vec<String>, serde_json::Map<String, Value>)>,
+    /// Keys whose values settings.json gets wrong, kept at their defaults,
+    /// and why.
+    pub invalid: Vec<(String, String)>,
 }
 
 impl Settings {
@@ -251,6 +254,7 @@ impl Default for Settings {
             recent_folders: 5,
             workbench_hover_delay: 500,
             languages: Vec::new(),
+            invalid: Vec::new(),
         }
     }
 }
@@ -1247,20 +1251,21 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     let mut settings = Settings::default();
     for (name, value) in &map {
         if let Some(ids) = language_ids(name) {
-            settings
-                .languages
-                .push((ids, language_settings(name, value)?));
+            let values = language_settings(name, value, &mut settings.invalid);
+            settings.languages.push((ids, values));
             continue;
         }
         // Ignore unknown keys.
         let Some(spec) = spec(name) else {
             continue;
         };
-        let value = spec
-            .kind
-            .check(value)
-            .map_err(|kind| format!("settings.json: \"{name}\" takes {kind}"))?;
-        (spec.set)(&mut settings, &value);
+        // A wrong value keeps the default, and is listed.
+        match spec.kind.check(value) {
+            Ok(value) => (spec.set)(&mut settings, &value),
+            Err(kind) => settings
+                .invalid
+                .push((name.clone(), format!("\"{name}\" takes {kind}"))),
+        }
     }
     Ok(settings)
 }
@@ -1273,23 +1278,33 @@ fn language_ids(name: &str) -> Option<Vec<String>> {
 }
 
 /// A language's settings, checked; those it can't change are left out (VS Code
-/// has more).
-fn language_settings(name: &str, value: &Value) -> Result<serde_json::Map<String, Value>, String> {
-    let values = value.as_object().ok_or_else(|| {
-        format!("settings.json: \"{name}\" takes settings, as {{\"editor.tabSize\": 2}}")
-    })?;
+/// has more), wrong ones listed in `invalid`.
+fn language_settings(
+    name: &str,
+    value: &Value,
+    invalid: &mut Vec<(String, String)>,
+) -> serde_json::Map<String, Value> {
     let mut checked = serde_json::Map::new();
+    let Some(values) = value.as_object() else {
+        let why = format!("\"{name}\" takes settings, as {{\"editor.tabSize\": 2}}");
+        invalid.push((name.to_string(), why));
+        return checked;
+    };
     for (key, value) in values {
         let Some(spec) = spec(key).filter(|spec| spec.by_language()) else {
             continue;
         };
-        let value = spec
-            .kind
-            .check(value)
-            .map_err(|kind| format!("settings.json: \"{key}\" in \"{name}\" takes {kind}"))?;
-        checked.insert(key.clone(), value);
+        match spec.kind.check(value) {
+            Ok(value) => {
+                checked.insert(key.clone(), value);
+            }
+            Err(kind) => {
+                let why = format!("\"{key}\" in \"{name}\" takes {kind}");
+                invalid.push((name.to_string(), why));
+            }
+        }
     }
-    Ok(checked)
+    checked
 }
 
 /// JSONC to JSON: comments become spaces (keeping lines for errors), trailing
@@ -1486,6 +1501,7 @@ mod tests {
             reduce_motion,
             recent_folders,
             languages: _,
+            invalid: _,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -1646,29 +1662,45 @@ mod tests {
             makefile.color_theme, settings.color_theme,
             "the workbench's aren't by language"
         );
-        let err = parse(r#"{"[go]": {"editor.tabSize": 0}}"#).unwrap_err();
+        let err = problem(r#"{"[go]": {"editor.tabSize": 0}}"#);
         assert!(err.contains(r#""editor.tabSize" in "[go]""#), "{err}");
-        assert!(parse(r#"{"[go]": 4}"#).is_err());
+        assert!(problem(r#"{"[go]": 4}"#).contains("takes settings"));
+    }
+
+    /// The syntax error, or why the values are wrong.
+    fn problem(text: &str) -> String {
+        match parse(text) {
+            Err(err) => err,
+            Ok(settings) => {
+                let why: Vec<String> = settings.invalid.into_iter().map(|(_, why)| why).collect();
+                why.join("\n")
+            }
+        }
     }
 
     #[test]
     fn says_what_is_wrong() {
-        let err = parse("{\n  \"editor.tabSize\": 0\n}").unwrap_err();
+        let settings =
+            parse("{\n  \"editor.tabSize\": 0, \"editor.insertSpaces\": true\n}").unwrap();
+        assert_eq!(settings.tab_size, 4, "the default");
+        assert!(settings.insert_spaces, "the rest read");
+        assert_eq!(settings.invalid[0].0, "editor.tabSize");
+        let err = problem("{\n  \"editor.tabSize\": 0\n}");
         assert!(err.contains("1 to 16"), "{err}");
         let err = parse("{\n  \"a\": 1\n  \"b\": 2\n}").unwrap_err();
         assert!(err.contains("line 3"), "{err}");
-        let err = parse(r#"{"terminal.integrated.shellArgs.linux": [1]}"#);
-        assert!(err.is_err() || cfg!(not(target_os = "linux")));
-        let err = parse(r#"{"files.autoSave": 1}"#).unwrap_err();
+        let err = problem(r#"{"terminal.integrated.shellArgs.linux": [1]}"#);
+        assert!(!err.is_empty() || cfg!(not(target_os = "linux")));
+        let err = problem(r#"{"files.autoSave": 1}"#);
         assert!(
             err.contains(r#""off", "afterDelay", "onFocusChange", "onWindowChange""#),
             "{err}"
         );
         let settings = parse(r#"{"editor.mouseWheelScrollSensitivity": 0.5}"#).unwrap();
         assert_eq!(settings.wheel_sensitivity, 50);
-        let err = parse(r#"{"editor.mouseWheelScrollSensitivity": 0}"#).unwrap_err();
+        let err = problem(r#"{"editor.mouseWheelScrollSensitivity": 0}"#);
         assert!(err.contains("over 0"), "{err}");
-        let err = parse(r#"{"vcrust.languageServers": {"x": {"args": "-l"}}}"#).unwrap_err();
+        let err = problem(r#"{"vcrust.languageServers": {"x": {"args": "-l"}}}"#);
         assert!(err.contains("servers by name"), "{err}");
         // Older true and false, for choices with off.
         let settings = parse(r#"{"editor.occurrencesHighlight": false}"#).unwrap();
