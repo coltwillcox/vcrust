@@ -103,6 +103,7 @@ impl App {
                 self.about = Some(crate::about::About::new(self.keyboard_enhanced));
             }
             Command::OpenSettingsJson => self.open_settings_json(),
+            Command::ResetSettings => self.ask_reset_settings(),
             Command::OpenKeybindings => self.open_keybindings(),
             Command::ToggleMinimap => {
                 let on = settings::current().minimap;

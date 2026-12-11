@@ -56,6 +56,65 @@ impl App {
         }
     }
 
+    /// Asks before resetting every modified setting.
+    pub(super) fn ask_reset_settings(&mut self) {
+        let current = settings::current();
+        let modified: Vec<&str> = settings::SPECS
+            .iter()
+            .filter(|spec| crate::settings_editor::modified(spec, &current))
+            .map(|spec| spec.key)
+            .collect();
+        let title = match modified.as_slice() {
+            [] => {
+                self.message = Some("No setting is modified".into());
+                return;
+            }
+            [one] => format!("Reset {one} to its default?"),
+            many => format!("Reset {} modified settings to their defaults?", many.len()),
+        };
+        self.prompt = Some(crate::prompt::Prompt::choice(
+            title,
+            &["Reset (taken out of settings.json)", "Cancel"],
+        ));
+        self.prompt_action = super::PromptAction::ResetSettings;
+    }
+
+    pub(super) fn on_reset_settings_key(&mut self, key: KeyEvent) {
+        use ratatui::crossterm::event::KeyCode;
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        let reset = match key.code {
+            KeyCode::Up => return prompt.choose(-1),
+            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Enter => prompt.chosen == Some(0),
+            KeyCode::Esc => false,
+            _ => return,
+        };
+        self.prompt = None;
+        self.prompt_action = super::PromptAction::SaveAs;
+        if !reset {
+            return;
+        }
+        let current = settings::current();
+        let mut count = 0;
+        self.message = None;
+        for spec in settings::SPECS {
+            if crate::settings_editor::modified(spec, &current) {
+                self.set_setting(spec.key, None);
+                if self.message.is_some() {
+                    // Failed: say why.
+                    return;
+                }
+                count += 1;
+            }
+        }
+        self.message = Some(match count {
+            1 => "1 setting reset".into(),
+            n => format!("{n} settings reset"),
+        });
+    }
+
     /// Reads keybindings; on error keeps the old ones.
     pub fn load_keybindings(&mut self) {
         self.keybindings_stamp = stamp_of(keybindings::path());

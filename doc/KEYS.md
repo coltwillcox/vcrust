@@ -279,7 +279,9 @@ is marked `• Modified`. A settings.json in error is not written over.
 | `Ctrl+F` | The search box |
 
 Click a control to change it, a group's heading to show its settings alone,
-`Edit in settings.json` to open the file.
+`Edit in settings.json` to open the file, `Reset N Modified` (or
+`Preferences: Reset Modified Settings`) to put every changed setting back to
+its default, once confirmed.
 
 ## 📁 Explorer
 

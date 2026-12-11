@@ -34,6 +34,7 @@ All notable changes to VCRust will be documented in this file.
 - **Language server settings** - `vcrust.languageServers`, by server name: `false` turns one off, an object sets its `command`, `args`, `env`, `languages` (by VCRust's language name, or `.ext`) and `initializationOptions`, and a new name adds a server for any language. Saved, the running servers restart with it
 - **Settings by language** - VS Code's `"[markdown]": {"editor.wordWrap": "on"}` (or `"[markdown][plaintext]"`) gives a language its own editor and file settings: wrap, rulers, indentation, tab size, save tidying, format on save, auto closing and the rest; the tab size follows the active file's
 - **Settings by group** - `@group:git` in the Settings editor's search (or the start of a group's name, `@group:text`) shows that group's settings; a click on a group's heading types it
+- **Reset Modified Settings** - `Reset N Modified` beside the Settings editor's settings.json link, or `Preferences: Reset Modified Settings` in the palette, takes every changed setting back to its default once confirmed, the rest of settings.json kept
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

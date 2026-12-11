@@ -2067,3 +2067,33 @@ fn a_settings_group_heading_shows_that_group_alone() {
         "{screen}"
     );
 }
+
+#[test]
+fn reset_modified_puts_every_setting_back() {
+    let mut fx = Fixture::new("settings-reset", &[]);
+    let file = fx.app.settings_path.clone().unwrap();
+    fs::write(
+        &file,
+        "// mine\n{\n    \"editor.tabSize\": 2,\n    \"editor.minimap.enabled\": false,\n    \"other.key\": 1,\n}\n",
+    )
+    .unwrap();
+    fx.app.load_settings();
+    fx.ctrl(',');
+    let link = find_on(&fx.screen(), "Reset 2 Modified").unwrap();
+    fx.click(link);
+    assert!(
+        fx.screen()
+            .contains("Reset 2 modified settings to their defaults?")
+    );
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.message.as_deref(), Some("2 settings reset"));
+    assert_eq!(*settings::current(), settings::Settings::default());
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("// mine") && text.contains("\"other.key\": 1"),
+        "{text}"
+    );
+    assert!(!fx.screen().contains("Modified"));
+    fx.app.run_command(Command::ResetSettings);
+    assert_eq!(fx.app.message.as_deref(), Some("No setting is modified"));
+}

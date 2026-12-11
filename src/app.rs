@@ -459,6 +459,8 @@ enum PromptAction {
     Rename(PathBuf),
     /// Trash or cancel.
     Delete(PathBuf),
+    /// Reset every modified setting, or cancel.
+    ResetSettings,
     /// Move an explorer entry into a folder, or cancel.
     MoveEntry {
         source: PathBuf,
@@ -1266,6 +1268,7 @@ impl App {
         match self.prompt_action.clone() {
             PromptAction::Conflict(path) => return self.on_conflict_key(key, path),
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
+            PromptAction::ResetSettings => return self.on_reset_settings_key(key),
             PromptAction::MoveEntry { source, dir } => {
                 return self.on_move_entry_key(key, source, dir);
             }

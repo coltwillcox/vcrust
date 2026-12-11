@@ -117,6 +117,7 @@ pub enum Command {
     SelectTheme,
     ShowAbout,
     OpenSettingsJson,
+    ResetSettings,
     OpenKeybindings,
     ToggleTerminal,
     NewTerminal,
@@ -192,13 +193,14 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 170] = [
+    pub const ALL: [Self; 171] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
         Self::SelectTheme,
         Self::ShowAbout,
         Self::OpenSettingsJson,
+        Self::ResetSettings,
         Self::OpenKeybindings,
         Self::ToggleMinimap,
         Self::ToggleWordWrap,
@@ -474,6 +476,7 @@ impl Command {
             Self::SelectTheme => "Preferences: Color Theme",
             Self::ShowAbout => "Help: About",
             Self::OpenSettingsJson => "Preferences: Open User Settings (JSON)",
+            Self::ResetSettings => "Preferences: Reset Modified Settings",
             Self::OpenKeybindings => "Preferences: Open Keyboard Shortcuts (JSON)",
             Self::ToggleTerminal => "View: Toggle Terminal",
             Self::NewTerminal => "Terminal: Create New Terminal",
@@ -656,7 +659,10 @@ impl Command {
             Self::ShowAbout => "",
             Self::ToggleWordWrap => "Alt+Z",
             Self::KeepEditor => "Ctrl+K Enter",
-            Self::OpenSettingsJson | Self::OpenKeybindings | Self::KillTerminal => "",
+            Self::OpenSettingsJson
+            | Self::ResetSettings
+            | Self::OpenKeybindings
+            | Self::KillTerminal => "",
             Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
             Self::MarkdownPreview => "Ctrl+Alt+V",
             Self::MarkdownPreviewToSide => "Ctrl+K V",
@@ -821,6 +827,7 @@ impl Command {
             Self::SelectTheme => "workbench.action.selectTheme",
             Self::ShowAbout => "workbench.action.showAboutDialog",
             Self::OpenSettingsJson => "workbench.action.openSettingsJson",
+            Self::ResetSettings => "vcrust.resetModifiedSettings",
             Self::OpenKeybindings => "workbench.action.openGlobalKeybindingsFile",
             Self::ToggleTerminal => "workbench.action.terminal.toggleTerminal",
             Self::NewTerminal => "workbench.action.terminal.new",

@@ -22,6 +22,8 @@ pub struct SettingsHits {
     pub search: Rect,
     /// `Edit in settings.json`.
     pub link: Rect,
+    /// `Reset Modified`, when some are.
+    pub reset: Rect,
     /// Each setting's lines and control.
     pub settings: Vec<(Rect, usize, Rect)>,
     /// Group headings: a click shows the group's settings alone.
@@ -169,6 +171,8 @@ impl App {
             editor.in_search = true;
         } else if hits.link.contains(at) {
             self.run_command(Command::OpenSettingsJson);
+        } else if hits.reset.contains(at) {
+            self.run_command(Command::ResetSettings);
         } else if let Some(&(_, group)) = hits.headings.iter().find(|(r, _)| r.contains(at)) {
             let search = format!("{}{}", crate::settings_editor::GROUP, group.id());
             editor.search = crate::field::Field::new(search);
