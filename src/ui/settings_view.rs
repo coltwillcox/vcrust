@@ -14,7 +14,7 @@ use super::popups::render_field;
 use crate::{
     app::{App, settings_tab::SettingsHits},
     settings::{self, Kind, SPECS},
-    settings_editor::{Row, input_text, modified},
+    settings_editor::{Row, input_text, modified, servers_text},
     theme,
 };
 
@@ -261,7 +261,10 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                         input
                     }
                     (_, None) => {
-                        let text = input_text(&value);
+                        let text = match spec.kind {
+                            Kind::Servers => servers_text(&value),
+                            _ => input_text(&value),
+                        };
                         let (text, color) = if text.is_empty() {
                             ("none".to_string(), theme::palette().border)
                         } else {
@@ -280,6 +283,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                     let mut hint = match (spec.kind, editor.editing.is_some()) {
                         (Kind::Flag | Kind::Switch { .. }, _) => "Space: turn on or off",
                         (Kind::Choice(_), _) => "← →: choose",
+                        (Kind::Servers, _) => "Enter: edit in settings.json",
                         (_, true) => "Enter: set · Esc: cancel",
                         (_, false) => "Enter: type a value",
                     }

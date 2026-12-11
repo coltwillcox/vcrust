@@ -145,6 +145,8 @@ impl App {
             | Kind::Patterns(_)
             | Kind::Text
             | Kind::Strings => editor.start_editing(&current),
+            // Objects are written in settings.json.
+            Kind::Servers => self.run_command(Command::OpenSettingsJson),
         }
     }
 

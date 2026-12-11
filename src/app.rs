@@ -679,7 +679,7 @@ impl App {
         let lsp = crate::lsp::Lsp::new(
             workspace.root().to_path_buf(),
             tx.clone(),
-            crate::lsp::builtin(),
+            crate::lsp::configs(&settings::current().language_servers),
         );
         let mut app = Self {
             panel: Panel::new(tx.clone()),

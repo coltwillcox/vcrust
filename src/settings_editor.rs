@@ -108,7 +108,9 @@ pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
         }
         Kind::Text => Value::from(text.trim()),
         Kind::Strings => Value::from(split_words(text)?),
-        Kind::Flag | Kind::Switch { .. } | Kind::Choice(_) => return Err("not typed".into()),
+        Kind::Flag | Kind::Switch { .. } | Kind::Choice(_) | Kind::Servers => {
+            return Err("not typed".into());
+        }
     };
     kind.check(&value)
         .map_err(|what| format!("It takes {what}"))
@@ -172,6 +174,20 @@ fn split_patterns(text: &str) -> Vec<String> {
         .map(|p| p.trim().to_string())
         .filter(|p| !p.is_empty())
         .collect()
+}
+
+/// `vcrust.languageServers` in short: `gopls off, lua`.
+pub fn servers_text(value: &Value) -> String {
+    let names: Vec<String> = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, on)| match on {
+            Value::Bool(false) => format!("{name} off"),
+            _ => name.clone(),
+        })
+        .collect();
+    names.join(", ")
 }
 
 /// Input text for a value: `4`, `80, 100`, or the enabled patterns.

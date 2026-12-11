@@ -106,6 +106,8 @@ pub struct Settings {
     pub shell_args: Vec<String>,
     /// Lines a terminal keeps above its screen.
     pub scrollback: usize,
+    /// `vcrust.languageServers`: changes to the known servers, and new ones.
+    pub language_servers: serde_json::Map<String, Value>,
     /// Theme name (unknown means the first).
     pub color_theme: String,
     /// Globs hidden from explorer, Quick Open and search; settings.json's over
@@ -200,6 +202,7 @@ impl Default for Settings {
             quick_suggestions: true,
             show_history_graph: true,
             color_theme: theme::NAMES[0].into(),
+            language_servers: serde_json::Map::new(),
             shell: String::new(),
             shell_args: Vec::new(),
             scrollback: 5000,
@@ -276,6 +279,8 @@ pub enum Kind {
     Text,
     /// A list of texts, as a command's arguments.
     Strings,
+    /// Language servers by name: `false`, or an object of their fields.
+    Servers,
 }
 
 impl Kind {
@@ -351,6 +356,13 @@ impl Kind {
                 .filter(|items| items.iter().all(Value::is_string))
                 .map(|items| Value::Array(items.clone()))
                 .ok_or_else(|| "a list of texts, as [\"-l\"]".into()),
+            Self::Servers => value
+                .as_object()
+                .filter(|servers| servers.values().all(server_ok))
+                .map(|servers| Value::Object(servers.clone()))
+                .ok_or_else(|| {
+                    "servers by name, as {\"gopls\": false} or {\"lua\": {\"command\": \"lua-language-server\", \"languages\": {\"Lua\": \"lua\"}}}".into()
+                }),
             Self::Patterns(_) => value
                 .as_object()
                 .map(|patterns| Value::Object(patterns.clone()))
@@ -393,6 +405,25 @@ const SHELL_ARGS_KEY: &str = if cfg!(windows) {
 } else {
     "terminal.integrated.shellArgs.linux"
 };
+
+/// A `vcrust.languageServers` entry: on or off, or its fields of the right
+/// types.
+fn server_ok(value: &Value) -> bool {
+    let texts = |v: &Value| {
+        v.as_object()
+            .is_some_and(|m| m.values().all(Value::is_string))
+    };
+    match value {
+        Value::Bool(_) => true,
+        Value::Object(fields) => fields.iter().all(|(name, v)| match name.as_str() {
+            "command" => v.is_string(),
+            "args" => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+            "env" | "languages" => texts(v),
+            _ => true,
+        }),
+        _ => false,
+    }
+}
 
 /// A [`Kind::Strings`] value's texts.
 fn strings(value: &Value) -> Vec<String> {
@@ -450,6 +481,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.quick_suggestions),
         set: |s, v| s.quick_suggestions = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "vcrust.languageServers",
+        group: Group::TextEditor,
+        title: "Language Servers",
+        description: "By name, false turns a server off (rust-analyzer, gopls, clangd, Pyright, TypeScript) and an object sets its command, args, env, languages ({\"Lua\": \"lua\"}, or {\".zig\": \"zig\"} by extension) and initializationOptions; a new name adds a server.",
+        kind: Kind::Servers,
+        get: |s| Value::Object(s.language_servers.clone()),
+        set: |s, v| s.language_servers = v.as_object().cloned().unwrap_or_default(),
     },
     Spec {
         key: "editor.lineNumbers",
@@ -1286,6 +1326,7 @@ mod tests {
                 Kind::Choice(names) => Value::from(names[1]),
                 Kind::Columns => serde_json::json!([7, {"column": 9}]),
                 Kind::Text => Value::from("fish"),
+                Kind::Servers => serde_json::json!({"gopls": false}),
                 Kind::Strings => serde_json::json!(["-l", "-i"]),
                 Kind::Patterns(defaults) => {
                     let mut patterns = crate::exclude::on(defaults);
@@ -1336,6 +1377,7 @@ mod tests {
             quick_suggestions,
             show_history_graph,
             color_theme,
+            language_servers,
             shell,
             shell_args,
             scrollback,
@@ -1404,6 +1446,7 @@ mod tests {
         assert_ne!(*reduce_motion, defaults.reduce_motion);
         assert_ne!(*recent_folders, defaults.recent_folders);
         assert_ne!(*color_theme, defaults.color_theme);
+        assert_ne!(*language_servers, defaults.language_servers);
         assert_ne!(*shell, defaults.shell);
         assert_ne!(*shell_args, defaults.shell_args);
         assert_ne!(*scrollback, defaults.scrollback);
@@ -1514,6 +1557,8 @@ mod tests {
         assert_eq!(settings.wheel_sensitivity, 50);
         let err = parse(r#"{"editor.mouseWheelScrollSensitivity": 0}"#).unwrap_err();
         assert!(err.contains("over 0"), "{err}");
+        let err = parse(r#"{"vcrust.languageServers": {"x": {"args": "-l"}}}"#).unwrap_err();
+        assert!(err.contains("servers by name"), "{err}");
         // Older true and false, for choices with off.
         let settings = parse(r#"{"editor.occurrencesHighlight": false}"#).unwrap();
         assert_eq!(settings.occurrences_highlight, "off");

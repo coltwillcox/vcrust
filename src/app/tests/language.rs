@@ -1059,3 +1059,20 @@ fn keyboard_shortcuts_copy_the_command_id() {
     );
     assert!(fx.app.quick.is_some(), "the list stays open");
 }
+
+#[test]
+fn new_server_settings_restart_the_servers() {
+    let mut fx = Fixture::new("lsp-restart", &[("a.rs", "bad();\n")]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the server", |app| app.lsp.has_server(&path));
+    fx.app.lsp.set_configs(Vec::new());
+    assert!(!fx.app.lsp.has_server(&path), "stopped");
+    assert!(fx.app.lsp.diagnostics(&path).is_empty());
+    fx.app.sync_lsp();
+    assert!(!fx.app.lsp.has_server(&path), "none for Rust now");
+    fx.app.lsp.set_configs(vec![crate::lsp::mock::config()]);
+    fx.app.sync_lsp();
+    fx.wait_until("a new server", |app| app.lsp.has_server(&path));
+}

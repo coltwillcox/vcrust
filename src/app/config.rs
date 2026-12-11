@@ -26,6 +26,10 @@ impl App {
     fn put_settings_in_force(&mut self, settings: settings::Settings) {
         self.auto_save = AutoSave::from_settings(&settings);
         let excludes_changed = settings.files_exclude != settings::current().files_exclude;
+        if settings.language_servers != settings::current().language_servers {
+            self.lsp
+                .set_configs(crate::lsp::configs(&settings.language_servers));
+        }
         settings::apply(settings);
         if excludes_changed {
             self.explorer.reload();

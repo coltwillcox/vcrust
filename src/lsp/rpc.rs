@@ -92,6 +92,12 @@ impl Process {
     pub fn send(&self, message: Value) {
         let _ = self.out.send(message);
     }
+
+    /// Sends `exit`, then kills, ahead of the drop.
+    pub fn stop(&mut self) {
+        self.send(serde_json::json!({"jsonrpc": "2.0", "method": "exit"}));
+        let _ = self.child.kill();
+    }
 }
 
 impl Drop for Process {

@@ -17,14 +17,17 @@ pub mod rpc;
 
 pub use rpc::Incoming;
 
-/// A server command and its languages (VCRust name, server id).
-#[derive(Clone, Debug)]
+/// A server command and its languages (VCRust name, or `.ext`, and server
+/// id).
+#[derive(Clone, Debug, PartialEq)]
 pub struct ServerConfig {
     pub name: String,
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub languages: Vec<(String, String)>,
+    /// `initialize`'s `initializationOptions`.
+    pub initialization_options: Value,
 }
 
 impl ServerConfig {
@@ -34,6 +37,7 @@ impl ServerConfig {
             command: command.into(),
             args: args.iter().map(|a| a.to_string()).collect(),
             env: Vec::new(),
+            initialization_options: Value::Null,
             languages: languages
                 .iter()
                 .map(|(l, id)| (l.to_string(), id.to_string()))
@@ -66,6 +70,65 @@ pub fn builtin() -> Vec<ServerConfig> {
             ],
         ),
     ]
+}
+
+/// The servers `vcrust.languageServers` makes of the known ones: by name,
+/// `false` turns one off and an object changes its `command`, `args`, `env`,
+/// `languages` and `initializationOptions`; new names add servers, tried
+/// before the known ones.
+pub fn configs(settings: &serde_json::Map<String, Value>) -> Vec<ServerConfig> {
+    let mut known = builtin();
+    let mut added = Vec::new();
+    for (name, value) in settings {
+        let at = known.iter().position(|c| c.name.eq_ignore_ascii_case(name));
+        let Some(fields) = value.as_object() else {
+            if value == &Value::Bool(false)
+                && let Some(at) = at
+            {
+                known.remove(at);
+            }
+            continue;
+        };
+        let mut config = match at {
+            Some(at) => known.remove(at),
+            None => ServerConfig::new(name, "", &[], &[]),
+        };
+        let texts = |value: &Value| -> Vec<(String, String)> {
+            value
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect()
+        };
+        if let Some(command) = fields.get("command").and_then(Value::as_str) {
+            config.command = command.to_string();
+        }
+        if let Some(args) = fields.get("args").and_then(Value::as_array) {
+            config.args = args
+                .iter()
+                .filter_map(|a| a.as_str().map(String::from))
+                .collect();
+        }
+        if let Some(env) = fields.get("env") {
+            config.env = texts(env);
+        }
+        if let Some(languages) = fields.get("languages") {
+            config.languages = texts(languages);
+        }
+        if let Some(options) = fields.get("initializationOptions") {
+            config.initialization_options = options.clone();
+        }
+        if config.command.is_empty() || config.languages.is_empty() {
+            continue;
+        }
+        match at {
+            Some(at) => known.insert(at, config),
+            None => added.push(config),
+        }
+    }
+    added.extend(known);
+    added
 }
 
 /// Column units: UTF-16 unless negotiated.
@@ -493,13 +556,43 @@ impl Lsp {
         }
     }
 
-    /// Config for `path`'s language, and the server id for it.
+    /// Config for `path`'s language (or `.extension`), and the server id for
+    /// it.
     fn config_for(&self, path: &Path) -> Option<(usize, String)> {
         let language = language::language_name(path);
+        let extension = path
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()));
         self.configs.iter().enumerate().find_map(|(i, config)| {
-            let (_, id) = config.languages.iter().find(|(l, _)| l == language)?;
+            let (_, id) = config.languages.iter().find(|(l, _)| {
+                l == language
+                    || extension
+                        .as_ref()
+                        .is_some_and(|e| e.eq_ignore_ascii_case(l))
+            })?;
             Some((i, id.clone()))
         })
+    }
+
+    /// New server configs: if changed, their servers stop, and files open
+    /// again with the new ones at the next sync.
+    pub fn set_configs(&mut self, configs: Vec<ServerConfig>) {
+        if configs == self.configs {
+            return;
+        }
+        self.configs = configs;
+        self.started.clear();
+        for server in &mut self.servers {
+            if !matches!(server.state, State::Exited) {
+                server.state = State::Exited;
+                server.pending.clear();
+                server.progress.clear();
+                server.process.stop();
+            }
+        }
+        for path in self.docs.drain().map(|(path, _)| path) {
+            self.diagnostics.remove(&path);
+        }
     }
 
     /// Config `index`'s server, started if needed.
@@ -534,6 +627,7 @@ impl Lsp {
                         "rootUri": uri,
                         "workspaceFolders": [{"uri": uri, "name": name}],
                         "capabilities": client_capabilities(),
+                        "initializationOptions": config.initialization_options,
                     },
                 });
                 process.send(initialize);
@@ -743,6 +837,8 @@ impl Lsp {
                 self.docs.retain(|_, doc| doc.server != index);
                 return vec![Update::Message(format!("{name} stopped")), Update::Progress];
             }
+            // From a server stopped for new settings.
+            Incoming::Message(_) if matches!(server.state, State::Exited) => return Vec::new(),
             Incoming::Message(message) => message,
         };
         let method = message["method"].as_str().map(str::to_owned);
@@ -1036,6 +1132,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn language_servers_settings_change_add_and_drop_servers() {
+        let settings = json!({
+            "gopls": false,
+            "Pyright": {"command": "basedpyright-langserver", "initializationOptions": {"x": 1}},
+            "zls": {"command": "zls", "languages": {".zig": "zig"}},
+            "half": {"command": "no-languages"},
+        });
+        let configs = configs(settings.as_object().unwrap());
+        let names: Vec<&str> = configs.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["zls", "rust-analyzer", "clangd", "Pyright", "TypeScript"],
+            "added first; gopls off; half has no languages"
+        );
+        let pyright = &configs[3];
+        assert_eq!(pyright.command, "basedpyright-langserver");
+        assert_eq!(pyright.args, ["--stdio"], "kept");
+        assert_eq!(pyright.initialization_options, json!({"x": 1}));
+        assert_eq!(super::configs(&serde_json::Map::new()), builtin());
+
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let lsp = Lsp::new(PathBuf::from("/"), tx, configs);
+        assert_eq!(
+            lsp.config_for(Path::new("/a/b.ZIG")),
+            Some((0, "zig".into()))
+        );
+        assert_eq!(lsp.config_for(Path::new("/a/b.go")), None);
+    }
+
+    #[test]
     fn columns_convert_between_chars_and_the_servers_units() {
         let line = "a😀é b";
         for (encoding, units) in [
@@ -1103,6 +1229,7 @@ pub mod mock {
             .to_vec(),
             env: vec![("VCRUST_MOCK_LSP".into(), "1".into())],
             languages: vec![("Rust".into(), "rust".into())],
+            initialization_options: Value::Null,
         }
     }
 
