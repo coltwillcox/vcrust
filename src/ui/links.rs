@@ -1,0 +1,183 @@
+//! Hyperlinks (OSC 8): a URL's cells each wrapped in the link, so every
+//! character keeps its own style; the terminal joins cells with the same id
+//! into one link and opens it on its own link click. `vcrust.hyperlinks`.
+
+use std::num::NonZeroU16;
+
+use ratatui::{
+    buffer::{Buffer, Cell, CellDiffOption},
+    layout::Rect,
+};
+use unicode_width::UnicodeWidthStr;
+
+use crate::{editor::Editor, text};
+
+/// Lines longer than this aren't searched for URLs every frame.
+const LONGEST_LINE: usize = 4096;
+
+const OPEN: &str = "\x1b]8;";
+const CLOSE: &str = "\x1b]8;;\x1b\\";
+
+pub fn enabled() -> bool {
+    crate::settings::current().hyperlinks
+}
+
+/// Makes `cell` part of the link to `url`; `id` groups a link's cells. Not
+/// a wide char's second cell, nor a cell already linked.
+pub fn link_cell(cell: &mut Cell, url: &str, id: &str) {
+    let symbol = cell.symbol();
+    if symbol.is_empty() || symbol.starts_with(OPEN) || url.chars().any(char::is_control) {
+        return;
+    }
+    let width = NonZeroU16::new(symbol.width().max(1) as u16).unwrap_or(NonZeroU16::MIN);
+    let linked = format!("{OPEN}id={id};{url}\x1b\\{symbol}{CLOSE}");
+    cell.set_symbol(&linked)
+        .set_diff_option(CellDiffOption::ForcedWidth(width));
+}
+
+/// The link a cell is part of, if any.
+#[cfg(test)]
+pub fn url_of(cell: &Cell) -> Option<&str> {
+    let rest = cell.symbol().strip_prefix(OPEN)?;
+    let (_, rest) = rest.split_once(';')?;
+    Some(rest.split_once("\x1b\\")?.0)
+}
+
+/// The text a cell shows, without its link.
+#[cfg(test)]
+pub fn shown(cell: &Cell) -> &str {
+    let symbol = cell.symbol();
+    match symbol.strip_prefix(OPEN) {
+        Some(rest) => rest
+            .split_once("\x1b\\")
+            .and_then(|(_, shown)| shown.strip_suffix(CLOSE))
+            .unwrap_or(symbol),
+        None => symbol,
+    }
+}
+
+/// URLs in the editor's visible lines, found in the whole line so one cut
+/// off by scrolling still opens in full.
+pub fn link_editor(buf: &mut Buffer, ed: &Editor, visible: std::ops::Range<usize>, area: Rect) {
+    if !enabled() {
+        return;
+    }
+    for line in visible {
+        if line >= ed.buffer.len_lines() || ed.buffer.line_len(line) > LONGEST_LINE {
+            continue;
+        }
+        let chars: Vec<char> = ed.buffer.line_chars(line).collect();
+        let line_text: String = chars.iter().collect();
+        for range in text::urls(&line_text) {
+            let url: String = chars[range.clone()].iter().collect();
+            let id = format!("e{line}x{}", range.start);
+            for col in range {
+                let vcol = text::vcol_of(chars.iter().copied(), col);
+                let Some((row, x)) = ed.cell_of(line, vcol) else {
+                    continue;
+                };
+                let (x, y) = (area.x + x as u16, area.y + row as u16);
+                if x < area.right() && y < area.bottom() {
+                    link_cell(&mut buf[(x, y)], &url, &id);
+                }
+            }
+        }
+    }
+}
+
+/// URLs written in `area`'s rows (a hover: not wrapped), found in the cells.
+pub fn link_rows(buf: &mut Buffer, area: Rect) {
+    if !enabled() {
+        return;
+    }
+    let area = area.intersection(buf.area);
+    for y in area.top()..area.bottom() {
+        // Each char and the cell it is in.
+        let mut row = String::new();
+        let mut cells = Vec::new();
+        for x in area.left()..area.right() {
+            let symbol = buf[(x, y)].symbol();
+            if symbol.starts_with(OPEN) {
+                continue;
+            }
+            for c in symbol.chars() {
+                row.push(c);
+                cells.push(x);
+            }
+        }
+        for range in text::urls(&row) {
+            let url: String = row.chars().skip(range.start).take(range.len()).collect();
+            let id = format!("r{y}x{}", cells[range.start]);
+            let mut last = None;
+            for &x in &cells[range] {
+                if last != Some(x) {
+                    link_cell(&mut buf[(x, y)], &url, &id);
+                    last = Some(x);
+                }
+            }
+        }
+    }
+}
+
+/// Cells written over since they were linked keep their forced width: put
+/// back the plain one, so a wide char drawn there later is measured right.
+pub fn unlink_overwritten(buf: &mut Buffer) {
+    for cell in &mut buf.content {
+        if matches!(cell.diff_option, CellDiffOption::ForcedWidth(_))
+            && !cell.symbol().starts_with(OPEN)
+        {
+            cell.set_diff_option(CellDiffOption::None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(buf: &Buffer, y: u16) -> String {
+        (0..buf.area.width).map(|x| shown(&buf[(x, y)])).collect()
+    }
+
+    #[test]
+    fn a_url_in_a_row_is_linked_cell_by_cell_keeping_its_text() {
+        let area = Rect::new(0, 0, 40, 2);
+        let mut buf = Buffer::empty(area);
+        buf.set_string(0, 0, "see https://a.io/x. ok", ratatui::style::Style::new());
+        buf.set_string(0, 1, "plain", ratatui::style::Style::new());
+        link_rows(&mut buf, area);
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            "see https://a.io/x. ok",
+            "the same text"
+        );
+        assert_eq!(url_of(&buf[(4, 0)]), Some("https://a.io/x"));
+        assert_eq!(url_of(&buf[(17, 0)]), Some("https://a.io/x"));
+        assert_eq!(url_of(&buf[(18, 0)]), None, "not the full stop");
+        assert_eq!(url_of(&buf[(3, 0)]), None);
+        assert_eq!(
+            buf[(4, 0)].diff_option,
+            CellDiffOption::ForcedWidth(NonZeroU16::MIN)
+        );
+        // Linked once: again changes nothing.
+        let before = buf.clone();
+        link_rows(&mut buf, area);
+        assert_eq!(buf, before);
+    }
+
+    #[test]
+    fn a_linked_cell_written_over_gets_its_width_back() {
+        let area = Rect::new(0, 0, 20, 1);
+        let mut buf = Buffer::empty(area);
+        buf.set_string(0, 0, "http://a.io", ratatui::style::Style::new());
+        link_rows(&mut buf, area);
+        buf.set_string(0, 0, "界", ratatui::style::Style::new());
+        unlink_overwritten(&mut buf);
+        assert_eq!(buf[(0, 0)].diff_option, CellDiffOption::None);
+        assert_eq!(
+            buf[(3, 0)].diff_option,
+            CellDiffOption::ForcedWidth(NonZeroU16::MIN),
+            "still linked"
+        );
+    }
+}

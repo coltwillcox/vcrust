@@ -19,6 +19,7 @@ mod editor_view;
 mod find_view;
 mod graph_view;
 mod group;
+mod links;
 mod location_peek_view;
 mod lsp;
 pub mod markdown_view;
@@ -159,6 +160,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
     render_hover(frame, app);
+    links::unlink_overwritten(frame.buffer_mut());
 
     // Use the terminal's own background.
     if crate::settings::current().terminal_background {

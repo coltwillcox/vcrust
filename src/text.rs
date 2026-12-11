@@ -113,9 +113,66 @@ pub fn visible_runs<T: Copy + PartialEq>(
     out
 }
 
+/// URLs in `text` (`http://`, `https://`, `ftp://`, `file://`, `mailto:`), as
+/// char ranges: whitespace, quotes and angle brackets end one; trailing
+/// punctuation and a closing bracket it didn't open are left out, as in
+/// `(see https://example.com).`
+pub fn urls(text: &str) -> Vec<std::ops::Range<usize>> {
+    static URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)\b(?:https?://|ftp://|file://|mailto:)[^\s<>"'`\x00-\x1f\x7f]+"#)
+            .expect("a valid pattern")
+    });
+    URL.find_iter(text)
+        .filter_map(|m| {
+            let mut url = m.as_str();
+            while let Some(last) = url.chars().last() {
+                let open = match last {
+                    ')' => Some('('),
+                    ']' => Some('['),
+                    '}' => Some('{'),
+                    _ => None,
+                };
+                let unbalanced =
+                    open.is_some_and(|open| url.matches(open).count() < url.matches(last).count());
+                if ".,;:!?*".contains(last) || unbalanced {
+                    url = &url[..url.len() - last.len_utf8()];
+                } else {
+                    break;
+                }
+            }
+            // A scheme alone is no link.
+            (url.len() > url.find(':')? + 3).then_some(())?;
+            let start = text[..m.start()].chars().count();
+            Some(start..start + url.chars().count())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn urls_end_where_the_prose_resumes() {
+        let found = |text: &str| -> Vec<String> {
+            urls(text)
+                .into_iter()
+                .map(|r| text.chars().skip(r.start).take(r.len()).collect())
+                .collect()
+        };
+        assert_eq!(
+            found("See https://example.com/a?b=1#c, or (http://x.org/wiki/A_(b)). Done"),
+            ["https://example.com/a?b=1#c", "http://x.org/wiki/A_(b)"]
+        );
+        assert_eq!(
+            found("<https://a.io/x> \"file:///tmp/a b\""),
+            ["https://a.io/x", "file:///tmp/a"]
+        );
+        assert_eq!(found("mailto:me@example.com."), ["mailto:me@example.com"]);
+        assert_eq!(found("ünï https://é.example/ö"), ["https://é.example/ö"]);
+        assert!(found("xhttps://inside.example a word").is_empty());
+        assert!(found("http:// alone").is_empty());
+    }
 
     #[test]
     fn sideways_scrolls_stop_at_the_widest_line() {

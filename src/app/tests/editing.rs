@@ -713,3 +713,79 @@ fn the_badge_pauses_while_the_terminal_is_in_the_background() {
     assert!(fx.screen().contains("● REC"), "vcrust.pauseBadge off");
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+#[test]
+fn urls_in_the_editor_and_the_preview_are_terminal_links() {
+    let far = format!("{}https://example.com/far", " ".repeat(120));
+    let mut fx = Fixture::new(
+        "hyperlinks",
+        &[
+            (
+                "a.txt",
+                &format!("go to https://example.com/a now\n{far}\n"),
+            ),
+            (
+                "b.md",
+                "Read [the docs](https://docs.example/x) or [here](x.md).\n",
+            ),
+        ],
+    );
+    fx.open("a.txt");
+    fx.draw();
+    let text = fx.app.view.editor_text;
+    // The cells of a link, with where they go.
+    let links = |fx: &Fixture, y: u16| -> Vec<(u16, String)> {
+        let buffer = fx.terminal.backend().buffer();
+        (text.left()..text.right())
+            .filter_map(|x| {
+                let symbol = buffer[(x, y)].symbol();
+                let rest = symbol.strip_prefix("\x1b]8;id=")?;
+                let url = rest.split_once(';')?.1.split_once("\x1b\\")?.0;
+                Some((x, url.to_owned()))
+            })
+            .collect()
+    };
+    let first = links(&fx, text.y);
+    assert_eq!(first.len(), "https://example.com/a".len());
+    assert!(first.iter().all(|(_, url)| url == "https://example.com/a"));
+    assert_eq!(first[0].0, text.x + 6, "from its first char");
+
+    // Scrolled so only its start shows, at the right edge: still the
+    // whole URL.
+    let columns = 120 + 5 - text.width as isize;
+    fx.app
+        .workspace
+        .active_mut()
+        .unwrap()
+        .scroll_sideways(columns, Some(far.len()));
+    fx.draw();
+    let cut = links(&fx, text.y + 1);
+    assert_eq!(cut.len(), 5, "{cut:?}");
+    assert!(cut.iter().all(|(_, url)| url == "https://example.com/far"));
+
+    // Off: plain text.
+    crate::settings::apply(crate::settings::Settings {
+        hyperlinks: false,
+        ..Default::default()
+    });
+    fx.draw();
+    assert!(links(&fx, text.y + 1).is_empty());
+    crate::settings::apply(crate::settings::Settings::default());
+
+    // The preview: a named link's text goes to its destination.
+    fx.open("b.md");
+    fx.app
+        .run_command(crate::commands::Command::MarkdownPreview);
+    let screen = fx.screen();
+    let buffer = fx.terminal.backend().buffer();
+    let linked: Vec<String> = buffer
+        .content
+        .iter()
+        .filter_map(|cell| {
+            let rest = cell.symbol().strip_prefix("\x1b]8;id=")?;
+            Some(rest.split_once(';')?.1.split_once("\x1b\\")?.0.to_owned())
+        })
+        .collect();
+    assert_eq!(linked.len(), "the docs".len(), "{screen}");
+    assert!(linked.iter().all(|url| url == "https://docs.example/x"));
+}

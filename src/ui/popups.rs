@@ -56,6 +56,7 @@ pub(super) fn render_hover(frame: &mut Frame, app: &App) {
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+    super::links::link_rows(frame.buffer_mut(), inner);
 }
 
 /// Help: About, centered: logo, lines, license, repository, buttons. Clipped on

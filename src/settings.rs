@@ -144,6 +144,8 @@ pub struct Settings {
     pub tape_flash: bool,
     /// ❚❚ PAUSE in the badge while the terminal has lost focus.
     pub pause_badge: bool,
+    /// URLs as OSC 8 links the terminal opens.
+    pub hyperlinks: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
     pub spinners: bool,
     /// Notifications pop up at the bottom right for a few seconds.
@@ -268,6 +270,7 @@ impl Default for Settings {
             eject_animation: false,
             tape_flash: true,
             pause_badge: true,
+            hyperlinks: true,
             spinners: true,
             toasts: true,
             key_hints: true,
@@ -921,6 +924,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.pause_badge),
         set: |s, v| s.pause_badge = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.hyperlinks",
+        group: Group::Workbench,
+        title: "Hyperlinks",
+        description: "URLs in the editor, the Markdown preview and hovers are links the terminal can open (OSC 8), with its own link click: while VCRust has the mouse, Shift is held too (Ctrl+Shift+click in kitty). Off for terminals that show them garbled.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.hyperlinks),
+        set: |s, v| s.hyperlinks = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.spinners",
@@ -1814,6 +1826,7 @@ mod tests {
             eject_animation,
             tape_flash,
             pause_badge,
+            hyperlinks,
             spinners,
             toasts,
             key_hints,
@@ -1897,6 +1910,7 @@ mod tests {
         assert_ne!(*eject_animation, defaults.eject_animation);
         assert_ne!(*tape_flash, defaults.tape_flash);
         assert_ne!(*pause_badge, defaults.pause_badge);
+        assert_ne!(*hyperlinks, defaults.hyperlinks);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*toasts, defaults.toasts);
         assert_ne!(*key_hints, defaults.key_hints);

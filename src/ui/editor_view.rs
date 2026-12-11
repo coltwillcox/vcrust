@@ -346,6 +346,7 @@ pub(super) fn render_editor(
     paint_whitespace(frame.buffer_mut(), ed, visible.clone(), text);
     paint_indent_guides(frame.buffer_mut(), ed, visible.clone(), text);
     paint_brackets(frame.buffer_mut(), ed, visible.clone(), text);
+    super::links::link_editor(frame.buffer_mut(), ed, visible.clone(), text);
     // On top of the text's marks, which shift with it; rulers stay put.
     let (hints, skip) = hints.unwrap_or((&[], None));
     let marks = with_swatches(ed, visible.clone(), hints, colors);
