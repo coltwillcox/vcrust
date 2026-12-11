@@ -562,7 +562,7 @@ panel.
 
 | Where | Action |
 |-------|--------|
-| Activity bar | Show that view (anywhere in its slot); click the shown one to hide the sidebar; rest on an icon for its name (Source Control's: and its pending changes), its slot tinted under the mouse |
+| Activity bar | Show that view (anywhere in its slot); click the shown one to hide the sidebar; rest on an icon for its name (Source Control's: and its pending changes), its slot boxed in the border color under the mouse |
 | Gutter chevron | Rest on it for Fold or Unfold and the lines it hides |
 | Any button | (Unless `vcrust.workbenchHovers` is off, as every hover but the text's; `editor.hover.enabled` is the text's; `workbench.hover.delay` and `editor.hover.delay`, 500 ms each, how long to rest) Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)`; a merge conflict's actions too, whole when shortened |
 | Status bar item | Rest on it for what it shows in full and what a click does: the branch and its upstream, the commits to pull and push, the problems counted, the unsaved changes behind `● REC`, a language server's whole progress |
