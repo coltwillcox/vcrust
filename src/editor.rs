@@ -108,6 +108,8 @@ pub struct Editor {
     follow_cursor: bool,
     /// With `follow_cursor`: center rather than scroll to the nearest edge.
     center_cursor: bool,
+    /// The cursor was last placed by a click: no surrounding lines kept.
+    placed_by_mouse: bool,
     /// Index content, if tracked.
     git_base: Option<String>,
     /// Gutter markers vs. `git_base`, and their revision.
@@ -161,6 +163,7 @@ impl Editor {
             viewport_height: 1,
             follow_cursor: true,
             center_cursor: false,
+            placed_by_mouse: false,
             git_base: None,
             markers: Vec::new(),
             markers_revision: None,

@@ -215,6 +215,7 @@ impl Editor {
     /// Places the cursor at a viewport cell; `extend` (drag or Shift) selects.
     pub fn click(&mut self, row: usize, cell: usize, extend: bool) {
         self.carets.clear();
+        self.placed_by_mouse = true;
         if extend {
             self.anchor.get_or_insert(self.cursor);
         } else {

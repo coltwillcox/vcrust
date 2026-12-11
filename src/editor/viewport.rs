@@ -128,13 +128,21 @@ impl Editor {
             self.cursor.line,
             self.piece_of(self.cursor.line, self.cursor.col),
         );
-        let out_of_view = self.row_in_view(at).is_none();
-        let top = if center && out_of_view {
+        // `editor.cursorSurroundingLines` kept above and below it, from keys.
+        let margin = if std::mem::take(&mut self.placed_by_mouse) {
+            0
+        } else {
+            crate::settings::current()
+                .cursor_surrounding_lines
+                .min(h.saturating_sub(1) / 2)
+        };
+        let row = self.row_in_view(at);
+        let top = if center && row.is_none() {
             self.step_rows(at, -((h / 2) as isize))
-        } else if at < (self.scroll_line, self.scroll_row) {
-            at
-        } else if out_of_view {
-            self.step_rows(at, 1 - h as isize)
+        } else if at < (self.scroll_line, self.scroll_row) || row.is_some_and(|r| r < margin) {
+            self.step_rows(at, -(margin as isize))
+        } else if row.is_none_or(|r| r + margin >= h) {
+            self.step_rows(at, (1 + margin) as isize - h as isize)
         } else {
             (self.scroll_line, self.scroll_row)
         };

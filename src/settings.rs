@@ -48,6 +48,8 @@ pub struct Settings {
     /// `editor.stickyScroll.enabled`: the first lines of the blocks the
     /// top of the view is in stay at the top.
     pub sticky_scroll: bool,
+    /// Lines kept in view above and below the cursor.
+    pub cursor_surrounding_lines: usize,
     /// The last line can scroll up to the top.
     pub scroll_beyond_last_line: bool,
     /// On save.
@@ -117,6 +119,7 @@ impl Default for Settings {
             auto_closing_quotes: "languageDefined".into(),
             sticky_scroll: true,
             scroll_beyond_last_line: true,
+            cursor_surrounding_lines: 0,
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
@@ -396,6 +399,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.scroll_beyond_last_line),
         set: |s, v| s.scroll_beyond_last_line = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "editor.cursorSurroundingLines",
+        group: Group::TextEditor,
+        title: "Cursor Surrounding Lines",
+        description: "How many lines stay in view above and below the cursor as keys move it, up to half the editor.",
+        kind: Kind::Number { min: 0, max: 100 },
+        get: |s| Value::from(s.cursor_surrounding_lines),
+        set: |s, v| s.cursor_surrounding_lines = v.as_u64().unwrap_or(0) as usize,
     },
     Spec {
         key: "editor.renderWhitespace",
@@ -917,6 +929,7 @@ mod tests {
             auto_closing_quotes,
             sticky_scroll,
             scroll_beyond_last_line,
+            cursor_surrounding_lines,
             trim_trailing_whitespace,
             insert_final_newline,
             auto_save,
@@ -954,6 +967,7 @@ mod tests {
         assert_ne!(*cursor_style, defaults.cursor_style);
         assert_ne!(*sticky_scroll, defaults.sticky_scroll);
         assert_ne!(*scroll_beyond_last_line, defaults.scroll_beyond_last_line);
+        assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*auto_save, defaults.auto_save);

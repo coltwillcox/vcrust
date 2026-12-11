@@ -221,6 +221,38 @@ fn scrolling_beyond_the_last_line_can_be_turned_off() {
 }
 
 #[test]
+fn lines_around_the_cursor_stay_in_view() {
+    let text = (0..100)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    crate::settings::apply(crate::settings::Settings {
+        cursor_surrounding_lines: 3,
+        ..Default::default()
+    });
+    let mut ed = editor(&text);
+    ed.prepare_view(10, 10);
+    for _ in 0..7 {
+        ed.move_down();
+    }
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_line(), 1, "three lines under line 7");
+    ed.go_to(50, 0);
+    ed.prepare_view(10, 10);
+    ed.move_up();
+    ed.move_up();
+    ed.move_up();
+    ed.prepare_view(10, 10);
+    let top = ed.scroll_line();
+    assert_eq!(top, ed.cursor().line - 3, "three lines over it");
+    // A click near the edge doesn't scroll.
+    ed.click(9, 0, false);
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_line(), top);
+    crate::settings::apply(crate::settings::Settings::default());
+}
+
+#[test]
 fn wheel_scrolls_without_moving_cursor() {
     let text = (0..100)
         .map(|i| i.to_string())

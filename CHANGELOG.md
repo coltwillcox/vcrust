@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **Auto closing settings** - `editor.autoClosingBrackets` and `editor.autoClosingQuotes`, as in VS Code: `languageDefined` (the way so far), `always`, `beforeWhitespace` or `never`; with `never` a closer already there is typed rather than stepped over
 - **Cursor style** - `editor.cursorStyle`: a `line` (the bar, as before), `block` or `underline`; `line-thin`, `block-outline` and `underline-thin` draw as the nearest the terminal has
 - **Scroll Beyond Last Line** - `editor.scrollBeyondLastLine` off stops the editor with the last line at the bottom, rather than scrolling on till it is at the top
+- **Cursor Surrounding Lines** - `editor.cursorSurroundingLines` keeps that many lines in view above and below the cursor as keys move it (up to half the editor); a click scrolls nothing
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
