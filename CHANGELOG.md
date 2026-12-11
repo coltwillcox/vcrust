@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Dim inactive tabs** - the names of tabs other than the active one are drawn darker, the text color faded toward the background; `vcrust.dimInactiveTabs` (on by default) turns it off
+
 ### 🔧 Changed
 - **Tape-marked active tab** - the active tab is marked `▶`, or `●` while unsaved, as the status bar's PLAY / REC badge, between separators in the badge gradient's yellow and pink, instead of underlined; its close button stays while it is unsaved. In an unfocused group the marker is dim and the separators plain
 
