@@ -183,11 +183,70 @@ impl App {
     }
 }
 
-/// `Colt Willcox, 3 days ago • Fix the diff click`.
+/// `git.blame.editorDecoration.template` filled in, by default `Colt Willcox,
+/// 3 days ago • Fix the diff click`.
 fn blame_text(commit: &LineCommit) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    let ago = git::ago(commit.seconds, now);
-    format!("{}, {ago} • {}", commit.author, commit.summary)
+    fill_blame_template(&crate::settings::current().blame_template, commit, now)
+}
+
+/// VS Code's `${name}` variables: `authorName`, `authorDateAgo`, `authorDate`
+/// (`2026-12-11`), `subject`, `hash` and `hashShort`. Others stay as typed.
+fn fill_blame_template(template: &str, commit: &LineCommit, now: i64) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('}') else {
+            rest = &rest[start..];
+            break;
+        };
+        let value = match &after[..end] {
+            "authorName" => commit.author.clone(),
+            "authorDateAgo" => git::ago(commit.seconds, now),
+            "authorDate" => {
+                let (year, month, day) =
+                    crate::snippet::civil_from_days(commit.seconds.div_euclid(86_400));
+                format!("{year}-{month:02}-{day:02}")
+            }
+            "subject" => commit.summary.clone(),
+            "hash" => commit.full_id.to_string(),
+            "hashShort" => commit.id.clone(),
+            _ => rest[start..start + end + 3].to_string(),
+        };
+        out.push_str(&value);
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_blame_template_fills_in_the_commit() {
+        let commit = LineCommit {
+            id: "abc1234".into(),
+            full_id: gix::ObjectId::empty_tree(gix::hash::Kind::Sha1),
+            author: "Ada".into(),
+            seconds: 86_400 * 365,
+            summary: "Fix it".into(),
+        };
+        let now = 86_400 * 366;
+        let default = crate::settings::Settings::default().blame_template;
+        assert_eq!(
+            fill_blame_template(&default, &commit, now),
+            "Ada, 1 day ago • Fix it"
+        );
+        assert_eq!(
+            fill_blame_template("${hashShort} ${authorDate} ${nope} ${subject", &commit, now),
+            "abc1234 1971-01-01 ${nope} ${subject"
+        );
+        assert!(fill_blame_template("${hash}", &commit, now).starts_with("4b825dc"));
+    }
 }

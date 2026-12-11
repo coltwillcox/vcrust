@@ -79,6 +79,8 @@ pub struct Settings {
     pub auto_save_delay: u64,
     /// Current line blame.
     pub blame: bool,
+    /// Its text, with `${authorName}` and the like.
+    pub blame_template: String,
     /// Format on Ctrl+S.
     pub format_on_save: bool,
     /// Confirm before syncing.
@@ -183,6 +185,7 @@ impl Default for Settings {
             auto_save: "off".into(),
             auto_save_delay: 1000,
             blame: true,
+            blame_template: "${authorName}, ${authorDateAgo} • ${subject}".into(),
             format_on_save: false,
             confirm_sync: true,
             confirm_discard: true,
@@ -910,6 +913,19 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.blame = v.as_bool().unwrap_or_default(),
     },
     Spec {
+        key: "git.blame.editorDecoration.template",
+        group: Group::Git,
+        title: "Inline Blame Template",
+        description: "Inline Blame's text: ${authorName}, ${authorDateAgo}, ${authorDate}, ${subject}, ${hash} and ${hashShort} are the commit's.",
+        kind: Kind::Text,
+        get: |s| Value::from(s.blame_template.clone()),
+        set: |s, v| {
+            s.blame_template = v
+                .as_str()
+                .map_or_else(|| Settings::default().blame_template, String::from);
+        },
+    },
+    Spec {
         key: "git.confirmSync",
         group: Group::Git,
         title: "Confirm Sync",
@@ -1277,6 +1293,7 @@ mod tests {
             auto_save,
             auto_save_delay,
             blame,
+            blame_template,
             format_on_save,
             confirm_sync,
             confirm_discard,
@@ -1334,6 +1351,7 @@ mod tests {
         assert_ne!(*auto_save, defaults.auto_save);
         assert_ne!(*auto_save_delay, defaults.auto_save_delay);
         assert_ne!(*blame, defaults.blame);
+        assert_ne!(*blame_template, defaults.blame_template);
         assert_ne!(*format_on_save, defaults.format_on_save);
         assert_ne!(*confirm_sync, defaults.confirm_sync);
         assert_ne!(*confirm_discard, defaults.confirm_discard);
