@@ -186,15 +186,15 @@ impl App {
 /// `git.blame.editorDecoration.template` filled in, by default `Colt Willcox,
 /// 3 days ago • Fix the diff click`.
 fn blame_text(commit: &LineCommit) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    fill_blame_template(&crate::settings::current().blame_template, commit, now)
+    let now = gix::date::Time::now_local_or_utc();
+    let template = &crate::settings::current().blame_template;
+    fill_blame_template(template, commit, now.seconds, now.offset)
 }
 
 /// VS Code's `${name}` variables: `authorName`, `authorDateAgo`, `authorDate`
-/// (`2026-12-11`), `subject`, `hash` and `hashShort`. Others stay as typed.
-fn fill_blame_template(template: &str, commit: &LineCommit, now: i64) -> String {
+/// (`2026-12-11`, in the zone `offset` seconds east of UTC), `subject`, `hash`
+/// and `hashShort`. Others stay as typed.
+fn fill_blame_template(template: &str, commit: &LineCommit, now: i64, offset: i32) -> String {
     let mut out = String::new();
     let mut rest = template;
     while let Some(start) = rest.find("${") {
@@ -208,8 +208,8 @@ fn fill_blame_template(template: &str, commit: &LineCommit, now: i64) -> String 
             "authorName" => commit.author.clone(),
             "authorDateAgo" => git::ago(commit.seconds, now),
             "authorDate" => {
-                let (year, month, day) =
-                    crate::snippet::civil_from_days(commit.seconds.div_euclid(86_400));
+                let local = commit.seconds + i64::from(offset);
+                let (year, month, day) = crate::snippet::civil_from_days(local.div_euclid(86_400));
                 format!("{year}-{month:02}-{day:02}")
             }
             "subject" => commit.summary.clone(),
@@ -240,13 +240,21 @@ mod tests {
         let now = 86_400 * 366;
         let default = crate::settings::Settings::default().blame_template;
         assert_eq!(
-            fill_blame_template(&default, &commit, now),
+            fill_blame_template(&default, &commit, now, 0),
             "Ada, 1 day ago • Fix it"
         );
         assert_eq!(
-            fill_blame_template("${hashShort} ${authorDate} ${nope} ${subject", &commit, now),
+            fill_blame_template(
+                "${hashShort} ${authorDate} ${nope} ${subject",
+                &commit,
+                now,
+                0
+            ),
             "abc1234 1971-01-01 ${nope} ${subject"
         );
-        assert!(fill_blame_template("${hash}", &commit, now).starts_with("4b825dc"));
+        assert!(fill_blame_template("${hash}", &commit, now, 0).starts_with("4b825dc"));
+        // Midnight UTC is the evening before west of it.
+        let west = fill_blame_template("${authorDate}", &commit, now, -3600);
+        assert_eq!(west, "1970-12-31");
     }
 }
