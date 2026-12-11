@@ -110,6 +110,8 @@ pub struct Settings {
     pub editor_limit: bool,
     /// Tabs a group keeps.
     pub editor_limit_value: usize,
+    /// What shows at startup when no file was given or restored.
+    pub startup_editor: String,
     /// Use the terminal's background instead of the theme's.
     pub terminal_background: bool,
     /// Border around the screen.
@@ -191,6 +193,7 @@ impl Default for Settings {
             files_exclude: crate::exclude::defaults(),
             enable_preview: false,
             show_tabs: "multiple".into(),
+            startup_editor: "welcomePage".into(),
             editor_limit: false,
             editor_limit_value: 10,
             editor_hover: true,
@@ -645,6 +648,22 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.enable_preview),
         set: |s, v| s.enable_preview = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "workbench.startupEditor",
+        group: Group::Workbench,
+        title: "Startup Editor",
+        description: "What shows at startup when no file is given or kept from last time: the welcome page, nothing, a new untitled file, the folder's README, or a terminal.",
+        kind: Kind::Choice(&[
+            "welcomePage",
+            "none",
+            "newUntitledFile",
+            "readme",
+            "terminal",
+            "welcomePageInEmptyWorkbench",
+        ]),
+        get: |s| Value::from(s.startup_editor.clone()),
+        set: |s, v| s.startup_editor = v.as_str().unwrap_or("welcomePage").to_string(),
     },
     Spec {
         key: "workbench.editor.showTabs",
@@ -1235,6 +1254,7 @@ mod tests {
             files_exclude,
             enable_preview,
             show_tabs,
+            startup_editor,
             editor_limit,
             editor_limit_value,
             editor_hover,
@@ -1296,6 +1316,7 @@ mod tests {
         assert_ne!(*files_exclude, defaults.files_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);
         assert_ne!(*show_tabs, defaults.show_tabs);
+        assert_ne!(*startup_editor, defaults.startup_editor);
         assert_ne!(*editor_limit, defaults.editor_limit);
         assert_ne!(*editor_limit_value, defaults.editor_limit_value);
         // And settings.json fills them the same.

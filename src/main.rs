@@ -153,6 +153,7 @@ fn start_app(
     // Restore the session unless files were given.
     if !files_given {
         app.restore_session();
+        app.open_startup_editor();
     }
     app
 }

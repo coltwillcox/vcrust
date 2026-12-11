@@ -51,9 +51,13 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
     if app.workspace.active_index().is_none() {
+        if app.welcome_hidden {
+            return;
+        }
         return render_welcome(frame, app, area);
     }
     app.welcome_since = None;
+    app.welcome_hidden = false;
 
     // Zoomed: the focused group alone (the others' hits empty, so indices
     // still match groups).

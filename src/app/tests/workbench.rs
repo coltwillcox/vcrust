@@ -2006,3 +2006,40 @@ fn show_tabs_shows_one_tab_or_none() {
         "none"
     );
 }
+
+#[test]
+fn the_startup_editor_opens_when_nothing_else_does() {
+    let start = |editor: &str| {
+        let mut fx = Fixture::new(
+            &format!("startup-{editor}"),
+            &[("ReadMe.md", "# Hi\n"), ("a.txt", "a\n")],
+        );
+        settings::apply(settings::Settings {
+            startup_editor: editor.into(),
+            ..Default::default()
+        });
+        fx.app.open_startup_editor();
+        settings::apply(settings::Settings::default());
+        let name = fx.app.workspace.active().map(|ed| ed.buffer.name());
+        (name, fx.screen())
+    };
+    let (name, screen) = start("welcomePage");
+    assert_eq!(name, None);
+    assert!(screen.contains("Go to file"), "{screen}");
+    let (name, screen) = start("none");
+    assert_eq!(name, None);
+    assert!(!screen.contains("Go to file"), "{screen}");
+    assert_eq!(start("newUntitledFile").0.as_deref(), Some("Untitled-1"));
+    assert_eq!(start("readme").0.as_deref(), Some("ReadMe.md"));
+
+    // Not over a file already open.
+    let mut fx = Fixture::new("startup-open", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    settings::apply(settings::Settings {
+        startup_editor: "newUntitledFile".into(),
+        ..Default::default()
+    });
+    fx.app.open_startup_editor();
+    settings::apply(settings::Settings::default());
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+}

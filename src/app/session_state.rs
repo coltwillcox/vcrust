@@ -99,6 +99,35 @@ impl App {
     }
 
     /// Restores tabs, cursors, sidebar and folded views.
+    /// `workbench.startupEditor`, when no file was given or restored.
+    pub fn open_startup_editor(&mut self) {
+        if self.workspace.active_index().is_some() {
+            return;
+        }
+        match crate::settings::current().startup_editor.as_str() {
+            "none" => self.welcome_hidden = true,
+            "newUntitledFile" => self.workspace.new_untitled(),
+            "readme" => {
+                let readme = std::fs::read_dir(self.workspace.root())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_file())
+                    .filter(|path| {
+                        path.file_stem()
+                            .is_some_and(|stem| stem.eq_ignore_ascii_case("readme"))
+                    })
+                    .min();
+                if let Some(readme) = readme {
+                    self.open_file(readme, true);
+                }
+            }
+            "terminal" => self.new_terminal(),
+            _ => {}
+        }
+    }
+
     pub fn restore_session(&mut self) {
         if let Some(session) = Session::load(self.workspace.root()) {
             self.apply_session(session);

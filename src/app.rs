@@ -576,6 +576,8 @@ pub struct App {
     pub document_colors: HashMap<PathBuf, inlay_hints::FileColors>,
     /// When the welcome page appeared, for the tape animation.
     pub welcome_since: Option<Instant>,
+    /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
+    pub welcome_hidden: bool,
     /// Welcome shelf folders.
     pub welcome_recent: Vec<crate::session::Recent>,
     /// The tape whose menu is open.
@@ -718,6 +720,7 @@ impl App {
             inlay_hints: HashMap::new(),
             document_colors: HashMap::new(),
             welcome_since: None,
+            welcome_hidden: false,
             welcome_recent: Vec::new(),
             menu_tape: None,
             about: None,
