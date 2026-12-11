@@ -157,6 +157,7 @@ pub(super) fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rec
                 count,
                 folded,
             } => {
+                app.view.no_hover.push(line_area);
                 let spans = vec![
                     Span::raw(" "),
                     Span::styled(

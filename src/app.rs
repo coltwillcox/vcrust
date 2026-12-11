@@ -303,8 +303,10 @@ pub struct View {
     pub scm_hits: Vec<(Rect, ScmButton)>,
     /// Graph commits.
     pub graph_list: Rect,
-    /// Sidebar lists whose row under the mouse is highlighted.
+    /// Sidebar lists whose row under the mouse is highlighted, and rows in
+    /// them that aren't (section headings).
     pub hover_lists: Vec<Rect>,
+    pub no_hover: Vec<Rect>,
     /// The line between the changes and the graph, and what it splits.
     pub graph_sash: Rect,
     pub graph_split: Rect,

@@ -1543,6 +1543,18 @@ fn source_control_sections_fold_and_unfold() {
     let heading = find_on(&screen, "Changes").expect(&screen);
     assert!(screen.contains(&format!("{open} Changes")), "{screen}");
 
+    // The mouse highlights files, not headings.
+    let border = crate::theme::palette().border;
+    let lit = |fx: &mut Fixture, at: Position| {
+        fx.mouse(MouseEventKind::Moved, at);
+        fx.draw();
+        fx.terminal.backend().buffer()[at].bg == border
+    };
+    assert!(!lit(&mut fx, heading), "not the heading");
+    let file = find_on(&screen, "a.txt").expect(&screen);
+    assert!(lit(&mut fx, file), "a file");
+    fx.mouse(MouseEventKind::Moved, Position::new(0, 0));
+
     // A click on the heading folds it, keeping its count; again unfolds.
     fx.click(heading);
     let screen = fx.screen();

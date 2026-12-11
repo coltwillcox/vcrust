@@ -66,6 +66,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.scm_hits.clear();
     app.view.graph_list = Rect::default();
     app.view.hover_lists.clear();
+    app.view.no_hover.clear();
     app.view.graph_sash = Rect::default();
     app.view.graph_split = Rect::default();
     app.view.explorer_hits.clear();
@@ -385,12 +386,10 @@ fn highlight_hovered_row(buf: &mut Buffer, app: &App) {
     let Some(row) = app.sidebar_hover else {
         return;
     };
-    // Lists move as views change: only where one still is.
-    if !app
-        .view
-        .hover_lists
-        .iter()
-        .any(|list| list.contains(row.as_position()))
+    // Lists move as views change: only where one still is, not on a heading.
+    let at = row.as_position();
+    if !app.view.hover_lists.iter().any(|list| list.contains(at))
+        || app.view.no_hover.iter().any(|heading| heading.contains(at))
     {
         return;
     }
