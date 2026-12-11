@@ -94,6 +94,8 @@ pub struct Editor {
     scroll_row: usize,
     /// Word wrap: long lines go on in the rows below.
     wrap: bool,
+    /// Wrap at this column if the view is wider (`editor.wordWrapColumn`).
+    wrap_column: usize,
     /// Rows as last laid out.
     view_rows: Vec<Row>,
     /// Wrapped vertical moves: screen column to keep, and where the cursor was
@@ -156,6 +158,7 @@ impl Editor {
             scroll_line: 0,
             scroll_row: 0,
             wrap: false,
+            wrap_column: usize::MAX,
             view_rows: Vec::new(),
             desired_x: None,
             scroll_vcol: 0,

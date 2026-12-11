@@ -17,6 +17,7 @@ All notable changes to VCRust will be documented in this file.
 - **Match Brackets** - `editor.matchBrackets`: `never` leaves the bracket at the cursor and its match untinted; `always` and `near` tint them
 - **Occurrences Highlight** - `editor.occurrencesHighlight` `off` stops tinting the word at the cursor elsewhere in the file and marking it in the minimap; VS Code's older `true` and `false` are read too
 - **Mouse Wheel Scroll Sensitivity** - `editor.mouseWheelScrollSensitivity` multiplies the three lines a wheel notch scrolls the editor; fractions like `0.5` too
+- **Word Wrap Column** - `editor.wordWrap` takes VS Code's `wordWrapColumn` and `bounded` too, wrapping at `editor.wordWrapColumn` (80) or the editor's edge, whichever is nearer; before, they meant off
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

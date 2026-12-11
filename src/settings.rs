@@ -39,8 +39,10 @@ pub struct Settings {
     pub cursor_blinking: String,
     /// `line`, `block`, `underline` or their thin and outline kinds.
     pub cursor_style: String,
-    /// `on` or `off`.
-    pub word_wrap: bool,
+    /// `off`, `on`, `wordWrapColumn` or `bounded`.
+    pub word_wrap: String,
+    /// Where `wordWrapColumn` and `bounded` wrap.
+    pub word_wrap_column: usize,
     /// `languageDefined`, `always`, `beforeWhitespace` or `never`.
     pub auto_closing_brackets: String,
     /// As brackets, for quotes.
@@ -109,6 +111,18 @@ pub struct Settings {
     pub recent_folders: u64,
 }
 
+impl Settings {
+    /// Where `editor.wordWrap` wraps: `None` off, else the column (or
+    /// `usize::MAX` for the edge).
+    pub fn wrap_width(&self) -> Option<usize> {
+        match self.word_wrap.as_str() {
+            "on" => Some(usize::MAX),
+            "wordWrapColumn" | "bounded" => Some(self.word_wrap_column),
+            _ => None,
+        }
+    }
+}
+
 impl Default for Settings {
     /// Tabs by default.
     fn default() -> Self {
@@ -122,7 +136,8 @@ impl Default for Settings {
             render_whitespace: "none".into(),
             cursor_blinking: "blink".into(),
             cursor_style: "line".into(),
-            word_wrap: false,
+            word_wrap: "off".into(),
+            word_wrap_column: 80,
             auto_closing_brackets: "languageDefined".into(),
             auto_closing_quotes: "languageDefined".into(),
             sticky_scroll: true,
@@ -497,13 +512,19 @@ pub static SPECS: &[Spec] = &[
         key: "editor.wordWrap",
         group: Group::TextEditor,
         title: "Word Wrap",
-        description: "Lines longer than the editor is wide go on in the rows below, from their indentation (Alt+Z).",
-        kind: Kind::Switch {
-            off: "off",
-            on: "on",
-        },
-        get: |s| Value::from(if s.word_wrap { "on" } else { "off" }),
-        set: |s, v| s.word_wrap = v.as_str() == Some("on"),
+        description: "Long lines go on in the rows below, from their indentation (Alt+Z): at the editor's edge (on), or at Word Wrap Column or the edge, whichever is nearer (wordWrapColumn, bounded).",
+        kind: Kind::Choice(&["off", "on", "wordWrapColumn", "bounded"]),
+        get: |s| Value::from(s.word_wrap.clone()),
+        set: |s, v| s.word_wrap = v.as_str().unwrap_or("off").to_string(),
+    },
+    Spec {
+        key: "editor.wordWrapColumn",
+        group: Group::TextEditor,
+        title: "Word Wrap Column",
+        description: "The column Word Wrap's wordWrapColumn and bounded wrap at.",
+        kind: Kind::Number { min: 1, max: 10000 },
+        get: |s| Value::from(s.word_wrap_column),
+        set: |s, v| s.word_wrap_column = v.as_u64().unwrap_or(80) as usize,
     },
     Spec {
         key: "editor.autoClosingBrackets",
@@ -984,6 +1005,7 @@ mod tests {
             cursor_blinking,
             cursor_style,
             word_wrap,
+            word_wrap_column,
             auto_closing_brackets,
             auto_closing_quotes,
             sticky_scroll,
@@ -1022,6 +1044,7 @@ mod tests {
         assert_ne!(*line_numbers, defaults.line_numbers);
         assert_eq!(*rulers, [7, 9]);
         assert_ne!(*word_wrap, defaults.word_wrap);
+        assert_ne!(*word_wrap_column, defaults.word_wrap_column);
         assert_ne!(*auto_closing_brackets, defaults.auto_closing_brackets);
         assert_ne!(*auto_closing_quotes, defaults.auto_closing_quotes);
         assert_ne!(*render_whitespace, defaults.render_whitespace);

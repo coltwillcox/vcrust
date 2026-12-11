@@ -334,21 +334,21 @@ fn the_settings_editor_changes_settings_json() {
     // Switch: a flag written as words.
     fx.press(KeyCode::Esc);
     fx.press(KeyCode::Esc);
-    fx.type_text("word wrap");
+    fx.type_text("inlay hints");
     let screen = fx.screen();
-    assert!(screen.contains("[ ] Off"), "{screen}");
+    assert!(screen.contains("[x] On"), "{screen}");
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Char(' '));
-    assert!(settings::current().word_wrap);
+    assert!(!settings::current().inlay_hints);
     assert!(
-        written().contains("\"editor.wordWrap\": \"on\","),
+        written().contains("\"editor.inlayHints.enabled\": \"off\","),
         "{}",
         written()
     );
-    assert!(fx.screen().contains("[x] On"));
+    assert!(fx.screen().contains("[ ] Off"));
     fx.press(KeyCode::Char(' '));
     assert!(
-        written().contains("\"editor.wordWrap\": \"off\","),
+        written().contains("\"editor.inlayHints.enabled\": \"on\","),
         "{}",
         written()
     );

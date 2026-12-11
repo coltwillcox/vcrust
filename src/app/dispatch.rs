@@ -109,7 +109,7 @@ impl App {
                 self.set_setting("editor.minimap.enabled", Some((!on).into()));
             }
             Command::ToggleWordWrap => {
-                let on = settings::current().word_wrap;
+                let on = settings::current().wrap_width().is_some();
                 let value = if on { "off" } else { "on" };
                 self.set_setting("editor.wordWrap", Some(value.into()));
             }

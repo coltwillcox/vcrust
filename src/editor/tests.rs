@@ -292,7 +292,7 @@ fn the_sideways_wheel_scrolls_without_moving_the_cursor() {
     ed.prepare_view(10, 10);
     assert_eq!(ed.scroll_vcol(), 1);
     // Nothing to the side when wrapped.
-    ed.set_wrap(true);
+    ed.set_wrap(Some(usize::MAX));
     ed.prepare_view(10, 10);
     ed.scroll_sideways(6, None);
     assert_eq!(ed.scroll_vcol(), 0);

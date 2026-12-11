@@ -101,7 +101,7 @@ pub(super) fn render_diff(
         let columns = Columns::new(frame.buffer_mut(), doc, ed, body, inline);
         doc.width = columns.new_text.width as usize;
         let scroll_vcol = if editable {
-            ed.set_wrap(false);
+            ed.set_wrap(None);
             ed.prepare_view(columns.new_text.width as usize, height);
             ed.scroll_vcol()
         } else {

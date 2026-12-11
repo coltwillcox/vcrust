@@ -142,7 +142,8 @@ pub(super) fn render_editor(
         Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
 
     // Large files aren't wrapped.
-    ed.set_wrap(crate::settings::current().word_wrap && !ed.buffer.is_large());
+    let wrap = crate::settings::current().wrap_width();
+    ed.set_wrap(wrap.filter(|_| !ed.buffer.is_large()));
     ed.prepare_view(text.width as usize, text.height as usize);
     // Zero-size text area: nothing to paint.
     if text.is_empty() {

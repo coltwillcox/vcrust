@@ -28,10 +28,13 @@ impl Row {
 }
 
 impl Editor {
-    /// Sets wrap for the next layout (diffs never wrap).
-    pub fn set_wrap(&mut self, wrap: bool) {
-        if self.wrap != wrap {
-            self.wrap = wrap;
+    /// Sets wrap for the next layout (diffs never wrap): at the view's edge,
+    /// or at `column` if nearer.
+    pub fn set_wrap(&mut self, wrap: Option<usize>) {
+        let column = wrap.unwrap_or(usize::MAX).max(1);
+        if self.wrap != wrap.is_some() || self.wrap_column != column {
+            self.wrap = wrap.is_some();
+            self.wrap_column = column;
             self.scroll_row = 0;
             self.follow_cursor = true;
         }
@@ -45,7 +48,7 @@ impl Editor {
     /// Rows of `line`.
     pub(super) fn pieces(&self, line: usize) -> Vec<Row> {
         let len = self.buffer.line_len(line);
-        let width = self.viewport_width.max(1);
+        let width = self.viewport_width.min(self.wrap_column).max(1);
         if !self.wrap {
             return vec![Row {
                 line,
@@ -267,7 +270,7 @@ mod tests {
 
     fn editor(text: &str, width: usize, height: usize) -> Editor {
         let mut ed = Editor::new(Buffer::from_str(text));
-        ed.set_wrap(true);
+        ed.set_wrap(Some(usize::MAX));
         ed.prepare_view(width, height);
         ed
     }
@@ -277,6 +280,18 @@ mod tests {
             .iter()
             .map(|r| (r.line, r.start, r.end, r.x))
             .collect()
+    }
+
+    #[test]
+    fn a_wrap_column_nearer_than_the_edge_wraps_there() {
+        let mut ed = editor("abcdefghij\n", 40, 10);
+        ed.set_wrap(Some(4));
+        ed.prepare_view(40, 10);
+        assert_eq!(rows(&ed)[..3], [(0, 0, 4, 0), (0, 4, 8, 0), (0, 8, 10, 0)]);
+        // The edge, when nearer.
+        ed.set_wrap(Some(80));
+        ed.prepare_view(5, 10);
+        assert_eq!(rows(&ed)[..2], [(0, 0, 5, 0), (0, 5, 10, 0)]);
     }
 
     #[test]
@@ -297,7 +312,7 @@ mod tests {
         assert_eq!(rows(&ed)[..3], [(0, 0, 4, 0), (0, 4, 8, 0), (0, 8, 10, 0)]);
         // Without wrap, a row per line.
         let mut ed = editor("    one two three four\n", 12, 10);
-        ed.set_wrap(false);
+        ed.set_wrap(None);
         ed.prepare_view(12, 10);
         assert_eq!(rows(&ed), [(0, 0, 22, 0), (1, 0, 0, 0)]);
     }

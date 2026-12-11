@@ -109,7 +109,7 @@ fn alt_z_wraps_long_lines() {
     assert!(!screen.contains("end"), "cut at the edge:\n{screen}");
 
     fx.key(KeyCode::Char('z'), KeyModifiers::ALT);
-    assert!(crate::settings::current().word_wrap);
+    assert_eq!(crate::settings::current().word_wrap, "on");
     let file = fx.app.settings_path.clone().unwrap();
     assert!(
         fs::read_to_string(&file)
@@ -135,7 +135,7 @@ fn alt_z_wraps_long_lines() {
     fx.press(KeyCode::Down);
     assert_eq!(fx.cursor().0, 0, "still the long line");
     fx.key(KeyCode::Char('z'), KeyModifiers::ALT);
-    assert!(!crate::settings::current().word_wrap);
+    assert_eq!(crate::settings::current().word_wrap, "off");
     let screen = fx.screen();
     assert!(!screen.contains("end"), "cut again:\n{screen}");
 }
