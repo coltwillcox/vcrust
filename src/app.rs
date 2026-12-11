@@ -1068,7 +1068,9 @@ impl App {
                 ..
             })) => {
                 use ratatui::crossterm::event::ModifierKeyCode::{LeftControl, RightControl};
-                if !matches!(modifier, LeftControl | RightControl) {
+                if !matches!(modifier, LeftControl | RightControl)
+                    || !crate::settings::current().link_underline
+                {
                     return Ok(false);
                 }
                 let link = (kind != KeyEventKind::Release)

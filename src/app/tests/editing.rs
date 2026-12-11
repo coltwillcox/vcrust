@@ -906,6 +906,14 @@ fn a_link_is_underlined_while_ctrl_is_held_over_it() {
         !move_to(off, KeyModifiers::CONTROL).contains(underlined),
         "off it"
     );
+    // Turned off.
+    crate::settings::apply(crate::settings::Settings {
+        link_underline: false,
+        ..Default::default()
+    });
+    let underlined_off = move_to(over, KeyModifiers::CONTROL).contains(underlined);
+    crate::settings::apply(crate::settings::Settings::default());
+    assert!(!underlined_off, "not when turned off");
 }
 
 #[test]

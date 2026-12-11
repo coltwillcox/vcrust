@@ -146,6 +146,8 @@ pub struct Settings {
     pub pause_badge: bool,
     /// URLs as OSC 8 links the terminal opens.
     pub hyperlinks: bool,
+    /// The link under the mouse underlined while Ctrl is held.
+    pub link_underline: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
     pub spinners: bool,
     /// Notifications pop up at the bottom right for a few seconds.
@@ -271,6 +273,7 @@ impl Default for Settings {
             tape_flash: true,
             pause_badge: true,
             hyperlinks: true,
+            link_underline: true,
             spinners: true,
             toasts: true,
             key_hints: true,
@@ -933,6 +936,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.hyperlinks),
         set: |s, v| s.hyperlinks = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.linkUnderline",
+        group: Group::Workbench,
+        title: "Link Underline",
+        description: "With Ctrl held, the link under the mouse is underlined, as the one Ctrl+click opens: wavy in kitty, WezTerm and Ghostty.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.link_underline),
+        set: |s, v| s.link_underline = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.spinners",
@@ -1827,6 +1839,7 @@ mod tests {
             tape_flash,
             pause_badge,
             hyperlinks,
+            link_underline,
             spinners,
             toasts,
             key_hints,
@@ -1911,6 +1924,7 @@ mod tests {
         assert_ne!(*tape_flash, defaults.tape_flash);
         assert_ne!(*pause_badge, defaults.pause_badge);
         assert_ne!(*hyperlinks, defaults.hyperlinks);
+        assert_ne!(*link_underline, defaults.link_underline);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*toasts, defaults.toasts);
         assert_ne!(*key_hints, defaults.key_hints);

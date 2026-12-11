@@ -43,7 +43,9 @@ impl App {
         // on one, Ctrl alone is reported, to show it without moving.
         if mouse.kind == MouseEventKind::Moved {
             self.mouse_at = Some(at);
-            let over = self.link_rect_at(at);
+            let over = self
+                .link_rect_at(at)
+                .filter(|_| crate::settings::current().link_underline);
             crate::terminal::report_all_keys(over.is_some());
             let ctrl = mouse.modifiers.contains(KeyModifiers::CONTROL);
             let link = over.filter(|_| ctrl);
