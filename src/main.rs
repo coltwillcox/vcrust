@@ -204,6 +204,14 @@ fn workspace_from_args() -> anyhow::Result<Option<(Workspace, bool)>> {
     };
     let root = fs::canonicalize(&root)
         .with_context(|| format!("failed to open folder {}", root.display()))?;
+    // Settings first, for the files' encoding and line endings; errors are
+    // said once the app loads them again.
+    let workspace_settings = root.join(".vscode").join("settings.json");
+    if let Ok(layers) =
+        settings::load_layers(settings::path().as_deref(), Some(&workspace_settings))
+    {
+        settings::apply(layers.merged);
+    }
     let mut workspace = Workspace::new(root);
     let files_given = !files.is_empty();
     for file in files {
