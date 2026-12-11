@@ -151,6 +151,8 @@ pub struct Settings {
     /// Diagnostics and the Ctrl-hovered link underlined wavy where the
     /// terminal draws it.
     pub undercurl: bool,
+    /// Zen mode's sunset grid below the text.
+    pub zen_grid: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
     pub spinners: bool,
     /// Notifications pop up at the bottom right for a few seconds.
@@ -278,6 +280,7 @@ impl Default for Settings {
             hyperlinks: true,
             link_underline: true,
             undercurl: true,
+            zen_grid: true,
             spinners: true,
             toasts: true,
             key_hints: true,
@@ -958,6 +961,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.undercurl),
         set: |s, v| s.undercurl = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.zenGrid",
+        group: Group::Workbench,
+        title: "Zen Grid",
+        description: "In Zen mode (Ctrl+K Z), a sunset grid below the last line, scrolling slowly toward you (held with reduced motion).",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.zen_grid),
+        set: |s, v| s.zen_grid = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.spinners",
@@ -1854,6 +1866,7 @@ mod tests {
             hyperlinks,
             link_underline,
             undercurl,
+            zen_grid,
             spinners,
             toasts,
             key_hints,
@@ -1940,6 +1953,7 @@ mod tests {
         assert_ne!(*hyperlinks, defaults.hyperlinks);
         assert_ne!(*link_underline, defaults.link_underline);
         assert_ne!(*undercurl, defaults.undercurl);
+        assert_ne!(*zen_grid, defaults.zen_grid);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*toasts, defaults.toasts);
         assert_ne!(*key_hints, defaults.key_hints);

@@ -381,10 +381,12 @@ fn spinner() -> &'static str {
     FRAMES[(elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % FRAMES.len()]
 }
 
-/// Zen mode's grid below the text's last row; none for other tabs.
+/// Zen mode's grid below the text's last row (`vcrust.zenGrid`); none for
+/// other tabs.
 fn render_zen_grid(frame: &mut Frame, app: &App) -> bool {
     let text = app.view.editor_text;
-    let Some(ed) = app.workspace.active().filter(|_| !text.is_empty()) else {
+    let on = crate::settings::current().zen_grid;
+    let Some(ed) = app.workspace.active().filter(|_| on && !text.is_empty()) else {
         return false;
     };
     let top = text.y + ed.view_rows().len() as u16 + 1;

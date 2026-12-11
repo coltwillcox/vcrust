@@ -2874,6 +2874,15 @@ fn zen_mode_shows_the_text_alone_over_a_grid() {
     assert!(rows[text.y as usize + 4].starts_with('─'), "{screen}");
     assert!(rows[29].contains('╱') && rows[29].contains('╲'), "{screen}");
     assert!(fx.app.view.zen_grid);
+    // Turned off: no grid, nothing to animate.
+    crate::settings::apply(crate::settings::Settings {
+        zen_grid: false,
+        ..Default::default()
+    });
+    let plain = fx.screen();
+    crate::settings::apply(crate::settings::Settings::default());
+    assert!(!plain.contains('─') && !plain.contains('╱'), "{plain}");
+    assert!(!fx.app.view.zen_grid);
     // Typing still edits.
     fx.press(KeyCode::Char('x'));
     assert!(fx.screen().contains("xfirst line"));
