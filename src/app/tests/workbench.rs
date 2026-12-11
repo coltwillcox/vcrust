@@ -2619,3 +2619,28 @@ fn the_gears_tint_goes_when_the_mouse_moves_into_its_menu() {
     fx.press(KeyCode::Esc);
     assert_eq!(fx.app.activity_hover, None);
 }
+
+#[test]
+fn a_sliding_toast_stays_inside_the_outer_frame() {
+    let mut fx = Fixture::new("toast-frame", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.app.message = Some("Pushed to origin/main".into());
+    fx.app.note_message(true);
+    // Halfway in.
+    std::thread::sleep(crate::app::TOAST_SLIDE / 3);
+    let screen = fx.screen();
+    let frame = fx.app.view.areas.frame.expect("framed by default");
+    let right = frame.right() as usize - 1;
+    for (y, line) in screen
+        .lines()
+        .enumerate()
+        .skip(1)
+        .take(frame.height as usize - 2)
+    {
+        let edge = line.chars().nth(right);
+        assert!(
+            matches!(edge, Some('│' | '┤')),
+            "row {y}: {edge:?}\n{screen}"
+        );
+    }
+}

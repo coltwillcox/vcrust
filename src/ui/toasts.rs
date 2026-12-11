@@ -28,8 +28,14 @@ pub(super) fn render_toasts(frame: &mut Frame, app: &mut App, areas: &Areas) {
     app.notifications.expire_toasts();
     app.view.toasts.clear();
     let still = super::cassette::still();
-    let screen = frame.area();
     let right = areas.status.right();
+    // Inside the outer frame, so a toast sliding in doesn't cut its edge.
+    let clip = Rect::new(
+        areas.status.x,
+        areas.title.bottom(),
+        areas.status.width,
+        areas.status_border.y.saturating_sub(areas.title.bottom()),
+    );
     let mut bottom = areas.status_border.y;
     for toast in app.notifications.toasts.iter().rev() {
         let lines = toast_lines(&toast.text);
@@ -50,7 +56,7 @@ pub(super) fn render_toasts(frame: &mut Frame, app: &mut App, areas: &Areas) {
         } else {
             motion(toast, width + 1)
         };
-        draw(frame.buffer_mut(), rect, &lines, shift, fade, screen);
+        draw(frame.buffer_mut(), rect, &lines, shift, fade, clip);
         app.view.toasts.push(rect);
         bottom = top;
     }
@@ -104,9 +110,9 @@ fn toast_lines(text: &str) -> Vec<String> {
     rows
 }
 
-/// Draws a toast at `rect`, `shift` columns further right (cut off at the
-/// screen's edge), faded `fade` toward its background.
-fn draw(buf: &mut Buffer, rect: Rect, lines: &[String], shift: u16, fade: f32, screen: Rect) {
+/// Draws a toast at `rect`, `shift` columns further right (cut off outside
+/// `clip`), faded `fade` toward its background.
+fn draw(buf: &mut Buffer, rect: Rect, lines: &[String], shift: u16, fade: f32, clip: Rect) {
     let p = theme::palette();
     let own_area = Rect::new(0, 0, rect.width, rect.height);
     let mut own = Buffer::empty(own_area);
@@ -128,7 +134,7 @@ fn draw(buf: &mut Buffer, rect: Rect, lines: &[String], shift: u16, fade: f32, s
     for y in 0..rect.height {
         for x in 0..rect.width {
             let to = (rect.x + x + shift, rect.y + y);
-            if !screen.contains(to.into()) {
+            if !clip.contains(to.into()) {
                 continue;
             }
             let mut cell = own[(x, y)].clone();
