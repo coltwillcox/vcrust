@@ -50,6 +50,8 @@ pub struct Settings {
     pub sticky_scroll: bool,
     /// Lines kept in view above and below the cursor.
     pub cursor_surrounding_lines: usize,
+    /// `always`, `near` or `never`: tint the bracket pair at the cursor.
+    pub match_brackets: String,
     /// The last line can scroll up to the top.
     pub scroll_beyond_last_line: bool,
     /// On save.
@@ -120,6 +122,7 @@ impl Default for Settings {
             sticky_scroll: true,
             scroll_beyond_last_line: true,
             cursor_surrounding_lines: 0,
+            match_brackets: "always".into(),
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
@@ -408,6 +411,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Number { min: 0, max: 100 },
         get: |s| Value::from(s.cursor_surrounding_lines),
         set: |s, v| s.cursor_surrounding_lines = v.as_u64().unwrap_or(0) as usize,
+    },
+    Spec {
+        key: "editor.matchBrackets",
+        group: Group::TextEditor,
+        title: "Match Brackets",
+        description: "Tints the bracket at the cursor and its match: always (near is the same here) or never.",
+        kind: Kind::Choice(&["always", "near", "never"]),
+        get: |s| Value::from(s.match_brackets.clone()),
+        set: |s, v| s.match_brackets = v.as_str().unwrap_or("always").to_string(),
     },
     Spec {
         key: "editor.renderWhitespace",
@@ -930,6 +942,7 @@ mod tests {
             sticky_scroll,
             scroll_beyond_last_line,
             cursor_surrounding_lines,
+            match_brackets,
             trim_trailing_whitespace,
             insert_final_newline,
             auto_save,
@@ -968,6 +981,7 @@ mod tests {
         assert_ne!(*sticky_scroll, defaults.sticky_scroll);
         assert_ne!(*scroll_beyond_last_line, defaults.scroll_beyond_last_line);
         assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
+        assert_ne!(*match_brackets, defaults.match_brackets);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*auto_save, defaults.auto_save);

@@ -561,3 +561,23 @@ fn ctrl_alt_shift_selects_by_word_and_to_the_file_edges() {
     fx.key(KeyCode::Home, mods);
     assert_eq!(selected(&fx).as_deref(), Some("one two three\nfo"));
 }
+
+#[test]
+fn match_brackets_never_leaves_the_pair_untinted() {
+    let mut fx = Fixture::new("match-brackets", &[("a.txt", "+-(a)\n")]);
+    fx.open("a.txt");
+    fx.press(KeyCode::Right);
+    fx.press(KeyCode::Right);
+    let at = find_on(&fx.screen(), "+-(a)").unwrap();
+    let bg = |fx: &Fixture, i: u16| fx.cell_at(Position::new(at.x + i, at.y)).bg;
+    assert_ne!(bg(&fx, 2), bg(&fx, 0), "tinted by default");
+    assert_ne!(bg(&fx, 4), bg(&fx, 0));
+    settings::apply(settings::Settings {
+        match_brackets: "never".into(),
+        ..Default::default()
+    });
+    fx.draw();
+    assert_eq!(bg(&fx, 2), bg(&fx, 0));
+    assert_eq!(bg(&fx, 4), bg(&fx, 0));
+    settings::apply(settings::Settings::default());
+}

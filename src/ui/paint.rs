@@ -323,6 +323,9 @@ pub(super) fn paint_brackets(
         }
     }
 
+    if crate::settings::current().match_brackets == "never" {
+        return;
+    }
     if let Some((open, close)) = ed.bracket_pair() {
         for p in [open, close] {
             if let Some(at) = cell(p.line, vcol(p.line, p.col)) {
