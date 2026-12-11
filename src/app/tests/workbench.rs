@@ -2279,24 +2279,48 @@ fn alt_z_toggles_wrap_in_the_language_s_block_when_it_sets_it() {
 }
 
 #[test]
-fn the_active_views_marker_runs_down_its_slot() {
-    let mut fx = Fixture::new("activity-marker", &[]);
-    let markers = |fx: &mut Fixture| -> Vec<u16> {
-        fx.draw();
+fn the_active_view_is_boxed() {
+    let mut fx = Fixture::new("activity-box", &[]);
+    let rows = |fx: &mut Fixture| -> Vec<String> {
+        let screen = fx.screen();
         let bar = fx.app.view.areas.activity_bar;
-        let buffer = fx.terminal.backend().buffer();
-        (bar.y..bar.bottom())
-            .filter(|&y| buffer[(bar.x, y)].symbol() == "▎")
-            .map(|y| y - bar.y)
+        screen
+            .lines()
+            .skip(bar.y as usize)
+            .take(9)
+            .map(|line| {
+                line.chars()
+                    .skip(bar.x as usize)
+                    .take(bar.width as usize)
+                    .collect()
+            })
             .collect()
     };
-    assert_eq!(markers(&mut fx), [0, 1, 2], "Explorer's three rows");
-    fx.app.sidebar_view = crate::icons::Activity::Search;
-    assert_eq!(markers(&mut fx), [3, 4, 5]);
-    fx.app.layout.sidebar_visible = false;
     assert_eq!(
-        markers(&mut fx),
-        Vec::<u16>::new(),
+        rows(&mut fx)[..4],
+        ["┌───┐│", "│ E ││", "└───┘│", "     │"],
+        "Explorer's slot"
+    );
+    fx.app.sidebar_view = crate::icons::Activity::Search;
+    assert_eq!(
+        rows(&mut fx)[..6],
+        ["     │", "  E  │", "     │", "┌───┐│", "│ S ││", "└───┘│"]
+    );
+    // The change count: at the icon's corner, or set into the box's bottom
+    // edge short of its corner.
+    let root = fx.root.clone();
+    fx.app.git.snapshot.unstaged = (0..12)
+        .map(|i| crate::git::Change {
+            path: root.join(format!("f{i}")),
+            kind: crate::git::ChangeKind::Modified,
+        })
+        .collect();
+    assert_eq!(rows(&mut fx)[8], "   12│", "unboxed");
+    fx.app.sidebar_view = crate::icons::Activity::SourceControl;
+    assert_eq!(rows(&mut fx)[6..9], ["┌───┐│", "│ G ││", "└─12┘│"]);
+    fx.app.layout.sidebar_visible = false;
+    assert!(
+        !rows(&mut fx).concat().contains('┌'),
         "none with the sidebar hidden"
     );
 }
@@ -2326,19 +2350,19 @@ fn the_activity_bar_comes_compact_default_or_wide() {
     };
     let (width, rows) = column(&mut fx, "compact");
     assert_eq!(width, 4);
-    assert_eq!(rows[..4], ["▎E │", "▎  │", " S │", "   │"]);
+    assert_eq!(rows[..4], ["[E]│", "   │", " S │", "   │"]);
     let (width, rows) = column(&mut fx, "default");
     assert_eq!(width, 6);
-    assert_eq!(rows[..4], ["▎    │", "▎ E  │", "▎    │", "     │"]);
+    assert_eq!(rows[..4], ["┌───┐│", "│ E ││", "└───┘│", "     │"]);
     let (width, rows) = column(&mut fx, "wide");
     assert_eq!(width, 10);
     assert_eq!(
         rows[..8],
         [
-            "▎        │",
-            "▎   E    │",
-            "▎ Files  │",
-            "▎        │",
+            "┌───────┐│",
+            "│   E   ││",
+            "│ Files ││",
+            "└───────┘│",
             "         │",
             "    S    │",
             "  Search │",

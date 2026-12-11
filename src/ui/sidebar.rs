@@ -122,7 +122,7 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             );
         }
         if active {
-            render_activity_marker(frame.buffer_mut(), area, y - bar.icon_row, bar.slot);
+            render_activity_box(frame.buffer_mut(), area, y - bar.icon_row, bar);
         }
 
         let count = app.git.snapshot.change_count();
@@ -133,13 +133,20 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
                 count.to_string()
             };
             // At the icon's bottom-right corner, moved left as far as it
-            // must; with labels under the icons, beside it.
+            // must (short of the box's corner, set into its edge); with
+            // labels under the icons, beside it.
             let inner = area.width.saturating_sub(1);
-            let width = (badge.len() as u16).min(inner);
-            let (x, row) = if bar.labels {
-                ((bar.icon_col + 2).min(inner - width), y)
+            let boxed = active && bar.slot >= 3;
+            let end = if boxed {
+                inner.saturating_sub(1)
             } else {
-                ((bar.icon_col + 1).min(inner - width), y + 1)
+                inner
+            };
+            let width = (badge.len() as u16).min(end);
+            let (x, row) = if bar.labels {
+                ((bar.icon_col + 2).min(end - width), y)
+            } else {
+                ((bar.icon_col + 1).min(end - width), y + 1)
             };
             frame.render_widget(
                 Line::from(gradient_spans(
@@ -163,16 +170,57 @@ fn activity_label(activity: Activity) -> &'static str {
     }
 }
 
-/// The active view's marker: a bar down its whole slot from `top`, along the
-/// badge gradient.
-fn render_activity_marker(buf: &mut ratatui::buffer::Buffer, area: Rect, top: u16, slot: u16) {
-    let rows = slot.min(area.bottom().saturating_sub(top));
+/// The active view's box: around its whole slot from `top`, colored along
+/// the badge gradient clockwise from the top-left corner. Too low a slot
+/// (compact) brackets the icon instead.
+fn render_activity_box(
+    buf: &mut ratatui::buffer::Buffer,
+    area: Rect,
+    top: u16,
+    bar: ActivityBarSize,
+) {
     let stops = theme::palette().badge_gradient();
-    for row in 0..rows {
-        let t = row as f32 / (slot - 1).max(1) as f32;
-        buf[(area.x, top + row)]
-            .set_symbol("▎")
-            .set_fg(theme::gradient(&stops, t));
+    if bar.slot < 3 {
+        let y = top + bar.icon_row;
+        if y < area.bottom() {
+            for (i, (x, symbol)) in [(bar.icon_col - 1, "["), (bar.icon_col + 1, "]")]
+                .into_iter()
+                .enumerate()
+            {
+                buf[(area.x + x, y)]
+                    .set_symbol(symbol)
+                    .set_fg(theme::gradient(&stops, i as f32));
+            }
+        }
+        return;
+    }
+    let rect = Rect::new(area.x, top, area.width.saturating_sub(1), bar.slot);
+    if rect.width < 2 || rect.bottom() > area.bottom() {
+        return;
+    }
+    let set = ratatui::symbols::border::PLAIN;
+    let (w, h) = (rect.width, rect.height);
+    // Clockwise: top, right, bottom, left.
+    let mut cells = Vec::with_capacity(2 * (w + h) as usize);
+    cells.extend((0..w).map(|x| (x, 0)));
+    cells.extend((1..h).map(|y| (w - 1, y)));
+    cells.extend((0..w - 1).rev().map(|x| (x, h - 1)));
+    cells.extend((1..h - 1).rev().map(|y| (0, y)));
+    let last = (cells.len() - 1).max(1) as f32;
+    for (i, &(x, y)) in cells.iter().enumerate() {
+        let symbol = match (x, y) {
+            (0, 0) => set.top_left,
+            (x, 0) if x == w - 1 => set.top_right,
+            (0, y) if y == h - 1 => set.bottom_left,
+            (x, y) if x == w - 1 && y == h - 1 => set.bottom_right,
+            (_, 0) => set.horizontal_top,
+            (_, y) if y == h - 1 => set.horizontal_bottom,
+            (0, _) => set.vertical_left,
+            _ => set.vertical_right,
+        };
+        buf[(rect.x + x, rect.y + y)]
+            .set_symbol(symbol)
+            .set_fg(theme::gradient(&stops, i as f32 / last));
     }
 }
 
