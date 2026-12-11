@@ -31,17 +31,25 @@ pub enum ActivityHit {
     Manage,
 }
 
-/// The gear's row: the bar's last, if below the view icons and badge.
-pub fn manage_row(area: Rect) -> Option<u16> {
+/// The gear's slot, as high as a view's: the bar's last rows, if below the
+/// views. Its first row.
+fn manage_slot(area: Rect) -> Option<u16> {
     let bar = ActivityBarSize::current();
-    let row = area.bottom().checked_sub(1)?;
+    let top = area.bottom().checked_sub(bar.slot)?;
     let views_end = area.y + Activity::ALL.len() as u16 * bar.slot;
-    (row >= views_end).then_some(row)
+    (top >= views_end).then_some(top)
+}
+
+/// The gear's row, in the middle of its slot.
+pub fn manage_row(area: Rect) -> Option<u16> {
+    manage_slot(area).map(|top| top + ActivityBarSize::current().icon_row)
 }
 
 /// Activity bar icon at `at`.
 pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
-    if manage_row(area) == Some(at.y) {
+    if let Some(top) = manage_slot(area)
+        && (top..area.bottom()).contains(&at.y)
+    {
         return Some(ActivityHit::Manage);
     }
     let bar = ActivityBarSize::current();
@@ -56,7 +64,7 @@ pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
 pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     let bar = ActivityBarSize::current();
     frame.render_widget(purple_border(Borders::RIGHT), area);
-    // The entry under the mouse: its slot (or the gear's row) tinted.
+    // The entry under the mouse: its slot tinted.
     let tint = |frame: &mut Frame, top: u16, rows: u16| {
         let rect = Rect::new(area.x, top, area.width.saturating_sub(1), rows).intersection(area);
         frame
@@ -65,8 +73,8 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     };
     match app.activity_hover {
         Some(ActivityHit::Manage) => {
-            if let Some(y) = manage_row(area) {
-                tint(frame, y, 1);
+            if let Some(top) = manage_slot(area) {
+                tint(frame, top, bar.slot);
             }
         }
         Some(ActivityHit::View(activity)) => {
@@ -78,16 +86,28 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
         }
         None => {}
     }
-    // Gear: yellow while its menu is open.
-    if let Some(y) = manage_row(area) {
-        let color = if app.menu.is_some() {
-            theme::palette().emphasis
+    // Gear: yellow and boxed while its menu is open, as an open view.
+    if let Some(top) = manage_slot(area) {
+        let y = top + bar.icon_row;
+        let open = app.menu.as_ref().is_some_and(|menu| menu.anchor.is_none());
+        let style = if open {
+            Style::new()
+                .fg(theme::palette().emphasis)
+                .add_modifier(Modifier::BOLD)
+        } else if app.activity_hover == Some(ActivityHit::Manage) {
+            Style::new().fg(theme::palette().fg)
         } else {
-            theme::palette().accent
+            Style::new().fg(theme::palette().accent)
         };
-        let icon = Span::styled(app.icons.manage(), Style::new().fg(color));
+        let icon = Span::styled(app.icons.manage(), style);
         let line = Line::from(vec![Span::raw(" ".repeat(bar.icon_col as usize)), icon]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+        if bar.labels {
+            render_activity_label(frame, area, y + 1, "Manage", style);
+        }
+        if open {
+            render_activity_box(frame.buffer_mut(), area, top, bar);
+        }
     }
     let sidebar_shown = app.view.areas.sidebar.is_some();
     for (i, activity) in Activity::ALL.into_iter().enumerate() {
@@ -111,15 +131,8 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             Span::styled(app.icons.activity(activity), style),
         ]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
-        if bar.labels && y + 1 < area.bottom() {
-            // Centered right of the marker.
-            let label = activity_label(activity);
-            let room = area.width.saturating_sub(2);
-            let x = 1 + room.saturating_sub(label.width() as u16) / 2;
-            frame.render_widget(
-                Line::styled(label, style.remove_modifier(Modifier::BOLD)),
-                Rect::new(area.x + x, y + 1, room.min(label.width() as u16), 1),
-            );
+        if bar.labels {
+            render_activity_label(frame, area, y + 1, activity_label(activity), style);
         }
         if active {
             render_activity_box(frame.buffer_mut(), area, y - bar.icon_row, bar);
@@ -158,6 +171,19 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             );
         }
     }
+}
+
+/// `label` centered on row `y` inside the box's sides, in `style` unbolded.
+fn render_activity_label(frame: &mut Frame, area: Rect, y: u16, label: &str, style: Style) {
+    if y >= area.bottom() {
+        return;
+    }
+    let room = area.width.saturating_sub(2);
+    let x = 1 + room.saturating_sub(label.width() as u16) / 2;
+    frame.render_widget(
+        Line::styled(label.to_string(), style.remove_modifier(Modifier::BOLD)),
+        Rect::new(area.x + x, y, room.min(label.width() as u16), 1),
+    );
 }
 
 /// The word under a view's icon in the wide bar.

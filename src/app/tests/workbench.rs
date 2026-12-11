@@ -45,7 +45,7 @@ fn the_gear_opens_the_manage_menu() {
     fx.screen();
     let bar = fx.app.view.areas.activity_bar;
     let gear = Position::new(bar.x + 1, crate::ui::manage_row(bar).unwrap());
-    assert_eq!(gear.y, bar.bottom() - 1, "at the bottom");
+    assert_eq!(gear.y, bar.bottom() - 2, "in the bottom slot's middle");
 
     // Hovering shows a tooltip.
     fx.mouse(MouseEventKind::Moved, gear);
@@ -2401,7 +2401,8 @@ fn the_activity_entry_under_the_mouse_is_tinted() {
     assert_eq!(tinted(&mut fx), [3, 4, 5]);
     let gear = crate::ui::manage_row(bar).unwrap();
     fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 1, gear));
-    assert_eq!(tinted(&mut fx), [gear - bar.y]);
+    let row = gear - bar.y;
+    assert_eq!(tinted(&mut fx), [row - 1, row, row + 1], "its whole slot");
     // Off the bar: none.
     fx.mouse(
         MouseEventKind::Moved,
@@ -2409,4 +2410,57 @@ fn the_activity_entry_under_the_mouse_is_tinted() {
     );
     assert_eq!(fx.app.activity_hover, None);
     assert_eq!(tinted(&mut fx), Vec::<u16>::new());
+}
+
+#[test]
+fn the_gear_takes_a_slot_as_high_as_a_views() {
+    let mut fx = Fixture::new("gear-slot", &[]);
+    let bottom = |fx: &mut Fixture| -> Vec<String> {
+        let screen = fx.screen();
+        let bar = fx.app.view.areas.activity_bar;
+        let lines: Vec<&str> = screen.lines().collect();
+        lines[bar.bottom() as usize - 3..bar.bottom() as usize]
+            .iter()
+            .map(|line| {
+                line.chars()
+                    .skip(bar.x as usize)
+                    .take(bar.width as usize)
+                    .collect()
+            })
+            .collect()
+    };
+    let gear = fx.app.icons.manage();
+    assert_eq!(
+        bottom(&mut fx),
+        [
+            "     │".to_string(),
+            format!("  {gear}  │"),
+            "     │".into()
+        ]
+    );
+    let bar = fx.app.view.areas.activity_bar;
+    assert_eq!(
+        crate::ui::manage_row(bar),
+        Some(bar.bottom() - 2),
+        "in the middle"
+    );
+    // Any of its rows is the gear's.
+    for y in bar.bottom() - 3..bar.bottom() {
+        assert_eq!(
+            crate::ui::activity_at(bar, Position::new(bar.x + 1, y)),
+            Some(crate::ui::ActivityHit::Manage),
+            "row {y}"
+        );
+    }
+    // Boxed while its menu is open.
+    fx.app.click_activity(crate::ui::ActivityHit::Manage);
+    assert!(fx.app.menu.is_some());
+    assert_eq!(
+        bottom(&mut fx),
+        [
+            "┌───┐│".to_string(),
+            format!("│ {gear} ││"),
+            "└───┘│".into()
+        ]
+    );
 }

@@ -17,7 +17,7 @@ All notable changes to VCRust will be documented in this file.
 - **Smooth scrolling** - Page Up / Down, jumps (to a definition, a match, a line) and minimap clicks glide to where they go over a few frames, easing out, instead of snapping; a far jump glides its last screen. The wheel and dragging the minimap stay immediate. `"editor.smoothScrolling": true` turns it on (it is off by default, as in VS Code); `workbench.reduceMotion` keeps it off
 
 ### 🔧 Changed
-- **Roomier activity bar** - six columns wide with each view in a three-row slot, the icon centered and the whole slot clickable; the open view is boxed in the badge gradient instead of marked on the left (bracketed in `compact`), and the change count sits at Source Control's icon's corner, set into the box's bottom edge while it is open
+- **Roomier activity bar** - six columns wide with each view in a three-row slot, the icon centered and the whole slot clickable; the open view is boxed in the badge gradient instead of marked on the left (bracketed in `compact`), and the change count sits at Source Control's icon's corner, set into the box's bottom edge while it is open. The gear's slot is as high as a view's, the whole of it clickable, and boxed while its menu is open (`Manage` under it in `wide`)
 - **Random key hints** - the idle status bar names three keys drawn anew each run from some thirty (`Ctrl+P open file`, `Alt+Z word wrap`, `Ctrl+K Ctrl+T themes`...), in your keybindings, instead of always `Ctrl+S save · Ctrl+B sidebar · Ctrl+Q quit`
 
 ## [0.19.1] - 2026-12-11
