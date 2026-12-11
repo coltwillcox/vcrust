@@ -65,6 +65,26 @@ impl Editor {
             }
         }
         let last = self.last_line();
+        if settings.trim_final_newlines {
+            // Blank lines after the last with text go, the line break before
+            // them kept; with trimming, lines of only whitespace are blank.
+            let blank = |line: usize| {
+                let mut chars = self.buffer.line_chars(line);
+                if settings.trim_trailing_whitespace {
+                    chars.all(char::is_whitespace)
+                } else {
+                    chars.next().is_none()
+                }
+            };
+            let kept = (0..=last).rev().find(|&line| !blank(line)).unwrap_or(0);
+            if kept + 1 < last {
+                edits.retain(|(line, ..)| *line <= kept);
+                let from = self.buffer.char_idx(kept + 1, 0);
+                let remove = self.buffer.len_chars() - from;
+                edits.push((kept + 1, 0, remove, String::new()));
+            }
+        }
+        let last = self.last_line();
         if settings.insert_final_newline {
             let trimmed = edits
                 .iter()

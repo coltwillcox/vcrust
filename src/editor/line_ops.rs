@@ -146,10 +146,20 @@ impl Editor {
                 }
             }
         };
+        // Lines removed at the end: to the new last line.
+        let last = self.last_line();
+        let clamp = |p: &mut Position| {
+            if p.line > last {
+                p.line = last;
+                p.col = 0;
+            }
+        };
         let mut cursor = self.cursor;
         shift(&mut cursor);
+        clamp(&mut cursor);
         if let Some(anchor) = &mut self.anchor {
             shift(anchor);
+            clamp(anchor);
         }
         self.cursor.line = cursor.line;
         self.set_col(cursor.col.min(self.current_line_len()));

@@ -66,6 +66,8 @@ pub struct Settings {
     pub trim_trailing_whitespace: bool,
     /// On save.
     pub insert_final_newline: bool,
+    /// On save: blank lines at the end go.
+    pub trim_final_newlines: bool,
     /// `off`, `afterDelay`, `onFocusChange` or `onWindowChange`
     /// (`VCRUST_AUTOSAVE` overrides).
     pub auto_save: String,
@@ -148,6 +150,7 @@ impl Default for Settings {
             wheel_sensitivity: 100,
             trim_trailing_whitespace: false,
             insert_final_newline: false,
+            trim_final_newlines: false,
             auto_save: "off".into(),
             auto_save_delay: 1000,
             blame: true,
@@ -672,6 +675,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.insert_final_newline = v.as_bool().unwrap_or_default(),
     },
     Spec {
+        key: "files.trimFinalNewlines",
+        group: Group::Files,
+        title: "Trim Final Newlines",
+        description: "Takes the blank lines off the end of the file when saving, keeping the line break after its last text.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.trim_final_newlines),
+        set: |s, v| s.trim_final_newlines = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
         key: "scm.showHistoryGraph",
         group: Group::SourceControl,
         title: "Show History Graph",
@@ -1016,6 +1028,7 @@ mod tests {
             wheel_sensitivity,
             trim_trailing_whitespace,
             insert_final_newline,
+            trim_final_newlines,
             auto_save,
             auto_save_delay,
             blame,
@@ -1058,6 +1071,7 @@ mod tests {
         assert_ne!(*wheel_sensitivity, defaults.wheel_sensitivity);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
+        assert_ne!(*trim_final_newlines, defaults.trim_final_newlines);
         assert_ne!(*auto_save, defaults.auto_save);
         assert_ne!(*auto_save_delay, defaults.auto_save_delay);
         assert_ne!(*blame, defaults.blame);

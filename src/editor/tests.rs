@@ -1085,3 +1085,33 @@ fn server_selection_ranges_join_the_steps() {
         ["b", "b + c", "(b + c)", "f(b + c)", "a = f(b + c)", text]
     );
 }
+
+#[test]
+fn saving_trims_the_blank_lines_at_the_end() {
+    let dir = std::env::temp_dir().join(format!("vcrust-trim-final-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.txt");
+    let saved = |text: &str, trim_whitespace: bool| {
+        crate::settings::apply(crate::settings::Settings {
+            trim_final_newlines: true,
+            trim_trailing_whitespace: trim_whitespace,
+            ..Default::default()
+        });
+        std::fs::write(&path, text).unwrap();
+        let mut ed = Editor::new(Buffer::open(&path).unwrap());
+        ed.move_doc_end();
+        ed.save().unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        ed.undo();
+        assert_eq!(ed.buffer.contents(), text, "one undo step");
+        crate::settings::apply(crate::settings::Settings::default());
+        after
+    };
+    assert_eq!(saved("a\n\n\n", false), "a\n");
+    assert_eq!(saved("a\n \n\n", false), "a\n \n", "a space is text");
+    assert_eq!(saved("a  \n \n\t\n", true), "a\n");
+    assert_eq!(saved("a\n", false), "a\n");
+    assert_eq!(saved("a", false), "a");
+    assert_eq!(saved("\n\n", false), "\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

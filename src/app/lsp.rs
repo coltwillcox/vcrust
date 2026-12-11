@@ -1135,6 +1135,7 @@ impl App {
                 "insertSpaces": ed.indents_with_spaces(),
                 "trimTrailingWhitespace": settings.trim_trailing_whitespace,
                 "insertFinalNewline": settings.insert_final_newline,
+                "trimFinalNewlines": settings.trim_final_newlines,
             },
         });
         let request = Request::Format {
