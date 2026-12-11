@@ -67,7 +67,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
 | `Ctrl+K Ctrl+\` | Split the editor down |
 | `Ctrl+K Shift+M` | Toggle Maximize Editor Group: the focused group fills the window, the sidebar, the panel and the other groups hidden, till pressed again (or a group comes or goes, or the sidebar or panel is brought back). VS Code's `Ctrl+K Ctrl+M` is the minimap here |
-| `Ctrl+K Z` | Zen mode: the focused editor's text alone in a centered column (no title, bars, tabs, line numbers, minimap or scrollbar) over the background glow, a sunset grid scrolling below its last line; again, or `Esc` `Esc`, to leave (so does the sidebar or the panel taking focus) |
+| `Ctrl+K Z` | Zen mode: the focused editor's text alone in a centered column (no title, bars, tabs, line numbers, minimap or scrollbar) over the background glow, a sunset grid scrolling below its last line (`vcrust.zenGrid`); again, or `Esc` `Esc`, to leave (so does the sidebar or the panel taking focus) |
 | `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab |
 | `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab (*kitty*) |
 | `Alt+1`...`Alt+8` | Go to tab 1...8 |
