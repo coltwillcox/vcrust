@@ -2353,3 +2353,36 @@ fn the_activity_bar_comes_compact_default_or_wide() {
     );
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn the_activity_entry_under_the_mouse_is_tinted() {
+    let mut fx = Fixture::new("activity-hover", &[]);
+    fx.draw();
+    let bar = fx.app.view.areas.activity_bar;
+    let tinted = |fx: &mut Fixture| -> Vec<u16> {
+        fx.draw();
+        let buffer = fx.terminal.backend().buffer();
+        (bar.y..bar.bottom())
+            .filter(|&y| buffer[(bar.x + 1, y)].bg == crate::theme::palette().surface)
+            .map(|y| y - bar.y)
+            .collect()
+    };
+    assert_eq!(tinted(&mut fx), Vec::<u16>::new());
+    // Search's slot, from anywhere in it.
+    fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 3, bar.y + 5));
+    assert_eq!(
+        fx.app.activity_hover,
+        Some(crate::ui::ActivityHit::View(crate::icons::Activity::Search))
+    );
+    assert_eq!(tinted(&mut fx), [3, 4, 5]);
+    let gear = crate::ui::manage_row(bar).unwrap();
+    fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 1, gear));
+    assert_eq!(tinted(&mut fx), [gear - bar.y]);
+    // Off the bar: none.
+    fx.mouse(
+        MouseEventKind::Moved,
+        Position::new(bar.right() + 5, bar.y + 5),
+    );
+    assert_eq!(fx.app.activity_hover, None);
+    assert_eq!(tinted(&mut fx), Vec::<u16>::new());
+}

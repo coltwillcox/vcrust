@@ -56,6 +56,28 @@ pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
 pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     let bar = ActivityBarSize::current();
     frame.render_widget(purple_border(Borders::RIGHT), area);
+    // The entry under the mouse: its slot (or the gear's row) tinted.
+    let tint = |frame: &mut Frame, top: u16, rows: u16| {
+        let rect = Rect::new(area.x, top, area.width.saturating_sub(1), rows).intersection(area);
+        frame
+            .buffer_mut()
+            .set_style(rect, Style::new().bg(theme::palette().surface));
+    };
+    match app.activity_hover {
+        Some(ActivityHit::Manage) => {
+            if let Some(y) = manage_row(area) {
+                tint(frame, y, 1);
+            }
+        }
+        Some(ActivityHit::View(activity)) => {
+            let i = Activity::ALL
+                .iter()
+                .position(|&a| a == activity)
+                .unwrap_or(0);
+            tint(frame, area.y + i as u16 * bar.slot, bar.slot);
+        }
+        None => {}
+    }
     // Gear: yellow while its menu is open.
     if let Some(y) = manage_row(area) {
         let color = if app.menu.is_some() {
@@ -74,10 +96,13 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             break;
         }
         let active = sidebar_shown && activity == app.sidebar_view;
+        let hovered = app.activity_hover == Some(ActivityHit::View(activity));
         let style = if active {
             Style::new()
                 .fg(theme::palette().emphasis)
                 .add_modifier(Modifier::BOLD)
+        } else if hovered {
+            Style::new().fg(theme::palette().fg)
         } else {
             Style::new().fg(theme::palette().accent)
         };

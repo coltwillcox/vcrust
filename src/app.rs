@@ -673,6 +673,8 @@ pub struct App {
     pub welcome_since: Option<Instant>,
     /// The badge's rewind or fast-forward, and when it began.
     pub tape_flash: Option<(TapeFlash, Instant)>,
+    /// The activity bar entry under the mouse, tinted.
+    pub activity_hover: Option<crate::ui::ActivityHit>,
     /// The status bar's idle key hints, shuffled for this run.
     pub key_hints: Vec<(Command, &'static str)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
@@ -831,6 +833,7 @@ impl App {
             document_colors: HashMap::new(),
             welcome_since: None,
             tape_flash: None,
+            activity_hover: None,
             key_hints: shuffled_key_hints(),
             welcome_hidden: false,
             welcome_recent: Vec::new(),

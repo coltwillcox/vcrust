@@ -26,7 +26,10 @@ impl App {
             return self.on_about_mouse(mouse, at);
         }
         if mouse.kind == MouseEventKind::Moved {
-            return self.hover_at(at);
+            let bar = self.view.areas.activity_bar;
+            let over = bar.contains(at).then(|| ui::activity_at(bar, at)).flatten();
+            let moved = std::mem::replace(&mut self.activity_hover, over) != over;
+            return self.hover_at(at) | moved;
         }
         // Any other mouse action closes a hover; a press closes popups too.
         self.hover = None;
