@@ -589,6 +589,7 @@ fn user_snippets_suggest_expand_and_take_tab_between_stops() {
 fn the_problems_view_filters_by_typing_and_by_severity() {
     let text = "fn main() {\n    bad();\n    meh(1);\n    meh(2);\n}\n";
     let mut fx = Fixture::new("problems-filter", &[("a.rs", text)]).with_mock_lsp();
+    fx.resize(110, 30);
     fx.open("a.rs");
     let path = fx.path("a.rs");
     fx.app.sync_lsp();

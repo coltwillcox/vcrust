@@ -1239,7 +1239,7 @@ fn the_welcome_shelf_has_a_tape_per_recent_folder() {
     assert!(tape.x > fx.app.view.editor_body.x + 44, "{tape:?}");
 
     // Too short: logo over the shelf.
-    fx.resize(80, 20);
+    fx.resize(82, 20);
     let screen = fx.screen();
     assert!(!screen.contains("BE KIND, REWIND"));
     assert_eq!(fx.app.view.tapes.len(), 2, "{screen}");
@@ -2161,6 +2161,7 @@ fn keys_vcrust_does_not_use_are_listed_and_lead_to_their_line() {
 #[test]
 fn workspace_settings_go_over_the_user_s_and_are_edited_apart() {
     let mut fx = Fixture::new("settings-workspace", &[]);
+    fx.resize(110, 30);
     let user = fx.app.settings_path.clone().unwrap();
     fs::write(&user, "{\n    \"editor.tabSize\": 2,\n}\n").unwrap();
     let workspace = fx.app.workspace_settings_path();

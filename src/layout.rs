@@ -12,8 +12,25 @@
 
 use ratatui::layout::{Constraint, Layout, Rect};
 
-/// Icon column plus its right border.
-pub const ACTIVITY_BAR_WIDTH: u16 = 4;
+/// The activity bar's shape: its width (right border included), the rows
+/// each view's slot takes, and where in a slot its icon goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActivityBarSize {
+    pub width: u16,
+    pub slot: u16,
+    pub icon_row: u16,
+    pub icon_col: u16,
+}
+
+/// Marker, a space, the icon, two spaces, the border; three rows a view.
+pub const ACTIVITY_BAR: ActivityBarSize = ActivityBarSize {
+    width: 6,
+    slot: 3,
+    icon_row: 1,
+    icon_col: 2,
+};
+
+pub const ACTIVITY_BAR_WIDTH: u16 = ACTIVITY_BAR.width;
 pub const MIN_SIDEBAR_WIDTH: u16 = 15;
 pub const MAX_SIDEBAR_WIDTH: u16 = 120;
 pub const MIN_EDITOR_WIDTH: u16 = 20;
@@ -176,10 +193,10 @@ mod tests {
         assert_eq!(areas.title, Rect::new(0, 0, 100, 1));
         assert_eq!(areas.status, Rect::new(0, 29, 100, 1));
         assert_eq!(areas.status_border, Rect::new(0, 28, 100, 1));
-        assert_eq!(areas.activity_bar, Rect::new(0, 1, 4, 27));
-        assert_eq!(areas.sidebar, Some(Rect::new(4, 1, 30, 27)));
-        assert_eq!(areas.editor, Rect::new(34, 1, 66, 27));
-        assert_eq!(areas.sidebar_border(), Some(Rect::new(33, 1, 1, 27)));
+        assert_eq!(areas.activity_bar, Rect::new(0, 1, 6, 27));
+        assert_eq!(areas.sidebar, Some(Rect::new(6, 1, 30, 27)));
+        assert_eq!(areas.editor, Rect::new(36, 1, 64, 27));
+        assert_eq!(areas.sidebar_border(), Some(Rect::new(35, 1, 1, 27)));
     }
 
     #[test]
@@ -190,9 +207,9 @@ mod tests {
         assert_eq!(areas.title, Rect::new(0, 0, 100, 1), "on the top edge");
         assert_eq!(areas.status, Rect::new(1, 28, 98, 1));
         assert_eq!(areas.status_border, Rect::new(1, 27, 98, 1));
-        assert_eq!(areas.activity_bar, Rect::new(1, 1, 4, 26));
-        assert_eq!(areas.sidebar, Some(Rect::new(5, 1, 30, 26)));
-        assert_eq!(areas.editor, Rect::new(35, 1, 64, 26));
+        assert_eq!(areas.activity_bar, Rect::new(1, 1, 6, 26));
+        assert_eq!(areas.sidebar, Some(Rect::new(7, 1, 30, 26)));
+        assert_eq!(areas.editor, Rect::new(37, 1, 62, 26));
 
         let tiny = Areas::compute(Rect::new(0, 0, 2, 4), &LayoutState::default(), true);
         assert_eq!(tiny.frame, None, "no room for it");
@@ -206,17 +223,17 @@ mod tests {
         };
         let areas = Areas::compute(Rect::new(0, 0, 100, 30), &state, false);
         assert_eq!(areas.sidebar, None);
-        assert_eq!(areas.editor, Rect::new(4, 1, 96, 27));
+        assert_eq!(areas.editor, Rect::new(6, 1, 94, 27));
     }
 
     #[test]
     fn sidebar_shrinks_then_hides_on_narrow_terminals() {
         let state = LayoutState::default();
-        let areas = Areas::compute(Rect::new(0, 0, 44, 10), &state, false);
+        let areas = Areas::compute(Rect::new(0, 0, 46, 10), &state, false);
         assert_eq!(areas.sidebar.map(|s| s.width), Some(20));
         assert_eq!(areas.editor.width, MIN_EDITOR_WIDTH);
 
-        let areas = Areas::compute(Rect::new(0, 0, 30, 10), &state, false);
+        let areas = Areas::compute(Rect::new(0, 0, 32, 10), &state, false);
         assert_eq!(areas.sidebar, None);
     }
 

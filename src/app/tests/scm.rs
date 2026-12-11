@@ -848,6 +848,7 @@ fn changes_are_stashed_listed_opened_applied_popped_and_dropped() {
     let Some(mut fx) = Fixture::with_git("stash", &[("a.txt", "a\n")]) else {
         return;
     };
+    fx.resize(110, 30);
     fs::write(fx.path("a.txt"), "a\nb\n").unwrap();
     fs::write(fx.path("new.txt"), "new\n").unwrap();
     fx.app.refresh_git();
