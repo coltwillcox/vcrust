@@ -63,10 +63,18 @@ impl App {
         }
     }
 
-    /// Sets or removes `key` in the user's settings.json and applies
-    /// immediately. Returns whether written.
+    /// Sets or removes `key` in the settings.json it applies from: the
+    /// workspace's when that sets it, else the user's. Applies immediately;
+    /// returns whether written.
     pub fn set_setting(&mut self, key: &str, value: Option<serde_json::Value>) -> bool {
-        self.set_setting_in(settings::File::User, key, value)
+        let file = if self.workspace_keys.iter().any(|set| set == key)
+            && settings::spec(key).is_some_and(|spec| spec.workspace_ok())
+        {
+            settings::File::Workspace
+        } else {
+            settings::File::User
+        };
+        self.set_setting_in(file, key, value)
     }
 
     /// Sets or removes `key` in `file` and applies immediately. Returns

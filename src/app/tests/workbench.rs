@@ -2201,3 +2201,16 @@ fn workspace_settings_go_over_the_user_s_and_are_edited_apart() {
         Some("git.postCommitCommand applies only from the user's settings.json")
     );
 }
+
+#[test]
+fn toggling_a_setting_the_workspace_sets_changes_the_workspace_s() {
+    let mut fx = Fixture::new("settings-toggle-workspace", &[]);
+    let workspace = fx.app.workspace_settings_path();
+    fs::create_dir_all(workspace.parent().unwrap()).unwrap();
+    fs::write(&workspace, "{\n    \"editor.minimap.enabled\": false,\n}\n").unwrap();
+    fx.app.load_settings();
+    assert!(!settings::current().minimap);
+    fx.app.run_command(Command::ToggleMinimap);
+    assert!(settings::current().minimap);
+    assert!(fs::read_to_string(&workspace).unwrap().contains("true"));
+}
