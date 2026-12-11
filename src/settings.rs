@@ -1396,13 +1396,15 @@ pub fn load_layers(user: Option<&Path>, workspace: Option<&Path>) -> Result<Laye
         .invalid
         .retain(|(key, _)| !workspace_map.contains_key(key));
     merged.invalid.extend(workspace.invalid.iter().cloned());
-    merged.unknown = user_map
-        .keys()
-        .chain(workspace_map.keys())
-        .filter(|key| spec(key).is_none() && language_ids(key).is_none())
-        .cloned()
-        .collect();
-    merged.unknown.dedup();
+    merged.unknown = user_map.keys().cloned().collect();
+    for key in workspace_map.keys() {
+        if !user_map.contains_key(key) {
+            merged.unknown.push(key.clone());
+        }
+    }
+    merged
+        .unknown
+        .retain(|key| spec(key).is_none() && language_ids(key).is_none());
     Ok(Layers {
         user: from_map(&user_map, File::User),
         workspace,
@@ -1845,7 +1847,8 @@ mod tests {
         let (user, workspace) = (dir.join("user.json"), dir.join("workspace.json"));
         fs::write(
             &user,
-            r#"{"editor.tabSize": 2, "editor.rulers": [80], "files.exclude": {"a": true}}"#,
+            r#"{"editor.tabSize": 2, "editor.rulers": [80], "files.exclude": {"a": true},
+                "editor.fontSize": 12}"#,
         )
         .unwrap();
         fs::write(
