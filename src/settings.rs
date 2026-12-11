@@ -46,9 +46,11 @@ pub struct Settings {
     pub trim_trailing_whitespace: bool,
     /// On save.
     pub insert_final_newline: bool,
-    /// `off`, `onFocusChange` or `onWindowChange` (`VCRUST_AUTOSAVE`
-    /// overrides).
+    /// `off`, `afterDelay`, `onFocusChange` or `onWindowChange`
+    /// (`VCRUST_AUTOSAVE` overrides).
     pub auto_save: String,
+    /// `afterDelay`'s pause, ms.
+    pub auto_save_delay: u64,
     /// Current line blame.
     pub blame: bool,
     /// Format on Ctrl+S.
@@ -106,6 +108,7 @@ impl Default for Settings {
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
+            auto_save_delay: 1000,
             blame: true,
             format_on_save: false,
             confirm_sync: true,
@@ -476,10 +479,22 @@ pub static SPECS: &[Spec] = &[
         key: "files.autoSave",
         group: Group::Files,
         title: "Auto Save",
-        description: "Saves by itself: the file being edited when the editor loses focus, or every file when the window does.",
-        kind: Kind::Choice(&["off", "onFocusChange", "onWindowChange"]),
+        description: "Saves by itself: every file once typing pauses for Auto Save Delay, the file being edited when the editor loses focus, or every file when the window does.",
+        kind: Kind::Choice(&["off", "afterDelay", "onFocusChange", "onWindowChange"]),
         get: |s| Value::from(s.auto_save.clone()),
         set: |s, v| s.auto_save = v.as_str().unwrap_or("off").to_string(),
+    },
+    Spec {
+        key: "files.autoSaveDelay",
+        group: Group::Files,
+        title: "Auto Save Delay",
+        description: "How long, in milliseconds, editing pauses before Auto Save's afterDelay saves.",
+        kind: Kind::Number {
+            min: 0,
+            max: 3_600_000,
+        },
+        get: |s| Value::from(s.auto_save_delay),
+        set: |s, v| s.auto_save_delay = v.as_u64().unwrap_or(1000),
     },
     Spec {
         key: "files.exclude",
@@ -843,6 +858,7 @@ mod tests {
             trim_trailing_whitespace,
             insert_final_newline,
             auto_save,
+            auto_save_delay,
             blame,
             format_on_save,
             confirm_sync,
@@ -875,6 +891,7 @@ mod tests {
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*auto_save, defaults.auto_save);
+        assert_ne!(*auto_save_delay, defaults.auto_save_delay);
         assert_ne!(*blame, defaults.blame);
         assert_ne!(*format_on_save, defaults.format_on_save);
         assert_ne!(*confirm_sync, defaults.confirm_sync);
@@ -912,10 +929,9 @@ mod tests {
             );
         }
         assert!(template.contains(r#"// "editor.rulers": [80, 100],"#));
-        assert!(
-            template
-                .contains(r#"// "files.autoSave": "off", // or "onFocusChange", "onWindowChange""#)
-        );
+        assert!(template.contains(
+            r#"// "files.autoSave": "off", // or "afterDelay", "onFocusChange", "onWindowChange""#
+        ));
     }
 
     #[test]
@@ -980,11 +996,11 @@ mod tests {
         assert!(err.contains("line 3"), "{err}");
         let err = parse(r#"{"files.autoSave": 1}"#).unwrap_err();
         assert!(
-            err.contains(r#""off", "onFocusChange", "onWindowChange""#),
+            err.contains(r#""off", "afterDelay", "onFocusChange", "onWindowChange""#),
             "{err}"
         );
-        // VS Code choices are kept and mean off.
-        let settings = parse(r#"{"files.autoSave": "afterDelay"}"#).unwrap();
-        assert_eq!(settings.auto_save, "afterDelay");
+        // Unknown choices are kept and mean the first.
+        let settings = parse(r#"{"files.autoSave": "later"}"#).unwrap();
+        assert_eq!(settings.auto_save, "later");
     }
 }

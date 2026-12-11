@@ -143,6 +143,42 @@ impl App {
         }
     }
 
+    /// `afterDelay`: notes when the unsaved edits last changed.
+    pub(super) fn track_unsaved(&mut self) {
+        if self.auto_save != AutoSave::AfterDelay {
+            self.unsaved_since = None;
+            return;
+        }
+        // Sum of the unsaved named documents' revisions: changes on each edit.
+        let mut edits = None::<u64>;
+        for doc in self.workspace.docs() {
+            if doc.buffer.path().is_some() && doc.buffer.is_edited() && !doc.buffer.is_deleted() {
+                let sum = edits.unwrap_or_default();
+                edits = Some(sum.wrapping_add(doc.buffer.revision()).wrapping_add(1));
+            }
+        }
+        self.unsaved_since = match (edits, self.unsaved_since) {
+            (None, _) => None,
+            (Some(edits), Some((seen, since))) if seen == edits => Some((seen, since)),
+            (Some(edits), _) => Some((edits, std::time::Instant::now())),
+        };
+    }
+
+    /// `afterDelay`: time left till the unsaved edits are saved.
+    pub(super) fn auto_save_wait(&self) -> Option<std::time::Duration> {
+        let (_, since) = self.unsaved_since?;
+        let delay = std::time::Duration::from_millis(crate::settings::current().auto_save_delay);
+        Some(delay.saturating_sub(since.elapsed()))
+    }
+
+    /// `afterDelay`: the pause is over; saves all.
+    pub(super) fn auto_save_timed_out(&mut self) {
+        self.auto_save_all();
+        // What couldn't be saved waits another delay.
+        self.unsaved_since = None;
+        self.track_unsaved();
+    }
+
     /// `onFocusChange`: saves the previously edited document. Returns whether
     /// saved.
     pub(super) fn auto_save_on_focus_change(&mut self) -> bool {

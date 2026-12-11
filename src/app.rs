@@ -418,6 +418,8 @@ pub enum AutoSave {
     OnFocusChange,
     /// Save all when the terminal window loses focus.
     OnWindowChange,
+    /// Save all once editing has paused for `files.autoSaveDelay`.
+    AfterDelay,
 }
 
 impl AutoSave {
@@ -430,6 +432,7 @@ impl AutoSave {
         match name.to_ascii_lowercase().as_str() {
             "onfocuschange" => Self::OnFocusChange,
             "onwindowchange" => Self::OnWindowChange,
+            "afterdelay" => Self::AfterDelay,
             _ => Self::Off,
         }
     }
@@ -590,6 +593,8 @@ pub struct App {
     /// The document being edited at the last event (editor and window focused);
     /// `onFocusChange` saves it when that changes.
     editing: Option<PathBuf>,
+    /// `afterDelay`: the unsaved edits last seen, and since when.
+    unsaved_since: Option<(u64, Instant)>,
     window_focused: bool,
     /// After Ctrl+K: the next key finishes the chord.
     chord: bool,
@@ -723,6 +728,7 @@ impl App {
             watched: HashSet::new(),
             auto_save,
             editing: None,
+            unsaved_since: None,
             window_focused: true,
             chord: false,
             settings_stamp: None,
@@ -790,6 +796,7 @@ impl App {
                 .into_iter()
                 .chain(self.blame_wait())
                 .chain(self.save_wait())
+                .chain(self.auto_save_wait())
                 .chain(self.welcome_wait())
                 .min()
             {
@@ -806,6 +813,9 @@ impl App {
                         }
                         if self.save_wait().is_some_and(|wait| wait.is_zero()) {
                             self.save_timed_out();
+                        }
+                        if self.auto_save_wait().is_some_and(|wait| wait.is_zero()) {
+                            self.auto_save_timed_out();
                         }
                         redraw = true;
                         continue;
@@ -970,6 +980,7 @@ impl App {
             self.navigation.track(here);
         }
         let saved = self.auto_save_on_focus_change();
+        self.track_unsaved();
         self.sync_watches();
         let asked = self.ask_next_conflict() || saved;
         if let Some(error) = self.explorer.take_error() {

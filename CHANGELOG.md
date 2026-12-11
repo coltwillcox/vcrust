@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Auto save after a delay** - `"files.autoSave": "afterDelay"` saves every edited file once typing pauses for `files.autoSaveDelay` milliseconds (1000 by default), as in VS Code; before, it meant off
+
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
 - **Tab size picker past 8** - with `editor.tabSize` over 8 the picker selected no row, so `Enter` did nothing; it now lists sizes up to the current one

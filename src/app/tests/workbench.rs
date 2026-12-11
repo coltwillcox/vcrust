@@ -308,7 +308,8 @@ fn the_settings_editor_changes_settings_json() {
     fx.ctrl(',');
     let screen = fx.screen();
     assert!(screen.contains("Settings ×"), "{screen}");
-    assert!(screen.contains("Search settings") && screen.contains("31 Settings Found"));
+    let found = format!("{} Settings Found", settings::SPECS.len());
+    assert!(screen.contains("Search settings") && screen.contains(&found));
     assert!(screen.contains("Tab Size  editor.tabSize"));
     fx.type_text("minimap");
     assert!(fx.screen().contains("1 Setting Found"));
@@ -374,7 +375,7 @@ fn the_settings_editor_changes_settings_json() {
     fx.type_text("auto save");
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Right);
-    assert_eq!(settings::current().auto_save, "onFocusChange");
+    assert_eq!(settings::current().auto_save, "afterDelay");
     fx.press(KeyCode::Left);
     fx.press(KeyCode::Left);
     assert_eq!(settings::current().auto_save, "onWindowChange");
@@ -1908,4 +1909,30 @@ fn recent_files_follow_explorer_moves_and_deletions() {
     fx.app.run_command(Command::ReopenClosedEditor);
     let ed = fx.app.workspace.active().expect("reopened");
     assert_eq!(ed.buffer.path(), Some(d.as_path()));
+}
+
+#[test]
+fn after_delay_saves_once_typing_pauses() {
+    let mut fx = Fixture::new("after-delay", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fs::write(
+        fx.app.settings_path.clone().unwrap(),
+        r#"{"files.autoSave": "afterDelay", "files.autoSaveDelay": 60000}"#,
+    )
+    .unwrap();
+    fx.app.load_settings();
+    assert_eq!(fx.app.auto_save, AutoSave::AfterDelay);
+    fx.open("a.txt");
+    assert!(fx.app.auto_save_wait().is_none(), "nothing to save");
+    fx.type_text("x");
+    let wait = fx.app.auto_save_wait().unwrap();
+    assert!(wait > Duration::from_secs(50), "{wait:?}");
+    // Typing again starts the pause over; it isn't saved yet.
+    fx.app.unsaved_since = Some((0, Instant::now() - Duration::from_secs(120)));
+    fx.type_text("y");
+    assert!(fx.app.auto_save_wait().unwrap() > Duration::from_secs(50));
+    assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "a\n");
+
+    fx.app.auto_save_timed_out();
+    assert_eq!(fs::read_to_string(fx.path("a.txt")).unwrap(), "xya\n");
+    assert!(fx.app.auto_save_wait().is_none());
 }

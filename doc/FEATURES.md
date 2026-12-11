@@ -82,7 +82,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Replace in files** - Ctrl+Alt+H (Ctrl+Shift+H) or the Search view's chevron: a replace input under the query, each match previewing its replacement; replace one match, a file's or all of them (once confirmed), with `$1` groups in regex mode. Open files change in place as one undo step each, the rest are written with their encoding and line endings kept
 - **Find and replace** - Ctrl+F and Ctrl+H, as VS Code's find widget: matches highlighted in the text and the minimap, `3 of 17`, case, whole word and regex toggles, replace one or all in one undo step
 - **New files and Save As** - Ctrl+N opens an untitled tab, Ctrl+Shift+S asks for a path with Tab completion, and a path that does not exist yet opens as a new file
-- **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `"files.autoSave": "onFocusChange"` (or `onWindowChange`, or `VCRUST_AUTOSAVE`) turns it on
+- **Save all and auto-save** - Ctrl+K S saves every file; auto-save is off, but `"files.autoSave": "afterDelay"` (after `files.autoSaveDelay` ms without typing), `onFocusChange` or `onWindowChange` (or `VCRUST_AUTOSAVE`) turns it on
 - **Changed on disk** - an open file another program writes reloads by itself; under unsaved changes you are asked which to keep, and a deleted file's tab is struck through
 - **Real tabs** - Tab inserts a tab, shown 4 wide; spaces in a file indented with them, or with `editor.insertSpaces`
 - **Keybindings** - `keybindings.json` in VS Code's format, chords and `-command` too, so your VS Code keys carry over; [COMMANDS.md](COMMANDS.md) lists every command's ID
