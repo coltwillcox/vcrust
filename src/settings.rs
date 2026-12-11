@@ -148,6 +148,9 @@ pub struct Settings {
     pub hyperlinks: bool,
     /// The link under the mouse underlined while Ctrl is held.
     pub link_underline: bool,
+    /// Diagnostics and the Ctrl-hovered link underlined wavy where the
+    /// terminal draws it.
+    pub undercurl: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
     pub spinners: bool,
     /// Notifications pop up at the bottom right for a few seconds.
@@ -274,6 +277,7 @@ impl Default for Settings {
             pause_badge: true,
             hyperlinks: true,
             link_underline: true,
+            undercurl: true,
             spinners: true,
             toasts: true,
             key_hints: true,
@@ -945,6 +949,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.link_underline),
         set: |s, v| s.link_underline = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.undercurl",
+        group: Group::Workbench,
+        title: "Undercurl",
+        description: "Errors, warnings and the Ctrl-hovered link are underlined with a wavy line in kitty, WezTerm and Ghostty (not through tmux); straight elsewhere, or when off.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.undercurl),
+        set: |s, v| s.undercurl = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.spinners",
@@ -1840,6 +1853,7 @@ mod tests {
             pause_badge,
             hyperlinks,
             link_underline,
+            undercurl,
             spinners,
             toasts,
             key_hints,
@@ -1925,6 +1939,7 @@ mod tests {
         assert_ne!(*pause_badge, defaults.pause_badge);
         assert_ne!(*hyperlinks, defaults.hyperlinks);
         assert_ne!(*link_underline, defaults.link_underline);
+        assert_ne!(*undercurl, defaults.undercurl);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*toasts, defaults.toasts);
         assert_ne!(*key_hints, defaults.key_hints);

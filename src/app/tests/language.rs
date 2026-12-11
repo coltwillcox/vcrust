@@ -29,6 +29,21 @@ fn diagnostics_hover_and_navigation_come_from_the_server() {
         crate::theme::palette().diagnostic_warning
     );
     assert!(screen.contains("⊗ 1 ⚠ 1"), "{screen}");
+    // Wavy where the terminal draws it, unless turned off.
+    let waved = |fx: &mut Fixture| {
+        crate::ui::UNDERCURL_SUPPORTED.with(|s| s.set(true));
+        fx.draw();
+        crate::ui::UNDERCURL_SUPPORTED.with(|s| s.set(false));
+        fx.cell_at(bad).symbol().starts_with("\x1b[4:3m")
+    };
+    assert!(waved(&mut fx));
+    crate::settings::apply(crate::settings::Settings {
+        undercurl: false,
+        ..Default::default()
+    });
+    let straight = !waved(&mut fx);
+    crate::settings::apply(crate::settings::Settings::default());
+    assert!(straight, "turned off");
 
     // Hover: diagnostic, then server text.
     fx.app.hover = Some(Hover {

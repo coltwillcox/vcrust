@@ -60,9 +60,9 @@ pub fn paint_diagnostics(
                 let Some((row, x)) = ed.cell_of(line, v) else {
                     continue;
                 };
-                let cell = &mut buf[(area.x + x as u16, area.y + row as u16)];
-                cell.modifier.insert(Modifier::UNDERLINED);
-                cell.underline_color = color;
+                let (x, y) = (area.x + x as u16, area.y + row as u16);
+                let cell = &mut buf[(x, y)];
+                super::undercurl::underline(cell, x, y, color);
                 // Without colored underlines, blank cells show the color.
                 if cell.symbol() == " " {
                     cell.fg = color;

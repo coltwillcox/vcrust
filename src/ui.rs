@@ -31,6 +31,7 @@ mod settings_view;
 mod sidebar;
 mod status;
 mod toasts;
+mod undercurl;
 
 use group::render_editor_part;
 use panel::render_panel;
@@ -38,6 +39,8 @@ use popups::{MenuPlace, render_about, render_hover, render_menu, render_prompt, 
 pub use sidebar::{ActivityHit, activity_at, manage_row};
 use sidebar::{render_activity_bar, render_sidebar};
 use status::{render_outer_frame, render_status, render_status_border};
+#[cfg(test)]
+pub use undercurl::{SUPPORTED as UNDERCURL_SUPPORTED, unwaved};
 
 use crate::{
     app::{App, Focus},
@@ -166,6 +169,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     if let Some(hovered) = app.link_hover {
         links::underline_hovered(frame.buffer_mut(), &app.view.links, hovered);
     }
+    undercurl::apply(frame.buffer_mut());
 
     // Use the terminal's own background.
     if crate::settings::current().terminal_background {

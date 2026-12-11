@@ -180,6 +180,7 @@ impl Fixture {
                 None => symbol.to_owned(),
             }
         };
+        let shown = |symbol: &str| shown(crate::ui::unwaved(symbol));
         buffer
             .content
             .chunks(width)

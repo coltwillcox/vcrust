@@ -7,7 +7,6 @@ use std::num::NonZeroU16;
 use ratatui::{
     buffer::{Buffer, Cell, CellDiffOption},
     layout::Rect,
-    style::Modifier,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -142,8 +141,7 @@ pub fn record(buf: &Buffer, links: &mut Vec<(Rect, LinkTarget, bool)>) {
     }
 }
 
-/// The hovered link underlined, every piece of it (a wrapped one's rows):
-/// wavy where the terminal draws that, else straight.
+/// The hovered link underlined, every piece of it (a wrapped one's rows).
 pub fn underline_hovered(buf: &mut Buffer, links: &[(Rect, LinkTarget, bool)], hovered: Rect) {
     let Some((_, target, _)) = links.iter().find(|(r, ..)| r.intersects(hovered)) else {
         return;
@@ -163,50 +161,11 @@ pub fn underline_hovered(buf: &mut Buffer, links: &[(Rect, LinkTarget, bool)], h
         pieces.extend(more);
     }
     let color = crate::theme::palette().info;
-    let curly = curly_underlines();
     for piece in pieces {
         for x in piece.left()..piece.right().min(buf.area.right()) {
-            let cell = &mut buf[(x, piece.y)];
-            cell.modifier.insert(Modifier::UNDERLINED);
-            cell.underline_color = color;
-            let symbol = cell.symbol();
-            if curly && !symbol.is_empty() && !symbol.starts_with(WAVY) {
-                // Between the wavy style and back to the straight one the
-                // backend set, so it knows the underline it left.
-                let width = shown_width(cell);
-                let wavy = format!("{WAVY}{symbol}{STRAIGHT}");
-                cell.set_symbol(&wavy)
-                    .set_diff_option(CellDiffOption::ForcedWidth(width));
-            }
+            super::undercurl::underline(&mut buf[(x, piece.y)], x, piece.y, color);
         }
     }
-}
-
-const WAVY: &str = "\x1b[4:3m";
-const STRAIGHT: &str = "\x1b[4:1m";
-
-/// A cell's width on screen, its link or wavy style aside.
-fn shown_width(cell: &Cell) -> NonZeroU16 {
-    match cell.diff_option {
-        CellDiffOption::ForcedWidth(width) => width,
-        _ => NonZeroU16::new(cell.symbol().width().max(1) as u16).unwrap_or(NonZeroU16::MIN),
-    }
-}
-
-/// kitty, WezTerm and Ghostty draw `4:3` as a wavy line; others may read it
-/// as underlined and italic, so they get the straight one. Not through
-/// tmux.
-fn curly_underlines() -> bool {
-    static CURLY: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        let var = |name: &str| std::env::var(name).unwrap_or_default().to_lowercase();
-        if std::env::var_os("TMUX").is_some() {
-            return false;
-        }
-        std::env::var_os("KITTY_WINDOW_ID").is_some()
-            || ["xterm-kitty", "wezterm", "xterm-ghostty"].contains(&var("TERM").as_str())
-            || ["wezterm", "ghostty"].contains(&var("TERM_PROGRAM").as_str())
-    });
-    *CURLY
 }
 
 /// Cells written over since they were linked keep their forced width: put
@@ -286,16 +245,17 @@ mod tests {
             (Rect::new(0, 3, 4, 1), url("https://a.io"), true),
         ];
         underline_hovered(&mut buf, &links, Rect::new(0, 1, 3, 1));
-        let underlined = |x: u16, y: u16| buf[(x, y)].modifier.contains(Modifier::UNDERLINED);
+        let underlined = |x: u16, y: u16| {
+            buf[(x, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::UNDERLINED)
+        };
         assert!(underlined(5, 0) && underlined(9, 0), "its first row");
         assert!(underlined(0, 1) && underlined(2, 1), "its second");
         assert!(!underlined(4, 0) && !underlined(3, 1));
         assert!(!underlined(0, 3), "not another link");
         assert_eq!(buf[(0, 1)].underline_color, crate::theme::palette().info);
-        // The text stays, wavy or not.
-        let shown_text: String = (0..3)
-            .map(|x| buf[(x, 1)].symbol().replace(WAVY, "").replace(STRAIGHT, ""))
-            .collect();
+        let shown_text: String = (0..3).map(|x| buf[(x, 1)].symbol()).collect();
         assert_eq!(shown_text, "xxx");
     }
 }
