@@ -33,6 +33,7 @@ All notable changes to VCRust will be documented in this file.
 - **Search exclude** - `search.exclude` leaves globs out of the Search view (and Replace in Files) only, the explorer and Quick Open still showing them; VS Code's defaults, `**/node_modules`, `**/bower_components` and `**/*.code-search`, are on unless set `false`
 - **Language server settings** - `vcrust.languageServers`, by server name: `false` turns one off, an object sets its `command`, `args`, `env`, `languages` (by VCRust's language name, or `.ext`) and `initializationOptions`, and a new name adds a server for any language. Saved, the running servers restart with it
 - **Settings by language** - VS Code's `"[markdown]": {"editor.wordWrap": "on"}` (or `"[markdown][plaintext]"`) gives a language its own editor and file settings: wrap, rulers, indentation, tab size, save tidying, format on save, auto closing and the rest; the tab size follows the active file's
+- **Settings by group** - `@group:git` in the Settings editor's search (or the start of a group's name, `@group:text`) shows that group's settings; a click on a group's heading types it
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

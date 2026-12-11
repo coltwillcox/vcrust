@@ -2043,3 +2043,27 @@ fn the_startup_editor_opens_when_nothing_else_does() {
     settings::apply(settings::Settings::default());
     assert_eq!(fx.app.workspace.tab_count(), 1);
 }
+
+#[test]
+fn a_settings_group_heading_shows_that_group_alone() {
+    let mut fx = Fixture::new("settings-group", &[]);
+    fx.ctrl(',');
+    let screen = fx.screen();
+    let heading = screen
+        .lines()
+        .position(|l| l.contains(" Text Editor "))
+        .unwrap();
+    let x = screen.lines().nth(heading).unwrap();
+    let x = x[..x.find("Text Editor").unwrap()].chars().count();
+    fx.click(Position::new(x as u16, heading as u16));
+    assert_eq!(fx.app.settings_editor.search.text, "@group:texteditor");
+    let editors = settings::SPECS
+        .iter()
+        .filter(|spec| spec.group == settings::Group::TextEditor)
+        .count();
+    let screen = fx.screen();
+    assert!(
+        screen.contains(&format!("{editors} Settings Found")),
+        "{screen}"
+    );
+}

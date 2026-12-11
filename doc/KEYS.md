@@ -262,23 +262,24 @@ config folder.
 
 ## ⚙️ Settings editor
 
-Every setting by group (Text Editor, Workbench, Files, Source Control,
-Git), each with its name in settings.json, what it does and its value. A change is written to settings.json at once, the rest of
+Every setting by group (Text Editor, Workbench, Terminal, Files, Search,
+Explorer, Source Control, Git), each with its name in settings.json, what it does and its value. A change is written to settings.json at once, the rest of
 the file (your comments too) left as it was; one changed from its default
 is marked `• Modified`. A settings.json in error is not written over.
 
 | Key | Action |
 |-----|--------|
-| Typing | Search, by words of the title, the name or the description; `@modified` for the changed ones |
+| Typing | Search, by words of the title, the name or the description; `@modified` for the changed ones, `@group:git` (or its start, `@group:text`) for a group's |
 | `↓` / `Enter` | From the search box to the settings |
 | `↑` / `↓`, `PgUp` / `PgDn`, `Home` / `End` | Go through the settings (up from the first: the search box) |
-| `Space` / `Enter` | Turn a setting on or off; type a number or columns (`80, 100`), `Enter` to set it, `Esc` to leave it |
+| `Space` / `Enter` | Turn a setting on or off; type a number, columns (`80, 100`), a text or arguments (`-l "two words"`), `Enter` to set it, `Esc` to leave it; language servers open settings.json |
 | `←` / `→` | The choice before or after (`files.autoSave`, `workbench.colorTheme`) |
 | `Delete` | Back to the default: out of settings.json |
 | `Esc` | Back to the search box; there, empty it |
 | `Ctrl+F` | The search box |
 
-Click a control to change it, `Edit in settings.json` to open the file.
+Click a control to change it, a group's heading to show its settings alone,
+`Edit in settings.json` to open the file.
 
 ## 📁 Explorer
 

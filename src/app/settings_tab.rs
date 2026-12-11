@@ -24,6 +24,8 @@ pub struct SettingsHits {
     pub link: Rect,
     /// Each setting's lines and control.
     pub settings: Vec<(Rect, usize, Rect)>,
+    /// Group headings: a click shows the group's settings alone.
+    pub headings: Vec<(Rect, settings::Group)>,
 }
 
 impl App {
@@ -167,6 +169,12 @@ impl App {
             editor.in_search = true;
         } else if hits.link.contains(at) {
             self.run_command(Command::OpenSettingsJson);
+        } else if let Some(&(_, group)) = hits.headings.iter().find(|(r, _)| r.contains(at)) {
+            let search = format!("{}{}", crate::settings_editor::GROUP, group.id());
+            editor.search = crate::field::Field::new(search);
+            editor.editing = None;
+            editor.in_search = true;
+            editor.scroll = 0;
         } else if let Some(&(_, index, control)) =
             hits.settings.iter().find(|(lines, ..)| lines.contains(at))
         {

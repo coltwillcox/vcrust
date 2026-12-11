@@ -143,6 +143,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         let line = Rect::new(content, y, content_width, 1);
         let index = match *item {
             Item::Heading(group) => {
+                let heading = Rect::new(x, y, (group.title().width() as u16).min(width), 1);
                 frame.render_widget(
                     Span::styled(
                         group.title(),
@@ -150,8 +151,9 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                             .fg(theme::palette().emphasis)
                             .add_modifier(Modifier::BOLD),
                     ),
-                    Rect::new(x, y, width, 1),
+                    heading,
                 );
+                hits.headings.push((heading, group));
                 continue;
             }
             Item::Gap => continue,

@@ -269,6 +269,11 @@ pub enum Group {
 }
 
 impl Group {
+    /// Its `@group:` name: `texteditor`, `git`.
+    pub fn id(self) -> String {
+        self.title().to_lowercase().replace(' ', "")
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::TextEditor => "Text Editor",

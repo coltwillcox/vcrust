@@ -12,6 +12,9 @@ use crate::{
 /// Search term that shows only changed settings.
 pub const MODIFIED: &str = "@modified";
 
+/// Search term prefix for a group's settings: `@group:git`.
+pub const GROUP: &str = "@group:";
+
 /// A list line: a group heading or a setting's [`SPECS`] index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
@@ -56,12 +59,20 @@ pub fn modified(spec: &Spec, settings: &Settings) -> bool {
 }
 
 /// Whether every `query` word is in the title, name or description; `@modified`
-/// matches changed ones.
+/// matches changed ones, `@group:git` (or its start) a group's.
 fn matches(spec: &Spec, query: &str, settings: &Settings) -> bool {
     let mut words = Vec::new();
     for word in query.split_whitespace() {
+        let group = word
+            .get(..GROUP.len())
+            .filter(|prefix| prefix.eq_ignore_ascii_case(GROUP))
+            .map(|_| word[GROUP.len()..].to_lowercase());
         if word.eq_ignore_ascii_case(MODIFIED) {
             if !modified(spec, settings) {
+                return false;
+            }
+        } else if let Some(group) = group {
+            if !spec.group.id().starts_with(&group) {
                 return false;
             }
         } else {
@@ -344,6 +355,18 @@ mod tests {
         assert_eq!(editor.shown(&changed), [index("editor.minimap.enabled")]);
         editor.search = Field::new("@modified tab");
         assert!(editor.shown(&changed).is_empty());
+
+        editor.search = Field::new("@GROUP:source");
+        assert_eq!(editor.shown(&settings), [index("scm.showHistoryGraph")]);
+        editor.search = Field::new("@group:git confirm sync");
+        assert_eq!(editor.shown(&settings), [index("git.confirmSync")]);
+        editor.search = Field::new("@group:texteditor");
+        assert!(
+            editor
+                .shown(&settings)
+                .iter()
+                .all(|&i| SPECS[i].group == Group::TextEditor)
+        );
     }
 
     #[test]
