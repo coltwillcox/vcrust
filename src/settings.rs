@@ -138,6 +138,8 @@ pub struct Settings {
     pub spinners: bool,
     /// Key hints in the idle status bar.
     pub key_hints: bool,
+    /// `default`, `compact` or `wide` (labels under the icons).
+    pub activity_bar_size: String,
     /// `on` or `off`: text hovers (Ctrl+K Ctrl+I still works).
     pub editor_hover: bool,
     /// Tooltips everywhere else.
@@ -252,6 +254,7 @@ impl Default for Settings {
             tape_flash: true,
             spinners: true,
             key_hints: true,
+            activity_bar_size: "default".into(),
             files_exclude: crate::exclude::defaults(),
             search_exclude: crate::exclude::on(crate::exclude::SEARCH_DEFAULTS),
             enable_preview: false,
@@ -873,6 +876,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.key_hints),
         set: |s, v| s.key_hints = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.activityBarSize",
+        group: Group::Workbench,
+        title: "Activity Bar Size",
+        description: "Default: six columns, three rows a view. Compact: four columns, two rows, for small terminals. Wide: ten columns, a word under each icon.",
+        kind: Kind::Choice(&["default", "compact", "wide"]),
+        get: |s| Value::from(s.activity_bar_size.clone()),
+        set: |s, v| s.activity_bar_size = v.as_str().unwrap_or("default").to_string(),
     },
     Spec {
         key: "vcrust.workbenchHovers",
@@ -1728,6 +1740,7 @@ mod tests {
             tape_flash,
             spinners,
             key_hints,
+            activity_bar_size,
             files_exclude,
             search_exclude,
             enable_preview,
@@ -1804,6 +1817,7 @@ mod tests {
         assert_ne!(*tape_flash, defaults.tape_flash);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*key_hints, defaults.key_hints);
+        assert_ne!(*activity_bar_size, defaults.activity_bar_size);
         assert_ne!(*files_exclude, defaults.files_exclude);
         assert_ne!(*search_exclude, defaults.search_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);

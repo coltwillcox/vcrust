@@ -2300,3 +2300,56 @@ fn the_active_views_marker_runs_down_its_slot() {
         "none with the sidebar hidden"
     );
 }
+
+#[test]
+fn the_activity_bar_comes_compact_default_or_wide() {
+    let mut fx = Fixture::new("activity-size", &[]);
+    let column = |fx: &mut Fixture, size: &str| -> (u16, Vec<String>) {
+        settings::apply(settings::Settings {
+            activity_bar_size: size.into(),
+            ..Default::default()
+        });
+        let screen = fx.screen();
+        let bar = fx.app.view.areas.activity_bar;
+        let rows = screen
+            .lines()
+            .skip(bar.y as usize)
+            .take(16)
+            .map(|line| {
+                line.chars()
+                    .skip(bar.x as usize)
+                    .take(bar.width as usize)
+                    .collect()
+            })
+            .collect();
+        (bar.width, rows)
+    };
+    let (width, rows) = column(&mut fx, "compact");
+    assert_eq!(width, 4);
+    assert_eq!(rows[..4], ["▎E │", "▎  │", " S │", "   │"]);
+    let (width, rows) = column(&mut fx, "default");
+    assert_eq!(width, 6);
+    assert_eq!(rows[..4], ["▎    │", "▎ E  │", "▎    │", "     │"]);
+    let (width, rows) = column(&mut fx, "wide");
+    assert_eq!(width, 10);
+    assert_eq!(
+        rows[..8],
+        [
+            "▎        │",
+            "▎   E    │",
+            "▎ Files  │",
+            "▎        │",
+            "         │",
+            "    S    │",
+            "  Search │",
+            "         │"
+        ]
+    );
+    // A click anywhere in a slot picks its view.
+    let bar = fx.app.view.areas.activity_bar;
+    assert_eq!(
+        crate::ui::activity_at(bar, Position::new(bar.x + 7, bar.y + 7)),
+        Some(crate::ui::ActivityHit::View(crate::icons::Activity::Search))
+    );
+    settings::apply(settings::Settings::default());
+}

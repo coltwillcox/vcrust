@@ -20,17 +20,41 @@ pub struct ActivityBarSize {
     pub slot: u16,
     pub icon_row: u16,
     pub icon_col: u16,
+    /// A word under each icon.
+    pub labels: bool,
 }
 
-/// Marker, a space, the icon, two spaces, the border; three rows a view.
-pub const ACTIVITY_BAR: ActivityBarSize = ActivityBarSize {
-    width: 6,
-    slot: 3,
-    icon_row: 1,
-    icon_col: 2,
-};
-
-pub const ACTIVITY_BAR_WIDTH: u16 = ACTIVITY_BAR.width;
+impl ActivityBarSize {
+    /// `vcrust.activityBarSize`.
+    pub fn current() -> Self {
+        match crate::settings::current().activity_bar_size.as_str() {
+            // Marker, icon, a space, the border; two rows a view.
+            "compact" => Self {
+                width: 4,
+                slot: 2,
+                icon_row: 0,
+                icon_col: 1,
+                labels: false,
+            },
+            // Room for "Outline" under the icon; four rows a view.
+            "wide" => Self {
+                width: 10,
+                slot: 4,
+                icon_row: 1,
+                icon_col: 4,
+                labels: true,
+            },
+            // Marker, a space, the icon, two spaces, the border; three rows.
+            _ => Self {
+                width: 6,
+                slot: 3,
+                icon_row: 1,
+                icon_col: 2,
+                labels: false,
+            },
+        }
+    }
+}
 pub const MIN_SIDEBAR_WIDTH: u16 = 15;
 pub const MAX_SIDEBAR_WIDTH: u16 = 120;
 pub const MIN_EDITOR_WIDTH: u16 = 20;
@@ -106,9 +130,11 @@ impl Areas {
             Constraint::Length(1),
         ])
         .areas(body);
-        let [activity_bar, rest] =
-            Layout::horizontal([Constraint::Length(ACTIVITY_BAR_WIDTH), Constraint::Fill(1)])
-                .areas(middle);
+        let [activity_bar, rest] = Layout::horizontal([
+            Constraint::Length(ActivityBarSize::current().width),
+            Constraint::Fill(1),
+        ])
+        .areas(middle);
 
         let room = rest.width.saturating_sub(MIN_EDITOR_WIDTH);
         let sidebar_width = state.sidebar_width.min(room);

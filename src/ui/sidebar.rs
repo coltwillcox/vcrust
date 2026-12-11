@@ -22,7 +22,7 @@ use crate::{
     theme,
 };
 
-use crate::layout::ACTIVITY_BAR;
+use crate::layout::ActivityBarSize;
 
 /// An activity bar entry: a view or the gear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,8 +33,9 @@ pub enum ActivityHit {
 
 /// The gear's row: the bar's last, if below the view icons and badge.
 pub fn manage_row(area: Rect) -> Option<u16> {
+    let bar = ActivityBarSize::current();
     let row = area.bottom().checked_sub(1)?;
-    let views_end = area.y + Activity::ALL.len() as u16 * ACTIVITY_BAR.slot;
+    let views_end = area.y + Activity::ALL.len() as u16 * bar.slot;
     (row >= views_end).then_some(row)
 }
 
@@ -43,15 +44,17 @@ pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
     if manage_row(area) == Some(at.y) {
         return Some(ActivityHit::Manage);
     }
+    let bar = ActivityBarSize::current();
     let offset = at.y.checked_sub(area.y)?;
     Activity::ALL
-        .get((offset / ACTIVITY_BAR.slot) as usize)
+        .get((offset / bar.slot) as usize)
         .map(|&activity| ActivityHit::View(activity))
 }
 
 /// Active view icon yellow with a marker, others magenta. Source Control shows
 /// its change count at the icon's bottom-right corner.
 pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
+    let bar = ActivityBarSize::current();
     frame.render_widget(purple_border(Borders::RIGHT), area);
     // Gear: yellow while its menu is open.
     if let Some(y) = manage_row(area) {
@@ -61,15 +64,12 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             theme::palette().accent
         };
         let icon = Span::styled(app.icons.manage(), Style::new().fg(color));
-        let line = Line::from(vec![
-            Span::raw(" ".repeat(ACTIVITY_BAR.icon_col as usize)),
-            icon,
-        ]);
+        let line = Line::from(vec![Span::raw(" ".repeat(bar.icon_col as usize)), icon]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
     }
     let sidebar_shown = app.view.areas.sidebar.is_some();
     for (i, activity) in Activity::ALL.into_iter().enumerate() {
-        let y = area.y + i as u16 * ACTIVITY_BAR.slot + ACTIVITY_BAR.icon_row;
+        let y = area.y + i as u16 * bar.slot + bar.icon_row;
         if y >= area.bottom() {
             break;
         }
@@ -82,12 +82,22 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             Style::new().fg(theme::palette().accent)
         };
         let line = Line::from(vec![
-            Span::raw(" ".repeat(ACTIVITY_BAR.icon_col as usize)),
+            Span::raw(" ".repeat(bar.icon_col as usize)),
             Span::styled(app.icons.activity(activity), style),
         ]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
+        if bar.labels && y + 1 < area.bottom() {
+            // Centered right of the marker.
+            let label = activity_label(activity);
+            let room = area.width.saturating_sub(2);
+            let x = 1 + room.saturating_sub(label.width() as u16) / 2;
+            frame.render_widget(
+                Line::styled(label, style.remove_modifier(Modifier::BOLD)),
+                Rect::new(area.x + x, y + 1, room.min(label.width() as u16), 1),
+            );
+        }
         if active {
-            render_activity_marker(frame.buffer_mut(), area, y - ACTIVITY_BAR.icon_row);
+            render_activity_marker(frame.buffer_mut(), area, y - bar.icon_row, bar.slot);
         }
 
         let count = app.git.snapshot.change_count();
@@ -97,29 +107,44 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             } else {
                 count.to_string()
             };
-            // Right of the icon's column, moved left as far as it must.
+            // At the icon's bottom-right corner, moved left as far as it
+            // must; with labels under the icons, beside it.
             let inner = area.width.saturating_sub(1);
             let width = (badge.len() as u16).min(inner);
-            let x = (ACTIVITY_BAR.icon_col + 1).min(inner - width);
+            let (x, row) = if bar.labels {
+                ((bar.icon_col + 2).min(inner - width), y)
+            } else {
+                ((bar.icon_col + 1).min(inner - width), y + 1)
+            };
             frame.render_widget(
                 Line::from(gradient_spans(
                     &badge,
                     &theme::palette().badge_gradient(),
                     true,
                 )),
-                Rect::new(area.x + x, y + 1, width, 1),
+                Rect::new(area.x + x, row, width, 1),
             );
         }
     }
 }
 
+/// The word under a view's icon in the wide bar.
+fn activity_label(activity: Activity) -> &'static str {
+    match activity {
+        Activity::Explorer => "Files",
+        Activity::Search => "Search",
+        Activity::SourceControl => "Git",
+        Activity::Outline => "Outline",
+    }
+}
+
 /// The active view's marker: a bar down its whole slot from `top`, along the
 /// badge gradient.
-fn render_activity_marker(buf: &mut ratatui::buffer::Buffer, area: Rect, top: u16) {
-    let rows = ACTIVITY_BAR.slot.min(area.bottom().saturating_sub(top));
+fn render_activity_marker(buf: &mut ratatui::buffer::Buffer, area: Rect, top: u16, slot: u16) {
+    let rows = slot.min(area.bottom().saturating_sub(top));
     let stops = theme::palette().badge_gradient();
     for row in 0..rows {
-        let t = row as f32 / (ACTIVITY_BAR.slot - 1).max(1) as f32;
+        let t = row as f32 / (slot - 1).max(1) as f32;
         buf[(area.x, top + row)]
             .set_symbol("▎")
             .set_fg(theme::gradient(&stops, t));
