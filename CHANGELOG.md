@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-11
+
+### 🐛 Fixed
+- **Tests on macOS and Windows** - the open-editor limit test compares paths as files, so `/var` through `/private/var` and Windows' short names pass; the `doc/COMMANDS.md` check reads a CRLF checkout too
+
 ## [0.19.0] - 2026-12-11
 
 ### ✨ Added
