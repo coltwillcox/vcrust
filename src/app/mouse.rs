@@ -51,6 +51,17 @@ impl App {
             }
             self.prompt = None;
         }
+        // A click on a toast dismisses it.
+        if matches!(mouse.kind, MouseEventKind::Down(_))
+            && let Some(i) = self.view.toasts.iter().position(|r| r.contains(at))
+        {
+            let toasts = &mut self.notifications.toasts;
+            // Those drawn are the newest.
+            let index = toasts.len() - self.view.toasts.len() + i;
+            toasts.remove(index);
+            self.view.toasts.remove(i);
+            return true;
+        }
         if let Some(redraw) = self.on_panel_mouse(mouse, at) {
             return redraw;
         }

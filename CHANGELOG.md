@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Toasts** - notifications that come on their own (a push's or pull's result, hook output, a language server's failure) slide in at the bottom right, up to three stacked, and fade after five seconds; a click dismisses one, opening the bell clears them, and the bell keeps them all as before. `vcrust.toasts` (on by default) turns them off; with `workbench.reduceMotion` they neither slide nor fade
 - **Rainbow indent guides** - `vcrust.rainbowIndentGuides` (off by default, per language too) colors each indent level's guide in the bracket pair color of its depth, faint, the cursor's block brighter
 - **Eject** - closing the last tab slides the welcome page's cassette in from above, easing into place, before its reels start turning; off by default, `"vcrust.ejectAnimation": true` turns it on (not with `workbench.reduceMotion`)
 - **Rounded corners** - `vcrust.roundedCorners` (off by default) draws every box with `╭╮╰╯` corners: popups, menus, the find widget, hovers, peeks, the outer frame and the activity bar's box; joints such as `├` and `┴` stay square

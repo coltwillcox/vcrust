@@ -2532,3 +2532,71 @@ fn closing_the_last_tab_ejects_the_cassette_in() {
     assert!(cassette(&fx.screen()), "slid in");
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn background_notifications_pop_up_as_toasts() {
+    let mut fx = Fixture::new("toasts", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    let toast_on = |screen: &str, text: &str| {
+        screen
+            .lines()
+            .any(|line| line.contains(&format!("│ {text}")))
+    };
+    // From a key: the status bar alone.
+    fx.app.message = Some("Saved by hand".into());
+    fx.app.note_message(false);
+    assert!(fx.app.notifications.toasts.is_empty());
+
+    fx.app.message = Some("Pushed to origin/main".into());
+    fx.app.note_message(true);
+    assert_eq!(fx.app.notifications.toasts.len(), 1);
+    assert!(
+        fx.app.notifications.toast_wait(false).is_some(),
+        "redraws as it slides"
+    );
+    std::thread::sleep(crate::app::TOAST_SLIDE);
+    let screen = fx.screen();
+    assert!(toast_on(&screen, "Pushed to origin/main"), "{screen}");
+    let toast = fx.app.view.toasts[0];
+    let status = fx.app.view.areas.status;
+    assert_eq!(toast.bottom(), status.y - 1, "over the status bar's border");
+    assert_eq!(toast.right(), status.right() - 1, "at the right");
+
+    // Stacked, newest lowest; a click dismisses one.
+    fx.app.message = Some("Fetched".into());
+    fx.app.note_message(true);
+    std::thread::sleep(crate::app::TOAST_SLIDE);
+    fx.screen();
+    let [older, newer] = fx.app.view.toasts[..] else {
+        panic!("{:?}", fx.app.view.toasts);
+    };
+    assert!(newer.y > older.y);
+    fx.click(Position::new(older.x + 2, older.y + 1));
+    let texts: Vec<_> = fx
+        .app
+        .notifications
+        .toasts
+        .iter()
+        .map(|t| t.text.as_str())
+        .collect();
+    assert_eq!(texts, ["Fetched"]);
+    assert_eq!(
+        fx.app.notifications.list.len(),
+        3,
+        "the bell keeps them all"
+    );
+
+    // Gone once its time is up.
+    fx.app.notifications.toasts[0].at -= crate::app::TOAST_LIFE;
+    assert!(!toast_on(&fx.screen(), "Fetched"));
+    assert!(fx.app.notifications.toasts.is_empty());
+
+    settings::apply(settings::Settings {
+        toasts: false,
+        ..Default::default()
+    });
+    fx.app.message = Some("Pulled".into());
+    fx.app.note_message(true);
+    assert!(fx.app.notifications.toasts.is_empty(), "vcrust.toasts off");
+    settings::apply(settings::Settings::default());
+}

@@ -29,6 +29,7 @@ mod scm_view;
 mod settings_view;
 mod sidebar;
 mod status;
+mod toasts;
 
 use group::render_editor_part;
 use panel::render_panel;
@@ -120,6 +121,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         render_outer_frame(frame.buffer_mut(), area);
     }
     render_title(frame, app, &areas);
+    toasts::render_toasts(frame, app, &areas);
     if app.focus == Focus::Editor && app.prompt.is_none() && app.quick.is_none() {
         lsp::render_signature(frame, app);
         lsp::render_completion(frame, app);

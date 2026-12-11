@@ -77,6 +77,7 @@ mod tips;
 pub use inlay_hints::{colors_for, hints_for};
 pub use location_peek::{LocationPeek, PeekHit, PeekKind};
 pub use lsp::{COMPLETION_ROWS, wrap_lines};
+pub use notifications::{TOAST_FADE, TOAST_LIFE, TOAST_SLIDE, Toast};
 pub use outline::OutlineSort;
 pub use problems::{ProblemRow, severity_index};
 pub use recent::{left_ago, tilde};
@@ -336,6 +337,8 @@ pub struct View {
     pub gliding: bool,
     /// The status bar shows a spinner: redraw for its next frame.
     pub spinning: bool,
+    /// Toasts drawn, newest last; a click dismisses one.
+    pub toasts: Vec<Rect>,
     /// Welcome tapes and their folders.
     pub tapes: Vec<(Rect, PathBuf)>,
     /// Conflict actions: area, group, conflict start line, action.
@@ -942,6 +945,7 @@ impl App {
                 .chain(self.glide_wait())
                 .chain(self.tape_flash_wait())
                 .chain(self.view.spinning.then_some(crate::ui::SPINNER_FRAME))
+                .chain(self.notifications.toast_wait(crate::ui::cassette::still()))
                 .min()
             {
                 // Wait for a resting hover or blame: fires when no event

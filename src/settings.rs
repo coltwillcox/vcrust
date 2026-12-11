@@ -142,6 +142,8 @@ pub struct Settings {
     pub tape_flash: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
     pub spinners: bool,
+    /// Notifications pop up at the bottom right for a few seconds.
+    pub toasts: bool,
     /// Key hints in the idle status bar.
     pub key_hints: bool,
     /// `default`, `compact` or `wide` (labels under the icons).
@@ -262,6 +264,7 @@ impl Default for Settings {
             eject_animation: false,
             tape_flash: true,
             spinners: true,
+            toasts: true,
             key_hints: true,
             activity_bar_size: "default".into(),
             files_exclude: crate::exclude::defaults(),
@@ -903,6 +906,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.spinners),
         set: |s, v| s.spinners = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.toasts",
+        group: Group::Workbench,
+        title: "Toasts",
+        description: "Notifications that come on their own (a push's result, hook output, a language server's failure) slide in at the bottom right and fade after a few seconds; a click dismisses one, the bell keeps them all.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.toasts),
+        set: |s, v| s.toasts = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.keyHints",
@@ -1778,6 +1790,7 @@ mod tests {
             eject_animation,
             tape_flash,
             spinners,
+            toasts,
             key_hints,
             activity_bar_size,
             files_exclude,
@@ -1858,6 +1871,7 @@ mod tests {
         assert_ne!(*eject_animation, defaults.eject_animation);
         assert_ne!(*tape_flash, defaults.tape_flash);
         assert_ne!(*spinners, defaults.spinners);
+        assert_ne!(*toasts, defaults.toasts);
         assert_ne!(*key_hints, defaults.key_hints);
         assert_ne!(*activity_bar_size, defaults.activity_bar_size);
         assert_ne!(*files_exclude, defaults.files_exclude);

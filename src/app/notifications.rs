@@ -1,7 +1,8 @@
 //! Notifications: the status bar's messages kept after it moves on, listed
 //! from the bell at its right end. Those that came on their own (a git
 //! operation's result or hook output, a language server's failure), not
-//! straight from a key or click, are counted on the bell till it is opened.
+//! straight from a key or click, are counted on the bell till it is opened,
+//! and with `vcrust.toasts` pop up at the bottom right for a few seconds.
 
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,21 @@ use crate::quick::{Item, QuickOpen, Target};
 
 /// Messages kept, the oldest dropped first.
 const KEPT: usize = 50;
+
+/// Toasts shown at once, the oldest going first.
+const TOASTS: usize = 3;
+/// How long a toast shows, sliding in at first and fading at the end.
+pub const TOAST_LIFE: Duration = Duration::from_secs(5);
+pub const TOAST_SLIDE: Duration = Duration::from_millis(200);
+pub const TOAST_FADE: Duration = Duration::from_millis(700);
+const TOAST_FRAME: Duration = Duration::from_millis(30);
+
+/// A notification popped up at the bottom right.
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub text: String,
+    pub at: Instant,
+}
 
 /// A status bar message, and when it came.
 #[derive(Clone, Debug)]
@@ -29,6 +45,8 @@ pub struct Notifications {
     noted: Option<String>,
     /// Whether that one was counted.
     counted: bool,
+    /// Showing, oldest first.
+    pub toasts: Vec<Toast>,
 }
 
 impl Notifications {
@@ -54,7 +72,39 @@ impl Notifications {
         self.counted = background;
         if background {
             self.unread = (self.unread + 1).min(KEPT);
+            if crate::settings::current().toasts {
+                self.toasts.push(Toast {
+                    text: text.to_string(),
+                    at: Instant::now(),
+                });
+                if self.toasts.len() > TOASTS {
+                    self.toasts.remove(0);
+                }
+            }
         }
+    }
+
+    /// Drops toasts that have had their time.
+    pub fn expire_toasts(&mut self) {
+        self.toasts.retain(|toast| toast.at.elapsed() < TOAST_LIFE);
+    }
+
+    /// Time to redraw the toasts: a frame while one slides or fades, else
+    /// when the next starts fading (or, held still, goes).
+    pub fn toast_wait(&self, still: bool) -> Option<Duration> {
+        self.toasts
+            .iter()
+            .map(|toast| {
+                let age = toast.at.elapsed();
+                if still {
+                    TOAST_LIFE.saturating_sub(age)
+                } else if age < TOAST_SLIDE || age >= TOAST_LIFE - TOAST_FADE {
+                    TOAST_FRAME.min(TOAST_LIFE.saturating_sub(age))
+                } else {
+                    TOAST_LIFE - TOAST_FADE - age
+                }
+            })
+            .min()
     }
 
     /// Unread ones the status bar no longer shows: the count on the bell.
@@ -87,6 +137,7 @@ impl App {
     /// copies one. Marks them read.
     pub(super) fn show_notifications(&mut self) {
         self.notifications.unread = 0;
+        self.notifications.toasts.clear();
         let now = Instant::now();
         let mut items: Vec<Item> = self
             .notifications
@@ -123,6 +174,7 @@ impl App {
 
     pub(super) fn clear_notifications(&mut self) {
         self.notifications.list.clear();
+        self.notifications.toasts.clear();
         self.notifications.unread = 0;
         // The current message, if any, stays noted: it isn't news again.
     }
