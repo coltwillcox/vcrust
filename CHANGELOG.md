@@ -29,6 +29,7 @@ All notable changes to VCRust will be documented in this file.
 - **Autofetch** - `git.autofetch` fetches from the remotes in the background every `git.autofetchPeriod` seconds (180), saying nothing, so the sync item's counts and the graph stay current
 - **Confirm Discard** - `vcrust.confirmDiscard` off discards changes from Source Control without asking (tracked changes are lost, untracked files go to the trash)
 - **Inline blame template** - `git.blame.editorDecoration.template` sets inline blame's text with VS Code's `${authorName}`, `${authorDateAgo}`, `${authorDate}`, `${subject}`, `${hash}` and `${hashShort}`; by default `${authorName}, ${authorDateAgo} • ${subject}`, as before
+- **Post Commit Command** - `git.postCommitCommand`: `push` or `sync` runs after each commit
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

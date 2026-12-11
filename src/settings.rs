@@ -87,6 +87,8 @@ pub struct Settings {
     pub confirm_sync: bool,
     /// Ask before discarding changes.
     pub confirm_discard: bool,
+    /// `none`, `push` or `sync` after a commit.
+    pub post_commit_command: String,
     /// Fetch every `autofetch_period` seconds.
     pub autofetch: bool,
     pub autofetch_period: u64,
@@ -189,6 +191,7 @@ impl Default for Settings {
             format_on_save: false,
             confirm_sync: true,
             confirm_discard: true,
+            post_commit_command: "none".into(),
             autofetch: false,
             autofetch_period: 180,
             quick_suggestions: true,
@@ -944,6 +947,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.confirm_discard = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "git.postCommitCommand",
+        group: Group::Git,
+        title: "Post Commit Command",
+        description: "What follows a commit: nothing, a push, or a sync (pull, then push), without asking.",
+        kind: Kind::Choice(&["none", "push", "sync"]),
+        get: |s| Value::from(s.post_commit_command.clone()),
+        set: |s, v| s.post_commit_command = v.as_str().unwrap_or("none").to_string(),
+    },
+    Spec {
         key: "git.autofetch",
         group: Group::Git,
         title: "Autofetch",
@@ -1297,6 +1309,7 @@ mod tests {
             format_on_save,
             confirm_sync,
             confirm_discard,
+            post_commit_command,
             autofetch,
             autofetch_period,
             quick_suggestions,
@@ -1355,6 +1368,7 @@ mod tests {
         assert_ne!(*format_on_save, defaults.format_on_save);
         assert_ne!(*confirm_sync, defaults.confirm_sync);
         assert_ne!(*confirm_discard, defaults.confirm_discard);
+        assert_ne!(*post_commit_command, defaults.post_commit_command);
         assert_ne!(*autofetch, defaults.autofetch);
         assert_ne!(*autofetch_period, defaults.autofetch_period);
         assert_ne!(*quick_suggestions, defaults.quick_suggestions);

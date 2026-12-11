@@ -1363,3 +1363,43 @@ fn autofetch_fetches_quietly_each_period() {
     settings::apply(settings::Settings::default());
     let _ = fs::remove_dir_all(&bare);
 }
+
+#[test]
+fn a_commit_can_push_after_itself() {
+    let Some(mut fx) = Fixture::with_git("post-commit", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    let bare = root.with_extension("bare");
+    let _ = fs::remove_dir_all(&bare);
+    let bare_path = &git_path(&bare);
+    assert!(Fixture::git(
+        &root,
+        &["clone", "-q", "--bare", ".", bare_path]
+    ));
+    assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
+    assert!(Fixture::git(&root, &["push", "-q", "-u", "origin", "HEAD"]));
+    settings::apply(settings::Settings {
+        post_commit_command: "push".into(),
+        ..Default::default()
+    });
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    assert!(Fixture::git(&root, &["add", "a.txt"]));
+    fx.app.refresh_git();
+    fx.wait_until("a.txt staged", |app| app.git.snapshot.staged.len() == 1);
+    fx.app.scm.message = crate::field::Field::new("Second");
+    fx.app.commit();
+    fx.wait_until("the push", |app| {
+        app.message
+            .as_deref()
+            .is_some_and(|m| m.starts_with("Pushed"))
+    });
+    settings::apply(settings::Settings::default());
+    let out = Process::new("git")
+        .args(["log", "--format=%s", "-1"])
+        .current_dir(&bare)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Second");
+    let _ = fs::remove_dir_all(&bare);
+}

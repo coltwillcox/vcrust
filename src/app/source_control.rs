@@ -693,6 +693,7 @@ impl App {
                 return self.refresh_git();
             }
         }
+        let committed = done.kind == OpKind::Commit && done.result.is_ok();
         match done.result {
             Ok(message) => {
                 if done.kind == OpKind::Commit {
@@ -703,6 +704,14 @@ impl App {
             Err(err) => self.message = Some(format!("Git: {err}")),
         }
         self.refresh_git();
+        // `git.postCommitCommand`.
+        if committed {
+            match crate::settings::current().post_commit_command.as_str() {
+                "push" => self.run_git(Op::Push),
+                "sync" => self.run_git(Op::Sync),
+                _ => {}
+            }
+        }
     }
 
     /// Target for the palette's Stage, Unstage and Discard: the focused Source
