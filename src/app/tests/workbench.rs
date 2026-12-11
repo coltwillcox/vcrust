@@ -2644,3 +2644,17 @@ fn a_sliding_toast_stays_inside_the_outer_frame() {
         );
     }
 }
+
+#[test]
+fn a_git_operations_progress_is_no_toast() {
+    let mut fx = Fixture::new("progress-toast", &[]);
+    // As `git.postCommitCommand` starts a push after a commit's result.
+    fx.app.remote_progress = Some("Pushing...");
+    fx.app.message = Some("Pushing...".into());
+    fx.app.note_message(true);
+    assert!(
+        fx.app.notifications.toasts.is_empty(),
+        "the spinner says it"
+    );
+    assert_eq!(fx.app.notifications.unseen(None), 0, "not news");
+}

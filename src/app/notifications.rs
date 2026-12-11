@@ -128,9 +128,13 @@ fn ago(age: Duration) -> String {
 }
 
 impl App {
-    /// Keeps the message the last event left on the status bar.
+    /// Keeps the message the last event left on the status bar. A git
+    /// operation's own progress (`Pushing...`, started after a commit) isn't
+    /// news: neither counted nor toasted.
     pub(super) fn note_message(&mut self, background: bool) {
-        self.notifications.note(self.message.as_deref(), background);
+        let progress = self.message.is_some() && self.message.as_deref() == self.remote_progress;
+        self.notifications
+            .note(self.message.as_deref(), background && !progress);
     }
 
     /// The bell: the notifications, newest first, in the picker; Enter
