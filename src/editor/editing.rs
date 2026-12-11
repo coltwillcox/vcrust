@@ -113,15 +113,33 @@ impl Editor {
         let line: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
         let next = line.get(self.cursor.col).copied();
         let prev = self.cursor.col.checked_sub(1).map(|i| line[i]);
-        if next == Some(c) && (opener_of(c).is_some() || is_quote(c)) {
+        let settings = crate::settings::current();
+        let mode = |quote: bool| {
+            if quote {
+                settings.auto_closing_quotes.as_str()
+            } else {
+                settings.auto_closing_brackets.as_str()
+            }
+        };
+        let overtypes = (opener_of(c).is_some() && mode(false) != "never")
+            || (is_quote(c) && mode(true) != "never");
+        if next == Some(c) && overtypes {
             self.set_col(self.cursor.col + 1);
             return;
         }
-        let closes_here = next.is_none_or(|n| n.is_whitespace() || ";:.,=}])>\"'`".contains(n));
         let word_before = prev.is_some_and(|p| p.is_alphanumeric() || p == '_');
+        let closes_here = match mode(is_quote(c)) {
+            "never" => false,
+            "always" => true,
+            "beforeWhitespace" => next.is_none_or(char::is_whitespace),
+            // languageDefined: before non-text, and quotes not after a word.
+            _ => {
+                next.is_none_or(|n| n.is_whitespace() || ";:.,=}])>\"'`".contains(n))
+                    && !(is_quote(c) && (word_before || prev == Some(c)))
+            }
+        };
         if let Some(close) = self.pair_of(c)
             && closes_here
-            && !(is_quote(c) && (word_before || prev == Some(c)))
         {
             let at = self.cursor_idx();
             let inserted = format!("{c}{close}");

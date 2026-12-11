@@ -39,6 +39,10 @@ pub struct Settings {
     pub cursor_blinking: String,
     /// `on` or `off`.
     pub word_wrap: bool,
+    /// `languageDefined`, `always`, `beforeWhitespace` or `never`.
+    pub auto_closing_brackets: String,
+    /// As brackets, for quotes.
+    pub auto_closing_quotes: String,
     /// `editor.stickyScroll.enabled`: the first lines of the blocks the
     /// top of the view is in stay at the top.
     pub sticky_scroll: bool,
@@ -104,6 +108,8 @@ impl Default for Settings {
             render_whitespace: "none".into(),
             cursor_blinking: "blink".into(),
             word_wrap: false,
+            auto_closing_brackets: "languageDefined".into(),
+            auto_closing_quotes: "languageDefined".into(),
             sticky_scroll: true,
             trim_trailing_whitespace: false,
             insert_final_newline: false,
@@ -240,6 +246,9 @@ pub struct Spec {
     /// Stores a [`Kind::check`]ed value.
     set: fn(&mut Settings, &Value),
 }
+
+/// `editor.autoClosingBrackets` and `editor.autoClosingQuotes`.
+const AUTO_CLOSING: &[&str] = &["languageDefined", "always", "beforeWhitespace", "never"];
 
 /// All settings, in Settings editor and template order.
 pub static SPECS: &[Spec] = &[
@@ -402,6 +411,24 @@ pub static SPECS: &[Spec] = &[
         },
         get: |s| Value::from(if s.word_wrap { "on" } else { "off" }),
         set: |s, v| s.word_wrap = v.as_str() == Some("on"),
+    },
+    Spec {
+        key: "editor.autoClosingBrackets",
+        group: Group::TextEditor,
+        title: "Auto Closing Brackets",
+        description: "When typing an opening bracket adds its closer: before spaces, punctuation or the line's end; anywhere; only before spaces or the line's end; or never.",
+        kind: Kind::Choice(AUTO_CLOSING),
+        get: |s| Value::from(s.auto_closing_brackets.clone()),
+        set: |s, v| s.auto_closing_brackets = v.as_str().unwrap_or(AUTO_CLOSING[0]).to_string(),
+    },
+    Spec {
+        key: "editor.autoClosingQuotes",
+        group: Group::TextEditor,
+        title: "Auto Closing Quotes",
+        description: "When typing a quote adds its closer, as Auto Closing Brackets; the language's way also leaves one after a word alone.",
+        kind: Kind::Choice(AUTO_CLOSING),
+        get: |s| Value::from(s.auto_closing_quotes.clone()),
+        set: |s, v| s.auto_closing_quotes = v.as_str().unwrap_or(AUTO_CLOSING[0]).to_string(),
     },
     Spec {
         key: "workbench.colorTheme",
@@ -854,6 +881,8 @@ mod tests {
             render_whitespace,
             cursor_blinking,
             word_wrap,
+            auto_closing_brackets,
+            auto_closing_quotes,
             sticky_scroll,
             trim_trailing_whitespace,
             insert_final_newline,
@@ -885,6 +914,8 @@ mod tests {
         assert_ne!(*line_numbers, defaults.line_numbers);
         assert_eq!(*rulers, [7, 9]);
         assert_ne!(*word_wrap, defaults.word_wrap);
+        assert_ne!(*auto_closing_brackets, defaults.auto_closing_brackets);
+        assert_ne!(*auto_closing_quotes, defaults.auto_closing_quotes);
         assert_ne!(*render_whitespace, defaults.render_whitespace);
         assert_ne!(*cursor_blinking, defaults.cursor_blinking);
         assert_ne!(*sticky_scroll, defaults.sticky_scroll);

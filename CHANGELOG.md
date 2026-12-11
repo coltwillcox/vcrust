@@ -10,6 +10,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### ✨ Added
 - **Auto save after a delay** - `"files.autoSave": "afterDelay"` saves every edited file once typing pauses for `files.autoSaveDelay` milliseconds (1000 by default), as in VS Code; before, it meant off
+- **Auto closing settings** - `editor.autoClosingBrackets` and `editor.autoClosingQuotes`, as in VS Code: `languageDefined` (the way so far), `always`, `beforeWhitespace` or `never`; with `never` a closer already there is typed rather than stepped over
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

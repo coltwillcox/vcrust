@@ -764,6 +764,36 @@ fn brackets_and_quotes_close_themselves() {
 }
 
 #[test]
+fn auto_closing_follows_its_settings() {
+    let typed = |brackets: &str, quotes: &str, text: &str, typing: &str| {
+        crate::settings::apply(crate::settings::Settings {
+            auto_closing_brackets: brackets.into(),
+            auto_closing_quotes: quotes.into(),
+            ..Default::default()
+        });
+        let mut ed = editor(text);
+        for c in typing.chars() {
+            ed.insert_char(c);
+        }
+        let text = ed.buffer.text();
+        crate::settings::apply(crate::settings::Settings::default());
+        text
+    };
+    assert_eq!(
+        typed("always", "always", "x", "("),
+        "()x",
+        "before text too"
+    );
+    assert_eq!(typed("always", "always", "", "a\""), "a\"\"");
+    assert_eq!(typed("beforeWhitespace", "never", ")", "("), "()");
+    assert_eq!(typed("beforeWhitespace", "never", " ", "("), "() ");
+    assert_eq!(typed("never", "never", "", "(\""), "(\"");
+    // Never: a closer already there isn't stepped over.
+    assert_eq!(typed("never", "never", ")", ")"), "))");
+    assert_eq!(typed("never", "languageDefined", "", "[\"\""), "[\"\"");
+}
+
+#[test]
 fn single_quotes_pair_by_language_and_selections_get_wrapped() {
     let mut ed = editor("");
     ed.insert_char('\'');
