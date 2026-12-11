@@ -39,6 +39,7 @@ All notable changes to VCRust will be documented in this file.
 - **Workspace settings** - the open folder's `.vscode/settings.json` goes over the user's settings.json (objects as `files.exclude` add to it), reloaded when it changes; the Settings editor's `User` and `Workspace` tabs edit either file, a setting the workspace overrides marked under User; `Preferences: Open Workspace Settings` and `(JSON)`; language servers, the post-commit command, the shell and the confirmations to skip apply only from the user's
 
 ### 🔧 Changed
+- **Toggles write where the setting applies** - `View: Toggle Minimap`, `View: Toggle Word Wrap`, `Git: Toggle Blame Editor Decoration`, the theme and tab size pickers change `.vscode/settings.json` when it sets the key, and `Alt+Z` the language's `"[markdown]"` block when that sets `editor.wordWrap`; before, the change went to the user's settings.json, where the other value overrode it
 - **Wrong values in settings.json** - one setting of the wrong type or out of range no longer keeps the whole file from applying: it keeps its default, the status bar says why, and the Settings editor marks it `• Invalid` with the reason under its title
 
 ### 🐛 Fixed

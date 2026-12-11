@@ -68,6 +68,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 - **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code
 - **Integrated terminal** - your shell in a panel, several in tabs
 - **Mouse everywhere** - clicks, drags, the wheel and hovers on every button
+- **VS Code's settings** - `settings.json` with VS Code's names, per language as `"[markdown]"`, a folder's `.vscode/settings.json` over yours; the Settings editor (`Ctrl+,`) searches, changes, resets and flags wrong values
 
 ### 🌿 Git
 
@@ -89,7 +90,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
   <sub><b>rust-analyzer at work</b><br>Inferred types and parameter names faded between the text, the lightbulb by the line, and <code>Ctrl+.</code> listing its code actions.</sub>
 </p>
 
-- **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`
+- **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`; any other in `vcrust.languageServers`
 - **Diagnostics, completion, navigation** - squiggles and the Problems view, suggestions with signatures, go to definition and references
 - **Refactoring** - rename across files, formatting, code actions, inlay hints
 
