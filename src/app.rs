@@ -537,6 +537,10 @@ pub struct App {
     pub location_peek: Option<LocationPeek>,
     /// A push, pull or fetch is running.
     remote_busy: bool,
+    /// `git.autofetch`: the last fetch's start, and whether one runs now
+    /// (quietly).
+    fetched_at: Option<Instant>,
+    autofetching: bool,
     /// Legacy terminals send Ctrl+Backspace as Ctrl+H: Ctrl+H deletes a word
     /// and Ctrl+Alt+F opens replace.
     pub ctrl_h_is_backspace: bool,
@@ -685,6 +689,8 @@ impl App {
             peek: None,
             location_peek: None,
             remote_busy: false,
+            fetched_at: None,
+            autofetching: false,
             workspace,
             explorer,
             git,
@@ -806,6 +812,7 @@ impl App {
                 .chain(self.blame_wait())
                 .chain(self.save_wait())
                 .chain(self.auto_save_wait())
+                .chain(self.autofetch_wait())
                 .chain(self.welcome_wait())
                 .min()
             {
@@ -822,6 +829,9 @@ impl App {
                         }
                         if self.save_wait().is_some_and(|wait| wait.is_zero()) {
                             self.save_timed_out();
+                        }
+                        if self.autofetch_wait().is_some_and(|wait| wait.is_zero()) {
+                            self.autofetch();
                         }
                         if self.auto_save_wait().is_some_and(|wait| wait.is_zero()) {
                             self.auto_save_timed_out();

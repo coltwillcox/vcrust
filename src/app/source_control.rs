@@ -661,11 +661,37 @@ impl App {
         }
     }
 
+    /// `git.autofetch`: time till the next fetch, with a repository.
+    pub(super) fn autofetch_wait(&self) -> Option<std::time::Duration> {
+        let settings = crate::settings::current();
+        if !settings.autofetch || !self.git.has_repo() {
+            return None;
+        }
+        let period = std::time::Duration::from_secs(settings.autofetch_period);
+        Some(self.fetched_at.map_or(std::time::Duration::ZERO, |at| {
+            period.saturating_sub(at.elapsed())
+        }))
+    }
+
+    /// Fetches in the background, saying nothing of it; tried again a period
+    /// later while another push, pull or fetch runs.
+    pub(super) fn autofetch(&mut self) {
+        self.fetched_at = Some(std::time::Instant::now());
+        if !self.remote_busy && self.git.run(Op::Fetch) {
+            self.remote_busy = true;
+            self.autofetching = true;
+        }
+    }
+
     /// Operation finished: shows the result and rereads git. Commits clear the
     /// message.
     pub(super) fn git_op_done(&mut self, done: OpDone) {
         if done.kind == OpKind::Remote {
             self.remote_busy = false;
+            if std::mem::take(&mut self.autofetching) {
+                // Quiet: the counts and graph show what came.
+                return self.refresh_git();
+            }
         }
         match done.result {
             Ok(message) => {

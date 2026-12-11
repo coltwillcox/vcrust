@@ -83,6 +83,9 @@ pub struct Settings {
     pub format_on_save: bool,
     /// Confirm before syncing.
     pub confirm_sync: bool,
+    /// Fetch every `autofetch_period` seconds.
+    pub autofetch: bool,
+    pub autofetch_period: u64,
     /// Suggest while typing (else only on trigger chars and Ctrl+Space).
     pub quick_suggestions: bool,
     /// Source Control Graph.
@@ -180,6 +183,8 @@ impl Default for Settings {
             blame: true,
             format_on_save: false,
             confirm_sync: true,
+            autofetch: false,
+            autofetch_period: 180,
             quick_suggestions: true,
             show_history_graph: true,
             color_theme: theme::NAMES[0].into(),
@@ -910,6 +915,27 @@ pub static SPECS: &[Spec] = &[
         get: |s| Value::from(s.confirm_sync),
         set: |s, v| s.confirm_sync = v.as_bool().unwrap_or_default(),
     },
+    Spec {
+        key: "git.autofetch",
+        group: Group::Git,
+        title: "Autofetch",
+        description: "Fetches from the remotes in the background every Autofetch Period, so the sync item's counts stay current.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.autofetch),
+        set: |s, v| s.autofetch = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "git.autofetchPeriod",
+        group: Group::Git,
+        title: "Autofetch Period",
+        description: "Seconds between Autofetch's fetches.",
+        kind: Kind::Number {
+            min: 1,
+            max: 86_400,
+        },
+        get: |s| Value::from(s.autofetch_period),
+        set: |s, v| s.autofetch_period = v.as_u64().unwrap_or(180),
+    },
 ];
 
 /// `n` as JSON: whole numbers without a fraction, so `2.0` reads back as `2`.
@@ -1241,6 +1267,8 @@ mod tests {
             blame,
             format_on_save,
             confirm_sync,
+            autofetch,
+            autofetch_period,
             quick_suggestions,
             show_history_graph,
             color_theme,
@@ -1295,6 +1323,8 @@ mod tests {
         assert_ne!(*blame, defaults.blame);
         assert_ne!(*format_on_save, defaults.format_on_save);
         assert_ne!(*confirm_sync, defaults.confirm_sync);
+        assert_ne!(*autofetch, defaults.autofetch);
+        assert_ne!(*autofetch_period, defaults.autofetch_period);
         assert_ne!(*quick_suggestions, defaults.quick_suggestions);
         assert_ne!(*show_history_graph, defaults.show_history_graph);
         assert_ne!(*editor_hover, defaults.editor_hover);

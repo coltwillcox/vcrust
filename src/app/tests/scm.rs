@@ -1313,3 +1313,34 @@ fn a_diffs_arrows_go_from_change_to_change() {
     fx.click(previous);
     assert_eq!(fx.cursor().0, 2);
 }
+
+#[test]
+fn autofetch_fetches_quietly_each_period() {
+    let Some(mut fx) = Fixture::with_git("autofetch", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    let bare = root.with_extension("bare");
+    let _ = fs::remove_dir_all(&bare);
+    let bare_path = &git_path(&bare);
+    assert!(Fixture::git(
+        &root,
+        &["clone", "-q", "--bare", ".", bare_path]
+    ));
+    assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
+    assert!(fx.app.autofetch_wait().is_none(), "off by default");
+    settings::apply(settings::Settings {
+        autofetch: true,
+        autofetch_period: 60,
+        ..Default::default()
+    });
+    assert_eq!(fx.app.autofetch_wait(), Some(Duration::ZERO), "at once");
+    fx.app.message = None;
+    fx.app.autofetch();
+    assert!(fx.app.autofetch_wait().unwrap() > Duration::from_secs(50));
+    fx.wait_until("the fetch", |app| !app.remote_busy);
+    assert_eq!(fx.app.message, None, "nothing said");
+    assert!(root.join(".git/FETCH_HEAD").exists());
+    settings::apply(settings::Settings::default());
+    let _ = fs::remove_dir_all(&bare);
+}
