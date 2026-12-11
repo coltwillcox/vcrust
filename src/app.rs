@@ -249,6 +249,8 @@ pub struct View {
     pub inlays: Vec<Rect>,
     /// The cassette is animating: redraw for its next frame.
     pub welcome_animating: bool,
+    /// An editor glides to a new scroll: redraw for its next frame.
+    pub gliding: bool,
     /// Welcome tapes and their folders.
     pub tapes: Vec<(Rect, PathBuf)>,
     /// Conflict actions: area, group, conflict start line, action.
@@ -833,6 +835,7 @@ impl App {
                 .chain(self.auto_save_wait())
                 .chain(self.autofetch_wait())
                 .chain(self.welcome_wait())
+                .chain(self.glide_wait())
                 .min()
             {
                 // Wait for a resting hover or blame: fires when no event
@@ -869,6 +872,11 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Time to the next frame of an editor's smooth scroll.
+    fn glide_wait(&self) -> Option<Duration> {
+        self.view.gliding.then_some(crate::editor::GLIDE_FRAME)
     }
 
     /// Time to the cassette's next frame, while animating.

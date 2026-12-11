@@ -120,7 +120,7 @@ impl Editor {
     /// Visible lines from the top, at most `rows`.
     pub fn shown_lines(&self, rows: usize) -> Vec<usize> {
         let mut lines = Vec::with_capacity(rows);
-        let mut at = Some(self.scroll_line);
+        let mut at = Some(self.shown_scroll_line());
         while let Some(line) = at
             && lines.len() < rows
         {

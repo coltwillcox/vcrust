@@ -79,6 +79,7 @@ mod wrap;
 
 pub use carets::Caret;
 pub use conflict::{Conflict, ConflictAction, Resolution};
+pub use viewport::GLIDE_FRAME;
 pub use wrap::Row;
 
 pub struct Editor {
@@ -92,6 +93,10 @@ pub struct Editor {
     scroll_line: usize,
     /// Its top visible row, when wrapped.
     scroll_row: usize,
+    /// The view gliding to `scroll_line` / `scroll_row` (`editor.smoothScrolling`).
+    glide: Option<viewport::Glide>,
+    /// The next scroll lands at once: the wheel, a dragged slider.
+    snap_scroll: bool,
     /// Word wrap: long lines go on in the rows below.
     wrap: bool,
     /// Wrap at this column if the view is wider (`editor.wordWrapColumn`).
@@ -157,6 +162,8 @@ impl Editor {
             desired_vcol: 0,
             scroll_line: 0,
             scroll_row: 0,
+            glide: None,
+            snap_scroll: false,
             wrap: false,
             wrap_column: usize::MAX,
             view_rows: Vec::new(),

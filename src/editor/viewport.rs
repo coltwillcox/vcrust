@@ -1,7 +1,20 @@
 //! Scrolling and the view state kept across restarts.
 
+use std::time::{Duration, Instant};
+
 use super::{Editor, Position, ViewState, WHEEL_LINES};
 use crate::text;
+
+/// How long a smooth scroll takes, and the time between its frames.
+const GLIDE: Duration = Duration::from_millis(150);
+pub const GLIDE_FRAME: Duration = Duration::from_millis(30);
+
+/// A smooth scroll: `rows` rows (negative upwards) to the top, from `start`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Glide {
+    rows: isize,
+    start: Instant,
+}
 
 impl Editor {
     pub fn scroll_line(&self) -> usize {
@@ -49,6 +62,7 @@ impl Editor {
         self.scroll_row = 0;
         self.scroll_vcol = state.scroll_vcol;
         self.follow_cursor = false;
+        self.snap_scroll = true;
     }
 
     /// Text area height.
@@ -92,10 +106,65 @@ impl Editor {
         let hundredths = self.settings().wheel_sensitivity;
         let lines = ((WHEEL_LINES as u64 * hundredths + 50) / 100).max(1) as isize;
         (self.scroll_line, self.scroll_row) = self.step_rows(top, delta * lines);
+        self.snap_scroll = true;
+    }
+
+    /// The next scroll lands at once rather than gliding.
+    pub fn snap_scroll(&mut self) {
+        self.snap_scroll = true;
+    }
+
+    /// The first line shown: short of `scroll_line` while gliding to it.
+    pub fn shown_scroll_line(&self) -> usize {
+        self.shown_top().0
+    }
+
+    /// Time to the glide's next frame, while gliding.
+    pub fn glide_wait(&self) -> Option<Duration> {
+        let elapsed = self.glide?.start.elapsed();
+        (elapsed < GLIDE).then(|| GLIDE_FRAME.min(GLIDE - elapsed))
+    }
+
+    /// The top row shown: the glide's, eased out, else the scroll's.
+    pub(super) fn shown_top(&self) -> (usize, usize) {
+        let top = (self.scroll_line, self.scroll_row);
+        let Some(glide) = self.glide else {
+            return top;
+        };
+        let t = glide.start.elapsed().as_secs_f32() / GLIDE.as_secs_f32();
+        if t >= 1.0 {
+            return top;
+        }
+        let left = (glide.rows as f32 * (1.0 - t).powi(3)).round() as isize;
+        self.step_rows(top, -left)
+    }
+
+    /// A glide from `shown` to the scroll, if over a row away; a screen at
+    /// most, so a far jump glides its last screen.
+    fn glide_from(&self, shown: (usize, usize)) -> Option<Glide> {
+        let top = (self.scroll_line, self.scroll_row);
+        let back: isize = if shown < top { -1 } else { 1 };
+        let mut at = top;
+        let mut rows = 0;
+        while at != shown && rows < self.viewport_height {
+            let next = self.step_rows(at, back);
+            if next == at {
+                break;
+            }
+            at = next;
+            rows += 1;
+        }
+        (rows > 1).then(|| Glide {
+            rows: -back * rows as isize,
+            start: Instant::now(),
+        })
     }
 
     /// Called with the text area size; scrolls to the cursor if it moved.
     pub fn prepare_view(&mut self, width: usize, height: usize) {
+        let shown = self.shown_top();
+        let before = (self.scroll_line, self.scroll_row);
+        let resized = (width.max(1), height.max(1)) != (self.viewport_width, self.viewport_height);
         self.viewport_width = width.max(1);
         self.viewport_height = height.max(1);
         // Open any fold the cursor entered.
@@ -113,6 +182,16 @@ impl Editor {
         if !self.settings().scroll_beyond_last_line {
             let top = (self.scroll_line, self.scroll_row);
             (self.scroll_line, self.scroll_row) = top.min(self.last_top());
+        }
+        // `editor.smoothScrolling`: glide to a new top, unless the wheel or
+        // a resize moved it.
+        let smooth = self.settings().smooth_scrolling && !crate::ui::cassette::still();
+        if std::mem::take(&mut self.snap_scroll) || resized || !smooth {
+            self.glide = None;
+        } else if (self.scroll_line, self.scroll_row) != before {
+            self.glide = self.glide_from(shown);
+        } else if self.glide_wait().is_none() {
+            self.glide = None;
         }
         self.lay_out();
     }
@@ -159,5 +238,65 @@ impl Editor {
         } else if vcol >= self.scroll_vcol + w {
             self.scroll_vcol = vcol + 1 - w;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GLIDE;
+    use crate::{buffer::Buffer, editor::Editor};
+
+    fn lines(n: usize) -> Editor {
+        let text: String = (0..n).map(|i| format!("{i}\n")).collect();
+        let mut ed = Editor::new(Buffer::from_str(&text));
+        ed.prepare_view(20, 10);
+        ed
+    }
+
+    #[test]
+    fn a_page_down_glides_from_where_the_view_was() {
+        let mut ed = lines(100);
+        // The first only brings the cursor to the bottom edge.
+        ed.page_down();
+        ed.prepare_view(20, 10);
+        assert!(ed.glide_wait().is_none(), "a row: no glide");
+        ed.page_down();
+        ed.prepare_view(20, 10);
+        let target = ed.scroll_line();
+        assert_eq!(target, 11, "a page down");
+        assert!(ed.glide_wait().is_some(), "gliding");
+        assert!(ed.shown_scroll_line() < target, "starts short of it");
+        assert_eq!(ed.view_rows()[0].line, ed.shown_scroll_line());
+        std::thread::sleep(GLIDE);
+        assert!(ed.glide_wait().is_none(), "done");
+        ed.prepare_view(20, 10);
+        assert_eq!(ed.shown_scroll_line(), target, "lands");
+        assert_eq!(ed.view_rows()[0].line, target);
+    }
+
+    #[test]
+    fn the_wheel_and_a_row_at_a_time_land_at_once() {
+        let mut ed = lines(100);
+        ed.scroll_wheel(1);
+        ed.prepare_view(20, 10);
+        assert!(ed.glide_wait().is_none());
+        assert_eq!(ed.shown_scroll_line(), ed.scroll_line());
+        let top = ed.scroll_line();
+        // From line 0 to one past the view's bottom.
+        for _ in 0..top + 10 {
+            ed.move_down();
+        }
+        ed.prepare_view(20, 10);
+        assert_eq!(ed.scroll_line(), top + 1, "a row down");
+        assert!(ed.glide_wait().is_none(), "no glide for a row");
+    }
+
+    #[test]
+    fn a_far_jump_glides_its_last_screen() {
+        let mut ed = lines(1000);
+        ed.move_doc_end();
+        ed.prepare_view(20, 10);
+        let shown = ed.shown_scroll_line();
+        assert!(ed.scroll_line() - shown <= 10, "{shown}");
     }
 }

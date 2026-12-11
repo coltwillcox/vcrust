@@ -62,6 +62,8 @@ pub struct Settings {
     pub occurrences_highlight: String,
     /// The last line can scroll up to the top.
     pub scroll_beyond_last_line: bool,
+    /// Jumps and pages glide rather than snap.
+    pub smooth_scrolling: bool,
     /// On save.
     pub trim_trailing_whitespace: bool,
     /// On save.
@@ -210,6 +212,7 @@ impl Default for Settings {
             auto_closing_quotes: "languageDefined".into(),
             sticky_scroll: true,
             scroll_beyond_last_line: true,
+            smooth_scrolling: true,
             cursor_surrounding_lines: 0,
             match_brackets: "always".into(),
             occurrences_highlight: "singleFile".into(),
@@ -624,6 +627,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.scroll_beyond_last_line = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "editor.smoothScrolling",
+        group: Group::TextEditor,
+        title: "Smooth Scrolling",
+        description: "Pages, jumps and minimap clicks glide to where they go rather than snap; the wheel stays immediate. Off with Reduce Motion on.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.smooth_scrolling),
+        set: |s, v| s.smooth_scrolling = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "editor.cursorSurroundingLines",
         group: Group::TextEditor,
         title: "Cursor Surrounding Lines",
@@ -794,7 +806,7 @@ pub static SPECS: &[Spec] = &[
         key: "workbench.reduceMotion",
         group: Group::Workbench,
         title: "Reduce Motion",
-        description: "On: the welcome page's cassette stays still. Auto moves, as a terminal cannot tell what the system asks.",
+        description: "On: the welcome page's cassette stays still and the editor doesn't glide as it scrolls. Auto moves, as a terminal cannot tell what the system asks.",
         kind: Kind::Choice(&["auto", "on", "off"]),
         get: |s| Value::from(s.reduce_motion.clone()),
         set: |s, v| s.reduce_motion = v.as_str().unwrap_or("auto").to_string(),
@@ -1646,6 +1658,7 @@ mod tests {
             auto_closing_quotes,
             sticky_scroll,
             scroll_beyond_last_line,
+            smooth_scrolling,
             cursor_surrounding_lines,
             match_brackets,
             occurrences_highlight,
@@ -1710,6 +1723,7 @@ mod tests {
         assert_ne!(*cursor_style, defaults.cursor_style);
         assert_ne!(*sticky_scroll, defaults.sticky_scroll);
         assert_ne!(*scroll_beyond_last_line, defaults.scroll_beyond_last_line);
+        assert_ne!(*smooth_scrolling, defaults.smooth_scrolling);
         assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
         assert_ne!(*match_brackets, defaults.match_brackets);
         assert_ne!(*occurrences_highlight, defaults.occurrences_highlight);

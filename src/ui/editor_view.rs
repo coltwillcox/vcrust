@@ -42,6 +42,8 @@ pub(super) struct DrawnEditor {
     pub(super) lightbulb: Option<Rect>,
     /// Inlay hint areas.
     pub(super) inlays: Vec<Rect>,
+    /// Gliding to a new scroll: redraw for its next frame.
+    pub(super) gliding: bool,
 }
 
 /// Find matches and the current index.
@@ -158,10 +160,11 @@ pub(super) fn render_editor(
             blame: None,
             lightbulb: None,
             inlays: Vec::new(),
+            gliding: false,
         };
     }
     let cursor = ed.cursor();
-    let scroll_line = ed.scroll_line();
+    let scroll_line = ed.shown_scroll_line();
     let scroll_vcol = ed.scroll_vcol();
     // Visible rows, folds skipped; `visible` spans their lines.
     let rows = ed.view_rows().to_vec();
@@ -502,6 +505,7 @@ pub(super) fn render_editor(
         blame: blame_area,
         lightbulb: lightbulb_area,
         inlays: inlays.into_iter().map(|(rect, _)| rect).collect(),
+        gliding: ed.glide_wait().is_some(),
     }
 }
 

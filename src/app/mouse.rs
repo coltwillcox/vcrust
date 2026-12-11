@@ -554,6 +554,9 @@ impl App {
     /// whether to redraw.
     fn drag(&mut self, at: Position) -> bool {
         if let Some(grab) = self.minimap_grab {
+            if let Some(ed) = self.workspace.active_mut() {
+                ed.snap_scroll();
+            }
             self.drag_minimap(at, grab);
             true
         } else if self.resizing_sidebar {

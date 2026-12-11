@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Smooth scrolling** - Page Up / Down, jumps (to a definition, a match, a line) and minimap clicks glide to where they go over a few frames, easing out, instead of snapping; a far jump glides its last screen. The wheel and dragging the minimap stay immediate. `editor.smoothScrolling` (on by default) turns it off, as does `workbench.reduceMotion`
+
 ## [0.19.1] - 2026-12-11
 
 ### 🐛 Fixed

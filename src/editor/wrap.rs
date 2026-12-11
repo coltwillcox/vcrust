@@ -201,8 +201,9 @@ impl Editor {
     /// Lays out rows from the top.
     pub(super) fn lay_out(&mut self) {
         let mut rows = Vec::with_capacity(self.viewport_height);
-        let mut line = Some(self.scroll_line);
-        let mut skip = self.scroll_row;
+        let (top, skip) = self.shown_top();
+        let mut line = Some(top);
+        let mut skip = skip;
         while let Some(at) = line
             && rows.len() < self.viewport_height
         {
@@ -364,10 +365,12 @@ mod tests {
     fn the_view_scrolls_by_rows() {
         let mut ed = editor("a b c d e f g h\n", 2, 3);
         ed.move_doc_end();
+        ed.snap_scroll();
         ed.prepare_view(2, 3);
         assert!(ed.view_rows().iter().any(|r| r.line == 1), "the end shows");
         assert_eq!(ed.view_rows().len(), 3);
         ed.move_doc_start();
+        ed.snap_scroll();
         ed.prepare_view(2, 3);
         assert_eq!(ed.view_rows()[0].start, 0);
         ed.scroll_wheel(1);

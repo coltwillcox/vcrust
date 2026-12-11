@@ -100,7 +100,7 @@ fn shade(base: Color, half: Half) -> Color {
 pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usize {
     let total = ed.buffer.len_lines();
     let capacity = area.height as usize * 2;
-    let scroll = ed.scroll_line();
+    let scroll = ed.shown_scroll_line();
     let top = top_line(total, capacity, scroll);
     // The slider spans the view, folded lines included.
     let shown = ed.shown_lines(ed.viewport_height());

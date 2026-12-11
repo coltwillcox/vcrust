@@ -45,6 +45,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.find_hits.clear();
     // No tab open (Settings counts as one).
     app.view.welcome_animating = false;
+    app.view.gliding = false;
     app.view.tapes.clear();
     // Under a maximized panel.
     if area.is_empty() {
@@ -192,6 +193,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         });
         if let Some(drawn) = drawn {
             app.view.highlight_pending |= drawn.highlight_pending;
+            app.view.gliding |= drawn.gliding;
             app.view
                 .sticky
                 .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
@@ -252,6 +254,7 @@ fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
         };
         let drawn = render_editor(frame, ed, body, focused, extras);
         app.view.highlight_pending |= drawn.highlight_pending;
+        app.view.gliding |= drawn.gliding;
         app.view
             .sticky
             .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
