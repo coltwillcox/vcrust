@@ -1365,6 +1365,51 @@ fn autofetch_fetches_quietly_each_period() {
 }
 
 #[test]
+fn a_running_fetch_spins_in_the_status_bar() {
+    let Some(mut fx) = Fixture::with_git("spinner", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    let bare = root.with_extension("bare");
+    let _ = fs::remove_dir_all(&bare);
+    let bare_path = &git_path(&bare);
+    assert!(Fixture::git(
+        &root,
+        &["clone", "-q", "--bare", ".", bare_path]
+    ));
+    assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
+    let spun = |screen: &str| {
+        "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+            .chars()
+            .any(|c| screen.contains(&format!("{c} Fetching...")))
+    };
+    fx.app.run_git(crate::git::Op::Fetch);
+    let screen = fx.screen();
+    assert!(spun(&screen), "{screen}");
+    assert!(fx.app.view.spinning, "redraws for the next frame");
+    // A key clears the message; the spinner stays till the fetch is done.
+    fx.press(KeyCode::Right);
+    assert!(spun(&fx.screen()));
+    fx.wait_until("the fetch", |app| app.remote_progress.is_none());
+    assert!(!fx.screen().contains("Fetching..."));
+    assert!(!fx.app.view.spinning);
+
+    settings::apply(settings::Settings {
+        spinners: false,
+        ..Default::default()
+    });
+    fx.app.run_git(crate::git::Op::Fetch);
+    let screen = fx.screen();
+    assert!(
+        screen.contains("Fetching...") && !spun(&screen),
+        "vcrust.spinners off"
+    );
+    fx.wait_until("the fetch", |app| app.remote_progress.is_none());
+    settings::apply(settings::Settings::default());
+    let _ = fs::remove_dir_all(&bare);
+}
+
+#[test]
 fn a_commit_can_push_after_itself() {
     let Some(mut fx) = Fixture::with_git("post-commit", &[("a.txt", "a\n")]) else {
         return;

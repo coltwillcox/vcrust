@@ -657,6 +657,7 @@ impl App {
             self.message = Some("The folder currently open doesn't have a git repository".into());
         } else if let Some(progress) = progress {
             self.remote_busy = true;
+            self.remote_progress = Some(progress);
             self.message = Some(progress.into());
         }
     }
@@ -688,6 +689,7 @@ impl App {
     pub(super) fn git_op_done(&mut self, done: OpDone) {
         if done.kind == OpKind::Remote {
             self.remote_busy = false;
+            self.remote_progress = None;
             if std::mem::take(&mut self.autofetching) {
                 // Quiet: the counts and graph show what came.
                 return self.refresh_git();

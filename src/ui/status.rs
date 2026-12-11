@@ -122,6 +122,10 @@ pub(super) fn render_outer_frame(buf: &mut Buffer, area: Rect) {
 /// converts them.
 pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.status_items.clear();
+    // `vcrust.spinners`: one before a running push, pull or fetch and a busy
+    // language server.
+    let spinners = crate::settings::current().spinners;
+    app.view.spinning = false;
     let active = app.workspace.active();
 
     let badge = if let Some(flash) = app.tape_flash() {
@@ -226,7 +230,22 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     // Idle hints; clicks run them (except quit).
     let mut hints = Vec::new();
-    match &app.message {
+    if spinners && let Some(progress) = app.remote_progress {
+        app.view.spinning = !crate::ui::cassette::still();
+        left.push(Span::styled(
+            format!("{} {progress}", super::spinner()),
+            Style::new().fg(theme::palette().emphasis),
+        ));
+        // Another message since: after it.
+        if app.message.as_deref().is_some_and(|msg| msg != progress) {
+            left.push(Span::raw("  "));
+        }
+    }
+    let message = app
+        .message
+        .as_ref()
+        .filter(|msg| !spinners || app.remote_progress != Some(msg.as_str()));
+    match message {
         Some(msg) => left.push(Span::styled(
             msg.clone(),
             Style::new().fg(theme::palette().emphasis),
@@ -256,7 +275,11 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();
     if let Some(progress) = app.lsp.progress() {
-        let progress: String = progress.chars().take(48).collect();
+        let mut progress: String = progress.chars().take(48).collect();
+        if spinners {
+            app.view.spinning = !crate::ui::cassette::still();
+            progress = format!("{} {progress}", super::spinner());
+        }
         items.push((progress, Some(StatusItem::Progress)));
     }
     if let Some(ed) = active {

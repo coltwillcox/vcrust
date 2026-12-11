@@ -313,6 +313,21 @@ fn hit_spans(text: &str, hits: &[usize], base: Style, hit: Style) -> Vec<Span<'s
 /// Highlighting time per draw; the rest draws plain and colors later.
 const HIGHLIGHT_BUDGET: Duration = Duration::from_millis(15);
 
+/// Time between a spinner's frames.
+pub const SPINNER_FRAME: Duration = Duration::from_millis(80);
+
+/// The spinner's frame now (`vcrust.spinners`), turning with the clock; the
+/// first held with `workbench.reduceMotion`.
+fn spinner() -> &'static str {
+    const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    if cassette::still() {
+        return FRAMES[0];
+    }
+    let elapsed = START.get_or_init(std::time::Instant::now).elapsed();
+    FRAMES[(elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % FRAMES.len()]
+}
+
 /// Fades the editor background to plum over the bottom third.
 fn paint_background_glow(buf: &mut Buffer, area: Rect) {
     // Flat theme or terminal background: skip.

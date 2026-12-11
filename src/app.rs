@@ -277,6 +277,8 @@ pub struct View {
     pub welcome_animating: bool,
     /// An editor glides to a new scroll: redraw for its next frame.
     pub gliding: bool,
+    /// The status bar shows a spinner: redraw for its next frame.
+    pub spinning: bool,
     /// Welcome tapes and their folders.
     pub tapes: Vec<(Rect, PathBuf)>,
     /// Conflict actions: area, group, conflict start line, action.
@@ -567,6 +569,8 @@ pub struct App {
     pub location_peek: Option<LocationPeek>,
     /// A push, pull or fetch is running.
     remote_busy: bool,
+    /// Its progress text (`Pushing...`), unless it is a quiet autofetch.
+    pub remote_progress: Option<&'static str>,
     /// `git.autofetch`: the last fetch's start, and whether one runs now
     /// (quietly).
     fetched_at: Option<Instant>,
@@ -729,6 +733,7 @@ impl App {
             peek: None,
             location_peek: None,
             remote_busy: false,
+            remote_progress: None,
             fetched_at: None,
             autofetching: false,
             workspace,
@@ -866,6 +871,7 @@ impl App {
                 .chain(self.welcome_wait())
                 .chain(self.glide_wait())
                 .chain(self.tape_flash_wait())
+                .chain(self.view.spinning.then_some(crate::ui::SPINNER_FRAME))
                 .min()
             {
                 // Wait for a resting hover or blame: fires when no event

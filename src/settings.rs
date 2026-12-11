@@ -134,6 +134,8 @@ pub struct Settings {
     pub outer_frame: bool,
     /// Undo and Ctrl+Home flash ◀◀ REW in the badge, redo and Ctrl+End ▶▶ FF.
     pub tape_flash: bool,
+    /// A spinner before a running push, pull or fetch and a busy server.
+    pub spinners: bool,
     /// `on` or `off`: text hovers (Ctrl+K Ctrl+I still works).
     pub editor_hover: bool,
     /// Tooltips everywhere else.
@@ -246,6 +248,7 @@ impl Default for Settings {
             terminal_background: false,
             outer_frame: true,
             tape_flash: true,
+            spinners: true,
             files_exclude: crate::exclude::defaults(),
             search_exclude: crate::exclude::on(crate::exclude::SEARCH_DEFAULTS),
             enable_preview: false,
@@ -849,6 +852,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.tape_flash),
         set: |s, v| s.tape_flash = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.spinners",
+        group: Group::Workbench,
+        title: "Spinners",
+        description: "A spinner turns in the status bar before a running push, pull, fetch or sync and a busy language server's progress; held still with Reduce Motion on.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.spinners),
+        set: |s, v| s.spinners = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.workbenchHovers",
@@ -1702,6 +1714,7 @@ mod tests {
             terminal_background,
             outer_frame,
             tape_flash,
+            spinners,
             files_exclude,
             search_exclude,
             enable_preview,
@@ -1776,6 +1789,7 @@ mod tests {
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
         assert_ne!(*tape_flash, defaults.tape_flash);
+        assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*files_exclude, defaults.files_exclude);
         assert_ne!(*search_exclude, defaults.search_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);
