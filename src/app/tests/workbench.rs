@@ -2236,3 +2236,43 @@ fn the_workspace_s_reset_counts_only_what_its_list_shows() {
         "{screen}"
     );
 }
+
+#[test]
+fn alt_z_toggles_wrap_in_the_language_s_block_when_it_sets_it() {
+    let mut fx = Fixture::new("wrap-language", &[("a.md", "# A\n"), ("b.txt", "b\n")]);
+    let user = fx.app.settings_path.clone().unwrap();
+    fs::write(
+        &user,
+        "{\n    \"[markdown]\": {\n        \"editor.wordWrap\": \"on\",\n    },\n}\n",
+    )
+    .unwrap();
+    fx.app.load_settings();
+    fx.app.open_file(fx.root.join("a.md"), true);
+    assert!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .settings()
+            .wrap_width()
+            .is_some()
+    );
+    fx.app.run_command(Command::ToggleWordWrap);
+    assert!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .settings()
+            .wrap_width()
+            .is_none()
+    );
+    let text = fs::read_to_string(&user).unwrap();
+    assert!(text.contains("\"editor.wordWrap\": \"off\","), "{text}");
+    // Other languages: for all.
+    fx.app.open_file(fx.root.join("b.txt"), true);
+    fx.app.run_command(Command::ToggleWordWrap);
+    assert_eq!(settings::current().word_wrap, "on");
+    let md = settings::current().for_language("markdown");
+    assert_eq!(md.word_wrap, "off");
+}

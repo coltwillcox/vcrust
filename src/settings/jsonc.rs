@@ -65,6 +65,32 @@ pub fn set_member(text: &str, key: &str, value: Option<&str>) -> Result<String, 
     Ok(text)
 }
 
+/// `text` with `key` set to `value` (raw JSON), or removed for `None`, in the
+/// object that the top-level `block` holds; the block is added if missing.
+pub fn set_nested(
+    text: &str,
+    block: &str,
+    key: &str,
+    value: Option<&str>,
+) -> Result<String, String> {
+    let object = scan(text)?;
+    let Some(member) = object.members.iter().rfind(|m| m.key == block) else {
+        return match value {
+            Some(value) => {
+                let inner = format!("{{ {}: {value} }}", quoted(key));
+                set_member(text, block, Some(&inner))
+            }
+            None => Ok(text.to_string()),
+        };
+    };
+    let range = member.value.clone();
+    let inner = set_member(&text[range.clone()], key, value)
+        .map_err(|_| format!("{} is not an object", quoted(block)))?;
+    let mut text = text.to_string();
+    text.replace_range(range, &inner);
+    Ok(text)
+}
+
 /// The byte where the top-level member `key` that applies (the last) starts.
 pub fn member_start(text: &str, key: &str) -> Option<usize> {
     let object = scan(text).ok()?;
@@ -278,6 +304,25 @@ mod tests {
 
     fn set(text: &str, key: &str, value: Option<&str>) -> String {
         set_member(text, key, value).unwrap()
+    }
+
+    #[test]
+    fn sets_in_a_language_block() {
+        let text = "{\n    \"[md]\": {\n        \"a\": 1, // mine\n    },\n}\n";
+        let set = |text: &str, value| set_nested(text, "[md]", "a", value).unwrap();
+        assert_eq!(
+            set(text, Some("2")),
+            "{\n    \"[md]\": {\n        \"a\": 2, // mine\n    },\n}\n"
+        );
+        let added = set_nested(text, "[md]", "b", Some("3")).unwrap();
+        assert_eq!(
+            added,
+            "{\n    \"[md]\": {\n        \"a\": 1, // mine\n        \"b\": 3\n    },\n}\n"
+        );
+        let block = set_nested("{\n}\n", "[md]", "a", Some("1")).unwrap();
+        assert_eq!(block, "{\n    \"[md]\": { \"a\": 1 }\n}\n");
+        assert_eq!(set_nested("{}", "[md]", "a", None).unwrap(), "{}");
+        assert!(set_nested("{\"[md]\": 4}", "[md]", "a", Some("1")).is_err());
     }
 
     #[test]

@@ -113,11 +113,7 @@ impl App {
                 let on = settings::current().minimap;
                 self.set_setting("editor.minimap.enabled", Some((!on).into()));
             }
-            Command::ToggleWordWrap => {
-                let on = settings::current().wrap_width().is_some();
-                let value = if on { "off" } else { "on" };
-                self.set_setting("editor.wordWrap", Some(value.into()));
-            }
+            Command::ToggleWordWrap => self.toggle_word_wrap(),
             Command::KeepEditor => {
                 if let Some(tab) = self.workspace.active_index() {
                     self.workspace.keep(tab);

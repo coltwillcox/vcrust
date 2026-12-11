@@ -29,7 +29,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+N` | New untitled file |
 | `Ctrl+P` | Quick Open: go to a file of the workspace |
 | `Ctrl+G` | Go to a line of the file |
-| `Alt+Z` | Word wrap on or off (`View: Toggle Word Wrap`, kept as `editor.wordWrap`): long lines go on in the rows below from their indentation, `↑` `↓` go a row at a time; a diff does not wrap |
+| `Alt+Z` | Word wrap on or off (`View: Toggle Word Wrap`, kept as `editor.wordWrap`, in the language's block when one sets it): long lines go on in the rows below from their indentation, `↑` `↓` go a row at a time; a diff does not wrap |
 | `Alt+F5` / `Shift+Alt+F5` | Go to the next / previous change against git, wrapping: in a diff, or the gutter markers' changes in a file; an open peek follows |
 | `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
 | `Ctrl+Shift+P` / `F1` / `Ctrl+Alt+P` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*, with its own `ctrl+shift+p`, a hints prefix, unmapped; or `>` in Quick Open) |

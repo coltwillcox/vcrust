@@ -98,7 +98,14 @@ impl App {
             self.message = Some(format!("{key} applies only from the user's settings.json"));
             return false;
         }
-        match settings::write(&path, file, key, value.as_ref()) {
+        let written = settings::write(&path, file, key, value.as_ref());
+        self.settings_written(written)
+    }
+
+    /// After a settings.json write: reloads, or says why it failed. Returns
+    /// whether written.
+    fn settings_written(&mut self, written: Result<settings::Settings, String>) -> bool {
+        match written {
             Ok(_) => {
                 let message = self.message.take();
                 self.load_settings();
@@ -111,6 +118,41 @@ impl App {
                 false
             }
         }
+    }
+
+    /// Alt+Z: turns `editor.wordWrap` off or on for the active editor; in its
+    /// language's block when one sets it (the workspace's first), else for
+    /// all.
+    pub(super) fn toggle_word_wrap(&mut self) {
+        const KEY: &str = "editor.wordWrap";
+        let active = self.workspace.active();
+        let on = active.map_or_else(
+            || settings::current().wrap_width().is_some(),
+            |ed| ed.settings().wrap_width().is_some(),
+        );
+        let value = serde_json::Value::from(if on { "off" } else { "on" });
+        let id = active.map(|ed| crate::language::language_id(ed.language()));
+        if let Some(id) = id {
+            let files = [
+                (
+                    settings::File::Workspace,
+                    Some(self.workspace_settings_path()),
+                ),
+                (settings::File::User, self.settings_path.clone()),
+            ];
+            for (file, path) in files {
+                let Some(path) = path else { continue };
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                if let Some(block) = settings::language_block(&text, &id, KEY) {
+                    let written = settings::write_in_block(&path, file, &block, KEY, Some(&value));
+                    self.settings_written(written);
+                    return;
+                }
+            }
+        }
+        self.set_setting(KEY, Some(value));
     }
 
     /// The settings the Settings editor shows: the workspace's, or for the

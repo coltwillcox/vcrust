@@ -1213,12 +1213,57 @@ pub fn write(
     key: &str,
     value: Option<&Value>,
 ) -> Result<Settings, String> {
-    let label = file.label();
+    let value = checked(key, value)?;
+    let value = value.as_ref().map(json_text);
+    edit_file(path, file, |text| {
+        jsonc::set_member(text, key, value.as_deref())
+    })
+}
+
+/// Sets or removes `key` in the language block `block` (`"[markdown]"`) of
+/// `file`'s settings.json at `path`, as [`write`].
+pub fn write_in_block(
+    path: &Path,
+    file: File,
+    block: &str,
+    key: &str,
+    value: Option<&Value>,
+) -> Result<Settings, String> {
+    let value = checked(key, value)?;
+    let value = value.as_ref().map(json_text);
+    edit_file(path, file, |text| {
+        jsonc::set_nested(text, block, key, value.as_deref())
+    })
+}
+
+/// `value` as `key` takes it.
+fn checked(key: &str, value: Option<&Value>) -> Result<Option<Value>, String> {
     let spec = spec(key).ok_or_else(|| format!("No setting \"{key}\""))?;
-    let value = value
+    value
         .map(|value| spec.kind.check(value))
         .transpose()
-        .map_err(|kind| format!("\"{key}\" takes {kind}"))?;
+        .map_err(|kind| format!("\"{key}\" takes {kind}"))
+}
+
+/// The last block of `text` that holds `key` for language `id`.
+pub fn language_block(text: &str, id: &str, key: &str) -> Option<String> {
+    let map = to_map(text, File::User).ok()?;
+    map.iter()
+        .rfind(|(name, value)| {
+            language_ids(name).is_some_and(|ids| ids.iter().any(|i| i == id))
+                && value.get(key).is_some()
+        })
+        .map(|(name, _)| name.clone())
+}
+
+/// Edits `file`'s settings.json at `path` with `edit`, unless it's broken,
+/// creating it (the user's from the template). Returns the file's settings.
+fn edit_file(
+    path: &Path,
+    file: File,
+    edit: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<Settings, String> {
+    let label = file.label();
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -1231,7 +1276,7 @@ pub fn write(
         (true, File::User) => template(),
         (true, File::Workspace) => "{\n}\n".into(),
     };
-    let edited = jsonc::set_member(&text, key, value.as_ref().map(json_text).as_deref())?;
+    let edited = edit(&text)?;
     let settings = from_map(&to_map(&edited, file)?, file);
     paths::write_atomically(path, edited.as_bytes())
         .map_err(|err| format!("Cannot write {label}: {err}"))?;
