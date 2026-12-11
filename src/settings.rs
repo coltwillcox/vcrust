@@ -66,6 +66,8 @@ pub struct Settings {
     pub trim_trailing_whitespace: bool,
     /// On save.
     pub insert_final_newline: bool,
+    /// New files' line break: `\n`, `\r\n` or `auto` (the platform's).
+    pub eol: String,
     /// On save: blank lines at the end go.
     pub trim_final_newlines: bool,
     /// `off`, `afterDelay`, `onFocusChange` or `onWindowChange`
@@ -151,6 +153,7 @@ impl Default for Settings {
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             trim_final_newlines: false,
+            eol: "auto".into(),
             auto_save: "off".into(),
             auto_save_delay: 1000,
             blame: true,
@@ -261,7 +264,8 @@ impl Kind {
                 Ok(Value::from(if on { names[0] } else { "off" }))
             }
             Self::Choice(names) => value.as_str().map(Value::from).ok_or_else(|| {
-                let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+                let quoted: Vec<String> =
+                    names.iter().map(|n| Value::from(*n).to_string()).collect();
                 format!("a name: {}", quoted.join(", "))
             }),
             Self::Columns => value
@@ -684,6 +688,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.trim_final_newlines = v.as_bool().unwrap_or_default(),
     },
     Spec {
+        key: "files.eol",
+        group: Group::Files,
+        title: "Eol",
+        description: "The line break of new files and files without one: \\n (LF), \\r\\n (CRLF), or auto, the system's.",
+        kind: Kind::Choice(&["auto", "\n", "\r\n"]),
+        get: |s| Value::from(s.eol.clone()),
+        set: |s, v| s.eol = v.as_str().unwrap_or("auto").to_string(),
+    },
+    Spec {
         key: "scm.showHistoryGraph",
         group: Group::SourceControl,
         title: "Show History Graph",
@@ -747,7 +760,10 @@ pub fn template() -> String {
         text.push_str(&format!("    // \"{}\": {value},", spec.key));
         match spec.kind {
             Kind::Choice(names) => {
-                let others: Vec<String> = names[1..].iter().map(|n| format!("\"{n}\"")).collect();
+                let others: Vec<String> = names[1..]
+                    .iter()
+                    .map(|n| Value::from(*n).to_string())
+                    .collect();
                 text.push_str(&format!(" // or {}", others.join(", ")));
             }
             Kind::Switch { on, .. } => text.push_str(&format!(" // or \"{on}\"")),
@@ -1029,6 +1045,7 @@ mod tests {
             trim_trailing_whitespace,
             insert_final_newline,
             trim_final_newlines,
+            eol,
             auto_save,
             auto_save_delay,
             blame,
@@ -1072,6 +1089,7 @@ mod tests {
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*trim_final_newlines, defaults.trim_final_newlines);
+        assert_ne!(*eol, defaults.eol);
         assert_ne!(*auto_save, defaults.auto_save);
         assert_ne!(*auto_save_delay, defaults.auto_save_delay);
         assert_ne!(*blame, defaults.blame);
@@ -1111,6 +1129,7 @@ mod tests {
             );
         }
         assert!(template.contains(r#"// "editor.rulers": [80, 100],"#));
+        assert!(template.contains(r#"// "files.eol": "auto", // or "\n", "\r\n""#));
         assert!(template.contains(
             r#"// "files.autoSave": "off", // or "afterDelay", "onFocusChange", "onWindowChange""#
         ));

@@ -222,8 +222,9 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                         let arrow = Style::new().fg(theme::palette().accent);
                         let spans = vec![
                             Span::styled("‹ ", arrow),
+                            // `\n` as typed in JSON.
                             Span::styled(
-                                input_text(&value),
+                                input_text(&value).escape_debug().to_string(),
                                 Style::new().fg(theme::palette().emphasis),
                             ),
                             Span::styled(" ›", arrow),

@@ -294,7 +294,7 @@ mod tests {
             SPECS[shown[0]].key
         );
         editor.in_search = false;
-        editor.step(5, &settings);
+        editor.step(shown.len() as isize + 5, &settings);
         assert_eq!(editor.selected, *shown.last().unwrap(), "kept to the end");
         editor.select_end(true, &settings);
         editor.step(-1, &settings);

@@ -47,7 +47,16 @@ impl LineEnding {
         }
     }
 
-    /// The first line break's kind, else [`Self::NATIVE`].
+    /// For new files: `files.eol`, else [`Self::NATIVE`].
+    pub fn for_new_files() -> Self {
+        match crate::settings::current().eol.as_str() {
+            "\n" => Self::Lf,
+            "\r\n" => Self::Crlf,
+            _ => Self::NATIVE,
+        }
+    }
+
+    /// The first line break's kind, else [`Self::for_new_files`].
     fn detect(text: &Rope) -> Self {
         let mut previous = None;
         for c in text.chars() {
@@ -60,7 +69,7 @@ impl LineEnding {
             }
             previous = Some(c);
         }
-        Self::NATIVE
+        Self::for_new_files()
     }
 }
 
@@ -845,5 +854,27 @@ mod tests {
         buf.save().unwrap();
         assert!(!buf.is_deleted() && !buf.is_dirty());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn new_files_take_files_eol() {
+        let with = |eol: &str| {
+            crate::settings::apply(crate::settings::Settings {
+                eol: eol.into(),
+                ..Default::default()
+            });
+            let endings = (
+                Buffer::untitled(1).line_ending(),
+                Buffer::from_str("a").line_ending(),
+                Buffer::from_str("a\nb").line_ending(),
+            );
+            crate::settings::apply(crate::settings::Settings::default());
+            endings
+        };
+        use LineEnding::{Crlf, Lf};
+        assert_eq!(with("\r\n"), (Crlf, Crlf, Lf), "a file's own kept");
+        assert_eq!(with("\n"), (Lf, Lf, Lf));
+        let native = LineEnding::NATIVE;
+        assert_eq!(with("auto"), (native, native, Lf));
     }
 }
