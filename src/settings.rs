@@ -106,6 +106,10 @@ pub struct Settings {
     pub enable_preview: bool,
     /// `multiple`, `single` (the active tab) or `none` (no tab bar).
     pub show_tabs: String,
+    /// Close the least recently used tabs past `editor_limit_value`.
+    pub editor_limit: bool,
+    /// Tabs a group keeps.
+    pub editor_limit_value: usize,
     /// Use the terminal's background instead of the theme's.
     pub terminal_background: bool,
     /// Border around the screen.
@@ -187,6 +191,8 @@ impl Default for Settings {
             files_exclude: crate::exclude::defaults(),
             enable_preview: false,
             show_tabs: "multiple".into(),
+            editor_limit: false,
+            editor_limit_value: 10,
             editor_hover: true,
             workbench_hovers: true,
             editor_hover_delay: 500,
@@ -648,6 +654,24 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&["multiple", "single", "none"]),
         get: |s| Value::from(s.show_tabs.clone()),
         set: |s, v| s.show_tabs = v.as_str().unwrap_or("multiple").to_string(),
+    },
+    Spec {
+        key: "workbench.editor.limit.enabled",
+        group: Group::Workbench,
+        title: "Limit Open Editors",
+        description: "Past Limit Value tabs in a group, opening one closes the least recently used, never one with unsaved changes (Ctrl+Shift+T reopens them).",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.editor_limit),
+        set: |s, v| s.editor_limit = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "workbench.editor.limit.value",
+        group: Group::Workbench,
+        title: "Limit Value",
+        description: "How many tabs a group keeps when Limit Open Editors is on.",
+        kind: Kind::Number { min: 1, max: 1000 },
+        get: |s| Value::from(s.editor_limit_value),
+        set: |s, v| s.editor_limit_value = v.as_u64().unwrap_or(10) as usize,
     },
     Spec {
         key: "workbench.reduceMotion",
@@ -1211,6 +1235,8 @@ mod tests {
             files_exclude,
             enable_preview,
             show_tabs,
+            editor_limit,
+            editor_limit_value,
             editor_hover,
             workbench_hovers,
             editor_hover_delay,
@@ -1270,6 +1296,8 @@ mod tests {
         assert_ne!(*files_exclude, defaults.files_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);
         assert_ne!(*show_tabs, defaults.show_tabs);
+        assert_ne!(*editor_limit, defaults.editor_limit);
+        assert_ne!(*editor_limit_value, defaults.editor_limit_value);
         // And settings.json fills them the same.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()

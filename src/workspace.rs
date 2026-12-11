@@ -710,6 +710,33 @@ impl Workspace {
         g.tabs.push(Tab::new(content));
         g.active = Some(g.tabs.len() - 1);
         self.enter();
+        self.keep_to_limit();
+    }
+
+    /// `workbench.editor.limit`: past it, closes the focused group's least
+    /// recently used tabs, never the active one or one with unsaved changes.
+    fn keep_to_limit(&mut self) {
+        let settings = crate::settings::current();
+        if !settings.editor_limit {
+            return;
+        }
+        loop {
+            let g = &self.groups[self.focused];
+            if g.tabs.len() <= settings.editor_limit_value {
+                return;
+            }
+            let dirty = |tab: &Tab| {
+                tab.doc()
+                    .is_some_and(|doc| self.docs[doc].buffer.is_dirty())
+            };
+            let oldest = (0..g.tabs.len())
+                .filter(|&i| g.active != Some(i) && !dirty(&g.tabs[i]))
+                .min_by_key(|&i| g.tabs[i].activated);
+            match oldest {
+                Some(tab) => self.close(tab),
+                None => return,
+            }
+        }
     }
 
     /// Opens or switches to `path` in the focused group (keeping a preview).
@@ -977,6 +1004,37 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vcrust-ws-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn past_the_limit_the_least_recent_tabs_close() {
+        let dir = temp_dir("limit");
+        for name in ["a", "b", "c", "d"] {
+            fs::write(dir.join(name), name).unwrap();
+        }
+        crate::settings::apply(crate::settings::Settings {
+            editor_limit: true,
+            editor_limit_value: 2,
+            ..Default::default()
+        });
+        let mut ws = Workspace::new(dir.clone());
+        ws.open(&dir.join("a")).unwrap();
+        ws.open(&dir.join("b")).unwrap();
+        ws.activate(0);
+        ws.active_mut().unwrap().insert_char('x');
+        ws.activate(1);
+        ws.open(&dir.join("c")).unwrap();
+        let names = |ws: &Workspace| -> Vec<String> {
+            (0..ws.tab_count())
+                .map(|t| ws.tab_doc(t).unwrap().buffer.name())
+                .collect()
+        };
+        assert_eq!(names(&ws), ["a", "c"], "b, as a has unsaved changes");
+        ws.open(&dir.join("d")).unwrap();
+        assert_eq!(names(&ws), ["a", "d"]);
+        assert_eq!(ws.reopen_closed(), Some(dir.join("c")), "closed as by hand");
+        crate::settings::apply(crate::settings::Settings::default());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
