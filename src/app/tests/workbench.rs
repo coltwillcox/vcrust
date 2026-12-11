@@ -2602,3 +2602,20 @@ fn background_notifications_pop_up_as_toasts() {
     assert!(fx.app.notifications.toasts.is_empty(), "vcrust.toasts off");
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn the_gears_tint_goes_when_the_mouse_moves_into_its_menu() {
+    let mut fx = Fixture::new("gear-tint", &[]);
+    fx.draw();
+    let bar = fx.app.view.areas.activity_bar;
+    let gear = Position::new(bar.x + 1, crate::ui::manage_row(bar).unwrap());
+    fx.mouse(MouseEventKind::Moved, gear);
+    assert_eq!(fx.app.activity_hover, Some(crate::ui::ActivityHit::Manage));
+    fx.click(gear);
+    fx.draw();
+    let menu = fx.app.view.menu;
+    fx.mouse(MouseEventKind::Moved, Position::new(menu.x + 2, menu.y + 1));
+    assert_eq!(fx.app.activity_hover, None, "off the bar, into the menu");
+    fx.press(KeyCode::Esc);
+    assert_eq!(fx.app.activity_hover, None);
+}

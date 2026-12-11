@@ -19,17 +19,21 @@ impl App {
     /// Returns whether to redraw.
     pub(super) fn on_mouse(&mut self, mouse: MouseEvent) -> bool {
         let at = Position::new(mouse.column, mouse.row);
-        if self.menu.is_some() {
-            return self.on_menu_mouse(mouse, at);
-        }
-        if self.about.is_some() {
-            return self.on_about_mouse(mouse, at);
-        }
+        // The activity bar's tint follows the mouse, menus open or not.
+        let mut tint_moved = false;
         if mouse.kind == MouseEventKind::Moved {
             let bar = self.view.areas.activity_bar;
             let over = bar.contains(at).then(|| ui::activity_at(bar, at)).flatten();
-            let moved = std::mem::replace(&mut self.activity_hover, over) != over;
-            return self.hover_at(at) | moved;
+            tint_moved = std::mem::replace(&mut self.activity_hover, over) != over;
+        }
+        if self.menu.is_some() {
+            return self.on_menu_mouse(mouse, at) | tint_moved;
+        }
+        if self.about.is_some() {
+            return self.on_about_mouse(mouse, at) | tint_moved;
+        }
+        if mouse.kind == MouseEventKind::Moved {
+            return self.hover_at(at) | tint_moved;
         }
         // Any other mouse action closes a hover; a press closes popups too.
         self.hover = None;
