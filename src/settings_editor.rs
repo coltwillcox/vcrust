@@ -251,6 +251,16 @@ pub fn next_choice(names: &[&'static str], current: &str, forward: bool) -> &'st
 }
 
 impl SettingsEditor {
+    /// The settings in the shown file that differ from their defaults (or
+    /// are wrong), to reset.
+    pub fn modified_specs(&self, settings: &Settings) -> Vec<&'static Spec> {
+        let user = self.scope == crate::settings::File::User;
+        SPECS
+            .iter()
+            .filter(|spec| (user || spec.workspace_ok()) && modified(spec, settings))
+            .collect()
+    }
+
     /// [`SPECS`] indexes matching the search.
     pub fn shown(&self, settings: &Settings) -> Vec<usize> {
         let user = self.scope == crate::settings::File::User;

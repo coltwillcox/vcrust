@@ -139,9 +139,10 @@ impl App {
     /// Asks before resetting every modified setting.
     pub(super) fn ask_reset_settings(&mut self) {
         let current = self.scope_settings();
-        let modified: Vec<&str> = settings::SPECS
-            .iter()
-            .filter(|spec| crate::settings_editor::modified(spec, &current))
+        let modified: Vec<&str> = self
+            .settings_editor
+            .modified_specs(&current)
+            .into_iter()
             .map(|spec| spec.key)
             .collect();
         let file = self.settings_editor.scope.label();
@@ -180,14 +181,12 @@ impl App {
         let current = self.scope_settings();
         let scope = self.settings_editor.scope;
         let mut count = 0;
-        for spec in settings::SPECS {
-            if crate::settings_editor::modified(spec, &current) {
-                if !self.set_setting_in(scope, spec.key, None) {
-                    // Failed: it says why.
-                    return;
-                }
-                count += 1;
+        for spec in self.settings_editor.modified_specs(&current) {
+            if !self.set_setting_in(scope, spec.key, None) {
+                // Failed: it says why.
+                return;
             }
+            count += 1;
         }
         self.message = Some(match count {
             1 => "1 setting reset".into(),

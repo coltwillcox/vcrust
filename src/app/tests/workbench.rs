@@ -2214,3 +2214,23 @@ fn toggling_a_setting_the_workspace_sets_changes_the_workspace_s() {
     assert!(settings::current().minimap);
     assert!(fs::read_to_string(&workspace).unwrap().contains("true"));
 }
+
+#[test]
+fn the_workspace_s_reset_counts_only_what_its_list_shows() {
+    let mut fx = Fixture::new("settings-reset-workspace", &[]);
+    let workspace = fx.app.workspace_settings_path();
+    fs::create_dir_all(workspace.parent().unwrap()).unwrap();
+    fs::write(
+        &workspace,
+        "{\n    \"editor.tabSize\": 3,\n    \"git.postCommitCommand\": \"push\",\n}\n",
+    )
+    .unwrap();
+    fx.app.load_settings();
+    fx.app.run_command(Command::OpenWorkspaceSettings);
+    fx.app.run_command(Command::ResetSettings);
+    let screen = fx.screen();
+    assert!(
+        screen.contains("Reset editor.tabSize to its default?"),
+        "{screen}"
+    );
+}

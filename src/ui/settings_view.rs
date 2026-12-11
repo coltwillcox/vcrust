@@ -121,7 +121,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         ),
         link,
     );
-    let modified_count = SPECS.iter().filter(|spec| modified(spec, &current)).count();
+    let modified_count = editor.modified_specs(&current).len();
     if modified_count > 0 {
         let reset_text = format!("Reset {modified_count} Modified");
         let reset_x = link.right() + 3;
