@@ -68,6 +68,8 @@ pub struct Settings {
     pub insert_final_newline: bool,
     /// New files' line break: `\n`, `\r\n` or `auto` (the platform's).
     pub eol: String,
+    /// New files' encoding, and invalid UTF-8's if a single-byte one.
+    pub encoding: String,
     /// On save: blank lines at the end go.
     pub trim_final_newlines: bool,
     /// `off`, `afterDelay`, `onFocusChange` or `onWindowChange`
@@ -154,6 +156,7 @@ impl Default for Settings {
             insert_final_newline: false,
             trim_final_newlines: false,
             eol: "auto".into(),
+            encoding: "utf8".into(),
             auto_save: "off".into(),
             auto_save_delay: 1000,
             blame: true,
@@ -697,6 +700,22 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.eol = v.as_str().unwrap_or("auto").to_string(),
     },
     Spec {
+        key: "files.encoding",
+        group: Group::Files,
+        title: "Encoding",
+        description: "The encoding of new files. Others are read by their BOM, else as UTF-8 if they are, else as this if ISO 8859-1, else Windows 1252.",
+        kind: Kind::Choice(&[
+            "utf8",
+            "utf8bom",
+            "utf16le",
+            "utf16be",
+            "iso88591",
+            "windows1252",
+        ]),
+        get: |s| Value::from(s.encoding.clone()),
+        set: |s, v| s.encoding = v.as_str().unwrap_or("utf8").to_string(),
+    },
+    Spec {
         key: "scm.showHistoryGraph",
         group: Group::SourceControl,
         title: "Show History Graph",
@@ -1046,6 +1065,7 @@ mod tests {
             insert_final_newline,
             trim_final_newlines,
             eol,
+            encoding,
             auto_save,
             auto_save_delay,
             blame,
@@ -1090,6 +1110,7 @@ mod tests {
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*trim_final_newlines, defaults.trim_final_newlines);
         assert_ne!(*eol, defaults.eol);
+        assert_ne!(*encoding, defaults.encoding);
         assert_ne!(*auto_save, defaults.auto_save);
         assert_ne!(*auto_save_delay, defaults.auto_save_delay);
         assert_ne!(*blame, defaults.blame);

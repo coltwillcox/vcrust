@@ -119,8 +119,30 @@ impl Encoding {
         }
     }
 
+    /// `files.encoding`'s name for it.
+    pub fn setting(self) -> &'static str {
+        match self {
+            Self::Utf8 => "utf8",
+            Self::Utf8Bom => "utf8bom",
+            Self::Utf16Le => "utf16le",
+            Self::Utf16Be => "utf16be",
+            Self::Latin1 => "iso88591",
+            Self::Windows1252 => "windows1252",
+        }
+    }
+
+    /// For new files: `files.encoding` (UTF-8 if unknown).
+    pub fn for_new_files() -> Self {
+        let name = crate::settings::current().encoding.clone();
+        Self::ALL
+            .into_iter()
+            .find(|e| e.setting() == name)
+            .unwrap_or(Self::Utf8)
+    }
+
     /// Detects encoding: BOM, else UTF-16 if every other byte is zero, else
-    /// UTF-8 if valid, else Windows 1252.
+    /// UTF-8 if valid, else ISO 8859-1 if `files.encoding` says so, else
+    /// Windows 1252.
     pub fn detect(bytes: &[u8]) -> Self {
         match bytes {
             [0xEF, 0xBB, 0xBF, ..] => return Self::Utf8Bom,
@@ -148,7 +170,10 @@ impl Encoding {
         if std::str::from_utf8(bytes).is_ok() {
             return Self::Utf8;
         }
-        Self::Windows1252
+        match Self::for_new_files() {
+            Self::Latin1 => Self::Latin1,
+            _ => Self::Windows1252,
+        }
     }
 
     /// Decodes, dropping the BOM; invalid bytes become `U+FFFD`.
@@ -270,7 +295,7 @@ impl Buffer {
     pub fn open(path: &Path) -> io::Result<Self> {
         let (text, encoding, disk) = match read(path, None)? {
             Some((text, encoding, disk)) => (text, encoding, Some(disk)),
-            None => (Rope::new(), Encoding::Utf8, None),
+            None => (Rope::new(), Encoding::for_new_files(), None),
         };
         let mut buffer = Self::from_rope(text);
         buffer.encoding = encoding;
@@ -373,6 +398,7 @@ impl Buffer {
     /// A new `Untitled-<number>` file.
     pub fn untitled(number: usize) -> Self {
         let mut buffer = Self::from_rope(Rope::new());
+        buffer.encoding = Encoding::for_new_files();
         buffer.untitled = number;
         buffer
     }
@@ -876,5 +902,28 @@ mod tests {
         assert_eq!(with("\n"), (Lf, Lf, Lf));
         let native = LineEnding::NATIVE;
         assert_eq!(with("auto"), (native, native, Lf));
+    }
+
+    #[test]
+    fn new_files_take_files_encoding() {
+        crate::settings::apply(crate::settings::Settings {
+            encoding: "utf16le".into(),
+            ..Default::default()
+        });
+        assert_eq!(Buffer::untitled(1).encoding(), Encoding::Utf16Le);
+        let missing = std::env::temp_dir().join("vcrust-no-such-file-for-encoding.txt");
+        assert_eq!(
+            Buffer::open(&missing).unwrap().encoding(),
+            Encoding::Utf16Le
+        );
+        assert_eq!(Encoding::detect(b"plain"), Encoding::Utf8, "detected first");
+        assert_eq!(Encoding::detect(b"caf\xe9"), Encoding::Windows1252);
+        crate::settings::apply(crate::settings::Settings {
+            encoding: "iso88591".into(),
+            ..Default::default()
+        });
+        assert_eq!(Encoding::detect(b"caf\xe9"), Encoding::Latin1);
+        crate::settings::apply(crate::settings::Settings::default());
+        assert_eq!(Buffer::untitled(1).encoding(), Encoding::Utf8);
     }
 }

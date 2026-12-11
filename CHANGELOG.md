@@ -20,6 +20,7 @@ All notable changes to VCRust will be documented in this file.
 - **Word Wrap Column** - `editor.wordWrap` takes VS Code's `wordWrapColumn` and `bounded` too, wrapping at `editor.wordWrapColumn` (80) or the editor's edge, whichever is nearer; before, they meant off
 - **Trim Final Newlines** - `files.trimFinalNewlines` takes the blank lines off the end of a file when saving, keeping the line break after its last text, in the same undo step as the other save tidying
 - **Eol** - `files.eol` picks the line break of new files and files without one: `"\n"` (LF), `"\r\n"` (CRLF) or `"auto"`, the system's, as before
+- **Encoding** - `files.encoding` sets the encoding of new files (`utf8`, `utf8bom`, `utf16le`, `utf16be`, `iso88591`, `windows1252`); with `iso88591`, files that aren't UTF-8 read as ISO 8859-1 rather than Windows 1252
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
