@@ -865,3 +865,45 @@ fn links_are_followed_with_ctrl_click_and_in_a_preview_with_a_click() {
     let screen = fx.screen();
     assert!(screen.contains("c d.md"), "{screen}");
 }
+
+#[test]
+fn a_link_is_underlined_while_ctrl_is_held_over_it() {
+    let mut fx = Fixture::new(
+        "link-hover",
+        &[("a.txt", "cursor here\n\nsee https://example.com/a here\n")],
+    );
+    fx.open("a.txt");
+    // Off the cursor's line, which is underlined.
+    let screen = fx.screen();
+    let url = find_on(&screen, "https://example.com/a").expect(&screen);
+    let mut move_to = |at: Position, modifiers: KeyModifiers| {
+        fx.event(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: at.x,
+            row: at.y,
+            modifiers,
+        }));
+        fx.draw();
+        fx.terminal.backend().buffer()[url].modifier
+    };
+    let underlined = ratatui::style::Modifier::UNDERLINED;
+    assert!(
+        !move_to(url, KeyModifiers::NONE).contains(underlined),
+        "not without Ctrl"
+    );
+    let over = Position::new(url.x + 5, url.y);
+    assert!(
+        move_to(over, KeyModifiers::CONTROL).contains(underlined),
+        "the whole link"
+    );
+    assert!(
+        !move_to(over, KeyModifiers::NONE).contains(underlined),
+        "Ctrl let go"
+    );
+    let off = Position::new(url.x - 2, url.y);
+    move_to(over, KeyModifiers::CONTROL);
+    assert!(
+        !move_to(off, KeyModifiers::CONTROL).contains(underlined),
+        "off it"
+    );
+}

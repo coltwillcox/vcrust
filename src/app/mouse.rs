@@ -39,6 +39,15 @@ impl App {
             };
             tint_moved |= std::mem::replace(&mut self.sidebar_hover, row) != row;
         }
+        // A link under the mouse with Ctrl held, as one to Ctrl+click.
+        if mouse.kind == MouseEventKind::Moved {
+            let ctrl = mouse.modifiers.contains(KeyModifiers::CONTROL);
+            let link = ctrl
+                .then(|| self.view.links.iter().find(|(r, ..)| r.contains(at)))
+                .flatten()
+                .map(|(r, ..)| *r);
+            tint_moved |= std::mem::replace(&mut self.link_hover, link) != link;
+        }
         if self.menu.is_some() {
             return self.on_menu_mouse(mouse, at) | tint_moved;
         }

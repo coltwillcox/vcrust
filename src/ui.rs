@@ -163,6 +163,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_hover(frame, app);
     links::unlink_overwritten(frame.buffer_mut());
     links::record(frame.buffer_mut(), &mut app.view.links);
+    if let Some(hovered) = app.link_hover {
+        links::underline_hovered(frame.buffer_mut(), &app.view.links, hovered);
+    }
 
     // Use the terminal's own background.
     if crate::settings::current().terminal_background {

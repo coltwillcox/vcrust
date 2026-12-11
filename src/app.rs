@@ -705,6 +705,9 @@ pub struct App {
     /// The sidebar list row under the mouse, highlighted as Quick Open's
     /// selection.
     pub sidebar_hover: Option<Rect>,
+    /// The link piece under the mouse while Ctrl is held: its link
+    /// underlined, as kitty does its own with Shift.
+    pub link_hover: Option<Rect>,
     /// The status bar's idle key hints, shuffled for this run.
     pub key_hints: Vec<(Command, &'static str)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
@@ -869,6 +872,7 @@ impl App {
             tape_flash: None,
             activity_hover: None,
             sidebar_hover: None,
+            link_hover: None,
             key_hints: shuffled_key_hints(),
             welcome_hidden: false,
             welcome_recent: Vec::new(),
