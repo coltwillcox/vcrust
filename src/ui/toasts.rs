@@ -110,7 +110,8 @@ fn draw(buf: &mut Buffer, rect: Rect, lines: &[String], shift: u16, fade: f32, s
     let p = theme::palette();
     let own_area = Rect::new(0, 0, rect.width, rect.height);
     let mut own = Buffer::empty(own_area);
-    let block = purple_border(Borders::ALL).style(Style::new().bg(p.surface));
+    // As a hover's.
+    let block = purple_border(Borders::ALL).style(Style::new().bg(p.bg).fg(p.fg));
     let inner = block.inner(own_area);
     block.render(own_area, &mut own);
     for (i, line) in lines.iter().enumerate() {
@@ -132,7 +133,7 @@ fn draw(buf: &mut Buffer, rect: Rect, lines: &[String], shift: u16, fade: f32, s
             }
             let mut cell = own[(x, y)].clone();
             if fade > 0.0 {
-                cell.fg = theme::lerp(cell.fg, p.surface, fade);
+                cell.fg = theme::lerp(cell.fg, p.bg, fade);
             }
             buf[to] = cell;
         }

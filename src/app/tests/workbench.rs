@@ -2561,6 +2561,8 @@ fn background_notifications_pop_up_as_toasts() {
     let status = fx.app.view.areas.status;
     assert_eq!(toast.bottom(), status.y - 1, "over the status bar's border");
     assert_eq!(toast.right(), status.right() - 1, "at the right");
+    let cell = &fx.terminal.backend().buffer()[(toast.x + 2, toast.y + 1)];
+    assert_eq!(cell.bg, crate::theme::palette().bg, "a hover's background");
 
     // Stacked, newest lowest; a click dismisses one.
     fx.app.message = Some("Fetched".into());
