@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-11
+
 ### ✨ Added
 - **Zen mode** - `Ctrl+K Z` (View: Toggle Zen Mode, also in the gear's menu): the focused editor's text alone in a centered column, without the title, activity bar, sidebar, panel, status bar, tabs, breadcrumbs, line numbers, minimap or scrollbar, over the background glow across the whole screen; below the last line a sunset grid scrolls slowly toward you, still with `workbench.reduceMotion` (`vcrust.zenGrid`, on by default, turns it off). `Ctrl+K Z` again, `Esc` `Esc`, or the sidebar or panel taking focus leaves it
 - **Undercurl** - errors, warnings and infos are underlined with a wavy line (`CSI 4:3 m`) in their color in kitty, WezTerm and Ghostty, as is the link under a Ctrl-held mouse; other terminals and tmux keep the straight colored underline. `vcrust.undercurl`, on by default
