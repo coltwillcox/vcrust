@@ -122,22 +122,28 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         link,
     );
     let modified_count = editor.modified_specs(&current).len();
-    if modified_count > 0 {
-        let reset_text = format!("Reset {modified_count} Modified");
-        let reset_x = link.right() + 3;
-        if reset_x + reset_text.width() as u16 <= x + width {
-            let reset = Rect::new(reset_x, area.y + 1, reset_text.width() as u16, 1);
-            hits.reset = reset;
-            frame.render_widget(
-                Span::styled(
-                    reset_text,
-                    Style::new()
-                        .fg(theme::palette().info)
-                        .add_modifier(Modifier::UNDERLINED),
-                ),
-                reset,
-            );
-        }
+    let reset_x = link.right() + 3;
+    // Shorter when narrow.
+    let reset_text = [
+        format!("Reset {modified_count} Modified"),
+        format!("Reset {modified_count}"),
+    ]
+    .into_iter()
+    .find(|text| reset_x + text.width() as u16 <= x + width);
+    if modified_count > 0
+        && let Some(reset_text) = reset_text
+    {
+        let reset = Rect::new(reset_x, area.y + 1, reset_text.width() as u16, 1);
+        hits.reset = reset;
+        frame.render_widget(
+            Span::styled(
+                reset_text,
+                Style::new()
+                    .fg(theme::palette().info)
+                    .add_modifier(Modifier::UNDERLINED),
+            ),
+            reset,
+        );
     }
     let rule = "─".repeat(area.width as usize);
     frame.render_widget(

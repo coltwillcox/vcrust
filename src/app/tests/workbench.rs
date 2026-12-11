@@ -2227,7 +2227,9 @@ fn the_workspace_s_reset_counts_only_what_its_list_shows() {
     .unwrap();
     fx.app.load_settings();
     fx.app.run_command(Command::OpenWorkspaceSettings);
-    fx.app.run_command(Command::ResetSettings);
+    // Short beside the longer link.
+    let link = find_on(&fx.screen(), "Reset 1 ").unwrap();
+    fx.click(link);
     let screen = fx.screen();
     assert!(
         screen.contains("Reset editor.tabSize to its default?"),
