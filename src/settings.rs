@@ -64,6 +64,8 @@ pub struct Settings {
     pub scroll_beyond_last_line: bool,
     /// Jumps and pages glide rather than snap.
     pub smooth_scrolling: bool,
+    /// Indent guides in the bracket pair colors by depth.
+    pub rainbow_indent_guides: bool,
     /// On save.
     pub trim_trailing_whitespace: bool,
     /// On save.
@@ -225,6 +227,7 @@ impl Default for Settings {
             sticky_scroll: true,
             scroll_beyond_last_line: true,
             smooth_scrolling: false,
+            rainbow_indent_guides: false,
             cursor_surrounding_lines: 0,
             match_brackets: "always".into(),
             occurrences_highlight: "singleFile".into(),
@@ -652,6 +655,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.smooth_scrolling),
         set: |s, v| s.smooth_scrolling = v.as_bool().unwrap_or(false),
+    },
+    Spec {
+        key: "vcrust.rainbowIndentGuides",
+        group: Group::TextEditor,
+        title: "Rainbow Indent Guides",
+        description: "Indent guides take the bracket pair colors by depth (gold, orchid, blue in Synthwave), faint, the cursor's block brighter.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.rainbow_indent_guides),
+        set: |s, v| s.rainbow_indent_guides = v.as_bool().unwrap_or(false),
     },
     Spec {
         key: "editor.cursorSurroundingLines",
@@ -1731,6 +1743,7 @@ mod tests {
             sticky_scroll,
             scroll_beyond_last_line,
             smooth_scrolling,
+            rainbow_indent_guides,
             cursor_surrounding_lines,
             match_brackets,
             occurrences_highlight,
@@ -1802,6 +1815,7 @@ mod tests {
         assert_ne!(*sticky_scroll, defaults.sticky_scroll);
         assert_ne!(*scroll_beyond_last_line, defaults.scroll_beyond_last_line);
         assert_ne!(*smooth_scrolling, defaults.smooth_scrolling);
+        assert_ne!(*rainbow_indent_guides, defaults.rainbow_indent_guides);
         assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
         assert_ne!(*match_brackets, defaults.match_brackets);
         assert_ne!(*occurrences_highlight, defaults.occurrences_highlight);

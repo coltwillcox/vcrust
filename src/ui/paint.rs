@@ -177,6 +177,30 @@ pub(super) fn paint_rulers(
     }
 }
 
+/// How far toward its bracket color a rainbow guide goes from the background:
+/// faint, and brighter for the cursor's block.
+const RAINBOW_GUIDE: f32 = 0.35;
+const RAINBOW_GUIDE_ACTIVE: f32 = 0.7;
+
+/// The color of the guide at indent `level` (`vcrust.rainbowIndentGuides`:
+/// the bracket pair color of that depth, faded).
+fn guide_color(level: usize, active: bool, rainbow: bool) -> ratatui::style::Color {
+    let p = theme::palette();
+    match (rainbow, active) {
+        (true, _) => {
+            let color = p.brackets[level % p.brackets.len()];
+            let share = if active {
+                RAINBOW_GUIDE_ACTIVE
+            } else {
+                RAINBOW_GUIDE
+            };
+            theme::lerp(p.bg, color, share)
+        }
+        (false, true) => p.indent_guide_active,
+        (false, false) => p.indent_guide_text,
+    }
+}
+
 /// Faint `│` per indent level in blank cells, through blank lines; brighter for
 /// the cursor's block.
 pub(super) fn paint_indent_guides(
@@ -186,6 +210,8 @@ pub(super) fn paint_indent_guides(
     text: Rect,
 ) {
     let active = ed.active_guide();
+    let rainbow = ed.settings().rainbow_indent_guides;
+    let tab = text::tab_size().max(1);
     for line in visible {
         let indent = ed.guide_indent(line);
         for column in (0..indent).step_by(text::tab_size()) {
@@ -199,11 +225,7 @@ pub(super) fn paint_indent_guides(
             let is_active = active
                 .as_ref()
                 .is_some_and(|(at, lines)| *at == column && lines.contains(&line));
-            let color = if is_active {
-                theme::palette().indent_guide_active
-            } else {
-                theme::palette().indent_guide_text
-            };
+            let color = guide_color(column / tab, is_active, rainbow);
             cell.set_symbol("│").set_fg(color);
         }
     }

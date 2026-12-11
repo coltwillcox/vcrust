@@ -649,3 +649,39 @@ fn a_language_can_have_its_own_settings() {
     assert!(!screen.contains("end"), "not wrapped:\n{screen}");
     assert!(first_row(&screen).contains(" 1 "), "{screen}");
 }
+
+#[test]
+fn rainbow_indent_guides_take_the_bracket_colors_by_depth() {
+    let text = "fn a() {\n    if x {\n        if y {\n            z();\n        }\n    }\n}\n";
+    let mut fx = Fixture::new("rainbow", &[("a.rs", text)]);
+    fx.open("a.rs");
+    // The guides' colors on `z();`'s row, left to right.
+    let guides = |fx: &mut Fixture| -> Vec<ratatui::style::Color> {
+        let screen = fx.screen();
+        let (x, y) = find_on(&screen, "z();").map(|p| (p.x, p.y)).expect(&screen);
+        let buffer = fx.terminal.backend().buffer();
+        (x - 12..x)
+            .filter(|&cx| buffer[(cx, y)].symbol() == "│")
+            .map(|cx| buffer[(cx, y)].fg)
+            .collect()
+    };
+    let p = crate::theme::palette();
+    let plain = guides(&mut fx);
+    assert_eq!(plain.len(), 3);
+    assert!(
+        plain
+            .iter()
+            .all(|&c| c == p.indent_guide_text || c == p.indent_guide_active)
+    );
+
+    settings::apply(settings::Settings {
+        rainbow_indent_guides: true,
+        ..Default::default()
+    });
+    let rainbow = guides(&mut fx);
+    assert_eq!(rainbow.len(), 3);
+    let faint = |i: usize| crate::theme::lerp(p.bg, p.brackets[i], 0.35);
+    assert_eq!(rainbow[1..], [faint(1), faint(2)], "orchid, then blue");
+    assert_ne!(rainbow[0], rainbow[1], "a color per depth");
+    settings::apply(settings::Settings::default());
+}

@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Rainbow indent guides** - `vcrust.rainbowIndentGuides` (off by default, per language too) colors each indent level's guide in the bracket pair color of its depth, faint, the cursor's block brighter
 - **Eject** - closing the last tab slides the welcome page's cassette in from above, easing into place, before its reels start turning; off by default, `"vcrust.ejectAnimation": true` turns it on (not with `workbench.reduceMotion`)
 - **Rounded corners** - `vcrust.roundedCorners` (off by default) draws every box with `╭╮╰╯` corners: popups, menus, the find widget, hovers, peeks, the outer frame and the activity bar's box; joints such as `├` and `┴` stay square
 - **Activity bar sizes** - `vcrust.activityBarSize`: `default`, `compact` (the old four columns and two rows a view, for small terminals) or `wide` (ten columns, a word under each icon: Files, Search, Git, Outline)
