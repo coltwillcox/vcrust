@@ -857,7 +857,12 @@ fn links_are_followed_with_ctrl_click_and_in_a_preview_with_a_click() {
         find_on(&screen, "gone").expect(&screen),
         KeyModifiers::NONE,
     );
-    assert_eq!(fx.app.message.as_deref(), Some("doc/x.md doesn't exist"));
+    // In the system's spelling (`doc\x.md` on Windows).
+    let missing = std::path::Path::new("doc").join("x.md");
+    assert_eq!(
+        fx.app.message,
+        Some(format!("{} doesn't exist", missing.display()))
+    );
     let c = find_on(&screen, " c,").map(|p| Position::new(p.x + 1, p.y));
     press(&mut fx, c.expect(&screen), KeyModifiers::NONE);
     assert!(opened().is_empty(), "a file opens in VCRust");
