@@ -1032,7 +1032,8 @@ mod tests {
         assert_eq!(names(&ws), ["a", "c"], "b, as a has unsaved changes");
         ws.open(&dir.join("d")).unwrap();
         assert_eq!(names(&ws), ["a", "d"]);
-        assert_eq!(ws.reopen_closed(), Some(dir.join("c")), "closed as by hand");
+        let reopened = ws.reopen_closed().expect("closed as by hand");
+        assert!(same_file(&reopened, &dir.join("c")), "closed as by hand");
         crate::settings::apply(crate::settings::Settings::default());
         fs::remove_dir_all(&dir).unwrap();
     }
