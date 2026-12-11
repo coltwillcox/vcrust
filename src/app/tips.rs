@@ -119,6 +119,7 @@ impl App {
         let ed = self.workspace.active();
         match item {
             StatusItem::Badge => match ed {
+                _ if self.paused() => vec!["Paused: the terminal is in the background".into()],
                 Some(ed) if ed.buffer.is_dirty() => vec![
                     format!("{} has unsaved changes", ed.buffer.name()),
                     with_key("Save", Command::Save),

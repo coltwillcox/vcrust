@@ -122,7 +122,7 @@ pub(super) fn render_outer_frame(buf: &mut Buffer, area: Rect) {
     }
 }
 
-/// Status bar: PLAY/REC badge and messages on the left; position, indentation,
+/// Status bar: PLAY/REC (PAUSE in the background) badge and messages on the left; position, indentation,
 /// encoding, line endings and language on the right. Clicking the line endings
 /// converts them.
 pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -133,7 +133,9 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.spinning = false;
     let active = app.workspace.active();
 
-    let badge = if let Some(flash) = app.tape_flash() {
+    let badge = if app.paused() {
+        " ❚❚ PAUSE "
+    } else if let Some(flash) = app.tape_flash() {
         flash.badge()
     } else if active.is_some_and(|ed| ed.buffer.is_dirty()) {
         " ● REC "

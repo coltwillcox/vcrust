@@ -721,7 +721,7 @@ pub struct App {
     editing: Option<PathBuf>,
     /// `afterDelay`: the unsaved edits last seen, and since when.
     unsaved_since: Option<(u64, Instant)>,
-    window_focused: bool,
+    pub window_focused: bool,
     /// After Ctrl+K: the next key finishes the chord.
     chord: bool,
     /// Settings and keybindings mtime, to reload on change.
@@ -999,6 +999,11 @@ impl App {
     }
 
     /// The badge's flash, while it lasts.
+    /// `vcrust.pauseBadge`: the terminal has lost focus.
+    pub fn paused(&self) -> bool {
+        !self.window_focused && crate::settings::current().pause_badge
+    }
+
     pub fn tape_flash(&self) -> Option<TapeFlash> {
         let (flash, at) = self.tape_flash?;
         (at.elapsed() < TAPE_FLASH).then_some(flash)
@@ -1091,18 +1096,18 @@ impl App {
                 }
                 _ => false,
             },
-            // Recheck git on focus.
+            // Recheck git on focus; the badge pauses and plays.
             AppEvent::Input(Event::FocusGained) => {
                 self.window_focused = true;
                 self.refresh_git();
-                false
+                crate::settings::current().pause_badge
             }
             AppEvent::Input(Event::FocusLost) => {
                 self.window_focused = false;
                 if self.auto_save == AutoSave::OnWindowChange {
                     self.auto_save_all();
                 }
-                self.auto_save == AutoSave::OnWindowChange
+                self.auto_save == AutoSave::OnWindowChange || crate::settings::current().pause_badge
             }
             AppEvent::Input(_) => false,
             AppEvent::InputFailed(err) => return Err(err.into()),

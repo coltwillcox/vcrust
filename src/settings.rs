@@ -142,6 +142,8 @@ pub struct Settings {
     pub eject_animation: bool,
     /// Undo and Ctrl+Home flash ◀◀ REW in the badge, redo and Ctrl+End ▶▶ FF.
     pub tape_flash: bool,
+    /// ❚❚ PAUSE in the badge while the terminal has lost focus.
+    pub pause_badge: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
     pub spinners: bool,
     /// Notifications pop up at the bottom right for a few seconds.
@@ -265,6 +267,7 @@ impl Default for Settings {
             rounded_corners: false,
             eject_animation: false,
             tape_flash: true,
+            pause_badge: true,
             spinners: true,
             toasts: true,
             key_hints: true,
@@ -909,6 +912,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.tape_flash),
         set: |s, v| s.tape_flash = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.pauseBadge",
+        group: Group::Workbench,
+        title: "Pause Badge",
+        description: "The status bar's badge shows ❚❚ PAUSE while the terminal is in the background, as long as it reports that.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.pause_badge),
+        set: |s, v| s.pause_badge = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.spinners",
@@ -1801,6 +1813,7 @@ mod tests {
             rounded_corners,
             eject_animation,
             tape_flash,
+            pause_badge,
             spinners,
             toasts,
             key_hints,
@@ -1883,6 +1896,7 @@ mod tests {
         assert_ne!(*rounded_corners, defaults.rounded_corners);
         assert_ne!(*eject_animation, defaults.eject_animation);
         assert_ne!(*tape_flash, defaults.tape_flash);
+        assert_ne!(*pause_badge, defaults.pause_badge);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*toasts, defaults.toasts);
         assert_ne!(*key_hints, defaults.key_hints);

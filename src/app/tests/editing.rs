@@ -685,3 +685,31 @@ fn rainbow_indent_guides_take_the_bracket_colors_by_depth() {
     assert_ne!(rainbow[0], rainbow[1], "a color per depth");
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn the_badge_pauses_while_the_terminal_is_in_the_background() {
+    let mut fx = Fixture::new("pause", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    assert!(fx.screen().contains("▶ PLAY"));
+    // Redrawn when focus goes and comes back.
+    assert!(fx.app.handle(AppEvent::Input(Event::FocusLost)).unwrap());
+    let screen = fx.screen();
+    assert!(screen.contains("❚❚ PAUSE"), "{screen}");
+    assert!(!screen.contains("▶ PLAY"));
+    assert!(fx.app.handle(AppEvent::Input(Event::FocusGained)).unwrap());
+    assert!(fx.screen().contains("▶ PLAY"));
+    // Unsaved: REC again on return.
+    fx.type_text("x");
+    fx.app.handle(AppEvent::Input(Event::FocusLost)).unwrap();
+    assert!(fx.screen().contains("❚❚ PAUSE"));
+    fx.app.handle(AppEvent::Input(Event::FocusGained)).unwrap();
+    assert!(fx.screen().contains("● REC"));
+    // `vcrust.pauseBadge` off.
+    crate::settings::apply(crate::settings::Settings {
+        pause_badge: false,
+        ..Default::default()
+    });
+    fx.app.handle(AppEvent::Input(Event::FocusLost)).unwrap();
+    assert!(fx.screen().contains("● REC"), "vcrust.pauseBadge off");
+    crate::settings::apply(crate::settings::Settings::default());
+}
