@@ -27,6 +27,7 @@ All notable changes to VCRust will be documented in this file.
 - **Limit open editors** - `workbench.editor.limit.enabled` keeps each group to `workbench.editor.limit.value` tabs (10): opening one more closes the least recently used, never the active one or one with unsaved changes; `Ctrl+Shift+T` reopens them
 - **Startup Editor** - `workbench.startupEditor` picks what shows when VCRust starts with no file given or kept from last time: the welcome page, `none`, a `newUntitledFile`, the folder's `readme`, or a `terminal`
 - **Autofetch** - `git.autofetch` fetches from the remotes in the background every `git.autofetchPeriod` seconds (180), saying nothing, so the sync item's counts and the graph stay current
+- **Confirm Discard** - `vcrust.confirmDiscard` off discards changes from Source Control without asking (tracked changes are lost, untracked files go to the trash)
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

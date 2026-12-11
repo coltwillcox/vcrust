@@ -83,6 +83,8 @@ pub struct Settings {
     pub format_on_save: bool,
     /// Confirm before syncing.
     pub confirm_sync: bool,
+    /// Ask before discarding changes.
+    pub confirm_discard: bool,
     /// Fetch every `autofetch_period` seconds.
     pub autofetch: bool,
     pub autofetch_period: u64,
@@ -183,6 +185,7 @@ impl Default for Settings {
             blame: true,
             format_on_save: false,
             confirm_sync: true,
+            confirm_discard: true,
             autofetch: false,
             autofetch_period: 180,
             quick_suggestions: true,
@@ -916,6 +919,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.confirm_sync = v.as_bool().unwrap_or_default(),
     },
     Spec {
+        key: "vcrust.confirmDiscard",
+        group: Group::Git,
+        title: "Confirm Discard",
+        description: "Discard Changes asks first. Off, it discards at once: changes to tracked files are lost for good, untracked files go to the trash.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.confirm_discard),
+        set: |s, v| s.confirm_discard = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "git.autofetch",
         group: Group::Git,
         title: "Autofetch",
@@ -1267,6 +1279,7 @@ mod tests {
             blame,
             format_on_save,
             confirm_sync,
+            confirm_discard,
             autofetch,
             autofetch_period,
             quick_suggestions,
@@ -1323,6 +1336,7 @@ mod tests {
         assert_ne!(*blame, defaults.blame);
         assert_ne!(*format_on_save, defaults.format_on_save);
         assert_ne!(*confirm_sync, defaults.confirm_sync);
+        assert_ne!(*confirm_discard, defaults.confirm_discard);
         assert_ne!(*autofetch, defaults.autofetch);
         assert_ne!(*autofetch_period, defaults.autofetch_period);
         assert_ne!(*quick_suggestions, defaults.quick_suggestions);

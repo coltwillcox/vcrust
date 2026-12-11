@@ -745,13 +745,15 @@ impl App {
         self.ask_discard(changes);
     }
 
-    /// Confirms discarding: tracked changes are lost, untracked files trashed.
+    /// Confirms discarding (unless `vcrust.confirmDiscard` is off): tracked
+    /// changes are lost, untracked files trashed.
     pub(super) fn ask_discard(&mut self, changes: Vec<Change>) {
         let title = match changes.as_slice() {
             [] => {
                 self.message = Some("There are no changes to discard".into());
                 return;
             }
+            _ if !crate::settings::current().confirm_discard => return self.discard(changes),
             [one] => {
                 let name = one.path.file_name().unwrap_or_default().to_string_lossy();
                 format!("Discard the changes in '{name}'?")
@@ -783,15 +785,19 @@ impl App {
         self.prompt = None;
         self.prompt_action = PromptAction::SaveAs;
         if discard {
-            let (untracked, tracked): (Vec<_>, Vec<_>) = changes
-                .into_iter()
-                .partition(|change| change.kind == ChangeKind::Untracked);
-            let paths = |changes: Vec<Change>| changes.into_iter().map(|c| c.path).collect();
-            self.run_git(Op::Discard {
-                tracked: paths(tracked),
-                untracked: paths(untracked),
-            });
+            self.discard(changes);
         }
+    }
+
+    fn discard(&mut self, changes: Vec<Change>) {
+        let (untracked, tracked): (Vec<_>, Vec<_>) = changes
+            .into_iter()
+            .partition(|change| change.kind == ChangeKind::Untracked);
+        let paths = |changes: Vec<Change>| changes.into_iter().map(|c| c.path).collect();
+        self.run_git(Op::Discard {
+            tracked: paths(tracked),
+            untracked: paths(untracked),
+        });
     }
 
     /// Commits the staged changes. With nothing staged, offers to commit

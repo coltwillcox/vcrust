@@ -159,6 +159,25 @@ fn source_control_stages_commits_and_discards() {
         fs::read_to_string(fx.path("a.txt")).unwrap(),
         "a\nB\nmore\n"
     );
+
+    // Without confirming, when told so.
+    settings::apply(settings::Settings {
+        confirm_discard: false,
+        ..Default::default()
+    });
+    fs::write(fx.path("a.txt"), "again\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("a.txt changed", |app| app.git.snapshot.unstaged.len() == 1);
+    fx.press(KeyCode::Delete);
+    assert!(fx.app.prompt.is_none());
+    fx.wait_until("a.txt discarded", |app| {
+        app.git.snapshot.unstaged.is_empty()
+    });
+    settings::apply(settings::Settings::default());
+    assert_eq!(
+        fs::read_to_string(fx.path("a.txt")).unwrap(),
+        "a\nB\nmore\n"
+    );
 }
 
 #[test]
