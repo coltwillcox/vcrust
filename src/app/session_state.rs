@@ -98,7 +98,6 @@ impl App {
         self.panel.visible = visible && (problems || !self.panel.shells.is_empty());
     }
 
-    /// Restores tabs, cursors, sidebar and folded views.
     /// `workbench.startupEditor`, when no file was given or restored.
     pub fn open_startup_editor(&mut self) {
         if self.workspace.active_index().is_some() {
@@ -128,6 +127,7 @@ impl App {
         }
     }
 
+    /// Restores tabs, cursors, sidebar and folded views.
     pub fn restore_session(&mut self) {
         if let Some(session) = Session::load(self.workspace.root()) {
             self.apply_session(session);

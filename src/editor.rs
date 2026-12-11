@@ -188,13 +188,13 @@ impl Editor {
         }
     }
 
-    /// The override, else by file name.
     /// The settings for its language: `"[id]"`'s in settings.json over the
     /// rest.
     pub fn settings(&self) -> std::sync::Arc<crate::settings::Settings> {
         crate::settings::current().for_language(&language::language_id(self.language()))
     }
 
+    /// The override, else by file name.
     pub fn language(&self) -> &'static str {
         self.language.unwrap_or_else(|| {
             self.buffer
