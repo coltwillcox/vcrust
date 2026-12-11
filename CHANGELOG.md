@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-11
+
+### 🐛 Fixed
+- **Tests on Windows** - the link test expects a missing file's path with the system's separator (`doc\x.md` on Windows)
+
 ## [0.21.0] - 2026-12-11
 
 ### ✨ Added
