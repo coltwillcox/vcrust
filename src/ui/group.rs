@@ -114,13 +114,17 @@ fn set_focused_hit(app: &mut App, focused: usize) {
 /// An editor group: tabs, breadcrumbs, editor. Only the focused group shows
 /// find and the cursor.
 fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
+    // `workbench.editor.showTabs`: none hides the bar.
+    let bar = u16::from(crate::settings::current().show_tabs != "none");
     let [tabs, breadcrumbs, body] = Layout::vertical([
-        Constraint::Length(1),
+        Constraint::Length(bar),
         Constraint::Length(1),
         Constraint::Fill(1),
     ])
     .areas(area);
-    render_tabs(frame, app, tabs, group);
+    if !tabs.is_empty() {
+        render_tabs(frame, app, tabs, group);
+    }
     // Settings: no breadcrumbs.
     if app.workspace.group_shows_settings(group) {
         let focused = group == app.workspace.focused_group() && app.focus == Focus::Editor;
@@ -537,10 +541,16 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         tabs.push((spans, close_offset));
     }
 
-    // Scroll to show the active tab, unless the wheel moved since.
+    // Scroll to show the active tab, unless the wheel moved since. `single`
+    // shows only the active one: the others take no room.
+    let single = crate::settings::current().show_tabs == "single";
     let widths: Vec<u16> = tabs
         .iter()
-        .map(|(spans, _)| span_width(spans) + 1)
+        .enumerate()
+        .map(|(i, (spans, _))| match single && active != Some(i) {
+            true => 0,
+            false => span_width(spans) + 1,
+        })
         .collect();
     // Overflowing: arrows at both ends.
     let bar = area;
@@ -587,7 +597,8 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
     let mut last_whole = None;
 
     let mut x = area.x;
-    for (i, (spans, close_offset)) in tabs.into_iter().enumerate().skip(first) {
+    let shown = |i: &(usize, _)| !single || active == Some(i.0);
+    for (i, (spans, close_offset)) in tabs.into_iter().enumerate().skip(first).filter(shown) {
         if x >= area.right() {
             break;
         }

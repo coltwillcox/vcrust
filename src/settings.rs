@@ -104,6 +104,8 @@ pub struct Settings {
     pub files_exclude: serde_json::Map<String, Value>,
     /// Preview tabs for explorer and search opens. Off by default.
     pub enable_preview: bool,
+    /// `multiple`, `single` (the active tab) or `none` (no tab bar).
+    pub show_tabs: String,
     /// Use the terminal's background instead of the theme's.
     pub terminal_background: bool,
     /// Border around the screen.
@@ -184,6 +186,7 @@ impl Default for Settings {
             outer_frame: true,
             files_exclude: crate::exclude::defaults(),
             enable_preview: false,
+            show_tabs: "multiple".into(),
             editor_hover: true,
             workbench_hovers: true,
             editor_hover_delay: 500,
@@ -284,6 +287,11 @@ impl Kind {
                 .as_str()
                 .map(Value::from)
                 .ok_or_else(|| format!("\"{on}\" or \"{off}\"")),
+            // VS Code's older true and false: the first and the last choice.
+            Self::Choice(names @ ["multiple", .., "none"]) if value.is_boolean() => {
+                let on = value.as_bool() == Some(true);
+                Ok(Value::from(if on { names[0] } else { "none" }))
+            }
             // VS Code's older true and false, where off is a choice.
             Self::Choice(names) if value.is_boolean() && names.contains(&"off") => {
                 let on = value.as_bool() == Some(true);
@@ -631,6 +639,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.enable_preview),
         set: |s, v| s.enable_preview = v.as_bool().unwrap_or_default(),
+    },
+    Spec {
+        key: "workbench.editor.showTabs",
+        group: Group::Workbench,
+        title: "Show Tabs",
+        description: "The tabs over each editor: all of them, only the active one, or none (no bar, nor its buttons; Ctrl+Tab still goes through them).",
+        kind: Kind::Choice(&["multiple", "single", "none"]),
+        get: |s| Value::from(s.show_tabs.clone()),
+        set: |s, v| s.show_tabs = v.as_str().unwrap_or("multiple").to_string(),
     },
     Spec {
         key: "workbench.reduceMotion",
@@ -1193,6 +1210,7 @@ mod tests {
             outer_frame,
             files_exclude,
             enable_preview,
+            show_tabs,
             editor_hover,
             workbench_hovers,
             editor_hover_delay,
@@ -1251,6 +1269,7 @@ mod tests {
         assert_ne!(*outer_frame, defaults.outer_frame);
         assert_ne!(*files_exclude, defaults.files_exclude);
         assert_ne!(*enable_preview, defaults.enable_preview);
+        assert_ne!(*show_tabs, defaults.show_tabs);
         // And settings.json fills them the same.
         let json: serde_json::Map<String, Value> = SPECS
             .iter()

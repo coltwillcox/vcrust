@@ -1972,3 +1972,37 @@ fn dropping_an_entry_asks_unless_told_not_to() {
     assert!(matches!(fx.app.prompt_action, PromptAction::Delete(_)));
     fx.press(KeyCode::Esc);
 }
+
+#[test]
+fn show_tabs_shows_one_tab_or_none() {
+    let mut fx = Fixture::new("show-tabs", &[("one.txt", "1\n"), ("two.txt", "2\n")]);
+    fx.open("one.txt");
+    fx.open("two.txt");
+    let screen = fx.screen();
+    assert!(screen.contains("one.txt") && screen.contains("two.txt"));
+    let body = fx.app.view.groups[0].text;
+    settings::apply(settings::Settings {
+        show_tabs: "single".into(),
+        ..Default::default()
+    });
+    let screen = fx.screen();
+    let bar = screen
+        .lines()
+        .nth(fx.app.view.tab_bars[0].area.y as usize)
+        .unwrap();
+    assert!(bar.contains("two.txt") && !bar.contains("one.txt"), "{bar}");
+    settings::apply(settings::Settings {
+        show_tabs: "none".into(),
+        ..Default::default()
+    });
+    fx.screen();
+    assert!(fx.app.view.tab_bars.is_empty());
+    assert_eq!(fx.app.view.groups[0].text.y + 1, body.y, "a row higher");
+    settings::apply(settings::Settings::default());
+    assert_eq!(
+        crate::settings::parse(r#"{"workbench.editor.showTabs": false}"#)
+            .unwrap()
+            .show_tabs,
+        "none"
+    );
+}

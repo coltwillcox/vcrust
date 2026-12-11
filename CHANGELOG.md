@@ -23,6 +23,7 @@ All notable changes to VCRust will be documented in this file.
 - **Encoding** - `files.encoding` sets the encoding of new files (`utf8`, `utf8bom`, `utf16le`, `utf16be`, `iso88591`, `windows1252`); with `iso88591`, files that aren't UTF-8 read as ISO 8859-1 rather than Windows 1252
 - **Explorer confirmations** - an entry dropped on a folder is moved once confirmed, as in VS Code; `explorer.confirmDragAndDrop` and `explorer.confirmDelete` turned off move or trash without asking. Both are in the Settings editor's new Explorer group
 - **Terminal settings** - `terminal.integrated.shell.linux` (`.osx`, `.windows`) and `terminal.integrated.shellArgs.linux` pick the program a new terminal runs and its arguments, rather than `$SHELL`; `terminal.integrated.scrollback` the lines it keeps (5000). In the Settings editor's new Terminal group, where texts and argument lists are typed too
+- **Show Tabs** - `workbench.editor.showTabs`: `single` shows only the active tab over each editor, `none` no tab bar at all (VS Code's older `false` too); `Ctrl+Tab` still goes through them
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name
