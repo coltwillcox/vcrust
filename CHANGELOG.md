@@ -14,6 +14,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### 🔧 Changed
 - **Tape-marked active tab** - the active tab is marked `▶`, or `●` while unsaved, as the status bar's PLAY / REC badge, between separators in the badge gradient's yellow and pink, instead of underlined; its close button stays while it is unsaved. In an unfocused group the marker is dim and the separators plain
+- **Tighter activity bar** - neighboring views' slots share the row between them, so the icons sit two rows apart (three in `wide`) and a box's edge is its neighbor's; where the open view's box meets the gear's, their edge joins as `├───┤`. Source Control's change count stays on top when the view below it is open
 
 ## [0.20.0] - 2026-12-11
 
