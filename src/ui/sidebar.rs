@@ -224,7 +224,7 @@ fn render_activity_box(
     if rect.width < 2 || rect.bottom() > area.bottom() {
         return;
     }
-    let set = ratatui::symbols::border::PLAIN;
+    let set = super::border_set();
     let (w, h) = (rect.width, rect.height);
     // Clockwise: top, right, bottom, left.
     let mut cells = Vec::with_capacity(2 * (w + h) as usize);

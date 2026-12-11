@@ -2464,3 +2464,40 @@ fn the_gear_takes_a_slot_as_high_as_a_views() {
         ]
     );
 }
+
+#[test]
+fn rounded_corners_round_every_box() {
+    let mut fx = Fixture::new("rounded", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.app.click_activity(crate::ui::ActivityHit::Manage);
+    let corners = |screen: &str, set: &str| set.chars().filter(|&c| screen.contains(c)).count();
+    let square = fx.screen();
+    assert_eq!(corners(&square, "╭╮╰╯"), 0, "square by default\n{square}");
+
+    settings::apply(settings::Settings {
+        rounded_corners: true,
+        ..Default::default()
+    });
+    let screen = fx.screen();
+    assert_eq!(corners(&screen, "┌┐└┘"), 0, "none left square\n{screen}");
+    let lines: Vec<&str> = screen.lines().collect();
+    // The outer frame, at the screen's corners.
+    assert!(
+        lines[0].starts_with('╭') && lines[0].ends_with('╮'),
+        "{}",
+        lines[0]
+    );
+    let last = lines.last().unwrap();
+    assert!(last.starts_with('╰') && last.ends_with('╯'), "{last}");
+    // The menu and the gear's box.
+    let menu = fx.app.view.menu;
+    assert!(
+        lines[menu.y as usize].contains("╭─"),
+        "{}",
+        lines[menu.y as usize]
+    );
+    let bar = fx.app.view.areas.activity_bar;
+    let gear = crate::ui::manage_row(bar).unwrap() as usize;
+    assert!(lines[gear - 1].contains("╭───╮"), "{}", lines[gear - 1]);
+    settings::apply(settings::Settings::default());
+}

@@ -215,9 +215,29 @@ fn gradient_spans(text: &str, stops: &[Color], as_bg: bool) -> Vec<Span<'static>
 }
 
 fn purple_border(borders: Borders) -> Block<'static> {
+    let kind = if rounded() {
+        ratatui::widgets::BorderType::Rounded
+    } else {
+        ratatui::widgets::BorderType::Plain
+    };
     Block::new()
         .borders(borders)
+        .border_type(kind)
         .border_style(Style::new().fg(theme::palette().border))
+}
+
+/// `vcrust.roundedCorners`: boxes' corners `╭╮╰╯` rather than `┌┐└┘`.
+fn rounded() -> bool {
+    crate::settings::current().rounded_corners
+}
+
+/// The box-drawing set for boxes drawn by hand.
+fn border_set() -> ratatui::symbols::border::Set<'static> {
+    if rounded() {
+        ratatui::symbols::border::ROUNDED
+    } else {
+        ratatui::symbols::border::PLAIN
+    }
 }
 
 /// Window title `file - folder - app`, on the outer frame's top edge when

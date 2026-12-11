@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Rounded corners** - `vcrust.roundedCorners` (off by default) draws every box with `╭╮╰╯` corners: popups, menus, the find widget, hovers, peeks, the outer frame and the activity bar's box; joints such as `├` and `┴` stay square
 - **Activity bar sizes** - `vcrust.activityBarSize`: `default`, `compact` (the old four columns and two rows a view, for small terminals) or `wide` (ten columns, a word under each icon: Files, Search, Git, Outline)
 - **Activity bar hover** - the view or gear under the mouse is tinted, its icon brightened
 - **Key Hints setting** - `vcrust.keyHints` (on by default) hides the status bar's idle key hints

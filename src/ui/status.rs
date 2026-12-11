@@ -49,14 +49,14 @@ fn strokes(symbol: &str) -> Option<[bool; 4]> {
     })
 }
 
-/// The box-drawing symbol with these strokes.
-fn stroke_symbol(strokes: [bool; 4]) -> &'static str {
+/// The box-drawing symbol with these strokes; corners from `set`.
+fn stroke_symbol(strokes: [bool; 4], set: &ratatui::symbols::border::Set<'static>) -> &'static str {
     match strokes {
         [true, true, false, false] => "│",
-        [false, true, false, true] => "┌",
-        [false, true, true, false] => "┐",
-        [true, false, false, true] => "└",
-        [true, false, true, false] => "┘",
+        [false, true, false, true] => set.top_left,
+        [false, true, true, false] => set.top_right,
+        [true, false, false, true] => set.bottom_left,
+        [true, false, true, false] => set.bottom_right,
         [true, true, false, true] => "├",
         [true, true, true, false] => "┤",
         [false, true, true, true] => "┬",
@@ -73,6 +73,8 @@ pub(super) fn render_outer_frame(buf: &mut Buffer, area: Rect) {
         return;
     }
     let border = theme::palette().border;
+    // Corners as `vcrust.roundedCorners` says; joints stay square.
+    let set = super::border_set();
     let (left, right) = (area.left(), area.right() - 1);
     let (top, bottom) = (area.top(), area.bottom() - 1);
     // Whether the workbench line at `at` reaches toward the frame.
@@ -110,7 +112,7 @@ pub(super) fn render_outer_frame(buf: &mut Buffer, area: Rect) {
                 s[2] |= reaches(buf, (right - 1, y), 3);
             }
         }
-        symbols.push(((x, y), stroke_symbol(s)));
+        symbols.push(((x, y), stroke_symbol(s, &set)));
     }
     for (at, symbol) in symbols {
         buf[at].set_symbol(symbol).set_fg(border);

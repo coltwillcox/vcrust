@@ -132,6 +132,8 @@ pub struct Settings {
     pub terminal_background: bool,
     /// Border around the screen.
     pub outer_frame: bool,
+    /// Boxes' corners rounded.
+    pub rounded_corners: bool,
     /// Undo and Ctrl+Home flash ◀◀ REW in the badge, redo and Ctrl+End ▶▶ FF.
     pub tape_flash: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
@@ -251,6 +253,7 @@ impl Default for Settings {
             confirm_drag_and_drop: true,
             terminal_background: false,
             outer_frame: true,
+            rounded_corners: false,
             tape_flash: true,
             spinners: true,
             key_hints: true,
@@ -849,6 +852,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.outer_frame),
         set: |s, v| s.outer_frame = v.as_bool().unwrap_or(true),
+    },
+    Spec {
+        key: "vcrust.roundedCorners",
+        group: Group::Workbench,
+        title: "Rounded Corners",
+        description: "Boxes get round corners, ╭╮╰╯ rather than ┌┐└┘: popups, menus, the find widget, hovers, the outer frame and the open view's box in the activity bar. Where lines join, they stay square.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.rounded_corners),
+        set: |s, v| s.rounded_corners = v.as_bool().unwrap_or(false),
     },
     Spec {
         key: "vcrust.tapeFlash",
@@ -1737,6 +1749,7 @@ mod tests {
             confirm_drag_and_drop,
             terminal_background,
             outer_frame,
+            rounded_corners,
             tape_flash,
             spinners,
             key_hints,
@@ -1814,6 +1827,7 @@ mod tests {
         assert_ne!(*confirm_drag_and_drop, defaults.confirm_drag_and_drop);
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
+        assert_ne!(*rounded_corners, defaults.rounded_corners);
         assert_ne!(*tape_flash, defaults.tape_flash);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*key_hints, defaults.key_hints);
