@@ -68,6 +68,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 - **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code
 - **Integrated terminal** - your shell in a panel, several in tabs
 - **Mouse everywhere** - clicks, drags, the wheel and hovers on every button
+- **Tape deck touches** - the badge flashes `◀◀ REW` and `▶▶ FF` with undo and redo, spinners while git and language servers work, toasts for what comes in, a roomy activity bar in three sizes; smooth scrolling, rounded corners, rainbow indent guides and an eject for the cassette when you want them
 - **VS Code's settings** - `settings.json` with VS Code's names, per language as `"[markdown]"`, a folder's `.vscode/settings.json` over yours; the Settings editor (`Ctrl+,`) searches, changes, resets and flags wrong values
 
 ### 🌿 Git
