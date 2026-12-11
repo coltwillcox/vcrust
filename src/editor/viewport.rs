@@ -247,6 +247,11 @@ mod tests {
     use crate::{buffer::Buffer, editor::Editor};
 
     fn lines(n: usize) -> Editor {
+        // Per-thread in tests.
+        crate::settings::apply(crate::settings::Settings {
+            smooth_scrolling: true,
+            ..Default::default()
+        });
         let text: String = (0..n).map(|i| format!("{i}\n")).collect();
         let mut ed = Editor::new(Buffer::from_str(&text));
         ed.prepare_view(20, 10);
@@ -289,6 +294,18 @@ mod tests {
         ed.prepare_view(20, 10);
         assert_eq!(ed.scroll_line(), top + 1, "a row down");
         assert!(ed.glide_wait().is_none(), "no glide for a row");
+    }
+
+    #[test]
+    fn off_by_default_a_page_lands_at_once() {
+        let mut ed = lines(100);
+        crate::settings::apply(crate::settings::Settings::default());
+        ed.page_down();
+        ed.page_down();
+        ed.prepare_view(20, 10);
+        assert_eq!(ed.scroll_line(), 11);
+        assert!(ed.glide_wait().is_none());
+        assert_eq!(ed.shown_scroll_line(), 11);
     }
 
     #[test]
