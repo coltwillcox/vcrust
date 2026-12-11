@@ -684,7 +684,7 @@ pub struct App {
     pub welcome_slid: bool,
     /// The badge's rewind or fast-forward, and when it began.
     pub tape_flash: Option<(TapeFlash, Instant)>,
-    /// The activity bar entry under the mouse, tinted.
+    /// The activity bar entry under the mouse, boxed in the border color.
     pub activity_hover: Option<crate::ui::ActivityHit>,
     /// The status bar's idle key hints, shuffled for this run.
     pub key_hints: Vec<(Command, &'static str)>,

@@ -69,33 +69,24 @@ pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
     Some(ActivityHit::View(Activity::ALL[index]))
 }
 
-/// Active view icon yellow with a marker, others magenta. Source Control shows
-/// its change count at the icon's bottom-right corner.
+/// Active view icon yellow and boxed in the badge gradient, the one under the
+/// mouse boxed in the border color, others magenta. Source Control shows its
+/// change count at the icon's bottom-right corner.
 pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     let bar = ActivityBarSize::current();
     frame.render_widget(purple_border(Borders::RIGHT), area);
-    // The entry under the mouse: its slot tinted.
-    let tint = |frame: &mut Frame, top: u16, rows: u16| {
-        let rect = Rect::new(area.x, top, area.width.saturating_sub(1), rows).intersection(area);
-        frame
-            .buffer_mut()
-            .set_style(rect, Style::new().bg(theme::palette().surface));
+    // Boxes go over the icons' rows, drawn after them: the hovered one's, the
+    // gear's, then the open view's, whose colors win on a shared edge.
+    let hover_top = match app.activity_hover {
+        Some(ActivityHit::Manage) => manage_slot(area),
+        Some(ActivityHit::View(activity)) => Activity::ALL
+            .iter()
+            .position(|&a| a == activity)
+            .map(|i| view_top(area, i, bar)),
+        None => None,
     };
-    match app.activity_hover {
-        Some(ActivityHit::Manage) => {
-            if let Some(top) = manage_slot(area) {
-                tint(frame, top, bar.slot);
-            }
-        }
-        Some(ActivityHit::View(activity)) => {
-            let i = Activity::ALL
-                .iter()
-                .position(|&a| a == activity)
-                .unwrap_or(0);
-            tint(frame, view_top(area, i, bar), bar.slot);
-        }
-        None => {}
-    }
+    let mut gear_top = None;
+    let mut active_top = None;
     // Gear: yellow and boxed while its menu is open, as an open view.
     if let Some(top) = manage_slot(area) {
         let y = top + bar.icon_row;
@@ -116,7 +107,7 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             render_activity_label(frame, area, y + 1, "Manage", style);
         }
         if open {
-            render_activity_box(frame.buffer_mut(), area, top, bar);
+            gear_top = Some(top);
         }
     }
     let sidebar_shown = app.view.areas.sidebar.is_some();
@@ -148,7 +139,7 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             render_activity_label(frame, area, y + 1, activity_label(activity), style);
         }
         if active {
-            render_activity_box(frame.buffer_mut(), area, y - bar.icon_row, bar);
+            active_top = Some(y - bar.icon_row);
         }
 
         let count = app.git.snapshot.change_count();
@@ -179,6 +170,13 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             };
             badge = Some((text, Rect::new(area.x + x, row, width, 1)));
         }
+    }
+    let buf = frame.buffer_mut();
+    if let Some(top) = hover_top {
+        render_activity_box(buf, area, top, bar, Some(theme::palette().border));
+    }
+    for top in [gear_top, active_top].into_iter().flatten() {
+        render_activity_box(buf, area, top, bar, None);
     }
     if let Some((text, rect)) = badge {
         frame.render_widget(
@@ -215,16 +213,21 @@ fn activity_label(activity: Activity) -> &'static str {
     }
 }
 
-/// The active view's box: around its whole slot from `top`, colored along
-/// the badge gradient clockwise from the top-left corner. A slot too low
-/// (compact) or cut off by the bar's end brackets the icon instead.
+/// A box around a whole slot from `top`: in `color`, or for the open view
+/// along the badge gradient clockwise from the top-left corner. A slot too
+/// low (compact) or cut off by the bar's end brackets the icon instead.
 fn render_activity_box(
     buf: &mut ratatui::buffer::Buffer,
     area: Rect,
     top: u16,
     bar: ActivityBarSize,
+    color: Option<ratatui::style::Color>,
 ) {
-    let stops = theme::palette().badge_gradient();
+    let gradient = theme::palette().badge_gradient();
+    let stops: &[ratatui::style::Color] = match &color {
+        Some(color) => std::slice::from_ref(color),
+        None => &gradient,
+    };
     let rect = Rect::new(area.x, top, area.width.saturating_sub(1), bar.slot);
     // Compact, or cut off by the bar's end: brackets round the icon.
     if bar.slot < 3 || rect.bottom() > area.bottom() {
@@ -236,7 +239,7 @@ fn render_activity_box(
             {
                 buf[(area.x + x, y)]
                     .set_symbol(symbol)
-                    .set_fg(theme::gradient(&stops, i as f32));
+                    .set_fg(theme::gradient(stops, i as f32));
             }
         }
         return;
@@ -276,7 +279,7 @@ fn render_activity_box(
             _ => symbol,
         };
         cell.set_symbol(symbol)
-            .set_fg(theme::gradient(&stops, i as f32 / last));
+            .set_fg(theme::gradient(stops, i as f32 / last));
     }
 }
 

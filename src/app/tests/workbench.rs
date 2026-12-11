@@ -2386,37 +2386,69 @@ fn the_activity_bar_comes_compact_default_or_wide() {
 }
 
 #[test]
-fn the_activity_entry_under_the_mouse_is_tinted() {
+fn the_activity_entry_under_the_mouse_is_boxed_in_the_border_color() {
     let mut fx = Fixture::new("activity-hover", &[]);
     fx.draw();
     let bar = fx.app.view.areas.activity_bar;
-    let tinted = |fx: &mut Fixture| -> Vec<u16> {
-        fx.draw();
-        let buffer = fx.terminal.backend().buffer();
-        (bar.y..bar.bottom())
-            .filter(|&y| buffer[(bar.x + 1, y)].bg == crate::theme::palette().surface)
-            .map(|y| y - bar.y)
+    let rows = |fx: &mut Fixture, from: u16, count: usize| -> Vec<String> {
+        let screen = fx.screen();
+        screen
+            .lines()
+            .skip((bar.y + from) as usize)
+            .take(count)
+            .map(|line| {
+                line.chars()
+                    .skip(bar.x as usize)
+                    .take(bar.width as usize)
+                    .collect()
+            })
             .collect()
     };
-    assert_eq!(tinted(&mut fx), Vec::<u16>::new());
+    let palette = crate::theme::palette();
+    let no_background = |fx: &Fixture| {
+        let buffer = fx.terminal.backend().buffer();
+        (bar.y..bar.bottom()).all(|y| buffer[(bar.x + 1, y)].bg != palette.surface)
+    };
     // Search's slot, from anywhere in it.
     fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 3, bar.y + 3));
     assert_eq!(
         fx.app.activity_hover,
         Some(crate::ui::ActivityHit::View(crate::icons::Activity::Search))
     );
-    assert_eq!(tinted(&mut fx), [2, 3, 4]);
+    // Its top edge is Explorer's (open) bottom one: in the badge gradient.
+    assert_eq!(
+        rows(&mut fx, 0, 5),
+        ["┌───┐│", "│ E ││", "├───┤│", "│ S ││", "└───┘│"]
+    );
+    assert!(no_background(&fx));
+    let buffer = fx.terminal.backend().buffer();
+    assert_eq!(buffer[(bar.x, bar.y + 3)].fg, palette.border, "its side");
+    assert_eq!(
+        buffer[(bar.x + 2, bar.y + 4)].fg,
+        palette.border,
+        "its bottom"
+    );
+    assert_ne!(buffer[(bar.x + 2, bar.y + 2)].fg, palette.border, "shared");
+    // The gear: its whole slot.
     let gear = crate::ui::manage_row(bar).unwrap();
     fx.mouse(MouseEventKind::Moved, Position::new(bar.x + 1, gear));
-    let row = gear - bar.y;
-    assert_eq!(tinted(&mut fx), [row - 1, row, row + 1], "its whole slot");
+    let icon = fx.app.icons.manage();
+    assert_eq!(
+        rows(&mut fx, gear - bar.y - 1, 3),
+        [
+            "┌───┐│".to_string(),
+            format!("│ {icon} ││"),
+            "└───┘│".into()
+        ]
+    );
     // Off the bar: none.
     fx.mouse(
         MouseEventKind::Moved,
         Position::new(bar.right() + 5, bar.y + 5),
     );
     assert_eq!(fx.app.activity_hover, None);
-    assert_eq!(tinted(&mut fx), Vec::<u16>::new());
+    assert_eq!(rows(&mut fx, 2, 3), ["└───┘│", "  S  │", "     │"]);
+    assert!(no_background(&fx));
 }
 
 #[test]
