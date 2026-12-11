@@ -1474,6 +1474,10 @@ fn a_line_between_the_changes_and_the_graph_moves_it() {
     assert_eq!(heading.y, sash.y + 1, "the line right over the heading");
     let row: String = screen.lines().nth(sash.y as usize).unwrap().into();
     assert!(row.contains("───"), "{row}");
+    // Joined to the activity bar's border and the sidebar's.
+    let buffer = fx.terminal.backend().buffer();
+    assert_eq!(buffer[(sash.x - 1, sash.y)].symbol(), "├", "{row}");
+    assert_eq!(buffer[(sash.right(), sash.y)].symbol(), "┤", "{row}");
 
     // Dragged down, the graph shrinks under it and stays so.
     let split = fx.app.view.graph_split;

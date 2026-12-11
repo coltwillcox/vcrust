@@ -60,7 +60,8 @@ pub(super) fn split(app: &App, height: u16) -> (u16, u16, u16) {
     (changes, line, height - line - changes)
 }
 
-/// The line between the changes and the graph: brighter while dragged.
+/// The line between the changes and the graph, joined to the borders on its
+/// sides: brighter while dragged.
 pub(super) fn render_sash(frame: &mut Frame, app: &mut App, area: Rect, split: Rect) {
     let color = match app.resizing_graph {
         true => theme::palette().accent,
@@ -70,6 +71,24 @@ pub(super) fn render_sash(frame: &mut Frame, app: &mut App, area: Rect, split: R
         Span::styled("─".repeat(area.width as usize), Style::new().fg(color)),
         area,
     );
+    // A stroke toward the line on the activity bar's border (left) and the
+    // sidebar's (right), where they run past it.
+    let buf = frame.buffer_mut();
+    let sides = [(area.x.checked_sub(1), 3), (Some(area.right()), 2)];
+    for (x, toward) in sides {
+        let Some(x) = x.filter(|&x| x < buf.area.right()) else {
+            continue;
+        };
+        let cell = &mut buf[(x, area.y)];
+        let Some(mut strokes) = super::status::strokes(cell.symbol()) else {
+            continue;
+        };
+        if !(strokes[0] && strokes[1]) {
+            continue;
+        }
+        strokes[toward] = true;
+        cell.set_symbol(super::status::stroke_symbol(strokes, &super::border_set()));
+    }
     app.view.graph_sash = area;
     app.view.graph_split = split;
 }

@@ -9,7 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
-- **Graph splitter** - a line between Source Control's changes and its Graph; drag it to give either more room (the changes keep a row and the graph a commit; dragging a folded graph unfolds it). The height stays for the session and the folder's next one
+- **Graph splitter** - a line between Source Control's changes and its Graph, joined to the borders on either side; drag it to give either more room (the changes keep a row and the graph a commit; dragging a folded graph unfolds it). The height stays for the session and the folder's next one
 - **Dim inactive tabs** - the names of tabs other than the active one are drawn darker, the text color faded toward the background; `vcrust.dimInactiveTabs` (on by default) turns it off
 
 ### 🔧 Changed

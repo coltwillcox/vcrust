@@ -32,7 +32,7 @@ pub(super) fn render_status_border(frame: &mut Frame, areas: &Areas) {
 }
 
 /// A box-drawing symbol's strokes (up, down, left, right); `None` otherwise.
-fn strokes(symbol: &str) -> Option<[bool; 4]> {
+pub(super) fn strokes(symbol: &str) -> Option<[bool; 4]> {
     Some(match symbol {
         "─" => [false, false, true, true],
         "│" => [true, true, false, false],
@@ -50,7 +50,10 @@ fn strokes(symbol: &str) -> Option<[bool; 4]> {
 }
 
 /// The box-drawing symbol with these strokes; corners from `set`.
-fn stroke_symbol(strokes: [bool; 4], set: &ratatui::symbols::border::Set<'static>) -> &'static str {
+pub(super) fn stroke_symbol(
+    strokes: [bool; 4],
+    set: &ratatui::symbols::border::Set<'static>,
+) -> &'static str {
     match strokes {
         [true, true, false, false] => "│",
         [false, true, false, true] => set.top_left,
