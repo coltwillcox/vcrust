@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-11
+
 ### ✨ Added
 - **Toasts** - notifications that come on their own (a push's or pull's result, hook output, a language server's failure) slide in at the bottom right, up to three stacked, and fade after five seconds; a click dismisses one, opening the bell clears them, and the bell keeps them all as before. `vcrust.toasts` (on by default) turns them off; with `workbench.reduceMotion` they neither slide nor fade
 - **Rainbow indent guides** - `vcrust.rainbowIndentGuides` (off by default, per language too) colors each indent level's guide in the bracket pair color of its depth, faint, the cursor's block brighter
