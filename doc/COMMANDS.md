@@ -25,6 +25,7 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Preferences: Reset Modified Settings | `vcrust.resetModifiedSettings` |  |
 | Preferences: Open Keyboard Shortcuts (JSON) | `workbench.action.openGlobalKeybindingsFile` |  |
 | View: Toggle Minimap | `editor.action.toggleMinimap` | `Ctrl+K Ctrl+M` |
+| View: Toggle Zen Mode | `workbench.action.toggleZenMode` | `Ctrl+K Z` |
 | View: Toggle Word Wrap | `editor.action.toggleWordWrap` | `Alt+Z` |
 | Git: Toggle Blame Editor Decoration | `git.blame.toggleEditorDecoration` | `Ctrl+K Ctrl+B` |
 | View: Keep Editor | `workbench.action.keepEditor` | `Ctrl+K Enter` |
