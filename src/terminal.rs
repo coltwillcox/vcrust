@@ -34,8 +34,8 @@ use crate::theme;
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Kitty keyboard flags were pushed.
 static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
-/// Last cursor style: 0 unset, 1 blinking bar, 2 steady bar.
-static CURSOR_BLINKING: AtomicU8 = AtomicU8::new(0);
+/// Last cursor style: 0 unset, else [`cursor_style`]'s id.
+static CURSOR_SHAPE: AtomicU8 = AtomicU8::new(0);
 /// The drawing thread.
 static UI_THREAD: OnceLock<ThreadId> = OnceLock::new();
 /// Other threads' panics, printed on exit.
@@ -85,7 +85,8 @@ impl TerminalSession {
             );
         }
         let _ = execute!(out, EnableMouseCapture, EnableFocusChange);
-        set_cursor_blinking(&crate::settings::current().cursor_blinking);
+        let settings = crate::settings::current();
+        set_cursor(&settings.cursor_style, &settings.cursor_blinking);
         // Unsupported on Windows; error ignored.
         let _ = execute!(out, EnableBracketedPaste);
         let _ =
@@ -105,22 +106,28 @@ impl Drop for TerminalSession {
     }
 }
 
-/// `editor.cursorBlinking`: blinks unless `solid` (terminals have one blink
-/// style).
-fn cursor_style(blinking: &str) -> (u8, SetCursorStyle) {
-    match blinking {
-        "solid" => (2, SetCursorStyle::SteadyBar),
-        _ => (1, SetCursorStyle::BlinkingBar),
+/// `editor.cursorStyle` and `editor.cursorBlinking`: a bar, block or
+/// underline (the thin and outline ones as the nearest), blinking unless
+/// `solid` (terminals have one blink style). The id is never 0.
+fn cursor_style(shape: &str, blinking: &str) -> (u8, SetCursorStyle) {
+    let steady = blinking == "solid";
+    match (shape, steady) {
+        ("block" | "block-outline", false) => (3, SetCursorStyle::BlinkingBlock),
+        ("block" | "block-outline", true) => (4, SetCursorStyle::SteadyBlock),
+        ("underline" | "underline-thin", false) => (5, SetCursorStyle::BlinkingUnderScore),
+        ("underline" | "underline-thin", true) => (6, SetCursorStyle::SteadyUnderScore),
+        (_, true) => (2, SetCursorStyle::SteadyBar),
+        (_, false) => (1, SetCursorStyle::BlinkingBar),
     }
 }
 
-/// Applies `editor.cursorBlinking` if changed.
-pub fn set_cursor_blinking(blinking: &str) {
+/// Applies `editor.cursorStyle` and `editor.cursorBlinking` if changed.
+pub fn set_cursor(shape: &str, blinking: &str) {
     if !ACTIVE.load(Ordering::SeqCst) {
         return;
     }
-    let (id, style) = cursor_style(blinking);
-    if CURSOR_BLINKING.swap(id, Ordering::SeqCst) != id {
+    let (id, style) = cursor_style(shape, blinking);
+    if CURSOR_SHAPE.swap(id, Ordering::SeqCst) != id {
         let _ = execute!(io::stdout(), style);
     }
 }
@@ -141,7 +148,7 @@ fn restore() {
         DisableFocusChange,
         SetCursorStyle::DefaultUserShape
     );
-    CURSOR_BLINKING.store(0, Ordering::SeqCst);
+    CURSOR_SHAPE.store(0, Ordering::SeqCst);
     let _ = execute!(out, DisableBracketedPaste);
     let _ = write!(out, "\x1b]112\x07").and_then(|()| out.flush());
     // Raw mode first.
@@ -175,9 +182,18 @@ mod tests {
 
     #[test]
     fn only_a_solid_cursor_stays_still() {
-        assert_eq!(cursor_style("solid").0, 2);
+        assert_eq!(cursor_style("line", "solid").0, 2);
         for blinking in ["blink", "smooth", "phase", "expand", "unknown"] {
-            assert_eq!(cursor_style(blinking).0, 1, "{blinking}");
+            assert_eq!(cursor_style("line", blinking).0, 1, "{blinking}");
         }
+    }
+
+    #[test]
+    fn cursor_shapes_go_to_the_nearest_the_terminal_has() {
+        assert_eq!(cursor_style("block", "blink").0, 3);
+        assert_eq!(cursor_style("block-outline", "solid").0, 4);
+        assert_eq!(cursor_style("underline-thin", "blink").0, 5);
+        assert_eq!(cursor_style("underline", "solid").0, 6);
+        assert_eq!(cursor_style("line-thin", "blink").0, 1);
     }
 }

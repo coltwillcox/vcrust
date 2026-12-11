@@ -778,7 +778,8 @@ impl App {
             self.track_code_actions();
             if redraw {
                 terminal.draw(|frame| ui::render(frame, self))?;
-                crate::terminal::set_cursor_blinking(&settings::current().cursor_blinking);
+                let settings = settings::current();
+                crate::terminal::set_cursor(&settings.cursor_style, &settings.cursor_blinking);
             }
             // Block for one event, then drain the queue so a burst costs one
             // redraw. While highlighting is pending, redraw instead of waiting.
