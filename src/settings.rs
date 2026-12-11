@@ -256,7 +256,7 @@ impl Default for Settings {
             terminal_background: false,
             outer_frame: true,
             rounded_corners: false,
-            eject_animation: true,
+            eject_animation: false,
             tape_flash: true,
             spinners: true,
             key_hints: true,
@@ -872,7 +872,7 @@ pub static SPECS: &[Spec] = &[
         description: "Closing the last tab slides the welcome page's cassette in from above before its reels start turning. Off with Reduce Motion on.",
         kind: Kind::Flag,
         get: |s| Value::from(s.eject_animation),
-        set: |s, v| s.eject_animation = v.as_bool().unwrap_or(true),
+        set: |s, v| s.eject_animation = v.as_bool().unwrap_or(false),
     },
     Spec {
         key: "vcrust.tapeFlash",

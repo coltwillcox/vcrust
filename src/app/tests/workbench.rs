@@ -2510,6 +2510,17 @@ fn closing_the_last_tab_ejects_the_cassette_in() {
     assert!(cassette(&fx.screen()));
     assert!(!fx.app.welcome_slid);
 
+    // Off by default.
+    fx.open("a.txt");
+    fx.screen();
+    fx.ctrl('w');
+    assert!(cassette(&fx.screen()));
+    assert!(!fx.app.welcome_slid);
+
+    settings::apply(settings::Settings {
+        eject_animation: true,
+        ..Default::default()
+    });
     fx.open("a.txt");
     fx.screen();
     fx.ctrl('w');
@@ -2519,15 +2530,5 @@ fn closing_the_last_tab_ejects_the_cassette_in() {
     assert!(screen.contains("Go to file"), "the keys are there at once");
     std::thread::sleep(Duration::from_millis(500));
     assert!(cassette(&fx.screen()), "slid in");
-
-    settings::apply(settings::Settings {
-        eject_animation: false,
-        ..Default::default()
-    });
-    fx.open("a.txt");
-    fx.screen();
-    fx.ctrl('w');
-    assert!(cassette(&fx.screen()), "vcrust.ejectAnimation off");
-    assert!(!fx.app.welcome_slid);
     settings::apply(settings::Settings::default());
 }
