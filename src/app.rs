@@ -791,8 +791,13 @@ impl App {
             self.sync_lsp();
             self.track_code_actions();
             if redraw {
+                // The active file's language may have its own tab size.
+                let settings = self
+                    .workspace
+                    .active()
+                    .map_or_else(settings::current, |ed| ed.settings());
+                crate::text::set_tab_size(settings.tab_size);
                 terminal.draw(|frame| ui::render(frame, self))?;
-                let settings = settings::current();
                 crate::terminal::set_cursor(&settings.cursor_style, &settings.cursor_blinking);
             }
             // Block for one event, then drain the queue so a burst costs one

@@ -842,7 +842,10 @@ impl App {
                 self.request_completion(&path, cursor.line, cursor.col, Some(c));
             } else if self.completion.is_none()
                 && is_word_char(c)
-                && crate::settings::current().quick_suggestions
+                && self
+                    .workspace
+                    .active()
+                    .is_some_and(|ed| ed.settings().quick_suggestions)
             {
                 self.request_completion(&path, cursor.line, word_start, None);
             }
@@ -1127,11 +1130,11 @@ impl App {
         let Some(ed) = self.workspace.active() else {
             return false;
         };
-        let settings = crate::settings::current();
+        let settings = ed.settings();
         let params = json!({
             "textDocument": {"uri": lsp::path_to_uri(&path)},
             "options": {
-                "tabSize": crate::text::tab_size(),
+                "tabSize": settings.tab_size,
                 "insertSpaces": ed.indents_with_spaces(),
                 "trimTrailingWhitespace": settings.trim_trailing_whitespace,
                 "insertFinalNewline": settings.insert_final_newline,
@@ -1150,7 +1153,11 @@ impl App {
     /// Ctrl+S with `editor.formatOnSave`: formats then saves, or saves as is on
     /// timeout. Returns whether the save waits.
     pub(super) fn format_before_save(&mut self) -> bool {
-        if !crate::settings::current().format_on_save || self.pending_save.is_some() {
+        let format_on_save = self
+            .workspace
+            .active()
+            .is_some_and(|ed| ed.settings().format_on_save);
+        if !format_on_save || self.pending_save.is_some() {
             return false;
         }
         let Some(path) = self

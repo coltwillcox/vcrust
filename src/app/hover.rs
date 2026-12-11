@@ -39,7 +39,10 @@ impl App {
     /// The hover target at `at`, if its kind is enabled.
     pub(super) fn hover_target(&mut self, at: Position) -> Option<HoverTarget> {
         let target = self.find_hover_target(at)?;
-        let settings = settings::current();
+        let settings = self
+            .workspace
+            .active()
+            .map_or_else(settings::current, |ed| ed.settings());
         let shown = match target {
             HoverTarget::Text { .. } => settings.editor_hover,
             _ => settings.workbench_hovers,
@@ -147,7 +150,10 @@ impl App {
     pub(super) fn hover_wait(&self) -> Option<Duration> {
         let hover = self.hover.as_ref().filter(|hover| !hover.shown)?;
         // Text uses `editor.hover.delay`, the rest `workbench.hover.delay`.
-        let settings = settings::current();
+        let settings = self
+            .workspace
+            .active()
+            .map_or_else(settings::current, |ed| ed.settings());
         let delay = match hover.target {
             HoverTarget::Text { .. } => settings.editor_hover_delay,
             _ => settings.workbench_hover_delay,

@@ -51,7 +51,7 @@ pub fn hints_for<'a>(
     hints: &'a HashMap<PathBuf, FileHints>,
     ed: &Editor,
 ) -> Option<(&'a [InlayHint], Option<usize>)> {
-    if !crate::settings::current().inlay_hints {
+    if !ed.settings().inlay_hints {
         return None;
     }
     let file = hints.get(ed.buffer.path()?)?;

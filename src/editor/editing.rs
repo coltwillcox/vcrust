@@ -113,7 +113,7 @@ impl Editor {
         let line: Vec<char> = self.buffer.line_chars(self.cursor.line).collect();
         let next = line.get(self.cursor.col).copied();
         let prev = self.cursor.col.checked_sub(1).map(|i| line[i]);
-        let settings = crate::settings::current();
+        let settings = self.settings();
         let mode = |quote: bool| {
             if quote {
                 settings.auto_closing_quotes.as_str()
@@ -261,7 +261,7 @@ impl Editor {
         if let Some(spaces) = self.indent_spaces {
             return spaces;
         }
-        let settings = crate::settings::current();
+        let settings = self.settings();
         if settings.detect_indentation {
             let (mut tabs, mut spaces) = (0, 0);
             for line in 0..self.buffer.len_lines().min(1000) {

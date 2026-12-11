@@ -78,7 +78,7 @@ fn with_swatches(
         list[from..to].to_vec()
     };
     let mut out = in_view(hints);
-    if !crate::settings::current().color_decorators {
+    if !ed.settings().color_decorators {
         return out;
     }
     // `#123` is an issue number in prose.
@@ -121,7 +121,7 @@ pub(super) fn render_editor(
 
     let buffer_lines = ed.buffer.len_lines();
     // Padded line numbers, then chevrons and a space.
-    let line_numbers = LineNumbers::current();
+    let line_numbers = LineNumbers::of(ed);
     let gutter_width = match line_numbers {
         LineNumbers::Off => 4,
         _ => buffer_lines.to_string().len() as u16 + 4,
@@ -129,7 +129,7 @@ pub(super) fn render_editor(
     let [body, scrollbar] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
     let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
-    let minimap_on = crate::settings::current().minimap && !ed.buffer.is_large();
+    let minimap_on = ed.settings().minimap && !ed.buffer.is_large();
     let (body, minimap_area) = if minimap_on && body.width >= room {
         let [body, minimap_area] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(minimap::WIDTH)])
@@ -142,7 +142,7 @@ pub(super) fn render_editor(
         Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
 
     // Large files aren't wrapped.
-    let wrap = crate::settings::current().wrap_width();
+    let wrap = ed.settings().wrap_width();
     ed.set_wrap(wrap.filter(|_| !ed.buffer.is_large()));
     ed.prepare_view(text.width as usize, text.height as usize);
     // Zero-size text area: nothing to paint.
@@ -323,7 +323,7 @@ pub(super) fn render_editor(
     }
     // Word highlight under find matches, which replace it in the minimap while
     // find is open.
-    let occurrences = if crate::settings::current().occurrences_highlight == "off" {
+    let occurrences = if ed.settings().occurrences_highlight == "off" {
         Vec::new()
     } else {
         ed.word_occurrences().to_vec()
@@ -455,7 +455,7 @@ pub(super) fn render_editor(
     let conflict_actions = render_conflict_actions(frame.buffer_mut(), ed, &conflicts, text);
 
     // Over the rows above the cursor, never covering it.
-    let sticky = if crate::settings::current().sticky_scroll {
+    let sticky = if ed.settings().sticky_scroll {
         let cursor_row = cursor_cell
             .map(|(row, _)| row)
             .or(ed.row_of(cursor.line))
@@ -541,9 +541,9 @@ enum LineNumbers {
 }
 
 impl LineNumbers {
-    /// Unknown values mean on.
-    fn current() -> Self {
-        match crate::settings::current().line_numbers.as_str() {
+    /// `ed`'s; unknown values mean on.
+    fn of(ed: &Editor) -> Self {
+        match ed.settings().line_numbers.as_str() {
             "off" => Self::Off,
             "relative" => Self::Relative,
             _ => Self::On,
@@ -567,7 +567,7 @@ fn render_sticky(
     let p = theme::palette();
     let text_width = body.width.saturating_sub(gutter_width) as usize;
     let mut drawn = Vec::new();
-    let numbered = LineNumbers::current() != LineNumbers::Off;
+    let numbered = LineNumbers::of(ed) != LineNumbers::Off;
     for (i, &line) in lines.iter().enumerate() {
         let number = if numbered {
             (line + 1).to_string()

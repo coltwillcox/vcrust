@@ -50,7 +50,7 @@ impl Editor {
     }
 
     fn tidy_for_save(&mut self) {
-        let settings = crate::settings::current();
+        let settings = self.settings();
         let mut edits = Vec::new();
         if settings.trim_trailing_whitespace {
             for line in 0..self.buffer.len_lines() {

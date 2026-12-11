@@ -597,3 +597,27 @@ fn occurrences_highlight_off_tints_no_other_word() {
     assert_eq!(bg(&fx, 6), bg(&fx, 4));
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn a_language_can_have_its_own_settings() {
+    let long = format!("{}end\n", "word ".repeat(40));
+    let mut fx = Fixture::new("by-language", &[("a.md", &long), ("a.txt", &long)]);
+    fs::write(
+        fx.app.settings_path.clone().unwrap(),
+        r#"{"[markdown]": {"editor.wordWrap": "on", "editor.lineNumbers": "off"}}"#,
+    )
+    .unwrap();
+    fx.app.load_settings();
+    fx.open("a.md");
+    let first_row = |screen: &str| {
+        let row = screen.lines().find(|l| l.contains("word")).unwrap();
+        row.to_string()
+    };
+    let screen = fx.screen();
+    assert!(screen.contains("end"), "wrapped:\n{screen}");
+    assert!(!first_row(&screen).contains(" 1 "), "no numbers:\n{screen}");
+    fx.open("a.txt");
+    let screen = fx.screen();
+    assert!(!screen.contains("end"), "not wrapped:\n{screen}");
+    assert!(first_row(&screen).contains(" 1 "), "{screen}");
+}

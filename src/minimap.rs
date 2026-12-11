@@ -105,7 +105,7 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
     // The slider spans the view, folded lines included.
     let shown = ed.shown_lines(ed.viewport_height());
     let slider = scroll..shown.last().map_or(scroll, |&last| last + 1);
-    let rulers = crate::settings::current().rulers.clone();
+    let rulers = ed.settings().rulers.clone();
 
     let halves = |line: usize| -> [Half; WIDTH as usize] {
         if line >= total {

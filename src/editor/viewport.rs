@@ -89,7 +89,7 @@ impl Editor {
         self.sync_folds();
         let top = (self.scroll_line, self.scroll_row);
         // `editor.mouseWheelScrollSensitivity` times three lines, at least one.
-        let hundredths = crate::settings::current().wheel_sensitivity;
+        let hundredths = self.settings().wheel_sensitivity;
         let lines = ((WHEEL_LINES as u64 * hundredths + 50) / 100).max(1) as isize;
         (self.scroll_line, self.scroll_row) = self.step_rows(top, delta * lines);
     }
@@ -110,7 +110,7 @@ impl Editor {
         if std::mem::take(&mut self.follow_cursor) {
             self.follow(center);
         }
-        if !crate::settings::current().scroll_beyond_last_line {
+        if !self.settings().scroll_beyond_last_line {
             let top = (self.scroll_line, self.scroll_row);
             (self.scroll_line, self.scroll_row) = top.min(self.last_top());
         }
@@ -135,7 +135,7 @@ impl Editor {
         let margin = if std::mem::take(&mut self.placed_by_mouse) {
             0
         } else {
-            crate::settings::current()
+            self.settings()
                 .cursor_surrounding_lines
                 .min(h.saturating_sub(1) / 2)
         };

@@ -147,9 +147,34 @@ pub struct Settings {
     pub reduce_motion: String,
     /// Welcome shelf size (0: none).
     pub recent_folders: u64,
+    /// `"[markdown]": {...}`: language ids, and the editor and file settings
+    /// they change, as checked.
+    pub languages: Vec<(Vec<String>, serde_json::Map<String, Value>)>,
 }
 
 impl Settings {
+    /// These with `"[id]"`'s changes for the language `id` (as
+    /// [`crate::language::language_id`] makes), if any.
+    pub fn for_language(self: &Arc<Self>, id: &str) -> Arc<Self> {
+        let mut overrides = self
+            .languages
+            .iter()
+            .filter(|(ids, _)| ids.iter().any(|i| i == id))
+            .peekable();
+        if overrides.peek().is_none() {
+            return Arc::clone(self);
+        }
+        let mut settings = Self::clone(self);
+        for (_, values) in overrides {
+            for (key, value) in values {
+                if let Some(spec) = spec(key) {
+                    (spec.set)(&mut settings, value);
+                }
+            }
+        }
+        Arc::new(settings)
+    }
+
     /// Where `editor.wordWrap` wraps: `None` off, else the column (or
     /// `usize::MAX` for the edge).
     pub fn wrap_width(&self) -> Option<usize> {
@@ -225,6 +250,7 @@ impl Default for Settings {
             reduce_motion: "auto".into(),
             recent_folders: 5,
             workbench_hover_delay: 500,
+            languages: Vec::new(),
         }
     }
 }
@@ -1048,6 +1074,24 @@ pub fn decimal(n: f64) -> Value {
     }
 }
 
+impl Spec {
+    /// It can differ by language, in `"[id]"`: the editor's and files'
+    /// settings but language servers, auto save, excludes, and those of new
+    /// files (which have no language yet).
+    pub fn by_language(&self) -> bool {
+        matches!(self.group, Group::TextEditor | Group::Files)
+            && !matches!(
+                self.key,
+                "vcrust.languageServers"
+                    | "files.autoSave"
+                    | "files.autoSaveDelay"
+                    | "files.exclude"
+                    | "files.eol"
+                    | "files.encoding"
+            )
+    }
+}
+
 /// The setting `key`.
 pub fn spec(key: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|spec| spec.key == key)
@@ -1057,8 +1101,11 @@ pub fn spec(key: &str) -> Option<&'static Spec> {
 /// setting commented out at its default, by group.
 pub fn template() -> String {
     let defaults = Settings::default();
-    let mut text =
-        String::from("// VCRust settings, with VS Code's names. Saved, they apply at once.\n{");
+    let mut text = String::from(concat!(
+        "// VCRust settings, with VS Code's names. Saved, they apply at once.\n",
+        "// A language's own editor and file settings go in its id's brackets:\n",
+        "// \"[markdown]\": {\"editor.wordWrap\": \"on\"},\n{",
+    ));
     let mut group = None;
     for spec in SPECS {
         if group != Some(spec.group) {
@@ -1194,6 +1241,12 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     };
     let mut settings = Settings::default();
     for (name, value) in &map {
+        if let Some(ids) = language_ids(name) {
+            settings
+                .languages
+                .push((ids, language_settings(name, value)?));
+            continue;
+        }
         // Ignore unknown keys.
         let Some(spec) = spec(name) else {
             continue;
@@ -1205,6 +1258,33 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         (spec.set)(&mut settings, &value);
     }
     Ok(settings)
+}
+
+/// `"[markdown][python]"`'s language ids.
+fn language_ids(name: &str) -> Option<Vec<String>> {
+    let inner = name.strip_prefix('[')?.strip_suffix(']')?;
+    let ids: Vec<String> = inner.split("][").map(|id| id.trim().to_string()).collect();
+    ids.iter().all(|id| !id.is_empty()).then_some(ids)
+}
+
+/// A language's settings, checked; those it can't change are left out (VS Code
+/// has more).
+fn language_settings(name: &str, value: &Value) -> Result<serde_json::Map<String, Value>, String> {
+    let values = value.as_object().ok_or_else(|| {
+        format!("settings.json: \"{name}\" takes settings, as {{\"editor.tabSize\": 2}}")
+    })?;
+    let mut checked = serde_json::Map::new();
+    for (key, value) in values {
+        let Some(spec) = spec(key).filter(|spec| spec.by_language()) else {
+            continue;
+        };
+        let value = spec
+            .kind
+            .check(value)
+            .map_err(|kind| format!("settings.json: \"{key}\" in \"{name}\" takes {kind}"))?;
+        checked.insert(key.clone(), value);
+    }
+    Ok(checked)
 }
 
 /// JSONC to JSON: comments become spaces (keeping lines for errors), trailing
@@ -1400,6 +1480,7 @@ mod tests {
             color_decorators,
             reduce_motion,
             recent_folders,
+            languages: _,
         } = &changed;
         assert_ne!(*tab_size, defaults.tab_size);
         assert_ne!(*insert_spaces, defaults.insert_spaces);
@@ -1538,6 +1619,31 @@ mod tests {
             "{text}"
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn languages_have_their_own_editor_and_file_settings() {
+        let text = r#"{
+            "editor.wordWrap": "off",
+            "[markdown][plaintext]": {"editor.wordWrap": "on", "files.trimTrailingWhitespace": true},
+            "[makefile]": {"editor.insertSpaces": false, "workbench.colorTheme": "Nord", "x.y": 1},
+        }"#;
+        let settings = Arc::new(parse(text).unwrap());
+        assert_eq!(settings.word_wrap, "off");
+        let markdown = settings.for_language("markdown");
+        assert_eq!(markdown.word_wrap, "on");
+        assert!(markdown.trim_trailing_whitespace);
+        assert_eq!(settings.for_language("plaintext").word_wrap, "on");
+        let rust = settings.for_language("rust");
+        assert!(Arc::ptr_eq(&rust, &settings), "untouched: the same");
+        let makefile = settings.for_language("makefile");
+        assert_eq!(
+            makefile.color_theme, settings.color_theme,
+            "the workbench's aren't by language"
+        );
+        let err = parse(r#"{"[go]": {"editor.tabSize": 0}}"#).unwrap_err();
+        assert!(err.contains(r#""editor.tabSize" in "[go]""#), "{err}");
+        assert!(parse(r#"{"[go]": 4}"#).is_err());
     }
 
     #[test]

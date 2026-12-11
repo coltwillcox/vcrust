@@ -160,7 +160,7 @@ pub(super) fn paint_rulers(
     visible: std::ops::Range<usize>,
     text: Rect,
 ) {
-    let rulers = crate::settings::current().rulers.clone();
+    let rulers = ed.settings().rulers.clone();
     let scroll_vcol = ed.scroll_vcol();
     let rows = (visible.end - visible.start).min(text.height as usize) as u16;
     for column in rulers {
@@ -217,7 +217,7 @@ pub(super) fn paint_whitespace(
     visible: std::ops::Range<usize>,
     text: Rect,
 ) {
-    let settings = crate::settings::current();
+    let settings = ed.settings();
     let mode = settings.render_whitespace.as_str();
     let selection = ed.selection();
     // `none` and unknown values: nothing.
@@ -323,7 +323,7 @@ pub(super) fn paint_brackets(
         }
     }
 
-    if crate::settings::current().match_brackets == "never" {
+    if ed.settings().match_brackets == "never" {
         return;
     }
     if let Some((open, close)) = ed.bracket_pair() {
