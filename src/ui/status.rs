@@ -124,7 +124,9 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.status_items.clear();
     let active = app.workspace.active();
 
-    let badge = if active.is_some_and(|ed| ed.buffer.is_dirty()) {
+    let badge = if let Some(flash) = app.tape_flash() {
+        flash.badge()
+    } else if active.is_some_and(|ed| ed.buffer.is_dirty()) {
         " ● REC "
     } else {
         " ▶ PLAY "

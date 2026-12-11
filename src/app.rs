@@ -86,6 +86,32 @@ pub use source_control::ScmButton;
 /// Max interval for double and triple clicks on one cell.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
+/// How long the badge shows a rewind or fast-forward.
+const TAPE_FLASH: Duration = Duration::from_millis(800);
+
+/// What the status bar's badge flashes for undo, redo and Ctrl+Home / End.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TapeFlash {
+    Rewind,
+    FastForward,
+}
+
+impl TapeFlash {
+    pub fn badge(self) -> &'static str {
+        match self {
+            TapeFlash::Rewind => " ◀◀ REW ",
+            TapeFlash::FastForward => " ▶▶ FF ",
+        }
+    }
+
+    /// The flash from now, if `vcrust.tapeFlash` is on.
+    pub fn start(self) -> Option<(TapeFlash, Instant)> {
+        crate::settings::current()
+            .tape_flash
+            .then(|| (self, Instant::now()))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Sidebar,
@@ -584,6 +610,8 @@ pub struct App {
     pub document_colors: HashMap<PathBuf, inlay_hints::FileColors>,
     /// When the welcome page appeared, for the tape animation.
     pub welcome_since: Option<Instant>,
+    /// The badge's rewind or fast-forward, and when it began.
+    pub tape_flash: Option<(TapeFlash, Instant)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
     pub welcome_hidden: bool,
     /// Welcome shelf folders.
@@ -738,6 +766,7 @@ impl App {
             inlay_hints: HashMap::new(),
             document_colors: HashMap::new(),
             welcome_since: None,
+            tape_flash: None,
             welcome_hidden: false,
             welcome_recent: Vec::new(),
             menu_tape: None,
@@ -836,6 +865,7 @@ impl App {
                 .chain(self.autofetch_wait())
                 .chain(self.welcome_wait())
                 .chain(self.glide_wait())
+                .chain(self.tape_flash_wait())
                 .min()
             {
                 // Wait for a resting hover or blame: fires when no event
@@ -872,6 +902,19 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// The badge's flash, while it lasts.
+    pub fn tape_flash(&self) -> Option<TapeFlash> {
+        let (flash, at) = self.tape_flash?;
+        (at.elapsed() < TAPE_FLASH).then_some(flash)
+    }
+
+    /// Time till the badge's flash ends, to redraw it.
+    fn tape_flash_wait(&self) -> Option<Duration> {
+        let (_, at) = self.tape_flash?;
+        self.tape_flash()
+            .map(|_| TAPE_FLASH.saturating_sub(at.elapsed()))
     }
 
     /// Time to the next frame of an editor's smooth scroll.

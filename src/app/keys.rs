@@ -3,7 +3,7 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::{App, Focus, key_changes_text};
+use super::{App, Focus, TapeFlash, key_changes_text};
 use crate::{diff::DiffKind, editor::Editor, history::EditKind, icons::Activity};
 
 impl App {
@@ -353,16 +353,18 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        // ◀◀ REW or ▶▶ FF in the badge.
+        let mut flash = None;
         match key.code {
             // Ctrl+Shift+Z needs kitty; Ctrl+Y works anywhere.
             KeyCode::Char('z' | 'Z') if ctrl && shift => {
-                ed.redo();
+                flash = ed.redo().then_some(TapeFlash::FastForward);
             }
             KeyCode::Char('z') if ctrl => {
-                ed.undo();
+                flash = ed.undo().then_some(TapeFlash::Rewind);
             }
             KeyCode::Char('y') if ctrl => {
-                ed.redo();
+                flash = ed.redo().then_some(TapeFlash::FastForward);
             }
             KeyCode::Char('a') if ctrl => ed.select_all(),
             // Ctrl+Alt+V: terminals keep VS Code's Ctrl+Shift+V for their paste.
@@ -438,13 +440,22 @@ impl App {
             KeyCode::Right => ed.each_move(|ed| ed.right(shift)),
             KeyCode::Up => ed.each_move(|ed| ed.motion(shift, Editor::move_up)),
             KeyCode::Down => ed.each_move(|ed| ed.motion(shift, Editor::move_down)),
-            KeyCode::Home if ctrl => ed.each_move(|ed| ed.motion(shift, Editor::move_doc_start)),
-            KeyCode::End if ctrl => ed.each_move(|ed| ed.motion(shift, Editor::move_doc_end)),
+            KeyCode::Home if ctrl => {
+                ed.each_move(|ed| ed.motion(shift, Editor::move_doc_start));
+                flash = Some(TapeFlash::Rewind);
+            }
+            KeyCode::End if ctrl => {
+                ed.each_move(|ed| ed.motion(shift, Editor::move_doc_end));
+                flash = Some(TapeFlash::FastForward);
+            }
             KeyCode::Home => ed.each_move(|ed| ed.motion(shift, Editor::move_home)),
             KeyCode::End => ed.each_move(|ed| ed.motion(shift, Editor::move_end)),
             KeyCode::PageUp => ed.each_move(|ed| ed.motion(shift, Editor::page_up)),
             KeyCode::PageDown => ed.each_move(|ed| ed.motion(shift, Editor::page_down)),
             _ => {}
+        }
+        if let Some(flash) = flash {
+            self.tape_flash = flash.start();
         }
     }
 }

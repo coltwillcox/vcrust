@@ -10,7 +10,7 @@ use crate::{
     settings,
 };
 
-use super::{App, CommitAction, Focus, OutlineSort, ScmButton, StatusItem, TabsToClose};
+use super::{App, CommitAction, Focus, OutlineSort, ScmButton, StatusItem, TabsToClose, TapeFlash};
 
 impl App {
     /// Runs a palette or shortcuts list command.
@@ -264,10 +264,14 @@ impl App {
         };
         match command {
             Command::Undo => {
-                ed.undo();
+                if ed.undo() {
+                    self.tape_flash = TapeFlash::Rewind.start();
+                }
             }
             Command::Redo => {
-                ed.redo();
+                if ed.redo() {
+                    self.tape_flash = TapeFlash::FastForward.start();
+                }
             }
             Command::Cut => self.clipboard.copy(ed.cut_carets()),
             Command::Copy => self.clipboard.copy(ed.copy_carets()),

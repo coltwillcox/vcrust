@@ -16,10 +16,38 @@ fn typing_edits_the_text_and_ctrl_z_takes_it_back() {
     );
     fx.ctrl('z');
     assert_eq!(fx.text(), RUST);
+    assert!(fx.screen().contains("◀◀ REW"), "the badge rewinds");
+    // The flash over.
+    fx.app.tape_flash = None;
     assert!(
         fx.screen().contains("▶ PLAY"),
         "undone back to the saved text"
     );
+}
+
+#[test]
+fn redo_and_the_ends_of_the_file_flash_the_badge() {
+    let mut fx = Fixture::new("tape-flash", &[("main.rs", RUST)]);
+    fx.open("main.rs");
+    fx.type_text("x");
+    fx.ctrl('z');
+    fx.ctrl('y');
+    assert!(fx.screen().contains("▶▶ FF"), "redo fast-forwards");
+    fx.key(KeyCode::Home, KeyModifiers::CONTROL);
+    assert!(fx.screen().contains("◀◀ REW"));
+    fx.key(KeyCode::End, KeyModifiers::CONTROL);
+    assert!(fx.screen().contains("▶▶ FF"));
+    // Nothing left to redo: no flash.
+    fx.app.tape_flash = None;
+    fx.ctrl('y');
+    assert!(fx.screen().contains("● REC"));
+    crate::settings::apply(crate::settings::Settings {
+        tape_flash: false,
+        ..Default::default()
+    });
+    fx.ctrl('z');
+    assert!(fx.screen().contains("▶ PLAY"), "vcrust.tapeFlash off");
+    crate::settings::apply(crate::settings::Settings::default());
 }
 
 #[test]
