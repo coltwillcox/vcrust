@@ -69,6 +69,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 - **Integrated terminal** - your shell in a panel, several in tabs
 - **Mouse everywhere** - clicks, drags, the wheel and hovers on every button
 - **Tape deck touches** - the badge flashes `◀◀ REW` and `▶▶ FF` with undo and redo, spinners while git and language servers work, toasts for what comes in, a roomy activity bar in three sizes; smooth scrolling, rounded corners, rainbow indent guides and an eject for the cassette when you want them
+- **Zen mode** - `Ctrl+K Z`: just your text, centered over the glow, a sunset grid scrolling below the last line
 - **VS Code's settings** - `settings.json` with VS Code's names, per language as `"[markdown]"`, a folder's `.vscode/settings.json` over yours; the Settings editor (`Ctrl+,`) searches, changes, resets and flags wrong values
 
 ### 🌿 Git
@@ -92,7 +93,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 </p>
 
 - **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`; any other in `vcrust.languageServers`
-- **Diagnostics, completion, navigation** - squiggles and the Problems view, suggestions with signatures, go to definition and references
+- **Diagnostics, completion, navigation** - squiggles (wavy where the terminal draws them) and the Problems view, suggestions with signatures, go to definition and references
 - **Refactoring** - rename across files, formatting, code actions, inlay hints
 
 ### ✍️ Editor
@@ -100,6 +101,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 - **221 languages** highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap
 - **Multiple cursors** - `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑` / `↓`, `Alt`+click
 - **Markdown preview** - `Ctrl+Alt+V`, or `Ctrl+K V` and the tab bar's button beside the file, following its edits
+- **Links** - `Ctrl`+click opens a URL in the editor, the preview or a hover; in the preview a click follows a link, a relative one to its file
 - **Find and replace** with case, whole word and regex; snippets, word wrap, line editing as in VS Code
 - **Fast on big files** - highlighting only as far as you look; encodings and line endings kept as they were
 
@@ -122,6 +124,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action, and `
 | `Ctrl+B` / ``Ctrl+` `` | Sidebar / terminal |
 | `Ctrl+R` | Open a recent folder |
 | `Ctrl+,` / `Ctrl+K Ctrl+T` | Settings / color theme |
+| `Ctrl+K Z` | Zen mode (`Esc` `Esc` leaves) |
 | `Ctrl+K Ctrl+S` | Every key, searchable |
 | `Ctrl+Q` | Quit (twice with unsaved changes) |
 
