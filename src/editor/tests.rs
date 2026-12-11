@@ -266,6 +266,14 @@ fn wheel_scrolls_without_moving_cursor() {
     assert_eq!(ed.cursor(), pos(0, 0));
     ed.scroll_wheel(-5);
     assert_eq!(ed.scroll_line(), 0);
+
+    crate::settings::apply(crate::settings::Settings {
+        wheel_sensitivity: 50,
+        ..Default::default()
+    });
+    ed.scroll_wheel(2);
+    assert_eq!(ed.scroll_line(), 4, "two lines a notch");
+    crate::settings::apply(crate::settings::Settings::default());
 }
 
 #[test]

@@ -52,6 +52,9 @@ pub struct Settings {
     pub cursor_surrounding_lines: usize,
     /// `always`, `near` or `never`: tint the bracket pair at the cursor.
     pub match_brackets: String,
+    /// `editor.mouseWheelScrollSensitivity`, in hundredths (Settings stays
+    /// `Eq`).
+    pub wheel_sensitivity: u64,
     /// `singleFile`, `multiFile` or `off`: tint the word at the cursor where
     /// else it is.
     pub occurrences_highlight: String,
@@ -127,6 +130,7 @@ impl Default for Settings {
             cursor_surrounding_lines: 0,
             match_brackets: "always".into(),
             occurrences_highlight: "singleFile".into(),
+            wheel_sensitivity: 100,
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
@@ -185,6 +189,8 @@ pub enum Kind {
     Switch { off: &'static str, on: &'static str },
     /// An integer in `min..=max`.
     Number { min: u64, max: u64 },
+    /// A number over 0 and up to `max`, fractions too.
+    Decimal { max: u64 },
     /// One of these; others (e.g. `afterDelay`) are kept and mean the first.
     Choice(&'static [&'static str]),
     /// Numbers, or VS Code's `{"column": 80, ...}`.
@@ -222,6 +228,11 @@ impl Kind {
                 .filter(|n| (min..=max).contains(n))
                 .map(Value::from)
                 .ok_or_else(|| format!("a number from {min} to {max}")),
+            Self::Decimal { max } => value
+                .as_f64()
+                .filter(|n| *n > 0.0 && *n <= max as f64)
+                .map(decimal)
+                .ok_or_else(|| format!("a number over 0, up to {max}")),
             Self::Switch { off, on } => value
                 .as_str()
                 .map(Value::from)
@@ -438,6 +449,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&["singleFile", "multiFile", "off"]),
         get: |s| Value::from(s.occurrences_highlight.clone()),
         set: |s, v| s.occurrences_highlight = v.as_str().unwrap_or("singleFile").to_string(),
+    },
+    Spec {
+        key: "editor.mouseWheelScrollSensitivity",
+        group: Group::TextEditor,
+        title: "Mouse Wheel Scroll Sensitivity",
+        description: "How far a notch of the wheel scrolls the editor: three lines times this.",
+        kind: Kind::Decimal { max: 100 },
+        get: |s| decimal(s.wheel_sensitivity as f64 / 100.0),
+        set: |s, v| s.wheel_sensitivity = (v.as_f64().unwrap_or(1.0) * 100.0).round() as u64,
     },
     Spec {
         key: "editor.renderWhitespace",
@@ -658,6 +678,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.confirm_sync = v.as_bool().unwrap_or_default(),
     },
 ];
+
+/// `n` as JSON: whole numbers without a fraction, so `2.0` reads back as `2`.
+pub fn decimal(n: f64) -> Value {
+    if n.fract() == 0.0 && n >= 0.0 && n < u64::MAX as f64 {
+        Value::from(n as u64)
+    } else {
+        Value::from(n)
+    }
+}
 
 /// The setting `key`.
 pub fn spec(key: &str) -> Option<&'static Spec> {
@@ -930,7 +959,7 @@ mod tests {
                 Kind::Flag | Kind::Switch { .. } => {
                     spec.kind.switched(!spec.kind.is_on(&(spec.get)(&defaults)))
                 }
-                Kind::Number { max, .. } => Value::from(max),
+                Kind::Number { max, .. } | Kind::Decimal { max } => Value::from(max),
                 Kind::Choice(names) => Value::from(names[1]),
                 Kind::Columns => serde_json::json!([7, {"column": 9}]),
                 Kind::Patterns => {
@@ -962,6 +991,7 @@ mod tests {
             cursor_surrounding_lines,
             match_brackets,
             occurrences_highlight,
+            wheel_sensitivity,
             trim_trailing_whitespace,
             insert_final_newline,
             auto_save,
@@ -1002,6 +1032,7 @@ mod tests {
         assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
         assert_ne!(*match_brackets, defaults.match_brackets);
         assert_ne!(*occurrences_highlight, defaults.occurrences_highlight);
+        assert_ne!(*wheel_sensitivity, defaults.wheel_sensitivity);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*auto_save, defaults.auto_save);
@@ -1113,6 +1144,10 @@ mod tests {
             err.contains(r#""off", "afterDelay", "onFocusChange", "onWindowChange""#),
             "{err}"
         );
+        let settings = parse(r#"{"editor.mouseWheelScrollSensitivity": 0.5}"#).unwrap();
+        assert_eq!(settings.wheel_sensitivity, 50);
+        let err = parse(r#"{"editor.mouseWheelScrollSensitivity": 0}"#).unwrap_err();
+        assert!(err.contains("over 0"), "{err}");
         // Older true and false, for choices with off.
         let settings = parse(r#"{"editor.occurrencesHighlight": false}"#).unwrap();
         assert_eq!(settings.occurrences_highlight, "off");

@@ -81,6 +81,15 @@ pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
     };
     let value = match kind {
         Kind::Number { .. } => Value::from(number(text.trim())?),
+        Kind::Decimal { .. } => {
+            let text = text.trim();
+            let n = text
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| format!("\"{text}\" is not a number"))?;
+            crate::settings::decimal(n)
+        }
         Kind::Columns => Value::from(
             text.split([',', ' '])
                 .filter(|word| !word.is_empty())
@@ -215,7 +224,7 @@ impl SettingsEditor {
         let spec = &SPECS[self.selected];
         if matches!(
             spec.kind,
-            Kind::Number { .. } | Kind::Columns | Kind::Patterns
+            Kind::Number { .. } | Kind::Decimal { .. } | Kind::Columns | Kind::Patterns
         ) {
             let mut field = Field::new("");
             field.set_selected(input_text(&(spec.get)(settings)));
@@ -310,6 +319,10 @@ mod tests {
             Ok(serde_json::json!([80, 100, 120]))
         );
         assert_eq!(typed_value(rulers, ""), Ok(serde_json::json!([])));
+        let wheel = spec("editor.mouseWheelScrollSensitivity").unwrap().kind;
+        assert_eq!(typed_value(wheel, "1.5"), Ok(serde_json::json!(1.5)));
+        assert_eq!(typed_value(wheel, "2.0"), Ok(serde_json::json!(2)));
+        assert!(typed_value(wheel, "0").unwrap_err().contains("over 0"));
         assert_eq!(input_text(&serde_json::json!([80, 100])), "80, 100");
 
         let names = ["off", "onFocusChange", "onWindowChange"];

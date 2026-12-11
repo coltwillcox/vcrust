@@ -88,7 +88,10 @@ impl Editor {
     pub fn scroll_wheel(&mut self, delta: isize) {
         self.sync_folds();
         let top = (self.scroll_line, self.scroll_row);
-        (self.scroll_line, self.scroll_row) = self.step_rows(top, delta * WHEEL_LINES as isize);
+        // `editor.mouseWheelScrollSensitivity` times three lines, at least one.
+        let hundredths = crate::settings::current().wheel_sensitivity;
+        let lines = ((WHEEL_LINES as u64 * hundredths + 50) / 100).max(1) as isize;
+        (self.scroll_line, self.scroll_row) = self.step_rows(top, delta * lines);
     }
 
     /// Called with the text area size; scrolls to the cursor if it moved.
