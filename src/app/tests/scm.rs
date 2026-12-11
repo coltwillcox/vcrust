@@ -613,6 +613,7 @@ fn the_sync_item_counts_commits_and_syncs_them() {
         behind: 0,
     });
     fx.app.message = None;
+    fx.app.key_hints = vec![(Command::Save, "save")];
     let screen = fx.screen();
     assert!(screen.contains("⎇ main ⟳  Ctrl+S"), "{screen}");
 

@@ -16,7 +16,13 @@ fn the_status_bars_position_and_hint_are_clickable() {
     assert_eq!(prompt.as_deref(), Some(":"), "Go to Line is open");
     fx.press(KeyCode::Esc);
 
-    // Hint parts run: Ctrl+B toggles the sidebar, Ctrl+S saves.
+    // Hint parts run: Ctrl+B toggles the sidebar, Ctrl+S saves. (Each run
+    // draws its own three.)
+    fx.app.key_hints = vec![
+        (Command::ToggleSidebar, "sidebar"),
+        (Command::Save, "save"),
+        (Command::Quit, "quit"),
+    ];
     fx.app.message = None;
     let visible = fx.app.layout.sidebar_visible;
     let screen = fx.screen();
@@ -37,6 +43,28 @@ fn the_status_bars_position_and_hint_are_clickable() {
     let quit = find_on(&screen, "Ctrl+Q").expect(&screen);
     fx.click(quit);
     assert!(!fx.app.should_quit);
+
+    crate::settings::apply(crate::settings::Settings {
+        key_hints: false,
+        ..Default::default()
+    });
+    assert!(
+        !fx.screen().contains("Ctrl+B sidebar"),
+        "vcrust.keyHints off"
+    );
+    crate::settings::apply(crate::settings::Settings::default());
+}
+
+#[test]
+fn each_run_draws_its_own_key_hints() {
+    let draws: std::collections::HashSet<_> = (0..20)
+        .map(|_| {
+            let hints = crate::app::shuffled_key_hints();
+            assert_eq!(hints.len(), crate::app::KEY_HINTS.len(), "all of them");
+            hints[..3].to_vec()
+        })
+        .collect();
+    assert!(draws.len() > 1, "not the same three every time");
 }
 
 #[test]

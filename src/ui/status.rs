@@ -250,27 +250,30 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
             msg.clone(),
             Style::new().fg(theme::palette().emphasis),
         )),
-        None => {
+        // `vcrust.keyHints`: three keys, drawn anew each run; a click runs
+        // one (but quit). Unbound ones are passed over.
+        None if crate::settings::current().key_hints => {
             let faint = Style::new().fg(theme::palette().border);
-            let parts = [
-                ("Ctrl+S save", Some(crate::commands::Command::Save)),
-                (
-                    "Ctrl+B sidebar",
-                    Some(crate::commands::Command::ToggleSidebar),
-                ),
-                ("Ctrl+Q quit", None),
-            ];
-            for (i, (text, command)) in parts.into_iter().enumerate() {
+            let parts = app
+                .key_hints
+                .iter()
+                .filter_map(|&(command, words)| {
+                    let key = command.key_label();
+                    (!key.is_empty()).then(|| (format!("{key} {words}"), command))
+                })
+                .take(3);
+            for (i, (text, command)) in parts.enumerate() {
                 if i > 0 {
                     left.push(Span::styled(" · ", faint));
                 }
                 let x = area.x + span_width(&left);
-                if let Some(command) = command {
+                if command != crate::commands::Command::Quit {
                     hints.push((Rect::new(x, area.y, text.width() as u16, 1), command));
                 }
                 left.push(Span::styled(text, faint));
             }
         }
+        None => {}
     }
 
     let mut items: Vec<(String, Option<StatusItem>)> = Vec::new();

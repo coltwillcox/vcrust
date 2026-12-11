@@ -86,6 +86,63 @@ pub use source_control::ScmButton;
 /// Max interval for double and triple clicks on one cell.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
+/// Commands the idle status bar may name, with a word or two for each; three
+/// show, a different draw each run. Ctrl+Shift keys kitty keeps are left out.
+pub(crate) const KEY_HINTS: &[(Command, &str)] = &[
+    (Command::Save, "save"),
+    (Command::ToggleSidebar, "sidebar"),
+    (Command::Quit, "quit"),
+    (Command::QuickOpen, "open file"),
+    (Command::GoToLine, "go to line"),
+    (Command::ToggleTerminal, "terminal"),
+    (Command::SplitEditor, "split"),
+    (Command::Find, "find"),
+    (Command::Replace, "replace"),
+    (Command::ToggleComment, "comment"),
+    (Command::ToggleWordWrap, "word wrap"),
+    (Command::OpenSettings, "settings"),
+    (Command::SelectTheme, "themes"),
+    (Command::NewFile, "new file"),
+    (Command::OpenRecent, "recent folders"),
+    (Command::SaveAll, "save all"),
+    (Command::CloseEditor, "close tab"),
+    (Command::GoBack, "go back"),
+    (Command::MarkdownPreview, "preview"),
+    (Command::ToggleMinimap, "minimap"),
+    (Command::ToggleBlame, "blame"),
+    (Command::GitViewFileHistory, "file history"),
+    (Command::GitStash, "stash"),
+    (Command::GoToDefinition, "definition"),
+    (Command::FormatDocument, "format"),
+    (Command::QuickFix, "quick fix"),
+    (Command::NextProblem, "next problem"),
+    (Command::KeyboardShortcuts, "shortcuts"),
+    (Command::AddSelectionToNextFindMatch, "next match"),
+    (Command::MoveLineUp, "move line"),
+    (Command::ExpandSelection, "expand selection"),
+    (Command::ChangeLanguageMode, "language"),
+    (Command::ToggleMaximizeEditorGroup, "zoom group"),
+];
+
+/// `KEY_HINTS` in a random order (Fisher-Yates, seeded by std's random
+/// hasher keys).
+pub(crate) fn shuffled_key_hints() -> Vec<(Command, &'static str)> {
+    use std::hash::{BuildHasher, Hasher};
+    let mut seed = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+        | 1;
+    let mut hints = KEY_HINTS.to_vec();
+    for i in (1..hints.len()).rev() {
+        // xorshift64
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        hints.swap(i, (seed % (i as u64 + 1)) as usize);
+    }
+    hints
+}
+
 /// How long the badge shows a rewind or fast-forward.
 const TAPE_FLASH: Duration = Duration::from_millis(800);
 
@@ -616,6 +673,8 @@ pub struct App {
     pub welcome_since: Option<Instant>,
     /// The badge's rewind or fast-forward, and when it began.
     pub tape_flash: Option<(TapeFlash, Instant)>,
+    /// The status bar's idle key hints, shuffled for this run.
+    pub key_hints: Vec<(Command, &'static str)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
     pub welcome_hidden: bool,
     /// Welcome shelf folders.
@@ -772,6 +831,7 @@ impl App {
             document_colors: HashMap::new(),
             welcome_since: None,
             tape_flash: None,
+            key_hints: shuffled_key_hints(),
             welcome_hidden: false,
             welcome_recent: Vec::new(),
             menu_tape: None,
