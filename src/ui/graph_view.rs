@@ -159,6 +159,7 @@ pub(super) fn render_graph(
         );
         return;
     }
+    app.view.hover_lists.push(area);
     if graph.prepare_view(area.height as usize) {
         graph.load_more(&app.git);
     }

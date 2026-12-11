@@ -303,6 +303,8 @@ pub struct View {
     pub scm_hits: Vec<(Rect, ScmButton)>,
     /// Graph commits.
     pub graph_list: Rect,
+    /// Sidebar lists whose row under the mouse is highlighted.
+    pub hover_lists: Vec<Rect>,
     /// The line between the changes and the graph, and what it splits.
     pub graph_sash: Rect,
     pub graph_split: Rect,
@@ -686,6 +688,9 @@ pub struct App {
     pub tape_flash: Option<(TapeFlash, Instant)>,
     /// The activity bar entry under the mouse, boxed in the border color.
     pub activity_hover: Option<crate::ui::ActivityHit>,
+    /// The sidebar list row under the mouse, highlighted as Quick Open's
+    /// selection.
+    pub sidebar_hover: Option<Rect>,
     /// The status bar's idle key hints, shuffled for this run.
     pub key_hints: Vec<(Command, &'static str)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
@@ -849,6 +854,7 @@ impl App {
             welcome_slid: false,
             tape_flash: None,
             activity_hover: None,
+            sidebar_hover: None,
             key_hints: shuffled_key_hints(),
             welcome_hidden: false,
             welcome_recent: Vec::new(),

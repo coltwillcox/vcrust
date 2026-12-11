@@ -89,6 +89,7 @@ pub(super) fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rec
     );
     let list = Rect::new(list.x, list.y, list.width, changes);
     app.view.sidebar_list = list;
+    app.view.hover_lists.push(list);
     let icons = app.icons;
 
     // Message input with its Enter hint.

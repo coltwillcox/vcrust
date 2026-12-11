@@ -303,6 +303,7 @@ fn render_explorer(frame: &mut Frame, app: &mut App, inner: Rect) {
     ])
     .areas(inner);
     app.view.sidebar_list = tree;
+    app.view.hover_lists.push(tree);
 
     let focused = app.focus == Focus::Sidebar;
     let icons = app.icons;
@@ -422,6 +423,7 @@ fn render_search(frame: &mut Frame, app: &mut App, inner: Rect) {
     ])
     .areas(inner);
     app.view.sidebar_list = list;
+    app.view.hover_lists.push(list);
     let focused = app.focus == Focus::Sidebar;
     let icons = app.icons;
     let search = &mut app.search;

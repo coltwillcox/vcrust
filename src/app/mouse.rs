@@ -26,6 +26,19 @@ impl App {
             let over = bar.contains(at).then(|| ui::activity_at(bar, at)).flatten();
             tint_moved = std::mem::replace(&mut self.activity_hover, over) != over;
         }
+        // So does the sidebar row's highlight; not while dragging.
+        if matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_)) {
+            let row = match mouse.kind {
+                MouseEventKind::Moved => self
+                    .view
+                    .hover_lists
+                    .iter()
+                    .find(|list| list.contains(at))
+                    .map(|list| ratatui::layout::Rect::new(list.x, at.y, list.width, 1)),
+                _ => None,
+            };
+            tint_moved |= std::mem::replace(&mut self.sidebar_hover, row) != row;
+        }
         if self.menu.is_some() {
             return self.on_menu_mouse(mouse, at) | tint_moved;
         }

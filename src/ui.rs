@@ -65,6 +65,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.search_replace.clear();
     app.view.scm_hits.clear();
     app.view.graph_list = Rect::default();
+    app.view.hover_lists.clear();
     app.view.graph_sash = Rect::default();
     app.view.graph_split = Rect::default();
     app.view.explorer_hits.clear();
@@ -89,7 +90,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     render_activity_bar(frame, app, areas.activity_bar);
     match areas.sidebar {
-        Some(sidebar) => render_sidebar(frame, app, sidebar),
+        Some(sidebar) => {
+            render_sidebar(frame, app, sidebar);
+            highlight_hovered_row(frame.buffer_mut(), app);
+        }
         None => app.view.sidebar_list = Rect::default(),
     }
     if app.focus == Focus::Terminal && !app.panel.visible {
@@ -374,6 +378,36 @@ fn paint_background_glow(buf: &mut Buffer, area: Rect) {
 }
 
 /// An underline standing in for the theme's gradient row border.
+/// The sidebar row under the mouse, as Quick Open's selected one: on the
+/// border color, text in that color turned white to stay readable. Not a
+/// blank row past a list's end.
+fn highlight_hovered_row(buf: &mut Buffer, app: &App) {
+    let Some(row) = app.sidebar_hover else {
+        return;
+    };
+    // Lists move as views change: only where one still is.
+    if !app
+        .view
+        .hover_lists
+        .iter()
+        .any(|list| list.contains(row.as_position()))
+    {
+        return;
+    }
+    let row = row.intersection(buf.area);
+    if (row.left()..row.right()).all(|x| buf[(x, row.y)].symbol().trim().is_empty()) {
+        return;
+    }
+    let palette = theme::palette();
+    for x in row.left()..row.right() {
+        let cell = &mut buf[(x, row.y)];
+        if cell.fg == palette.border {
+            cell.set_fg(palette.fg);
+        }
+        cell.set_bg(palette.border);
+    }
+}
+
 fn underline_row(buf: &mut Buffer, row: Rect) {
     let n = row.width.max(2) - 1;
     for dx in 0..row.width {

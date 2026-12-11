@@ -529,6 +529,7 @@ pub fn render_outline(frame: &mut Frame, app: &mut App, inner: Rect) {
         );
         return;
     }
+    app.view.hover_lists.push(list);
 
     let total = app.outline_rows().len();
     if !focused

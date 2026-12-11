@@ -2805,3 +2805,38 @@ fn neighboring_boxes_share_their_edge() {
         "{screen}"
     );
 }
+
+#[test]
+fn the_sidebar_row_under_the_mouse_is_highlighted_as_quick_opens() {
+    let mut fx = Fixture::new("row-hover", &[("a.txt", ""), ("b.txt", "")]);
+    fx.draw();
+    let palette = crate::theme::palette();
+    let tree = fx.app.view.sidebar_list;
+    let screen = fx.screen();
+    let a = find_on(&screen, "a.txt").expect(&screen);
+    let highlighted = |fx: &Fixture, y: u16| {
+        let buffer = fx.terminal.backend().buffer();
+        (tree.left()..tree.right()).all(|x| buffer[(x, y)].bg == palette.border)
+    };
+    assert!(!highlighted(&fx, a.y));
+    fx.mouse(MouseEventKind::Moved, a);
+    fx.draw();
+    assert!(highlighted(&fx, a.y), "the whole row");
+    // Its text readable on it.
+    let buffer = fx.terminal.backend().buffer();
+    assert!((tree.left()..tree.right()).all(|x| buffer[(x, a.y)].fg != palette.border));
+    assert!(
+        fx.app.workspace.active().is_none(),
+        "only hovered, not opened"
+    );
+    // Not a blank row past the end, nor off the list.
+    let blank = Position::new(a.x, tree.bottom() - 1);
+    fx.mouse(MouseEventKind::Moved, blank);
+    fx.draw();
+    assert!(!highlighted(&fx, a.y));
+    assert!(!highlighted(&fx, blank.y));
+    fx.mouse(MouseEventKind::Moved, a);
+    fx.mouse(MouseEventKind::Moved, Position::new(tree.right() + 5, a.y));
+    fx.draw();
+    assert!(!highlighted(&fx, a.y), "gone when the mouse leaves");
+}
