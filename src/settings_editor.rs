@@ -106,10 +106,47 @@ pub fn typed_value(kind: Kind, text: &str) -> Result<Value, String> {
             patterns.extend(typed.into_iter().map(|p| (p, Value::Bool(true))));
             Value::Object(patterns)
         }
+        Kind::Text => Value::from(text.trim()),
+        Kind::Strings => Value::from(split_words(text)?),
         Kind::Flag | Kind::Switch { .. } | Kind::Choice(_) => return Err("not typed".into()),
     };
     kind.check(&value)
         .map_err(|what| format!("It takes {what}"))
+}
+
+/// Splits on spaces outside double quotes; `\"` is a quote.
+fn split_words(text: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut current: Option<String> = None;
+    let mut quoted = false;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quoted => {
+                let next = chars.next().unwrap_or('\\');
+                current.get_or_insert_default().push(next);
+            }
+            '"' => {
+                quoted = !quoted;
+                current.get_or_insert_default();
+            }
+            c if c.is_whitespace() && !quoted => words.extend(current.take()),
+            c => current.get_or_insert_default().push(c),
+        }
+    }
+    if quoted {
+        return Err("A quote is not closed".into());
+    }
+    words.extend(current);
+    Ok(words)
+}
+
+/// A word as [`split_words`] reads it back.
+fn quote_word(word: &str) -> String {
+    if !word.is_empty() && !word.contains(|c: char| c.is_whitespace() || c == '"') {
+        return word.to_string();
+    }
+    format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// Splits on commas outside `{a,b}`.
@@ -141,6 +178,14 @@ fn split_patterns(text: &str) -> Vec<String> {
 pub fn input_text(value: &Value) -> String {
     match value {
         Value::Object(patterns) => crate::exclude::patterns(patterns).join(", "),
+        Value::Array(items) if items.iter().all(Value::is_string) && !items.is_empty() => {
+            let words: Vec<String> = items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(quote_word)
+                .collect();
+            words.join(" ")
+        }
         Value::Array(items) => {
             let items: Vec<String> = items.iter().map(Value::to_string).collect();
             items.join(", ")
@@ -224,7 +269,12 @@ impl SettingsEditor {
         let spec = &SPECS[self.selected];
         if matches!(
             spec.kind,
-            Kind::Number { .. } | Kind::Decimal { .. } | Kind::Columns | Kind::Patterns
+            Kind::Number { .. }
+                | Kind::Decimal { .. }
+                | Kind::Columns
+                | Kind::Patterns
+                | Kind::Text
+                | Kind::Strings
         ) {
             let mut field = Field::new("");
             field.set_selected(input_text(&(spec.get)(settings)));
@@ -256,7 +306,7 @@ mod tests {
             .iter()
             .filter(|r| matches!(r, Row::Group(_)))
             .count();
-        assert_eq!(groups, 6);
+        assert_eq!(groups, 7);
 
         editor.search = Field::new("tab SIZE");
         assert_eq!(editor.shown(&settings), [index("editor.tabSize")]);
@@ -345,6 +395,22 @@ mod tests {
         editor.selected = index("editor.minimap.enabled");
         editor.start_editing(&settings);
         assert!(editor.editing.is_none(), "a flag is not typed");
+    }
+
+    #[test]
+    fn texts_are_typed_as_is_and_words_apart_by_spaces() {
+        assert_eq!(
+            typed_value(Kind::Text, " /bin/zsh "),
+            Ok(Value::from("/bin/zsh"))
+        );
+        let words = typed_value(Kind::Strings, r#"-l  -c "echo \"hi\" there" """#).unwrap();
+        assert_eq!(
+            words,
+            serde_json::json!(["-l", "-c", "echo \"hi\" there", ""])
+        );
+        assert_eq!(input_text(&words), r#"-l -c "echo \"hi\" there" """#);
+        assert_eq!(typed_value(Kind::Strings, ""), Ok(serde_json::json!([])));
+        assert!(typed_value(Kind::Strings, "\"open").is_err());
     }
 
     #[test]

@@ -18,9 +18,6 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::events::AppEvent;
 
-/// Scrollback lines.
-const SCROLLBACK: usize = 5000;
-
 /// A shell and its screen.
 pub struct Shell {
     pub id: usize,
@@ -50,7 +47,14 @@ impl Shell {
                 pixel_height: 0,
             })
             .map_err(io::Error::other)?;
-        let mut command = CommandBuilder::new_default_prog();
+        let settings = crate::settings::current();
+        let mut command = if settings.shell.is_empty() {
+            CommandBuilder::new_default_prog()
+        } else {
+            let mut command = CommandBuilder::new(&settings.shell);
+            command.args(&settings.shell_args);
+            command
+        };
         command.cwd(dir);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
@@ -61,7 +65,7 @@ impl Shell {
             .map_err(io::Error::other)?;
         // So reading ends when the shell does.
         drop(pair.slave);
-        let name = shell_name();
+        let name = shell_name(&settings.shell);
         let killer = child.clone_killer();
         let pid = child.process_id();
         let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
@@ -69,7 +73,7 @@ impl Shell {
         let parser = Arc::new(Mutex::new(vt100::Parser::new(
             nonzero(rows),
             nonzero(cols),
-            SCROLLBACK,
+            settings.scrollback,
         )));
         let unseen = Arc::new(AtomicBool::new(false));
 
@@ -188,9 +192,12 @@ fn nonzero(n: u16) -> NonZeroU16 {
     NonZeroU16::new(n).unwrap_or(NonZeroU16::MIN)
 }
 
-/// Default shell name, without path or `.exe`.
-fn shell_name() -> String {
-    let program = if cfg!(windows) {
+/// The shell's name (`terminal.integrated.shell.*`, else the default),
+/// without path or `.exe`.
+fn shell_name(shell: &str) -> String {
+    let program = if !shell.is_empty() {
+        shell.to_string()
+    } else if cfg!(windows) {
         std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())
     } else {
         std::env::var("SHELL").unwrap_or_else(|_| "sh".into())
@@ -373,6 +380,33 @@ mod tests {
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn the_shell_setting_names_the_terminal() {
+        assert_eq!(shell_name("/usr/bin/fish"), "fish");
+        assert!(!shell_name("").is_empty(), "the default");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_setting_runs_with_its_args() {
+        crate::settings::apply(crate::settings::Settings {
+            shell: "sh".into(),
+            shell_args: vec!["-c".into(), "echo from-the-setting; sleep 5".into()],
+            ..Default::default()
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let shell = Shell::spawn(0, &std::env::temp_dir(), (5, 40), tx).unwrap();
+        crate::settings::apply(crate::settings::Settings::default());
+        assert_eq!(shell.name, "sh");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let shown = || shell.parser.lock().unwrap().screen().contents();
+        while !shown().contains("from-the-setting") && std::time::Instant::now() < deadline {
+            let _ = rx.recv_timeout(std::time::Duration::from_millis(100));
+        }
+        assert!(shown().contains("from-the-setting"), "{}", shown());
+        drop(shell);
     }
 
     #[test]

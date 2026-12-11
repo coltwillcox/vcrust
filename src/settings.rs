@@ -91,6 +91,12 @@ pub struct Settings {
     pub confirm_delete: bool,
     /// Ask before moving a dragged explorer entry.
     pub confirm_drag_and_drop: bool,
+    /// The terminal's shell for this system; empty for the default.
+    pub shell: String,
+    /// Its arguments.
+    pub shell_args: Vec<String>,
+    /// Lines a terminal keeps above its screen.
+    pub scrollback: usize,
     /// Theme name (unknown means the first).
     pub color_theme: String,
     /// Globs hidden from explorer, Quick Open and search; settings.json's over
@@ -169,6 +175,9 @@ impl Default for Settings {
             quick_suggestions: true,
             show_history_graph: true,
             color_theme: theme::NAMES[0].into(),
+            shell: String::new(),
+            shell_args: Vec::new(),
+            scrollback: 5000,
             confirm_delete: true,
             confirm_drag_and_drop: true,
             terminal_background: false,
@@ -192,6 +201,7 @@ impl Default for Settings {
 pub enum Group {
     TextEditor,
     Workbench,
+    Terminal,
     Files,
     Explorer,
     SourceControl,
@@ -203,6 +213,7 @@ impl Group {
         match self {
             Self::TextEditor => "Text Editor",
             Self::Workbench => "Workbench",
+            Self::Terminal => "Terminal",
             Self::Files => "Files",
             Self::Explorer => "Explorer",
             Self::SourceControl => "Source Control",
@@ -229,6 +240,10 @@ pub enum Kind {
     Columns,
     /// `{"**/.git": true}`.
     Patterns,
+    /// Any text.
+    Text,
+    /// A list of texts, as a command's arguments.
+    Strings,
 }
 
 impl Kind {
@@ -290,6 +305,15 @@ impl Kind {
                 })
                 .map(Value::Array)
                 .ok_or_else(|| "a list of columns".into()),
+            Self::Text => value
+                .as_str()
+                .map(Value::from)
+                .ok_or_else(|| "a text, in quotes".into()),
+            Self::Strings => value
+                .as_array()
+                .filter(|items| items.iter().all(Value::is_string))
+                .map(|items| Value::Array(items.clone()))
+                .ok_or_else(|| "a list of texts, as [\"-l\"]".into()),
             Self::Patterns => value
                 .as_object()
                 .map(|patterns| Value::Object(patterns.clone()))
@@ -314,6 +338,34 @@ pub struct Spec {
 
 /// `editor.autoClosingBrackets` and `editor.autoClosingQuotes`.
 const AUTO_CLOSING: &[&str] = &["languageDefined", "always", "beforeWhitespace", "never"];
+
+/// VS Code's shell setting for this system.
+const SHELL_KEY: &str = if cfg!(windows) {
+    "terminal.integrated.shell.windows"
+} else if cfg!(target_os = "macos") {
+    "terminal.integrated.shell.osx"
+} else {
+    "terminal.integrated.shell.linux"
+};
+
+/// Its arguments' setting.
+const SHELL_ARGS_KEY: &str = if cfg!(windows) {
+    "terminal.integrated.shellArgs.windows"
+} else if cfg!(target_os = "macos") {
+    "terminal.integrated.shellArgs.osx"
+} else {
+    "terminal.integrated.shellArgs.linux"
+};
+
+/// A [`Kind::Strings`] value's texts.
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.as_str().map(String::from))
+        .collect()
+}
 
 /// All settings, in Settings editor and template order.
 pub static SPECS: &[Spec] = &[
@@ -633,6 +685,36 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Number { min: 0, max: 10000 },
         get: |s| Value::from(s.workbench_hover_delay),
         set: |s, v| s.workbench_hover_delay = v.as_u64().unwrap_or(500),
+    },
+    Spec {
+        key: SHELL_KEY,
+        group: Group::Terminal,
+        title: "Shell",
+        description: "The program a new terminal runs, its path or name; empty for $SHELL (%COMSPEC% on Windows).",
+        kind: Kind::Text,
+        get: |s| Value::from(s.shell.clone()),
+        set: |s, v| s.shell = v.as_str().unwrap_or_default().to_string(),
+    },
+    Spec {
+        key: SHELL_ARGS_KEY,
+        group: Group::Terminal,
+        title: "Shell Args",
+        description: "Arguments the Shell setting's program starts with, such as -l for a login shell.",
+        kind: Kind::Strings,
+        get: |s| Value::from(s.shell_args.clone()),
+        set: |s, v| s.shell_args = strings(v),
+    },
+    Spec {
+        key: "terminal.integrated.scrollback",
+        group: Group::Terminal,
+        title: "Scrollback",
+        description: "How many lines a new terminal keeps above its screen to scroll back to.",
+        kind: Kind::Number {
+            min: 0,
+            max: 100_000,
+        },
+        get: |s| Value::from(s.scrollback),
+        set: |s, v| s.scrollback = v.as_u64().unwrap_or(5000) as usize,
     },
     Spec {
         key: "files.autoSave",
@@ -1056,6 +1138,8 @@ mod tests {
                 Kind::Number { max, .. } | Kind::Decimal { max } => Value::from(max),
                 Kind::Choice(names) => Value::from(names[1]),
                 Kind::Columns => serde_json::json!([7, {"column": 9}]),
+                Kind::Text => Value::from("fish"),
+                Kind::Strings => serde_json::json!(["-l", "-i"]),
                 Kind::Patterns => {
                     let mut patterns = crate::exclude::defaults();
                     patterns.insert("**/node_modules".into(), Value::Bool(true));
@@ -1100,6 +1184,9 @@ mod tests {
             quick_suggestions,
             show_history_graph,
             color_theme,
+            shell,
+            shell_args,
+            scrollback,
             confirm_delete,
             confirm_drag_and_drop,
             terminal_background,
@@ -1155,6 +1242,9 @@ mod tests {
         assert_ne!(*reduce_motion, defaults.reduce_motion);
         assert_ne!(*recent_folders, defaults.recent_folders);
         assert_ne!(*color_theme, defaults.color_theme);
+        assert_ne!(*shell, defaults.shell);
+        assert_ne!(*shell_args, defaults.shell_args);
+        assert_ne!(*scrollback, defaults.scrollback);
         assert_ne!(*confirm_delete, defaults.confirm_delete);
         assert_ne!(*confirm_drag_and_drop, defaults.confirm_drag_and_drop);
         assert_ne!(*terminal_background, defaults.terminal_background);
@@ -1246,6 +1336,8 @@ mod tests {
         assert!(err.contains("1 to 16"), "{err}");
         let err = parse("{\n  \"a\": 1\n  \"b\": 2\n}").unwrap_err();
         assert!(err.contains("line 3"), "{err}");
+        let err = parse(r#"{"terminal.integrated.shellArgs.linux": [1]}"#);
+        assert!(err.is_err() || cfg!(not(target_os = "linux")));
         let err = parse(r#"{"files.autoSave": 1}"#).unwrap_err();
         assert!(
             err.contains(r#""off", "afterDelay", "onFocusChange", "onWindowChange""#),
