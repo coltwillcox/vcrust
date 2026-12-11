@@ -12,6 +12,7 @@ All notable changes to VCRust will be documented in this file.
 - **Auto save after a delay** - `"files.autoSave": "afterDelay"` saves every edited file once typing pauses for `files.autoSaveDelay` milliseconds (1000 by default), as in VS Code; before, it meant off
 - **Auto closing settings** - `editor.autoClosingBrackets` and `editor.autoClosingQuotes`, as in VS Code: `languageDefined` (the way so far), `always`, `beforeWhitespace` or `never`; with `never` a closer already there is typed rather than stepped over
 - **Cursor style** - `editor.cursorStyle`: a `line` (the bar, as before), `block` or `underline`; `line-thin`, `block-outline` and `underline-thin` draw as the nearest the terminal has
+- **Scroll Beyond Last Line** - `editor.scrollBeyondLastLine` off stops the editor with the last line at the bottom, rather than scrolling on till it is at the top
 
 ### 🐛 Fixed
 - **Silent git failures** - a git command that failed without a message was reported as `git --literal-pathspecs failed` instead of by its name

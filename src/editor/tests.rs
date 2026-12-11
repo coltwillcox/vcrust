@@ -198,6 +198,29 @@ fn scroll_follows_cursor() {
 }
 
 #[test]
+fn scrolling_beyond_the_last_line_can_be_turned_off() {
+    let text = (0..30)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ed = editor(&text);
+    ed.prepare_view(10, 10);
+    ed.scroll_wheel(20);
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_line(), 29, "the last line at the top");
+    crate::settings::apply(crate::settings::Settings {
+        scroll_beyond_last_line: false,
+        ..Default::default()
+    });
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_line(), 20, "the last line at the bottom");
+    ed.move_doc_end();
+    ed.prepare_view(10, 10);
+    assert_eq!(ed.scroll_line(), 20);
+    crate::settings::apply(crate::settings::Settings::default());
+}
+
+#[test]
 fn wheel_scrolls_without_moving_cursor() {
     let text = (0..100)
         .map(|i| i.to_string())

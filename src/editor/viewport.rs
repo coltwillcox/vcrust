@@ -107,7 +107,18 @@ impl Editor {
         if std::mem::take(&mut self.follow_cursor) {
             self.follow(center);
         }
+        if !crate::settings::current().scroll_beyond_last_line {
+            let top = (self.scroll_line, self.scroll_row);
+            (self.scroll_line, self.scroll_row) = top.min(self.last_top());
+        }
         self.lay_out();
+    }
+
+    /// The top row that shows the last row at the bottom.
+    fn last_top(&self) -> (usize, usize) {
+        let line = self.shown_line(self.last_line());
+        let end = (line, self.pieces(line).len() - 1);
+        self.step_rows(end, 1 - self.viewport_height as isize)
     }
 
     /// Scrolls the cursor row into view: to the nearest edge, or centered.
