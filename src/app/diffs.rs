@@ -39,6 +39,11 @@ impl App {
     /// Opens the selected change: a diff (staged: index vs. `HEAD`), or a new
     /// file itself. Deleted files open nothing.
     pub(super) fn open_selected_change(&mut self, focus_editor: bool) {
+        // A heading folds or unfolds its section.
+        if let Some(crate::scm::ScmRow::Header { title, .. }) = self.scm.selected_row() {
+            let title = *title;
+            return self.scm.toggle_section(title);
+        }
         if self.open_stash_row(focus_editor) {
             return;
         }

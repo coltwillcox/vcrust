@@ -71,6 +71,7 @@ impl App {
             outline_sort: self.outline.sort.name().into(),
             graph_collapsed: self.graph.collapsed,
             graph_height: self.graph.size,
+            scm_folded: self.scm.folded_sections(),
             problem_severities: Some(self.panel.problem_severities),
             diff_inline: self.diff_inline,
             find_options: self.find.options,
@@ -176,6 +177,7 @@ impl App {
         self.outline.sort = OutlineSort::from_name(&session.outline_sort);
         self.graph.collapsed = session.graph_collapsed;
         self.graph.size = session.graph_height;
+        self.scm.restore_folded(&session.scm_folded);
         self.panel.problem_severities = session.problem_severities.unwrap_or([true; 3]);
         self.diff_inline = session.diff_inline;
         self.find.options = session.find_options;

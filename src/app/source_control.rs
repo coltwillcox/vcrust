@@ -61,7 +61,8 @@ pub enum ScmButton {
 impl App {
     /// In the input: typing, Enter commits, Down to the list. In the list: `+`
     /// stages, `-` unstages, Delete discards (confirmed), Up from the first
-    /// file or typing goes to the input.
+    /// row or typing goes to the input; on a heading Enter, Space, Left and
+    /// Right fold and unfold its section.
     pub(super) fn on_scm_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -89,12 +90,12 @@ impl App {
         match key.code {
             KeyCode::Esc => self.focus = Focus::Editor,
             KeyCode::Enter if ctrl => self.commit(),
-            KeyCode::Up if scm.selected_file().is_none() || scm.at_first_file() => {
+            KeyCode::Up if scm.at_first_row() => {
                 scm.in_input = true;
             }
             // Into the graph.
             KeyCode::Tab if self.graph.shows_commits() => self.graph.enter(),
-            KeyCode::Down if scm.at_last_file() && self.graph.shows_commits() => {
+            KeyCode::Down if scm.at_last_row() && self.graph.shows_commits() => {
                 self.graph.enter();
             }
             // Shift+F10 / Menu: the file's menu.
@@ -140,18 +141,28 @@ impl App {
                     }
                 }
             },
-            // Toggle a stash's files.
-            KeyCode::Right | KeyCode::Left => match scm.selected_row() {
-                Some(crate::scm::ScmRow::Stash { stash, .. }) => {
-                    let id = stash.id;
-                    self.fold_stash(id, key.code == KeyCode::Right);
+            // Fold and unfold a section or a stash's files; Left from a
+            // row goes to its heading.
+            KeyCode::Right | KeyCode::Left => {
+                let right = key.code == KeyCode::Right;
+                let index = scm.selected_index().unwrap_or(0);
+                match scm.selected_row() {
+                    Some(crate::scm::ScmRow::Header { title, .. }) => {
+                        let title = *title;
+                        scm.set_section_open(title, right);
+                    }
+                    Some(crate::scm::ScmRow::Stash { stash, expanded }) if right || *expanded => {
+                        let id = stash.id;
+                        self.fold_stash(id, right);
+                    }
+                    Some(crate::scm::ScmRow::StashFile { stash, .. }) if !right => {
+                        let id = stash.id;
+                        self.fold_stash(id, false);
+                    }
+                    Some(_) if !right => scm.select_section_of(index),
+                    _ => {}
                 }
-                Some(crate::scm::ScmRow::StashFile { stash, .. }) if key.code == KeyCode::Left => {
-                    let id = stash.id;
-                    self.fold_stash(id, false);
-                }
-                _ => {}
-            },
+            }
             KeyCode::Char(c) if !ctrl && !alt => {
                 scm.in_input = true;
                 scm.message.end();

@@ -328,7 +328,9 @@ fn a_commits_files_open_in_read_only_diffs() {
         KeyModifiers::CONTROL | KeyModifiers::SHIFT,
     );
 
-    // Enter lists files; Left folds.
+    // Enter lists files; Left folds. Down goes past the Changes heading.
+    fx.press(KeyCode::Down);
+    assert!(!fx.app.graph.active, "on the heading");
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Down);
     assert_eq!(fx.app.graph.selected(), Some(Item::Commit(1)));
@@ -1520,4 +1522,66 @@ fn a_line_between_the_changes_and_the_graph_moves_it() {
     );
     fx.draw();
     assert_eq!(fx.app.graph.size, 2, "a commit row kept");
+}
+
+#[test]
+fn source_control_sections_fold_and_unfold() {
+    let Some(mut fx) = Fixture::with_git("scm-fold", &[("a.txt", "a\n"), ("b.txt", "b\n")]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "A\n").unwrap();
+    fs::write(fx.path("b.txt"), "B\n").unwrap();
+    fx.app.refresh_git();
+    fx.wait_until("the changes", |app| app.git.snapshot.unstaged.len() == 2);
+    fx.key(
+        KeyCode::Char('g'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    let open = fx.app.icons.chevron(true);
+    let folded = fx.app.icons.chevron(false);
+    let screen = fx.screen();
+    let heading = find_on(&screen, "Changes").expect(&screen);
+    assert!(screen.contains(&format!("{open} Changes")), "{screen}");
+
+    // A click on the heading folds it, keeping its count; again unfolds.
+    fx.click(heading);
+    let screen = fx.screen();
+    assert!(screen.contains(&format!("{folded} Changes")), "{screen}");
+    assert!(!screen.contains("a.txt"), "{screen}");
+    assert!(screen.contains(" 2 "), "the count stays: {screen}");
+    assert!(fx.app.menu.is_none());
+    fx.click(heading);
+    assert!(fx.screen().contains("b.txt"));
+
+    // Keys: Left from a file to its heading, Left folds, Right unfolds,
+    // Enter toggles.
+    fx.app.focus = Focus::Sidebar;
+    fx.app.scm.in_input = false;
+    fx.app.graph.active = false;
+    fx.press(KeyCode::Home);
+    fx.press(KeyCode::Down);
+    assert!(fx.app.scm.selected_file().is_some());
+    fx.press(KeyCode::Left);
+    assert!(matches!(
+        fx.app.scm.selected_row(),
+        Some(crate::scm::ScmRow::Header { folded: false, .. })
+    ));
+    fx.press(KeyCode::Left);
+    assert!(!fx.screen().contains("a.txt"));
+    fx.press(KeyCode::Right);
+    assert!(fx.screen().contains("a.txt"));
+    fx.press(KeyCode::Enter);
+    assert!(!fx.screen().contains("a.txt"));
+
+    // A right click on the heading opens no file menu.
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), heading);
+    assert!(fx.app.menu.is_none());
+
+    // Folded in the session, and back from it.
+    let session = fx.app.session();
+    assert_eq!(session.scm_folded, ["Changes"]);
+    fx.press(KeyCode::Enter);
+    assert!(fx.screen().contains("a.txt"));
+    fx.app.apply_session(session);
+    assert!(!fx.screen().contains("a.txt"));
 }

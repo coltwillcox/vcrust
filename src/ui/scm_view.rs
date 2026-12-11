@@ -152,11 +152,15 @@ pub(super) fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rec
     for (y, (i, row)) in (list.y..list.bottom()).zip(rows) {
         let line_area = Rect::new(list.x, y, list.width, 1);
         match row {
-            ScmRow::Header { title, count } => {
+            ScmRow::Header {
+                title,
+                count,
+                folded,
+            } => {
                 let spans = vec![
                     Span::raw(" "),
                     Span::styled(
-                        format!("{} ", icons.chevron(true)),
+                        format!("{} ", icons.chevron(!folded)),
                         Style::new().fg(theme::palette().fg),
                     ),
                     Span::styled(

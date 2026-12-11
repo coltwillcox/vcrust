@@ -44,6 +44,8 @@ pub struct Session {
     pub graph_collapsed: bool,
     /// Its dragged height, heading included (0: by its commits).
     pub graph_height: u16,
+    /// Source Control sections folded to their heading, by title.
+    pub scm_folded: Vec<String>,
     /// Problems view severities shown: errors, warnings, infos (`None`: all).
     pub problem_severities: Option<[bool; 3]>,
     /// Diffs show inline rather than side by side.

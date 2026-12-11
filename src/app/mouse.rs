@@ -402,7 +402,13 @@ impl App {
             self.focus = Focus::Sidebar;
             self.scm.in_input = false;
             self.graph.active = false;
-            if self.scm.click((at.y - list.y) as usize) {
+            // Not for a heading: its buttons are on it.
+            if self.scm.click((at.y - list.y) as usize)
+                && !matches!(
+                    self.scm.selected_row(),
+                    Some(crate::scm::ScmRow::Header { .. })
+                )
+            {
                 self.open_change_menu(menu_at);
             }
             return true;
