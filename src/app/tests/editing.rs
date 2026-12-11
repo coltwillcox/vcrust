@@ -581,3 +581,19 @@ fn match_brackets_never_leaves_the_pair_untinted() {
     assert_eq!(bg(&fx, 4), bg(&fx, 0));
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn occurrences_highlight_off_tints_no_other_word() {
+    let mut fx = Fixture::new("occurrences", &[("a.txt", "abc + abc\n")]);
+    fx.open("a.txt");
+    let at = find_on(&fx.screen(), "abc + abc").unwrap();
+    let bg = |fx: &Fixture, i: u16| fx.cell_at(Position::new(at.x + i, at.y)).bg;
+    assert_ne!(bg(&fx, 6), bg(&fx, 4), "the other abc tinted");
+    settings::apply(settings::Settings {
+        occurrences_highlight: "off".into(),
+        ..Default::default()
+    });
+    fx.draw();
+    assert_eq!(bg(&fx, 6), bg(&fx, 4));
+    settings::apply(settings::Settings::default());
+}

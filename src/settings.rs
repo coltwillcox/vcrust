@@ -52,6 +52,9 @@ pub struct Settings {
     pub cursor_surrounding_lines: usize,
     /// `always`, `near` or `never`: tint the bracket pair at the cursor.
     pub match_brackets: String,
+    /// `singleFile`, `multiFile` or `off`: tint the word at the cursor where
+    /// else it is.
+    pub occurrences_highlight: String,
     /// The last line can scroll up to the top.
     pub scroll_beyond_last_line: bool,
     /// On save.
@@ -123,6 +126,7 @@ impl Default for Settings {
             scroll_beyond_last_line: true,
             cursor_surrounding_lines: 0,
             match_brackets: "always".into(),
+            occurrences_highlight: "singleFile".into(),
             trim_trailing_whitespace: false,
             insert_final_newline: false,
             auto_save: "off".into(),
@@ -222,6 +226,11 @@ impl Kind {
                 .as_str()
                 .map(Value::from)
                 .ok_or_else(|| format!("\"{on}\" or \"{off}\"")),
+            // VS Code's older true and false, where off is a choice.
+            Self::Choice(names) if value.is_boolean() && names.contains(&"off") => {
+                let on = value.as_bool() == Some(true);
+                Ok(Value::from(if on { names[0] } else { "off" }))
+            }
             Self::Choice(names) => value.as_str().map(Value::from).ok_or_else(|| {
                 let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
                 format!("a name: {}", quoted.join(", "))
@@ -420,6 +429,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Choice(&["always", "near", "never"]),
         get: |s| Value::from(s.match_brackets.clone()),
         set: |s, v| s.match_brackets = v.as_str().unwrap_or("always").to_string(),
+    },
+    Spec {
+        key: "editor.occurrencesHighlight",
+        group: Group::TextEditor,
+        title: "Occurrences Highlight",
+        description: "Tints the word at the cursor wherever else it is in the file, and marks them in the minimap (multiFile is the same here), or off.",
+        kind: Kind::Choice(&["singleFile", "multiFile", "off"]),
+        get: |s| Value::from(s.occurrences_highlight.clone()),
+        set: |s, v| s.occurrences_highlight = v.as_str().unwrap_or("singleFile").to_string(),
     },
     Spec {
         key: "editor.renderWhitespace",
@@ -943,6 +961,7 @@ mod tests {
             scroll_beyond_last_line,
             cursor_surrounding_lines,
             match_brackets,
+            occurrences_highlight,
             trim_trailing_whitespace,
             insert_final_newline,
             auto_save,
@@ -982,6 +1001,7 @@ mod tests {
         assert_ne!(*scroll_beyond_last_line, defaults.scroll_beyond_last_line);
         assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
         assert_ne!(*match_brackets, defaults.match_brackets);
+        assert_ne!(*occurrences_highlight, defaults.occurrences_highlight);
         assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
         assert_ne!(*insert_final_newline, defaults.insert_final_newline);
         assert_ne!(*auto_save, defaults.auto_save);
@@ -1093,6 +1113,11 @@ mod tests {
             err.contains(r#""off", "afterDelay", "onFocusChange", "onWindowChange""#),
             "{err}"
         );
+        // Older true and false, for choices with off.
+        let settings = parse(r#"{"editor.occurrencesHighlight": false}"#).unwrap();
+        assert_eq!(settings.occurrences_highlight, "off");
+        let settings = parse(r#"{"editor.occurrencesHighlight": true}"#).unwrap();
+        assert_eq!(settings.occurrences_highlight, "singleFile");
         // Unknown choices are kept and mean the first.
         let settings = parse(r#"{"files.autoSave": "later"}"#).unwrap();
         assert_eq!(settings.auto_save, "later");

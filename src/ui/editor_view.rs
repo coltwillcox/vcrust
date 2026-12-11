@@ -322,7 +322,11 @@ pub(super) fn render_editor(
     }
     // Word highlight under find matches, which replace it in the minimap while
     // find is open.
-    let occurrences = ed.word_occurrences().to_vec();
+    let occurrences = if crate::settings::current().occurrences_highlight == "off" {
+        Vec::new()
+    } else {
+        ed.word_occurrences().to_vec()
+    };
     paint_occurrences(frame.buffer_mut(), ed, visible.clone(), text, &occurrences);
     if let Some((matches, current)) = found {
         paint_matches(

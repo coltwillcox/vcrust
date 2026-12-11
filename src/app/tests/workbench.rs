@@ -311,7 +311,7 @@ fn the_settings_editor_changes_settings_json() {
     let found = format!("{} Settings Found", settings::SPECS.len());
     assert!(screen.contains("Search settings") && screen.contains(&found));
     assert!(screen.contains("Tab Size  editor.tabSize"));
-    fx.type_text("minimap");
+    fx.type_text("minimap.enabled");
     assert!(fx.screen().contains("1 Setting Found"));
     let a = &fx.app.workspace.docs()[0];
     assert_eq!(a.buffer.contents(), "a\n", "no file was typed into");
