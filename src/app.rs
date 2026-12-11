@@ -708,6 +708,8 @@ pub struct App {
     /// The link piece under the mouse while Ctrl is held: its link
     /// underlined, as kitty does its own with Shift.
     pub link_hover: Option<Rect>,
+    /// Where the mouse last moved, for Ctrl pressed without moving it.
+    mouse_at: Option<Position>,
     /// The status bar's idle key hints, shuffled for this run.
     pub key_hints: Vec<(Command, &'static str)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
@@ -873,6 +875,7 @@ impl App {
             activity_hover: None,
             sidebar_hover: None,
             link_hover: None,
+            mouse_at: None,
             key_hints: shuffled_key_hints(),
             welcome_hidden: false,
             welcome_recent: Vec::new(),
@@ -1057,9 +1060,27 @@ impl App {
 
     fn handle_event(&mut self, event: AppEvent) -> anyhow::Result<bool> {
         let redraw = match event {
+            // Modifiers alone (while the mouse rests on a link): Ctrl shows
+            // the link to Ctrl+click.
+            AppEvent::Input(Event::Key(KeyEvent {
+                code: KeyCode::Modifier(modifier),
+                kind,
+                ..
+            })) => {
+                use ratatui::crossterm::event::ModifierKeyCode::{LeftControl, RightControl};
+                if !matches!(modifier, LeftControl | RightControl) {
+                    return Ok(false);
+                }
+                let link = (kind != KeyEventKind::Release)
+                    .then(|| self.mouse_at.and_then(|at| self.link_rect_at(at)))
+                    .flatten();
+                std::mem::replace(&mut self.link_hover, link) != link
+            }
             // Windows also reports releases: handle presses and repeats.
             AppEvent::Input(Event::Key(key)) if key.kind != KeyEventKind::Release => {
-                self.on_key(key);
+                // Typing: keys as text again.
+                crate::terminal::report_all_keys(false);
+                self.on_key(caps_locked(key));
                 true
             }
             AppEvent::Input(Event::Mouse(mouse)) => self.on_mouse(mouse),
@@ -1120,6 +1141,9 @@ impl App {
             }
             AppEvent::Input(Event::FocusLost) => {
                 self.window_focused = false;
+                // Typing elsewhere returns as text.
+                crate::terminal::report_all_keys(false);
+                self.link_hover = None;
                 if self.auto_save == AutoSave::OnWindowChange {
                     self.auto_save_all();
                 }
@@ -1644,3 +1668,21 @@ fn edit_field(field: &mut Field, key: KeyEvent) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+/// A letter typed with Caps Lock on as reported in kitty's "report all keys"
+/// mode: as the key, lowercase.
+fn caps_locked(mut key: KeyEvent) -> KeyEvent {
+    use ratatui::crossterm::event::KeyEventState;
+    let plain = !key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
+    if let KeyCode::Char(c) = key.code
+        && plain
+        && key.state.contains(KeyEventState::CAPS_LOCK)
+        && c.is_lowercase()
+        && !key.modifiers.contains(KeyModifiers::SHIFT)
+    {
+        key.code = KeyCode::Char(c.to_uppercase().next().unwrap_or(c));
+    }
+    key
+}

@@ -34,6 +34,8 @@ use crate::theme;
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Kitty keyboard flags were pushed.
 static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
+/// Every key reported, Ctrl alone too (see `report_all_keys`).
+static ALL_KEYS: AtomicBool = AtomicBool::new(false);
 /// Last cursor style: 0 unset, else [`cursor_style`]'s id.
 static CURSOR_SHAPE: AtomicU8 = AtomicU8::new(0);
 /// The drawing thread.
@@ -132,6 +134,27 @@ pub fn set_cursor(shape: &str, blinking: &str) {
     }
 }
 
+/// Kitty's "report all keys" on or off, where the protocol is on: Ctrl
+/// pressed and let go alone arrive, for the link under a resting mouse. Only
+/// for a moment: typed text then arrives as keys, losing Caps Lock and dead
+/// keys' accents. The flags are set on the entry `start` pushed.
+pub fn report_all_keys(on: bool) {
+    if !ACTIVE.load(Ordering::SeqCst) || !KEYBOARD_ENHANCED.load(Ordering::SeqCst) {
+        return;
+    }
+    if ALL_KEYS.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let mut flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
+    if on {
+        flags |= KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+            | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+            | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES;
+    }
+    let mut out = io::stdout();
+    let _ = write!(out, "\x1b[={};1u", flags.bits()).and_then(|()| out.flush());
+}
+
 /// Undoes `start` once: panics restore before drop, and the keyboard flags must
 /// pop only once.
 fn restore() {
@@ -139,6 +162,7 @@ fn restore() {
         return;
     }
     let mut out = io::stdout();
+    ALL_KEYS.store(false, Ordering::SeqCst);
     if KEYBOARD_ENHANCED.swap(false, Ordering::SeqCst) {
         let _ = execute!(out, PopKeyboardEnhancementFlags);
     }

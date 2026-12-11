@@ -15,6 +15,18 @@ impl App {
             .map(|(_, target, _)| target.clone())
     }
 
+    /// The piece of a link under `at`.
+    pub(super) fn link_rect_at(
+        &self,
+        at: ratatui::layout::Position,
+    ) -> Option<ratatui::layout::Rect> {
+        self.view
+            .links
+            .iter()
+            .find(|(rect, ..)| rect.contains(at))
+            .map(|(rect, ..)| *rect)
+    }
+
     /// Opens a URL with the system's handler; a file in VCRust, previewed if
     /// Markdown, as a link from a preview leads.
     pub(super) fn follow_link(&mut self, target: LinkTarget) {

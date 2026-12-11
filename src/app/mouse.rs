@@ -39,13 +39,14 @@ impl App {
             };
             tint_moved |= std::mem::replace(&mut self.sidebar_hover, row) != row;
         }
-        // A link under the mouse with Ctrl held, as one to Ctrl+click.
+        // A link under the mouse with Ctrl held, as one to Ctrl+click. Resting
+        // on one, Ctrl alone is reported, to show it without moving.
         if mouse.kind == MouseEventKind::Moved {
+            self.mouse_at = Some(at);
+            let over = self.link_rect_at(at);
+            crate::terminal::report_all_keys(over.is_some());
             let ctrl = mouse.modifiers.contains(KeyModifiers::CONTROL);
-            let link = ctrl
-                .then(|| self.view.links.iter().find(|(r, ..)| r.contains(at)))
-                .flatten()
-                .map(|(r, ..)| *r);
+            let link = over.filter(|_| ctrl);
             tint_moved |= std::mem::replace(&mut self.link_hover, link) != link;
         }
         if self.menu.is_some() {

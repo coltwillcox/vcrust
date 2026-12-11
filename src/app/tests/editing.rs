@@ -907,3 +907,60 @@ fn a_link_is_underlined_while_ctrl_is_held_over_it() {
         "off it"
     );
 }
+
+#[test]
+fn ctrl_alone_underlines_the_link_the_mouse_rests_on() {
+    use ratatui::crossterm::event::{KeyEventKind, KeyEventState, ModifierKeyCode};
+    let mut fx = Fixture::new(
+        "link-ctrl",
+        &[("a.txt", "x\n\nsee https://example.com/a here\n")],
+    );
+    fx.open("a.txt");
+    let screen = fx.screen();
+    let url = find_on(&screen, "https://example.com/a").expect(&screen);
+    fx.event(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: url.x + 4,
+        row: url.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+    let mut ctrl = |kind: KeyEventKind| {
+        let key = KeyEvent::new_with_kind(
+            KeyCode::Modifier(ModifierKeyCode::LeftControl),
+            KeyModifiers::CONTROL,
+            kind,
+        );
+        let redraw = fx.app.handle(AppEvent::Input(Event::Key(key))).unwrap();
+        fx.draw();
+        let underlined = fx.terminal.backend().buffer()[url]
+            .modifier
+            .contains(ratatui::style::Modifier::UNDERLINED);
+        (redraw, underlined)
+    };
+    assert_eq!(
+        ctrl(KeyEventKind::Press),
+        (true, true),
+        "pressed: underlined"
+    );
+    assert_eq!(ctrl(KeyEventKind::Repeat), (false, true), "held");
+    assert_eq!(ctrl(KeyEventKind::Release), (true, false), "let go");
+    // Shift alone does nothing; a letter with Caps Lock on, as the "all
+    // keys" mode reports it, types a capital.
+    let shift = KeyEvent::new(
+        KeyCode::Modifier(ModifierKeyCode::LeftShift),
+        KeyModifiers::SHIFT,
+    );
+    assert!(!fx.app.handle(AppEvent::Input(Event::Key(shift))).unwrap());
+    let mut a = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    a.state = KeyEventState::CAPS_LOCK;
+    fx.event(Event::Key(a));
+    assert!(
+        fx.app
+            .workspace
+            .active()
+            .unwrap()
+            .buffer
+            .text()
+            .starts_with("Ax")
+    );
+}
