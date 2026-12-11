@@ -2501,3 +2501,33 @@ fn rounded_corners_round_every_box() {
     assert!(lines[gear - 1].contains("╭───╮"), "{}", lines[gear - 1]);
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn closing_the_last_tab_ejects_the_cassette_in() {
+    let mut fx = Fixture::new("eject", &[("a.txt", "a\n")]);
+    // At startup the cassette is simply there.
+    let cassette = |screen: &str| screen.contains("BE KIND, REWIND");
+    assert!(cassette(&fx.screen()));
+    assert!(!fx.app.welcome_slid);
+
+    fx.open("a.txt");
+    fx.screen();
+    fx.ctrl('w');
+    let screen = fx.screen();
+    assert!(fx.app.welcome_slid, "the last tab closed");
+    assert!(!cassette(&screen), "still above the editor\n{screen}");
+    assert!(screen.contains("Go to file"), "the keys are there at once");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(cassette(&fx.screen()), "slid in");
+
+    settings::apply(settings::Settings {
+        eject_animation: false,
+        ..Default::default()
+    });
+    fx.open("a.txt");
+    fx.screen();
+    fx.ctrl('w');
+    assert!(cassette(&fx.screen()), "vcrust.ejectAnimation off");
+    assert!(!fx.app.welcome_slid);
+    settings::apply(settings::Settings::default());
+}

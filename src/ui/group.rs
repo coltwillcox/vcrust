@@ -59,6 +59,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     app.welcome_since = None;
     app.welcome_hidden = false;
+    app.tabs_drawn = true;
 
     // Zoomed: the focused group alone (the others' hits empty, so indices
     // still match groups).
@@ -763,9 +764,13 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         key("Ctrl+B", "Toggle sidebar"),
         key("Ctrl+Q", "Eject"),
     ];
-    // Read the shelf when the page appears.
+    // Read the shelf when the page appears; after the last tab closed, eject:
+    // the cassette slides in (`vcrust.ejectAnimation`).
     if app.welcome_since.is_none() {
         app.welcome_recent = app.recent_folders();
+        app.welcome_slid = std::mem::take(&mut app.tabs_drawn)
+            && crate::settings::current().eject_animation
+            && !cassette::still();
     }
     let shown = app
         .welcome_recent
@@ -828,12 +833,21 @@ fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         // Still: rewound.
         let still = cassette::still();
+        let elapsed = since.elapsed();
         let tape = cassette::Tape::at(if still {
             Duration::ZERO
         } else {
-            since.elapsed()
+            cassette::tape_time(elapsed, app.welcome_slid)
         });
-        cassette::render(frame.buffer_mut(), (art_x, top.y), tape);
+        match cassette::slide_left(elapsed).filter(|_| app.welcome_slid) {
+            // From just above the editor down to its place.
+            Some(left) => {
+                let way = top.y - area.y + ch;
+                let up = (way as f32 * left).round() as u16;
+                cassette::render_clipped(frame.buffer_mut(), (art_x, top.y), up, tape, area);
+            }
+            None => cassette::render(frame.buffer_mut(), (art_x, top.y), tape),
+        }
         app.view.welcome_animating = !still;
     }
     frame.render_widget(Paragraph::new(keys).centered(), below);

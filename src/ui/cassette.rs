@@ -1,5 +1,7 @@
 //! The welcome page cassette: reels turn and tape winds left to right, then
-//! rewinds fast. Still and rewound with `workbench.reduceMotion`.
+//! rewinds fast. Still and rewound with `workbench.reduceMotion`. With
+//! `vcrust.ejectAnimation`, closing the last tab slides it in from above
+//! first.
 
 use std::time::Duration;
 
@@ -62,6 +64,52 @@ impl Tape {
         };
         let into = elapsed.as_nanos() % frame.as_nanos();
         frame - Duration::from_nanos(into as u64)
+    }
+}
+
+/// The slide in after the last tab closes, and its frame interval.
+const SLIDE: Duration = Duration::from_millis(450);
+const SLIDE_FRAME: Duration = Duration::from_millis(30);
+
+/// The slide in, `elapsed` into it: the share of the way still to go, eased
+/// out; `None` once in place.
+pub fn slide_left(elapsed: Duration) -> Option<f32> {
+    (elapsed < SLIDE).then(|| (1.0 - elapsed.as_secs_f32() / SLIDE.as_secs_f32()).powi(3))
+}
+
+/// The tape's own time, `elapsed` since the page appeared: after the slide,
+/// if it slid in.
+pub fn tape_time(elapsed: Duration, slid: bool) -> Duration {
+    if slid {
+        elapsed.saturating_sub(SLIDE)
+    } else {
+        elapsed
+    }
+}
+
+/// Time from `elapsed` to the next frame, sliding or playing.
+pub fn next_frame(elapsed: Duration, slid: bool) -> Duration {
+    if slid && elapsed < SLIDE {
+        SLIDE_FRAME.min(SLIDE - elapsed)
+    } else {
+        Tape::next_frame(tape_time(elapsed, slid))
+    }
+}
+
+/// Draws the cassette `rows_up` rows above `at`, only the part inside `clip`.
+pub fn render_clipped(buf: &mut Buffer, at: (u16, u16), rows_up: u16, tape: Tape, clip: Rect) {
+    let mut own = Buffer::empty(Rect::new(0, 0, WIDTH, HEIGHT));
+    render(&mut own, (0, 0), tape);
+    for y in 0..HEIGHT {
+        let Some(row) = (at.1 + y).checked_sub(rows_up) else {
+            continue;
+        };
+        for x in 0..WIDTH {
+            let to = (at.0 + x, row);
+            if clip.contains(to.into()) {
+                buf[to] = own[(x, y)].clone();
+            }
+        }
     }
 }
 

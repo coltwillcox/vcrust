@@ -671,6 +671,11 @@ pub struct App {
     pub document_colors: HashMap<PathBuf, inlay_hints::FileColors>,
     /// When the welcome page appeared, for the tape animation.
     pub welcome_since: Option<Instant>,
+    /// Tabs were drawn last: the welcome page that follows ejects (slides
+    /// the cassette in).
+    pub tabs_drawn: bool,
+    /// This welcome page slid its cassette in.
+    pub welcome_slid: bool,
     /// The badge's rewind or fast-forward, and when it began.
     pub tape_flash: Option<(TapeFlash, Instant)>,
     /// The activity bar entry under the mouse, tinted.
@@ -832,6 +837,8 @@ impl App {
             inlay_hints: HashMap::new(),
             document_colors: HashMap::new(),
             welcome_since: None,
+            tabs_drawn: false,
+            welcome_slid: false,
             tape_flash: None,
             activity_hover: None,
             key_hints: shuffled_key_hints(),
@@ -994,7 +1001,10 @@ impl App {
     /// Time to the cassette's next frame, while animating.
     fn welcome_wait(&self) -> Option<Duration> {
         let since = self.welcome_since.filter(|_| self.view.welcome_animating)?;
-        Some(crate::ui::cassette::Tape::next_frame(since.elapsed()))
+        Some(crate::ui::cassette::next_frame(
+            since.elapsed(),
+            self.welcome_slid,
+        ))
     }
 
     /// Returns whether to redraw.

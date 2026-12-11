@@ -134,6 +134,8 @@ pub struct Settings {
     pub outer_frame: bool,
     /// Boxes' corners rounded.
     pub rounded_corners: bool,
+    /// Closing the last tab slides the cassette in.
+    pub eject_animation: bool,
     /// Undo and Ctrl+Home flash ◀◀ REW in the badge, redo and Ctrl+End ▶▶ FF.
     pub tape_flash: bool,
     /// A spinner before a running push, pull or fetch and a busy server.
@@ -254,6 +256,7 @@ impl Default for Settings {
             terminal_background: false,
             outer_frame: true,
             rounded_corners: false,
+            eject_animation: true,
             tape_flash: true,
             spinners: true,
             key_hints: true,
@@ -861,6 +864,15 @@ pub static SPECS: &[Spec] = &[
         kind: Kind::Flag,
         get: |s| Value::from(s.rounded_corners),
         set: |s, v| s.rounded_corners = v.as_bool().unwrap_or(false),
+    },
+    Spec {
+        key: "vcrust.ejectAnimation",
+        group: Group::Workbench,
+        title: "Eject Animation",
+        description: "Closing the last tab slides the welcome page's cassette in from above before its reels start turning. Off with Reduce Motion on.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.eject_animation),
+        set: |s, v| s.eject_animation = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.tapeFlash",
@@ -1750,6 +1762,7 @@ mod tests {
             terminal_background,
             outer_frame,
             rounded_corners,
+            eject_animation,
             tape_flash,
             spinners,
             key_hints,
@@ -1828,6 +1841,7 @@ mod tests {
         assert_ne!(*terminal_background, defaults.terminal_background);
         assert_ne!(*outer_frame, defaults.outer_frame);
         assert_ne!(*rounded_corners, defaults.rounded_corners);
+        assert_ne!(*eject_animation, defaults.eject_animation);
         assert_ne!(*tape_flash, defaults.tape_flash);
         assert_ne!(*spinners, defaults.spinners);
         assert_ne!(*key_hints, defaults.key_hints);
