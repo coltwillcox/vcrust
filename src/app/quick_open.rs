@@ -175,7 +175,8 @@ impl App {
                 return;
             }
             &Target::TabSize(size) => {
-                return self.set_setting("editor.tabSize", Some(size.into()));
+                self.set_setting("editor.tabSize", Some(size.into()));
+                return;
             }
             Target::Folder(folder) => return self.open_folder(folder.clone()),
             Target::Notification(text) => return self.copy_notification(text.clone()),

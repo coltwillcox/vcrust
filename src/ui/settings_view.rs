@@ -35,7 +35,8 @@ enum Item {
 
 /// Draws the editor in `area`.
 pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
-    let current = settings::current();
+    let current = app.scope_settings();
+    let workspace_keys = app.workspace_keys.clone();
     let editor = &mut app.settings_editor;
     let mut hits = SettingsHits {
         area,
@@ -81,8 +82,35 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
         Rect::new(search.right(), area.y, width - search.width, 1),
     );
 
-    let link_text = "Edit in settings.json";
-    let link = Rect::new(x, area.y + 1, (link_text.width() as u16).min(width), 1);
+    // User | Workspace
+    let mut tab_x = x;
+    for (i, (scope, name)) in [
+        (settings::File::User, "User"),
+        (settings::File::Workspace, "Workspace"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let style = if editor.scope == scope {
+            Style::new()
+                .fg(theme::palette().emphasis)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            Style::new().fg(theme::palette().muted)
+        };
+        let tab = Rect::new(tab_x, area.y + 1, name.width() as u16, 1).intersection(area);
+        hits.scopes[i] = tab;
+        frame.render_widget(Span::styled(name, style), tab);
+        tab_x = tab.right() + 2;
+    }
+    let link_text = format!("Edit in {}", editor.scope.label());
+    let link_x = tab_x + 1;
+    let link = Rect::new(
+        link_x,
+        area.y + 1,
+        (link_text.width() as u16).min((x + width).saturating_sub(link_x)),
+        1,
+    );
     hits.link = link;
     frame.render_widget(
         Span::styled(
@@ -256,11 +284,19 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                         Style::new().fg(theme::palette().info),
                     ));
                 }
+                if editor.scope == settings::File::User
+                    && workspace_keys.iter().any(|key| key == spec.key)
+                {
+                    spans.push(Span::styled(
+                        "  • Workspace overrides",
+                        Style::new().fg(theme::palette().git_modified),
+                    ));
+                }
                 frame.render_widget(Line::from(spans), line);
             }
             Item::Problem(_) => {
                 let why = invalid(spec, &current).unwrap_or_default();
-                let text = format!("settings.json: {why}; the default is used");
+                let text = why.to_string();
                 frame.render_widget(
                     Span::styled(
                         fit(&text, content_width as usize),

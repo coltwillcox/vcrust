@@ -117,6 +117,8 @@ pub enum Command {
     SelectTheme,
     ShowAbout,
     OpenSettingsJson,
+    OpenWorkspaceSettings,
+    OpenWorkspaceSettingsJson,
     ResetSettings,
     OpenKeybindings,
     ToggleTerminal,
@@ -193,13 +195,15 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 171] = [
+    pub const ALL: [Self; 173] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
         Self::SelectTheme,
         Self::ShowAbout,
         Self::OpenSettingsJson,
+        Self::OpenWorkspaceSettings,
+        Self::OpenWorkspaceSettingsJson,
         Self::ResetSettings,
         Self::OpenKeybindings,
         Self::ToggleMinimap,
@@ -477,6 +481,8 @@ impl Command {
             Self::ShowAbout => "Help: About",
             Self::OpenSettingsJson => "Preferences: Open User Settings (JSON)",
             Self::ResetSettings => "Preferences: Reset Modified Settings",
+            Self::OpenWorkspaceSettings => "Preferences: Open Workspace Settings",
+            Self::OpenWorkspaceSettingsJson => "Preferences: Open Workspace Settings (JSON)",
             Self::OpenKeybindings => "Preferences: Open Keyboard Shortcuts (JSON)",
             Self::ToggleTerminal => "View: Toggle Terminal",
             Self::NewTerminal => "Terminal: Create New Terminal",
@@ -661,6 +667,8 @@ impl Command {
             Self::KeepEditor => "Ctrl+K Enter",
             Self::OpenSettingsJson
             | Self::ResetSettings
+            | Self::OpenWorkspaceSettings
+            | Self::OpenWorkspaceSettingsJson
             | Self::OpenKeybindings
             | Self::KillTerminal => "",
             Self::OpenFileOfDiff | Self::ToggleInlineDiff => "",
@@ -828,6 +836,8 @@ impl Command {
             Self::ShowAbout => "workbench.action.showAboutDialog",
             Self::OpenSettingsJson => "workbench.action.openSettingsJson",
             Self::ResetSettings => "vcrust.resetModifiedSettings",
+            Self::OpenWorkspaceSettings => "workbench.action.openWorkspaceSettings",
+            Self::OpenWorkspaceSettingsJson => "workbench.action.openWorkspaceSettingsFile",
             Self::OpenKeybindings => "workbench.action.openGlobalKeybindingsFile",
             Self::ToggleTerminal => "workbench.action.terminal.toggleTerminal",
             Self::NewTerminal => "workbench.action.terminal.new",

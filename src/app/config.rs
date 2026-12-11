@@ -14,20 +14,32 @@ use crate::{
 use super::{App, AutoSave, Focus, key_name, stamp_of};
 
 impl App {
-    /// Reads and applies settings; on error keeps the old ones and reports it.
+    /// The workspace's settings.json.
+    pub fn workspace_settings_path(&self) -> PathBuf {
+        self.workspace.root().join(".vscode").join("settings.json")
+    }
+
+    /// Reads and applies the user's settings and the workspace's over them;
+    /// on error keeps the old ones and reports it.
     pub fn load_settings(&mut self) {
+        let workspace = self.workspace_settings_path();
         self.settings_stamp = stamp_of(self.settings_path.clone());
-        match settings::load(self.settings_path.as_deref()) {
-            Ok(loaded) => {
-                // Wrong values keep their defaults: say so.
-                if let Some((_, why)) = loaded.invalid.first() {
-                    let more = match loaded.invalid.len() {
+        self.workspace_settings_stamp = stamp_of(Some(workspace.clone()));
+        match settings::load_layers(self.settings_path.as_deref(), Some(&workspace)) {
+            Ok(layers) => {
+                // Wrong values are left out: say so.
+                let invalid = &layers.merged.invalid;
+                if let Some((_, why)) = invalid.first() {
+                    let more = match invalid.len() {
                         1 => String::new(),
                         n => format!(" (and {} more)", n - 1),
                     };
-                    self.message = Some(format!("settings.json: {why}, the default is used{more}"));
+                    self.message = Some(format!("{why}{more}"));
                 }
-                self.put_settings_in_force(loaded);
+                self.user_settings = std::sync::Arc::new(layers.user);
+                self.workspace_keys = layers.workspace_keys;
+                self.workspace_settings = std::sync::Arc::new(layers.workspace);
+                self.put_settings_in_force(layers.merged);
             }
             Err(err) => self.message = Some(err),
         }
@@ -51,29 +63,80 @@ impl App {
         }
     }
 
-    /// Sets or removes `key` in settings.json and applies immediately.
-    pub fn set_setting(&mut self, key: &str, value: Option<serde_json::Value>) {
-        let Some(path) = self.settings_path.clone() else {
-            self.message = Some("No config directory (HOME is not set)".into());
-            return;
+    /// Sets or removes `key` in the user's settings.json and applies
+    /// immediately. Returns whether written.
+    pub fn set_setting(&mut self, key: &str, value: Option<serde_json::Value>) -> bool {
+        self.set_setting_in(settings::File::User, key, value)
+    }
+
+    /// Sets or removes `key` in `file` and applies immediately. Returns
+    /// whether written.
+    pub fn set_setting_in(
+        &mut self,
+        file: settings::File,
+        key: &str,
+        value: Option<serde_json::Value>,
+    ) -> bool {
+        let path = match file {
+            settings::File::User => self.settings_path.clone(),
+            settings::File::Workspace => Some(self.workspace_settings_path()),
         };
-        match settings::write(&path, key, value.as_ref()) {
-            Ok(written) => {
-                self.settings_stamp = stamp_of(Some(path));
-                self.put_settings_in_force(written);
-            }
-            Err(err) => self.message = Some(err),
+        let Some(path) = path else {
+            self.message = Some("No config directory (HOME is not set)".into());
+            return false;
+        };
+        let restricted = settings::spec(key).is_some_and(|spec| !spec.workspace_ok());
+        if file == settings::File::Workspace && restricted && value.is_some() {
+            self.message = Some(format!("{key} applies only from the user's settings.json"));
+            return false;
         }
+        match settings::write(&path, file, key, value.as_ref()) {
+            Ok(_) => {
+                let message = self.message.take();
+                self.load_settings();
+                // Others' wrong values were said when read.
+                self.message = message;
+                true
+            }
+            Err(err) => {
+                self.message = Some(err);
+                false
+            }
+        }
+    }
+
+    /// The settings the Settings editor shows: the workspace's, or for the
+    /// user's what applies, but the user's own values where the workspace
+    /// sets them.
+    pub fn scope_settings(&self) -> std::sync::Arc<settings::Settings> {
+        let current = settings::current();
+        if self.settings_editor.scope == settings::File::Workspace {
+            return std::sync::Arc::clone(&self.workspace_settings);
+        }
+        if self.workspace_keys.is_empty() {
+            return current;
+        }
+        let mut shown = (*current).clone();
+        let user = &self.user_settings;
+        for spec in settings::SPECS {
+            if self.workspace_keys.iter().any(|key| key == spec.key) {
+                (spec.set)(&mut shown, &(spec.get)(user));
+            }
+        }
+        shown.invalid = user.invalid.clone();
+        shown.unknown = user.unknown.clone();
+        std::sync::Arc::new(shown)
     }
 
     /// Asks before resetting every modified setting.
     pub(super) fn ask_reset_settings(&mut self) {
-        let current = settings::current();
+        let current = self.scope_settings();
         let modified: Vec<&str> = settings::SPECS
             .iter()
             .filter(|spec| crate::settings_editor::modified(spec, &current))
             .map(|spec| spec.key)
             .collect();
+        let file = self.settings_editor.scope.label();
         let title = match modified.as_slice() {
             [] => {
                 self.message = Some("No setting is modified".into());
@@ -84,7 +147,7 @@ impl App {
         };
         self.prompt = Some(crate::prompt::Prompt::choice(
             title,
-            &["Reset (taken out of settings.json)", "Cancel"],
+            &[&format!("Reset (taken out of {file})"), "Cancel"],
         ));
         self.prompt_action = super::PromptAction::ResetSettings;
     }
@@ -106,14 +169,13 @@ impl App {
         if !reset {
             return;
         }
-        let current = settings::current();
+        let current = self.scope_settings();
+        let scope = self.settings_editor.scope;
         let mut count = 0;
-        self.message = None;
         for spec in settings::SPECS {
             if crate::settings_editor::modified(spec, &current) {
-                self.set_setting(spec.key, None);
-                if self.message.is_some() {
-                    // Failed: say why.
+                if !self.set_setting_in(scope, spec.key, None) {
+                    // Failed: it says why.
                     return;
                 }
                 count += 1;
@@ -139,7 +201,10 @@ impl App {
 
     /// Reloads settings or keybindings after a save.
     pub(super) fn check_settings(&mut self) {
-        if stamp_of(self.settings_path.clone()) != self.settings_stamp {
+        let workspace = stamp_of(Some(self.workspace_settings_path()));
+        if stamp_of(self.settings_path.clone()) != self.settings_stamp
+            || workspace != self.workspace_settings_stamp
+        {
             self.load_settings();
             if self.message.is_none() {
                 self.message = Some("Settings applied".into());
@@ -205,9 +270,18 @@ impl App {
         self.open_config(path, &settings::template());
     }
 
-    /// Opens settings.json at the line that sets `key`.
-    pub(super) fn open_settings_at(&mut self, key: &str) {
-        self.open_settings_json();
+    /// Opens the workspace's settings.json, creating it.
+    pub(super) fn open_workspace_settings_json(&mut self) {
+        let path = self.workspace_settings_path();
+        self.open_config(path, "{\n}\n");
+    }
+
+    /// Opens `file` at the line that sets `key`.
+    pub(super) fn open_settings_at(&mut self, file: settings::File, key: &str) {
+        match file {
+            settings::File::User => self.open_settings_json(),
+            settings::File::Workspace => self.open_workspace_settings_json(),
+        }
         let Some(ed) = self.workspace.active_mut() else {
             return;
         };

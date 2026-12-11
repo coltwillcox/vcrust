@@ -95,6 +95,10 @@ impl App {
             Command::ExplorerDelete => self.ask_delete(),
             Command::FindInFiles => self.open_search(),
             Command::OpenSettings => self.open_settings_editor(),
+            Command::OpenWorkspaceSettings => {
+                self.show_settings_of(crate::settings::File::Workspace)
+            }
+            Command::OpenWorkspaceSettingsJson => self.open_workspace_settings_json(),
             Command::SelectTheme => self.pick_theme(),
             Command::ShowAbout => {
                 self.quick = None;

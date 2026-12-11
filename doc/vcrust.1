@@ -589,6 +589,14 @@ on macOS,
 .I %APPDATA%\evcrust
 on Windows.)
 .TP
+.I .vscode/settings.json
+The workspace's settings, in the open folder, over the user's: a value
+replaces the user's, an object such as
+.B files.exclude
+adds to it.
+Language servers, the post-commit command, the terminal's shell and the
+confirmations to skip apply only from the user's.
+.TP
 .I $XDG_CONFIG_HOME/vcrust/keybindings.json
 The user's keys, in VS Code's format:
 .B {\(dqkey\(dq: \(dqctrl+shift+d\(dq, \(dqcommand\(dq: \(dqeditor.action.copyLinesDownAction\(dq}

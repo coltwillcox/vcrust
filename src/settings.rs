@@ -420,7 +420,7 @@ pub struct Spec {
     /// Reads the value as settings.json writes it.
     pub get: fn(&Settings) -> Value,
     /// Stores a [`Kind::check`]ed value.
-    set: fn(&mut Settings, &Value),
+    pub set: fn(&mut Settings, &Value),
 }
 
 /// `editor.autoClosingBrackets` and `editor.autoClosingQuotes`.
@@ -1087,6 +1087,20 @@ pub fn decimal(n: f64) -> Value {
 }
 
 impl Spec {
+    /// It applies from the workspace's settings.json: not those that run
+    /// programs, push, or skip a question before losing work.
+    pub fn workspace_ok(&self) -> bool {
+        !matches!(
+            self.key,
+            "vcrust.languageServers"
+                | "git.postCommitCommand"
+                | "vcrust.confirmDiscard"
+                | "explorer.confirmDelete"
+                | "explorer.confirmDragAndDrop"
+        ) && self.key != SHELL_KEY
+            && self.key != SHELL_ARGS_KEY
+    }
+
     /// It can differ by language, in `"[id]"`: the editor's and files'
     /// settings but language servers, auto save, excludes, and those of new
     /// files (which have no language yet).
@@ -1190,21 +1204,16 @@ pub fn path() -> Option<PathBuf> {
     paths::config_dir().map(|dir| dir.join("settings.json"))
 }
 
-/// Reads settings, or defaults without a file. Errors name the line.
-pub fn load(path: Option<&Path>) -> Result<Settings, String> {
-    let Some(path) = path else {
-        return Ok(Settings::default());
-    };
-    match fs::read_to_string(path) {
-        Ok(text) => parse(&text),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
-        Err(err) => Err(format!("Cannot read settings.json: {err}")),
-    }
-}
-
-/// Sets or (with `None`) removes `key`, preserving the rest of the file, or
-/// creates it from the template. Returns the new settings.
-pub fn write(path: &Path, key: &str, value: Option<&Value>) -> Result<Settings, String> {
+/// Sets or (with `None`) removes `key` in `file`'s settings.json at `path`,
+/// preserving the rest, or creates it (the user's from the template). Returns
+/// the file's settings.
+pub fn write(
+    path: &Path,
+    file: File,
+    key: &str,
+    value: Option<&Value>,
+) -> Result<Settings, String> {
+    let label = file.label();
     let spec = spec(key).ok_or_else(|| format!("No setting \"{key}\""))?;
     let value = value
         .map(|value| spec.kind.check(value))
@@ -1213,19 +1222,19 @@ pub fn write(path: &Path, key: &str, value: Option<&Value>) -> Result<Settings, 
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(format!("Cannot read settings.json: {err}")),
+        Err(err) => return Err(format!("Cannot read {label}: {err}")),
     };
     // Never overwrite a broken file.
-    parse(&text).map_err(|err| format!("{err} (mend it to change settings)"))?;
-    let text = if strip_jsonc(&text).trim().is_empty() {
-        template()
-    } else {
-        text
+    to_map(&text, file).map_err(|err| format!("{err} (mend it to change settings)"))?;
+    let text = match (strip_jsonc(&text).trim().is_empty(), file) {
+        (false, _) => text,
+        (true, File::User) => template(),
+        (true, File::Workspace) => "{\n}\n".into(),
     };
     let edited = jsonc::set_member(&text, key, value.as_ref().map(json_text).as_deref())?;
-    let settings = parse(&edited)?;
+    let settings = from_map(&to_map(&edited, file)?, file);
     paths::write_atomically(path, edited.as_bytes())
-        .map_err(|err| format!("Cannot write settings.json: {err}"))?;
+        .map_err(|err| format!("Cannot write {label}: {err}"))?;
     Ok(settings)
 }
 
@@ -1250,21 +1259,60 @@ fn json_text(value: &Value) -> String {
     }
 }
 
-/// Parses settings; unknown keys are ignored, wrong types are errors.
+/// Which settings.json.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum File {
+    /// The user's, in the config folder.
+    User,
+    /// The workspace's `.vscode/settings.json`.
+    Workspace,
+}
+
+impl File {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::User => "settings.json",
+            Self::Workspace => ".vscode/settings.json",
+        }
+    }
+
+    /// What becomes of a wrong value.
+    fn instead(self) -> &'static str {
+        match self {
+            Self::User => "the default is used",
+            Self::Workspace => "it is left out",
+        }
+    }
+}
+
+/// Parses the user's settings; unknown keys are listed, wrong values keep
+/// their defaults and are listed. Errors name the line.
+#[cfg(test)]
 pub fn parse(text: &str) -> Result<Settings, String> {
+    Ok(from_map(&to_map(text, File::User)?, File::User))
+}
+
+/// The members of `text`, `file`'s.
+fn to_map(text: &str, file: File) -> Result<serde_json::Map<String, Value>, String> {
     let json = strip_jsonc(text);
     if json.trim().is_empty() {
-        return Ok(Settings::default());
+        return Ok(serde_json::Map::new());
     }
+    let label = file.label();
     let value: Value = serde_json::from_str(&json)
-        .map_err(|err| format!("settings.json, line {}: {err}", err.line()))?;
-    let Value::Object(map) = value else {
-        return Err("settings.json: not an object".into());
-    };
+        .map_err(|err| format!("{label}, line {}: {err}", err.line()))?;
+    match value {
+        Value::Object(map) => Ok(map),
+        _ => Err(format!("{label}: not an object")),
+    }
+}
+
+/// Settings from `file`'s members.
+fn from_map(map: &serde_json::Map<String, Value>, file: File) -> Settings {
     let mut settings = Settings::default();
-    for (name, value) in &map {
+    for (name, value) in map {
         if let Some(ids) = language_ids(name) {
-            let values = language_settings(name, value, &mut settings.invalid);
+            let values = language_settings(name, value, file, &mut settings.invalid);
             settings.languages.push((ids, values));
             continue;
         }
@@ -1276,12 +1324,91 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         // A wrong value keeps the default, and is listed.
         match spec.kind.check(value) {
             Ok(value) => (spec.set)(&mut settings, &value),
-            Err(kind) => settings
-                .invalid
-                .push((name.clone(), format!("\"{name}\" takes {kind}"))),
+            Err(kind) => settings.invalid.push((
+                name.clone(),
+                format!(
+                    "{}: \"{name}\" takes {kind}; {}",
+                    file.label(),
+                    file.instead()
+                ),
+            )),
         }
     }
-    Ok(settings)
+    settings
+}
+
+/// The user's settings, the workspace's, and the two together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layers {
+    pub user: Settings,
+    pub workspace: Settings,
+    /// The workspace's over the user's: what applies.
+    pub merged: Settings,
+    /// The keys the workspace's sets.
+    pub workspace_keys: Vec<String>,
+}
+
+/// Reads the user's settings.json and the workspace's over it. Lists, as
+/// `files.exclude`, and language brackets join the user's; settings that
+/// could run programs or skip a question apply only from the user's.
+pub fn load_layers(user: Option<&Path>, workspace: Option<&Path>) -> Result<Layers, String> {
+    let read = |path: Option<&Path>, file: File| match path.map(fs::read_to_string) {
+        None => Ok(serde_json::Map::new()),
+        Some(Ok(text)) => to_map(&text, file),
+        Some(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::Map::new()),
+        Some(Err(err)) => Err(format!("Cannot read {}: {err}", file.label())),
+    };
+    let user_map = read(user, File::User)?;
+    let workspace_map = read(workspace, File::Workspace)?;
+    let mut merged_map = user_map.clone();
+    let mut left_out = Vec::new();
+    for (key, value) in &workspace_map {
+        let value = match spec(key) {
+            Some(spec) if !spec.workspace_ok() => {
+                let why = format!(
+                    ".vscode/settings.json: \"{key}\" applies only from the user's settings.json"
+                );
+                left_out.push((key.clone(), why));
+                continue;
+            }
+            Some(spec) => match spec.kind.check(value) {
+                Ok(value) => value,
+                // Listed by the workspace's own.
+                Err(_) => continue,
+            },
+            None => value.clone(),
+        };
+        let joined = match (merged_map.get(key), &value) {
+            (Some(Value::Object(mine)), Value::Object(theirs)) => {
+                let mut joined = mine.clone();
+                joined.extend(theirs.clone());
+                Value::Object(joined)
+            }
+            _ => value,
+        };
+        merged_map.insert(key.clone(), joined);
+    }
+    let mut workspace = from_map(&workspace_map, File::Workspace);
+    workspace.invalid.extend(left_out);
+    let mut merged = from_map(&merged_map, File::User);
+    // The user's wrong values, then the workspace's.
+    merged
+        .invalid
+        .retain(|(key, _)| !workspace_map.contains_key(key));
+    merged.invalid.extend(workspace.invalid.iter().cloned());
+    merged.unknown = user_map
+        .keys()
+        .chain(workspace_map.keys())
+        .filter(|key| spec(key).is_none() && language_ids(key).is_none())
+        .cloned()
+        .collect();
+    merged.unknown.dedup();
+    Ok(Layers {
+        user: from_map(&user_map, File::User),
+        workspace,
+        merged,
+        workspace_keys: workspace_map.keys().cloned().collect(),
+    })
 }
 
 /// `"[markdown][python]"`'s language ids.
@@ -1296,11 +1423,13 @@ fn language_ids(name: &str) -> Option<Vec<String>> {
 fn language_settings(
     name: &str,
     value: &Value,
+    file: File,
     invalid: &mut Vec<(String, String)>,
 ) -> serde_json::Map<String, Value> {
     let mut checked = serde_json::Map::new();
+    let label = file.label();
     let Some(values) = value.as_object() else {
-        let why = format!("\"{name}\" takes settings, as {{\"editor.tabSize\": 2}}");
+        let why = format!("{label}: \"{name}\" takes settings, as {{\"editor.tabSize\": 2}}");
         invalid.push((name.to_string(), why));
         return checked;
     };
@@ -1313,7 +1442,10 @@ fn language_settings(
                 checked.insert(key.clone(), value);
             }
             Err(kind) => {
-                let why = format!("\"{key}\" in \"{name}\" takes {kind}");
+                let why = format!(
+                    "{label}: \"{key}\" in \"{name}\" takes {kind}; {}",
+                    file.instead()
+                );
                 invalid.push((name.to_string(), why));
             }
         }
@@ -1611,7 +1743,7 @@ mod tests {
         let path = dir.join("settings.json");
 
         // No file: template with the line uncommented.
-        let settings = write(&path, "editor.tabSize", Some(&Value::from(2))).unwrap();
+        let settings = write(&path, File::User, "editor.tabSize", Some(&Value::from(2))).unwrap();
         assert_eq!(settings.tab_size, 2);
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("\n    \"editor.tabSize\": 2,\n"), "{text}");
@@ -1620,6 +1752,7 @@ mod tests {
 
         let settings = write(
             &path,
+            File::User,
             "editor.rulers",
             Some(&serde_json::json!([80, {"column": 100}])),
         );
@@ -1628,7 +1761,7 @@ mod tests {
         assert!(text.contains("\"editor.rulers\": [80, 100],"), "{text}");
 
         // Reset: the line goes, the rest stays.
-        let settings = write(&path, "editor.tabSize", None).unwrap();
+        let settings = write(&path, File::User, "editor.tabSize", None).unwrap();
         assert_eq!(settings.tab_size, Settings::default().tab_size);
         assert_eq!(settings.rulers, [80, 100]);
         let after = fs::read_to_string(&path).unwrap();
@@ -1636,11 +1769,16 @@ mod tests {
         assert_eq!(after.lines().count() + 1, text.lines().count());
 
         // Invalid values and broken files are refused.
-        let err = write(&path, "editor.tabSize", Some(&Value::from(0))).unwrap_err();
+        let err = write(&path, File::User, "editor.tabSize", Some(&Value::from(0))).unwrap_err();
         assert!(err.contains("1 to 16"), "{err}");
-        assert!(write(&path, "no.such", Some(&Value::from(1))).is_err());
+        assert!(write(&path, File::User, "no.such", Some(&Value::from(1))).is_err());
         fs::write(&path, "{ \"editor.tabSize\": }").unwrap();
-        let err = write(&path, "editor.minimap.enabled", Some(&Value::from(false)));
+        let err = write(
+            &path,
+            File::User,
+            "editor.minimap.enabled",
+            Some(&Value::from(false)),
+        );
         assert!(err.unwrap_err().contains("mend it"));
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
@@ -1649,7 +1787,13 @@ mod tests {
 
         // Comments only: same as none.
         fs::write(&path, "// nothing yet\n").unwrap();
-        write(&path, "editor.minimap.enabled", Some(&Value::from(false))).unwrap();
+        write(
+            &path,
+            File::User,
+            "editor.minimap.enabled",
+            Some(&Value::from(false)),
+        )
+        .unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(
             text.contains("\"editor.minimap.enabled\": false,"),
@@ -1692,6 +1836,55 @@ mod tests {
                 why.join("\n")
             }
         }
+    }
+
+    #[test]
+    fn the_workspace_s_settings_go_over_the_user_s() {
+        let dir = std::env::temp_dir().join(format!("vcrust-layers-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (user, workspace) = (dir.join("user.json"), dir.join("workspace.json"));
+        fs::write(
+            &user,
+            r#"{"editor.tabSize": 2, "editor.rulers": [80], "files.exclude": {"a": true}}"#,
+        )
+        .unwrap();
+        fs::write(
+            &workspace,
+            r#"{"editor.tabSize": 8, "files.exclude": {"b": true}, "git.postCommitCommand": "push",
+                "editor.fontSize": 3, "editor.wordWrap": 1}"#,
+        )
+        .unwrap();
+        let layers = load_layers(Some(&user), Some(&workspace)).unwrap();
+        let merged = &layers.merged;
+        assert_eq!(merged.tab_size, 8);
+        assert_eq!(merged.rulers, [80]);
+        let exclude = &merged.files_exclude;
+        assert!(
+            exclude.contains_key("a") && exclude.contains_key("b"),
+            "{exclude:?}"
+        );
+        assert_eq!(merged.post_commit_command, "none", "user's only");
+        assert_eq!(merged.unknown, ["editor.fontSize"]);
+        let why: Vec<&str> = merged.invalid.iter().map(|(_, why)| why.as_str()).collect();
+        assert_eq!(why.len(), 2, "{why:?}");
+        assert!(
+            why.iter()
+                .all(|why| why.starts_with(".vscode/settings.json:"))
+        );
+        assert_eq!(layers.user.tab_size, 2);
+        assert_eq!(layers.workspace.tab_size, 8);
+        assert!(
+            layers
+                .workspace_keys
+                .contains(&"editor.tabSize".to_string())
+        );
+        assert!(
+            load_layers(Some(&user), None)
+                .unwrap()
+                .workspace_keys
+                .is_empty()
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

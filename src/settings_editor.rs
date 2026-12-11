@@ -41,6 +41,8 @@ pub struct SettingsEditor {
     pub editing: Option<Field>,
     /// Why the typed value is invalid; cleared on the next key.
     pub invalid: Option<String>,
+    /// The user's settings.json or the workspace's.
+    pub scope: crate::settings::File,
 }
 
 impl Default for SettingsEditor {
@@ -48,6 +50,7 @@ impl Default for SettingsEditor {
         Self {
             search: Field::new(""),
             in_search: true,
+            scope: crate::settings::File::User,
             selected: 0,
             scroll: 0,
             follow: true,
@@ -250,7 +253,9 @@ pub fn next_choice(names: &[&'static str], current: &str, forward: bool) -> &'st
 impl SettingsEditor {
     /// [`SPECS`] indexes matching the search.
     pub fn shown(&self, settings: &Settings) -> Vec<usize> {
+        let user = self.scope == crate::settings::File::User;
         (0..SPECS.len())
+            .filter(|&i| user || SPECS[i].workspace_ok())
             .filter(|&i| matches(&SPECS[i], &self.search.text, settings))
             .collect()
     }

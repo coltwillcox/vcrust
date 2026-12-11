@@ -2115,7 +2115,7 @@ fn a_wrong_value_in_settings_json_is_flagged_and_the_rest_read() {
     fx.app.load_settings();
     assert_eq!(
         fx.app.message.as_deref(),
-        Some("settings.json: \"editor.tabSize\" takes a number from 1 to 16, the default is used")
+        Some("settings.json: \"editor.tabSize\" takes a number from 1 to 16; the default is used")
     );
     assert!(!settings::current().minimap, "the rest read");
     fx.ctrl(',');
@@ -2156,4 +2156,48 @@ fn keys_vcrust_does_not_use_are_listed_and_lead_to_their_line() {
     let ed = fx.app.workspace.active().unwrap();
     assert_eq!(ed.buffer.path(), Some(file.as_path()));
     assert_eq!(ed.cursor().line, 2);
+}
+
+#[test]
+fn workspace_settings_go_over_the_user_s_and_are_edited_apart() {
+    let mut fx = Fixture::new("settings-workspace", &[]);
+    let user = fx.app.settings_path.clone().unwrap();
+    fs::write(&user, "{\n    \"editor.tabSize\": 2,\n}\n").unwrap();
+    let workspace = fx.app.workspace_settings_path();
+    fs::create_dir_all(workspace.parent().unwrap()).unwrap();
+    fs::write(&workspace, "{\n    \"editor.tabSize\": 8,\n}\n").unwrap();
+    fx.app.load_settings();
+    assert_eq!(settings::current().tab_size, 8);
+    // The user's shows its own value, overridden.
+    fx.ctrl(',');
+    fx.type_text("editor.tabSize");
+    let screen = fx.screen();
+    assert!(
+        screen.contains("• Modified  • Workspace overrides"),
+        "{screen}"
+    );
+    assert!(find_on(&screen, " 2 ").is_some(), "{screen}");
+    // The workspace's: its value, and Delete takes it out of its file.
+    let tab = find_on(&screen, "Workspace").unwrap();
+    fx.click(tab);
+    let screen = fx.screen();
+    assert!(screen.contains("Edit in .vscode/settings.json"), "{screen}");
+    assert!(find_on(&screen, " 8 ").is_some(), "{screen}");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Delete);
+    assert!(!fs::read_to_string(&workspace).unwrap().contains("tabSize"));
+    assert!(fs::read_to_string(&user).unwrap().contains("tabSize"));
+    assert_eq!(settings::current().tab_size, 2);
+    // Settings that run programs stay the user's.
+    fx.app.settings_editor.search = crate::field::Field::new("git.postCommitCommand");
+    assert!(fx.screen().contains("No settings match"));
+    fx.app.set_setting_in(
+        settings::File::Workspace,
+        "git.postCommitCommand",
+        Some("push".into()),
+    );
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("git.postCommitCommand applies only from the user's settings.json")
+    );
 }

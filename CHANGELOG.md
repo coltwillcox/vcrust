@@ -36,6 +36,7 @@ All notable changes to VCRust will be documented in this file.
 - **Settings by group** - `@group:git` in the Settings editor's search (or the start of a group's name, `@group:text`) shows that group's settings; a click on a group's heading types it
 - **Reset Modified Settings** - `Reset N Modified` beside the Settings editor's settings.json link, or `Preferences: Reset Modified Settings` in the palette, takes every changed setting back to its default once confirmed, the rest of settings.json kept
 - **Keys VCRust doesn't use** - the Settings editor lists the keys settings.json sets that VCRust doesn't use (VS Code's others) last, under `Not Used by VCRust`, when the search matches them; a click opens settings.json at the line
+- **Workspace settings** - the open folder's `.vscode/settings.json` goes over the user's settings.json (objects as `files.exclude` add to it), reloaded when it changes; the Settings editor's `User` and `Workspace` tabs edit either file, a setting the workspace overrides marked under User; `Preferences: Open Workspace Settings` and `(JSON)`; language servers, the post-commit command, the shell and the confirmations to skip apply only from the user's
 
 ### 🔧 Changed
 - **Wrong values in settings.json** - one setting of the wrong type or out of range no longer keeps the whole file from applying: it keeps its default, the status bar says why, and the Settings editor marks it `• Invalid` with the reason under its title

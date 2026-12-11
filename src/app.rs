@@ -615,6 +615,14 @@ pub struct App {
     settings_stamp: Option<std::time::SystemTime>,
     /// settings.json path (tests use their own).
     pub settings_path: Option<PathBuf>,
+    /// `.vscode/settings.json`'s mtime.
+    workspace_settings_stamp: Option<std::time::SystemTime>,
+    /// The user's settings.json alone, and the workspace's, for the Settings
+    /// editor; `settings::current()` is the two together.
+    pub user_settings: std::sync::Arc<settings::Settings>,
+    pub workspace_settings: std::sync::Arc<settings::Settings>,
+    /// The keys `.vscode/settings.json` sets.
+    pub workspace_keys: Vec<String>,
     keybindings_stamp: Option<std::time::SystemTime>,
     /// Hover under the mouse: pending or shown.
     pub hover: Option<Hover>,
@@ -749,6 +757,10 @@ impl App {
             chord: false,
             settings_stamp: None,
             settings_path: settings::path(),
+            workspace_settings_stamp: None,
+            user_settings: Default::default(),
+            workspace_settings: Default::default(),
+            workspace_keys: Vec::new(),
             keybindings_stamp: None,
             keybindings: Keybindings::default(),
             hover: None,

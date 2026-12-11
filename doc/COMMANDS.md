@@ -20,6 +20,8 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Preferences: Color Theme | `workbench.action.selectTheme` | `Ctrl+K Ctrl+T` |
 | Help: About | `workbench.action.showAboutDialog` |  |
 | Preferences: Open User Settings (JSON) | `workbench.action.openSettingsJson` |  |
+| Preferences: Open Workspace Settings | `workbench.action.openWorkspaceSettings` |  |
+| Preferences: Open Workspace Settings (JSON) | `workbench.action.openWorkspaceSettingsFile` |  |
 | Preferences: Reset Modified Settings | `vcrust.resetModifiedSettings` |  |
 | Preferences: Open Keyboard Shortcuts (JSON) | `workbench.action.openGlobalKeybindingsFile` |  |
 | View: Toggle Minimap | `editor.action.toggleMinimap` | `Ctrl+K Ctrl+M` |

@@ -272,6 +272,15 @@ isn't JSON is not written over. Keys settings.json sets that VCRust doesn't use
 (VS Code's others) are listed last, under `Not Used by VCRust`: a click opens
 settings.json at the line.
 
+`User` and `Workspace` above the list switch between your settings.json and
+the open folder's `.vscode/settings.json`, which goes over it (an object such
+as `files.exclude` adds to yours); `Preferences: Open Workspace Settings` opens
+the Workspace one, `Preferences: Open Workspace Settings (JSON)` its file. A
+setting the workspace sets is marked `• Workspace overrides` under User.
+Language servers, the post-commit command, the terminal's shell and the
+confirmations to skip apply only from your own settings.json, so a cloned
+repository can't set them; the Workspace list leaves them out.
+
 | Key | Action |
 |-----|--------|
 | Typing | Search, by words of the title, the name or the description; `@modified` for the changed ones, `@group:git` (or its start, `@group:text`) for a group's |

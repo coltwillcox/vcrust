@@ -20,6 +20,8 @@ pub struct SettingsHits {
     /// Whole editor, for the wheel.
     pub area: Rect,
     pub search: Rect,
+    /// `User` and `Workspace`.
+    pub scopes: [Rect; 2],
     /// `Edit in settings.json`.
     pub link: Rect,
     /// `Reset Modified`, when some are.
@@ -44,11 +46,28 @@ impl App {
         editor.invalid = None;
     }
 
+    /// Opens the Settings editor on the user's or the workspace's settings.
+    pub(super) fn show_settings_of(&mut self, scope: settings::File) {
+        self.open_settings_editor();
+        let editor = &mut self.settings_editor;
+        editor.scope = scope;
+        editor.scroll = 0;
+    }
+
+    /// Opens the settings.json the Settings editor shows.
+    fn open_scope_json(&mut self) {
+        match self.settings_editor.scope {
+            settings::File::User => self.run_command(Command::OpenSettingsJson),
+            settings::File::Workspace => self.run_command(Command::OpenWorkspaceSettingsJson),
+        }
+    }
+
     /// Keys in the Settings editor.
     pub(super) fn on_settings_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        let current = settings::current();
+        let current = self.scope_settings();
+        let scope = self.settings_editor.scope;
         let editor = &mut self.settings_editor;
         editor.invalid = None;
         editor.follow = true;
@@ -61,7 +80,7 @@ impl App {
                     match typed_value(spec.kind, &field.text) {
                         Ok(value) => {
                             editor.editing = None;
-                            self.set_setting(spec.key, Some(value));
+                            self.set_setting_in(scope, spec.key, Some(value));
                         }
                         Err(why) => editor.invalid = Some(why),
                     }
@@ -113,7 +132,7 @@ impl App {
             // Reset to default.
             KeyCode::Delete | KeyCode::Backspace => {
                 if modified(spec, &current) {
-                    self.set_setting(spec.key, None);
+                    self.set_setting_in(scope, spec.key, None);
                 } else {
                     self.message = Some(format!("{} is at its default", spec.title));
                 }
@@ -132,18 +151,19 @@ impl App {
     /// Changes the selected setting: toggles a flag, cycles a choice, or edits
     /// a number or list.
     fn change_setting(&mut self, forward: bool) {
-        let current = settings::current();
+        let current = self.scope_settings();
+        let scope = self.settings_editor.scope;
         let editor = &mut self.settings_editor;
         let spec = &SPECS[editor.selected];
         let value = (spec.get)(&current);
         match spec.kind {
             Kind::Flag | Kind::Switch { .. } => {
                 let on = spec.kind.is_on(&value);
-                self.set_setting(spec.key, Some(spec.kind.switched(!on)));
+                self.set_setting_in(scope, spec.key, Some(spec.kind.switched(!on)));
             }
             Kind::Choice(names) => {
                 let next = next_choice(names, value.as_str().unwrap_or_default(), forward);
-                self.set_setting(spec.key, Some(Value::from(next)));
+                self.set_setting_in(scope, spec.key, Some(Value::from(next)));
             }
             Kind::Number { .. }
             | Kind::Decimal { .. }
@@ -152,7 +172,7 @@ impl App {
             | Kind::Text
             | Kind::Strings => editor.start_editing(&current),
             // Objects are written in settings.json.
-            Kind::Servers => self.run_command(Command::OpenSettingsJson),
+            Kind::Servers => self.open_scope_json(),
         }
     }
 
@@ -164,19 +184,23 @@ impl App {
         }
         self.focus_group_at(at);
         self.focus = Focus::Editor;
-        let current = settings::current();
+        let current = self.scope_settings();
         let editor = &mut self.settings_editor;
         editor.invalid = None;
         editor.follow = true;
         if hits.search.contains(at) {
             editor.editing = None;
             editor.in_search = true;
+        } else if let Some(i) = hits.scopes.iter().position(|r| r.contains(at)) {
+            let scope = [settings::File::User, settings::File::Workspace][i];
+            self.show_settings_of(scope);
         } else if hits.link.contains(at) {
-            self.run_command(Command::OpenSettingsJson);
+            self.open_scope_json();
         } else if hits.reset.contains(at) {
             self.run_command(Command::ResetSettings);
         } else if let Some((_, key)) = hits.unknown.iter().find(|(r, _)| r.contains(at)) {
-            self.open_settings_at(key);
+            let scope = editor.scope;
+            self.open_settings_at(scope, &key.clone());
         } else if let Some(&(_, group)) = hits.headings.iter().find(|(r, _)| r.contains(at)) {
             let search = format!("{}{}", crate::settings_editor::GROUP, group.id());
             editor.search = crate::field::Field::new(search);
