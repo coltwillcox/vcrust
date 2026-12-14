@@ -562,11 +562,30 @@ impl Buffer {
 
     /// Char ranges where `word` appears as a whole word, at most `limit`.
     pub fn whole_words(&self, word: &str, limit: usize) -> Vec<Range<usize>> {
+        self.whole_words_in(word, 0..self.len_lines(), limit)
+    }
+
+    /// [`Buffer::whole_words`] in `lines` alone.
+    pub fn whole_words_in(
+        &self,
+        word: &str,
+        lines: Range<usize>,
+        limit: usize,
+    ) -> Vec<Range<usize>> {
+        let line_start = |line: usize| match line < self.len_lines() {
+            true => self.text.line_to_char(line),
+            false => self.len_chars(),
+        };
+        let (from, to) = (line_start(lines.start), line_start(lines.end));
+        if from >= to {
+            return Vec::new();
+        }
         let word: Vec<char> = word.chars().collect();
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let mut found = Vec::new();
         let (mut start, mut run) = (0, Vec::new());
-        for (i, c) in self.text.chars().chain(std::iter::once(' ')).enumerate() {
+        let chars = self.text.slice(from..to).chars();
+        for (i, c) in (from..).zip(chars.chain(std::iter::once(' '))) {
             if is_word(c) {
                 if run.is_empty() {
                     start = i;

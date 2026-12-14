@@ -127,7 +127,8 @@ pub struct Editor {
     highlighter: Highlighter,
     /// Occurrences of the word under the cursor, with revision and word.
     occurrences: Vec<std::ops::Range<usize>>,
-    occurrences_of: Option<(u64, String)>,
+    /// What they are of: revision, word and lines searched.
+    occurrences_of: Option<(u64, String, std::ops::Range<usize>)>,
     history: History,
     /// Comment style for Ctrl+/.
     comment: Option<Comment>,
@@ -359,9 +360,10 @@ impl Editor {
         (start < end).then(|| line_start + start..line_start + end)
     }
 
-    /// Whole-word occurrences of the word at the cursor; none with a selection
-    /// or in very large files.
-    pub fn word_occurrences(&mut self) -> &[std::ops::Range<usize>] {
+    /// Whole-word occurrences in `lines` of the word at the cursor; none with
+    /// a selection or in very large files. Only the lines shown are searched,
+    /// so typing in a big file doesn't rescan it all.
+    pub fn word_occurrences(&mut self, lines: std::ops::Range<usize>) -> &[std::ops::Range<usize>] {
         let word = self
             .word_range_at_cursor()
             .filter(|_| self.anchor.is_none_or(|a| a == self.cursor))
@@ -372,9 +374,11 @@ impl Editor {
             self.occurrences.clear();
             return &[];
         };
-        let key = (self.buffer.revision(), word);
+        let key = (self.buffer.revision(), word, lines);
         if self.occurrences_of.as_ref() != Some(&key) {
-            self.occurrences = self.buffer.whole_words(&key.1, OCCURRENCES_LIMIT);
+            self.occurrences = self
+                .buffer
+                .whole_words_in(&key.1, key.2.clone(), OCCURRENCES_LIMIT);
             self.occurrences_of = Some(key);
         }
         &self.occurrences

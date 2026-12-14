@@ -886,13 +886,30 @@ fn single_quotes_pair_by_language_and_selections_get_wrapped() {
 fn the_word_at_the_cursor_is_found_as_a_whole_word() {
     let mut ed = editor("let ab = ab_c + ab;\nab(cab, ab)");
     ed.click(0, 5, false);
-    assert_eq!(ed.word_occurrences(), [4..6, 16..18, 20..22, 28..30]);
+    assert_eq!(
+        ed.word_occurrences(0..usize::MAX),
+        [4..6, 16..18, 20..22, 28..30]
+    );
     ed.click(0, 7, false);
-    assert!(ed.word_occurrences().is_empty(), "not in a word");
+    assert!(
+        ed.word_occurrences(0..usize::MAX).is_empty(),
+        "not in a word"
+    );
     ed.click(0, 6, false);
-    assert_eq!(ed.word_occurrences().len(), 4, "at its end");
+    assert_eq!(ed.word_occurrences(0..usize::MAX).len(), 4, "at its end");
     ed.motion(true, Editor::move_left);
-    assert!(ed.word_occurrences().is_empty(), "not with a selection");
+    assert!(
+        ed.word_occurrences(0..usize::MAX).is_empty(),
+        "not with a selection"
+    );
+    ed.click(0, 5, false);
+    assert_eq!(
+        ed.word_occurrences(1..2),
+        [20..22, 28..30],
+        "the lines asked"
+    );
+    assert_eq!(ed.word_occurrences(0..1), [4..6, 16..18]);
+    assert!(ed.word_occurrences(2..9).is_empty(), "past the end");
 }
 
 #[test]

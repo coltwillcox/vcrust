@@ -177,9 +177,9 @@ pub(super) fn render_editor(
     let visible = scroll_line..rows.last().map_or(scroll_line, |last| last.line + 1);
 
     // The minimap shows up to two lines per row; highlight those too.
-    let minimap_end =
-        minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line)
-            + 2 * minimap_area.height as usize;
+    let minimap_top =
+        minimap::top_line(buffer_lines, 2 * minimap_area.height as usize, scroll_line);
+    let minimap_end = minimap_top + 2 * minimap_area.height as usize;
     let highlighted = ed.highlight(
         visible.end.max(minimap_end),
         Instant::now() + HIGHLIGHT_BUDGET,
@@ -335,7 +335,9 @@ pub(super) fn render_editor(
     let occurrences = if ed.settings().occurrences_highlight == "off" {
         Vec::new()
     } else {
-        ed.word_occurrences().to_vec()
+        // Where they are painted: the text and the minimap.
+        let lines = visible.start.min(minimap_top)..visible.end.max(minimap_end);
+        ed.word_occurrences(lines).to_vec()
     };
     paint_occurrences(frame.buffer_mut(), ed, visible.clone(), text, &occurrences);
     if let Some((matches, current)) = found {
