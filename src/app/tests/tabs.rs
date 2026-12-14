@@ -845,3 +845,24 @@ fn split_up_puts_the_new_group_above() {
         "a.txt"
     );
 }
+
+#[test]
+fn a_markdown_tabs_menu_opens_its_preview_beside() {
+    let mut fx = Fixture::new("tab-md", &[("a.md", "# Title\n"), ("b.txt", "b\n")]);
+    fx.open("b.txt");
+    right_click_active_tab(&mut fx);
+    assert!(!menu_labels(&fx).contains(&"Open Preview to the Side"));
+    fx.press(KeyCode::Esc);
+
+    fx.open("a.md");
+    right_click_active_tab(&mut fx);
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "Open Preview to the Side").expect(&screen));
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+    assert!(fx.app.workspace.markdown_active());
+
+    // Not on the preview itself.
+    right_click_active_tab(&mut fx);
+    assert!(!menu_labels(&fx).contains(&"Open Preview to the Side"));
+}

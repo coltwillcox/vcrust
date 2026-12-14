@@ -65,6 +65,8 @@ pub struct TabMenu {
     pub next_group: bool,
     /// Move Editor into New Group: room for a group, and others tabs left.
     pub new_group: bool,
+    /// Open Preview to the Side: a Markdown file (not its preview).
+    pub markdown: bool,
 }
 
 impl Menu {
@@ -194,8 +196,12 @@ impl Menu {
                 item("Move into New Group", Command::MoveEditorToNewGroup),
             ),
         ];
+        let preview = [(
+            tab.markdown,
+            item("Open Preview to the Side", Command::MarkdownPreviewToSide),
+        )];
         // Each section where it has items, after a separator.
-        for section in [&splits[..], &moves[..]] {
+        for section in [&splits[..], &moves[..], &preview[..]] {
             let shown: Vec<Entry> = section
                 .iter()
                 .filter(|(on, _)| *on)

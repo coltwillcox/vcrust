@@ -97,6 +97,8 @@ impl App {
             previous_group: group > 0,
             next_group: group + 1 < ws.group_count(),
             new_group: ws.group_count() < MAX_GROUPS && ws.tab_count() > 1,
+            markdown: !ws.markdown_active()
+                && ws.active().is_some_and(|ed| ed.language() == "Markdown"),
         }
     }
 

@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Markdown preview from a tab's menu** - a Markdown file's tab menu has Open Preview to the Side, as `Ctrl+K V` does
 - **Move tabs between groups** - `Ctrl+Alt+Right` / `Ctrl+Alt+Left` (VS Code's Move Editor into Next / Previous Group) move the tab to the end of the next or previous group's tabs, from the last group into a new one; *View: Move Editor into New Group* puts it alone in a new group after its own. The tab moves rather than copies, and a group left empty closes, as when dragging it. All three are in a tab's menu where they apply
 - **Split from a tab's menu** - a tab's right-click menu has Split Right and Split Down, copying the tab into a new group beside or below as `Ctrl+\` and `Ctrl+K Ctrl+\` do, and Split Left and Split Up (*View: Split Editor Left / Up* in the palette), the new group before the tab's own; only the way existing groups go (they share one direction), and none at four groups or on Settings
 - **Dim unfocused groups** - with the editor split, the groups other than the focused one are drawn a little darker below their tabs: text, line numbers, breadcrumbs, the minimap, and diffs, previews or Settings shown there, each cell's color blended 30% toward its background, which stays. Off by default; `vcrust.dimUnfocusedGroups` turns it on
