@@ -81,6 +81,29 @@ impl Fixture {
         panic!("highlighting never finished");
     }
 
+    /// Draws a frame every [`HIGHLIGHT_FRAME`], as the event loop does, until
+    /// the highlighting worker has finished and its lines are shown. Returns
+    /// the frame count and the longest frame.
+    fn colored(&mut self) -> (usize, Duration) {
+        let mut worst = Duration::ZERO;
+        for frame in 1..=100_000 {
+            let seen = crate::syntax::progress();
+            let start = Instant::now();
+            self.terminal
+                .draw(|frame| ui::render(frame, &mut self.app))
+                .unwrap();
+            worst = worst.max(start.elapsed());
+            if self.app.view.highlight_pending {
+                continue;
+            }
+            if !crate::syntax::busy() && crate::syntax::progress() == seen {
+                return (frame, worst);
+            }
+            std::thread::sleep(HIGHLIGHT_FRAME);
+        }
+        panic!("highlighting never finished");
+    }
+
     /// The big file, open and drawn, in a 160x50 window.
     fn big(name: &str) -> Self {
         let text = big_rust(LINES);
@@ -102,9 +125,10 @@ fn perf_open_and_first_frame() {
     let frames = time("first screen highlighted", || f.settle());
     eprintln!("perf   ({frames} frames)");
     // Highlighting runs from the top: the end of the file is the worst case.
+    // A worker does it, the frames meanwhile staying short.
     f.key(KeyCode::End, KeyModifiers::CONTROL);
-    let frames = time("jump to the end, highlighted", || f.settle());
-    eprintln!("perf   ({frames} frames)");
+    let (frames, worst) = time("jump to the end, highlighted", || f.colored());
+    eprintln!("perf   ({frames} frames, the longest {worst:.2?})");
     f.key(KeyCode::Home, KeyModifiers::CONTROL);
     time("jump back to the top", || f.settle());
 }
@@ -126,7 +150,7 @@ fn perf_typing() {
     report("type at the top, a frame per key", n, start.elapsed());
 
     f.key(KeyCode::End, KeyModifiers::CONTROL);
-    f.settle();
+    f.colored();
     let start = Instant::now();
     for c in "let y = 2; ".chars().cycle().take(n) {
         f.press(KeyCode::Char(c));

@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🔧 Changed
+- **Background highlighting** - a jump far into a big file (Ctrl+End, Go to Line, a session reopening deep in one) is highlighted on a background thread: the colors fill in, every ~30 ms, while frames stay short (under 10 ms on a 100,000-line file, where 0.21.1 took two minutes of 150 ms frames to color the end). Edits and theme changes stop it and start over from the changed line; the few hundred lines nearest what is shown are still highlighted on the spot, so typing never shows plain text
+
 ### 🐛 Fixed
 - **Large files redraw 10× faster** - each frame scanned the whole file for merge-conflict markers twice (about 130 ms on a 100,000-line file); the scan now reads only lines starting with a marker's character, once per edit. Typing, scrolling and Page Down there went from about 140 ms a frame to 13-35 ms
 - **No panic when a thread can't start** - if the git operation thread fails to start (out of threads or memory), the status bar says so instead of the app panicking with unsaved work open; the input thread failing at startup is an ordinary error

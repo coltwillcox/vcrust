@@ -96,7 +96,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Change encoding** - click the encoding in the status bar to reopen or save the file in another one
 - **Large files** - over 5 MB they open fast and read-only, without highlighting or minimap
 - **Wide characters** - CJK and emoji take two cells; control characters show as `�`
-- **Fast on big files** - highlighting runs only as far as you look, in slices that never block typing
+- **Fast on big files** - highlighting runs only as far as you look, in slices that never block typing; a jump deep into a big file is highlighted on a background thread, the colors filling in while you keep working
 
 ## 🖥️ Terminal
 - **Kitty keyboard protocol** where the terminal speaks it, for keys like Ctrl+0 and Ctrl+Shift+G; the Ctrl+Shift keys kitty keeps for its own shortcuts each have a second key it leaves alone (F1 or Ctrl+Alt+P for the palette, Ctrl+Alt+G, Ctrl+K F...)

@@ -1,9 +1,21 @@
 //! Syntax highlighting: Sublime grammars (syntect, plus bat's via two-face) on
 //! a pure-Rust regex engine, themed token colors, and bracket pair colors. Lazy
 //! and incremental: only as far as the view needs, with checkpointed states;
-//! edits restart from the changed line.
+//! edits restart from the changed line. A short way ahead is highlighted on the
+//! spot; further (a jump deep into a big file) a worker thread highlights a
+//! snapshot and the lines come in as it goes, the editor staying responsive.
 
-use std::{path::Path, str::FromStr, sync::LazyLock, time::Instant};
+use std::{
+    path::Path,
+    str::FromStr,
+    sync::{
+        Arc, LazyLock,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        mpsc::{self, Receiver, TryRecvError},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use ratatui::style::{Color, Modifier, Style};
 use syntect::{
@@ -13,7 +25,12 @@ use syntect::{
     parsing::{ParseState, Scope, ScopeStack, ScopeStackOp, SyntaxReference, SyntaxSet},
 };
 
-use crate::{buffer::Buffer, theme};
+use ropey::Rope;
+
+use crate::{
+    buffer::Buffer,
+    theme::{self, PALETTES, Palette},
+};
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
 /// Token colors per palette, in syntect's form.
@@ -33,6 +50,29 @@ const MAX_LINE_CHARS: usize = 20_000;
 
 /// Checkpoint interval: edits re-highlight from the prior checkpoint.
 const CHECKPOINT_LINES: usize = 16;
+
+/// Lines ahead of the last highlighted one done on the spot; further, a
+/// worker does them.
+const SYNC_LINES: usize = 200;
+
+/// A worker sends what it has after this many lines or this long.
+const BATCH_LINES: usize = 256;
+const BATCH_TIME: Duration = Duration::from_millis(10);
+
+/// Workers running.
+static WORKERS: AtomicUsize = AtomicUsize::new(0);
+/// Batches sent by workers, ever.
+static BATCHES: AtomicU64 = AtomicU64::new(0);
+
+/// Whether a worker is highlighting.
+pub fn busy() -> bool {
+    WORKERS.load(Ordering::Relaxed) > 0
+}
+
+/// Counts workers' batches: a change means lines to show.
+pub fn progress() -> u64 {
+    BATCHES.load(Ordering::Relaxed)
+}
 
 /// Scope selector, foreground, background, font style.
 type Rule = (
@@ -217,6 +257,48 @@ struct LineState {
     depth: usize,
 }
 
+/// A highlighted line, from a worker.
+struct Done {
+    runs: Vec<Run>,
+    brackets: Vec<usize>,
+    /// The state after it, when the next line starts a checkpoint.
+    checkpoint: Option<LineState>,
+}
+
+/// A worker's lines so far, and the state after them; `None` if the grammar
+/// failed.
+type Batch = Option<(Vec<Done>, LineState)>;
+
+/// A worker highlighting from where the highlighter stopped.
+struct Job {
+    batches: Receiver<Batch>,
+    /// Lines wanted: the worker stops there, unless raised.
+    target: Arc<AtomicUsize>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Counts a running worker.
+struct Running;
+
+impl Running {
+    fn start() -> Self {
+        WORKERS.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        WORKERS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 pub struct Highlighter {
     syntax: Option<&'static SyntaxReference>,
     /// State at line `k * CHECKPOINT_LINES`, for lines highlighted so far.
@@ -229,6 +311,8 @@ pub struct Highlighter {
     brackets: Vec<Vec<usize>>,
     /// Palette used; a theme change restyles.
     palette: usize,
+    /// The worker highlighting further, if any.
+    job: Option<Job>,
 }
 
 impl Highlighter {
@@ -258,6 +342,7 @@ impl Highlighter {
             lines: Vec::new(),
             brackets: Vec::new(),
             palette: theme::index(),
+            job: None,
         }
     }
 
@@ -280,11 +365,13 @@ impl Highlighter {
             lines: Vec::new(),
             brackets: Vec::new(),
             palette: theme::index(),
+            job: None,
         };
         let buffer = Buffer::from_str(code);
         let lines = buffer.len_lines();
         let deadline = Instant::now() + std::time::Duration::from_millis(200);
-        highlighter.highlight_until(&buffer, lines, deadline);
+        // On the spot, however long: the preview draws it once.
+        highlighter.highlight_here(buffer.rope(), lines, deadline);
         highlighter.syntax?;
         Some(
             (0..lines)
@@ -310,8 +397,10 @@ impl Highlighter {
         self.lines.get(line).map(Vec::as_slice)
     }
 
-    /// Forgets lines from `line`, back to the checkpoint at or before it.
+    /// Forgets lines from `line`, back to the checkpoint at or before it. A
+    /// worker stops, its text out of date.
     pub fn invalidate_from(&mut self, line: usize) {
+        self.job = None;
         if line >= self.lines.len() {
             return;
         }
@@ -323,29 +412,42 @@ impl Highlighter {
     }
 
     /// Highlights up to `end` (exclusive) until `deadline`. Returns whether
-    /// done.
+    /// done, or left to a worker ([`busy`]): `false` asks for another frame
+    /// at once.
     pub fn highlight_until(&mut self, buffer: &Buffer, end: usize, deadline: Instant) -> bool {
         // Theme changed: restyle (parser states don't depend on it).
         if self.palette != theme::index() {
             self.palette = theme::index();
             self.invalidate_from(0);
         }
+        self.take_batches();
         let end = end.min(buffer.len_lines());
+        if self.lines.len() >= end || self.next.is_none() {
+            return true;
+        }
+        if let Some(job) = &self.job {
+            job.target.fetch_max(end, Ordering::Relaxed);
+            return true;
+        }
+        if end - self.lines.len() <= SYNC_LINES {
+            return self.highlight_here(buffer.rope(), end, deadline);
+        }
+        self.start_job(buffer.rope().clone(), end);
+        true
+    }
+
+    /// Highlights up to `end` on this thread until `deadline`. Returns
+    /// whether done.
+    fn highlight_here(&mut self, text: &Rope, end: usize, deadline: Instant) -> bool {
+        let palette = self.palette;
         while self.lines.len() < end {
             let Some(mut state) = self.next.take() else {
                 return true;
             };
             let line = self.lines.len();
-            let (runs, brackets) = match highlight_line(&mut state, buffer, line) {
-                Some(line) => line,
-                None => {
-                    // Grammar failed (likely an unsupported regex): show plain.
-                    self.syntax = None;
-                    self.checkpoints.clear();
-                    self.lines.clear();
-                    self.brackets.clear();
-                    return true;
-                }
+            let Some((runs, brackets)) = highlight_line(&mut state, text, line, palette) else {
+                self.grammar_failed();
+                return true;
             };
             self.lines.push(runs);
             self.brackets.push(brackets);
@@ -359,16 +461,118 @@ impl Highlighter {
         }
         true
     }
+
+    /// Grammar failed (likely an unsupported regex): show plain.
+    fn grammar_failed(&mut self) {
+        self.syntax = None;
+        self.job = None;
+        self.next = None;
+        self.checkpoints.clear();
+        self.lines.clear();
+        self.brackets.clear();
+    }
+
+    /// Starts a worker on `text` from the first unhighlighted line, up to
+    /// `end`.
+    fn start_job(&mut self, text: Rope, end: usize) {
+        let Some(mut state) = self.next.clone() else {
+            return;
+        };
+        let (tx, batches) = mpsc::channel();
+        let target = Arc::new(AtomicUsize::new(end));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (wanted, stop) = (Arc::clone(&target), Arc::clone(&cancel));
+        let (mut line, palette) = (self.lines.len(), self.palette);
+        let running = Running::start();
+        let spawned = thread::Builder::new()
+            .name("highlight".into())
+            .spawn(move || {
+                let _running = running;
+                let mut done = Vec::new();
+                let mut since = Instant::now();
+                while line < wanted.load(Ordering::Relaxed).min(text.len_lines()) {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let Some((runs, brackets)) = highlight_line(&mut state, &text, line, palette)
+                    else {
+                        let _ = tx.send(None);
+                        BATCHES.fetch_add(1, Ordering::Relaxed);
+                        return;
+                    };
+                    line += 1;
+                    let checkpoint = line.is_multiple_of(CHECKPOINT_LINES).then(|| state.clone());
+                    done.push(Done {
+                        runs,
+                        brackets,
+                        checkpoint,
+                    });
+                    if done.len() >= BATCH_LINES || since.elapsed() >= BATCH_TIME {
+                        let batch = std::mem::take(&mut done);
+                        if tx.send(Some((batch, state.clone()))).is_err() {
+                            return;
+                        }
+                        BATCHES.fetch_add(1, Ordering::Relaxed);
+                        since = Instant::now();
+                    }
+                }
+                if !done.is_empty() && tx.send(Some((done, state))).is_ok() {
+                    BATCHES.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        // No thread: highlight here, a budget a frame, as before.
+        if spawned.is_ok() {
+            self.job = Some(Job {
+                batches,
+                target,
+                cancel,
+            });
+        }
+    }
+
+    /// Takes in the worker's lines; drops it once it has stopped.
+    fn take_batches(&mut self) {
+        let Some(job) = &self.job else {
+            return;
+        };
+        loop {
+            match job.batches.try_recv() {
+                Ok(Some((lines, next))) => {
+                    for done in lines {
+                        self.lines.push(done.runs);
+                        self.brackets.push(done.brackets);
+                        self.checkpoints.extend(done.checkpoint);
+                    }
+                    self.next = Some(next);
+                }
+                Ok(None) => return self.grammar_failed(),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    self.job = None;
+                    return;
+                }
+            }
+        }
+    }
 }
 
 /// Highlights a line, advancing `state`: runs and code bracket columns. `None`
 /// on grammar failure.
 fn highlight_line(
     state: &mut LineState,
-    buffer: &Buffer,
+    rope: &Rope,
     line: usize,
+    palette: usize,
 ) -> Option<(Vec<Run>, Vec<usize>)> {
-    let chars = buffer.line_len(line);
+    let slice = rope.line(line);
+    let mut chars = slice.len_chars();
+    // Without its break: `\r\n`, `\n` or `\r`.
+    if chars > 0 && matches!(slice.char(chars - 1), '\n' | '\r') {
+        chars -= 1;
+        if chars > 0 && slice.char(chars) == '\n' && slice.char(chars - 1) == '\r' {
+            chars -= 1;
+        }
+    }
     if chars > MAX_LINE_CHARS {
         let run = Run {
             len: chars,
@@ -376,7 +580,7 @@ fn highlight_line(
         };
         return Some((vec![run], Vec::new()));
     }
-    let mut text: String = buffer.line_chars(line).collect();
+    let mut text: String = slice.chars().take(chars).collect();
     text.push('\n');
     let ops = state.parse.parse_line(&text, &SYNTAXES).ok()?;
 
@@ -396,7 +600,7 @@ fn highlight_line(
         let at = (*at).min(line_end);
         if at > pos {
             let segment = &text[pos..at];
-            let styler = &STYLERS[theme::index()];
+            let styler = &STYLERS[palette];
             let style = to_style(styler.style_mod_for_stack(state.scopes.as_slice()));
             let in_text = state
                 .scopes
@@ -412,7 +616,10 @@ fn highlight_line(
                     if matches!(c, '(' | ')' | '[' | ']' | '{' | '}') {
                         brackets.push(col);
                     }
-                    push(1, bracket_style(c, &mut state.depth, style));
+                    push(
+                        1,
+                        bracket_style(c, &mut state.depth, style, PALETTES[palette]),
+                    );
                     col += 1;
                 }
             }
@@ -424,19 +631,20 @@ fn highlight_line(
 }
 
 /// Colors `()`, `[]`, `{}` by depth.
-fn bracket_style(c: char, depth: &mut usize, style: Style) -> Style {
+fn bracket_style(c: char, depth: &mut usize, style: Style, palette: &Palette) -> Style {
+    let colors = &palette.brackets;
     match c {
         '(' | '[' | '{' => {
-            let color = theme::palette().brackets[*depth % theme::palette().brackets.len()];
+            let color = colors[*depth % colors.len()];
             *depth += 1;
             style.fg(color)
         }
         ')' | ']' | '}' => match depth.checked_sub(1) {
             Some(d) => {
                 *depth = d;
-                style.fg(theme::palette().brackets[d % theme::palette().brackets.len()])
+                style.fg(colors[d % colors.len()])
             }
-            None => style.fg(theme::palette().bracket_unexpected),
+            None => style.fg(palette.bracket_unexpected),
         },
         _ => style,
     }
@@ -454,6 +662,85 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(10);
         assert!(hl.highlight_until(&buffer, usize::MAX, deadline));
         (hl, buffer)
+    }
+
+    /// Highlights to `end` as frames would, a worker taking the long way.
+    fn highlight_in_frames(hl: &mut Highlighter, buffer: &Buffer, end: usize) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let frame = Instant::now() + Duration::from_millis(15);
+            let done = hl.highlight_until(buffer, end, frame);
+            if done && hl.job.is_none() && hl.lines.len() >= end.min(buffer.len_lines()) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "highlighting never finished");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Rust of `lines` lines, a block comment and a raw string crossing many.
+    fn long_rust(lines: usize) -> String {
+        let mut text = String::new();
+        for i in 0..lines / 4 {
+            match i % 50 {
+                10 => text.push_str("/* a comment\n   across\n   lines */\nfn f() {}\n"),
+                20 => text.push_str("let s = r#\"raw\n{ not code }\n\"#;\nlet t = (1, [2]);\n"),
+                _ => text.push_str(&format!(
+                    "fn f{i}(x: u32) -> u32 {{\n    // {i}\n    x + \"{i}\".len() as u32\n}}\n"
+                )),
+            }
+        }
+        text
+    }
+
+    #[test]
+    fn a_worker_highlights_far_ahead_as_on_the_spot() {
+        let text = long_rust(4000);
+        let buffer = Buffer::from_str(&text);
+        let end = buffer.len_lines();
+        let mut here = Highlighter::new(Some(Path::new("a.rs")), "");
+        assert!(here.highlight_here(buffer.rope(), end, Instant::now() + Duration::from_secs(20)));
+
+        let mut hl = Highlighter::new(Some(Path::new("a.rs")), "");
+        // Far ahead: left to a worker, no frame waits for it.
+        assert!(hl.highlight_until(&buffer, end, Instant::now()));
+        assert!(hl.job.is_some());
+        highlight_in_frames(&mut hl, &buffer, end);
+        assert_eq!(hl.lines.len(), here.lines.len());
+        for line in 0..end {
+            assert_eq!(hl.line(line), here.line(line), "line {line}");
+            assert_eq!(
+                hl.code_brackets(line),
+                here.code_brackets(line),
+                "line {line}"
+            );
+        }
+        assert_eq!(hl.checkpoints.len(), here.checkpoints.len());
+    }
+
+    #[test]
+    fn an_edit_stops_the_worker_and_highlighting_starts_again_from_it() {
+        let text = long_rust(4000);
+        let mut buffer = Buffer::from_str(&text);
+        let end = buffer.len_lines();
+        let mut hl = Highlighter::new(Some(Path::new("a.rs")), "");
+        assert!(hl.highlight_until(&buffer, end, Instant::now()));
+        // An edit early on opens a block comment over the rest.
+        buffer.insert(buffer.char_idx(5, 0), "/*");
+        hl.invalidate_from(5);
+        assert!(hl.job.is_none(), "stopped");
+        highlight_in_frames(&mut hl, &buffer, end + 1);
+
+        let mut here = Highlighter::new(Some(Path::new("a.rs")), "");
+        let lines = buffer.len_lines();
+        assert!(here.highlight_here(
+            buffer.rope(),
+            lines,
+            Instant::now() + Duration::from_secs(20)
+        ));
+        for line in 0..lines {
+            assert_eq!(hl.line(line), here.line(line), "line {line}");
+        }
     }
 
     /// Style per char of a line.

@@ -89,6 +89,9 @@ use source_control::CommitAction;
 pub use source_control::ScmButton;
 pub use view::*;
 
+/// Redraws while a worker highlights, to show its lines as they come.
+const HIGHLIGHT_FRAME: Duration = Duration::from_millis(30);
+
 /// Max interval for double and triple clicks on one cell.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
@@ -613,6 +616,8 @@ impl App {
         events: &Receiver<AppEvent>,
     ) -> anyhow::Result<()> {
         let mut redraw = true;
+        // Workers' batches as of the last frame.
+        let mut highlighted = crate::syntax::progress();
         while !self.should_quit {
             self.track_blame();
             self.sync_lsp();
@@ -624,6 +629,7 @@ impl App {
                     .active()
                     .map_or_else(settings::current, |ed| ed.settings());
                 crate::text::set_tab_size(settings.tab_size);
+                highlighted = crate::syntax::progress();
                 terminal.draw(|frame| ui::render(frame, self))?;
                 crate::terminal::set_cursor(&settings.cursor_style, &settings.cursor_blinking);
             }
@@ -651,6 +657,10 @@ impl App {
                 .chain(self.tape_flash_wait())
                 .chain(self.view.spinning.then_some(crate::ui::SPINNER_FRAME))
                 .chain(self.notifications.toast_wait(crate::ui::cassette::still()))
+                .chain(
+                    (crate::syntax::busy() || crate::syntax::progress() != highlighted)
+                        .then_some(HIGHLIGHT_FRAME),
+                )
                 .min()
             {
                 // Wait for a resting hover or blame: fires when no event

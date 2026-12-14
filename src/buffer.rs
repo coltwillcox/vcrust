@@ -528,6 +528,12 @@ impl Buffer {
         self.dirty || self.deleted
     }
 
+    /// The text, to share with another thread: clones are cheap and don't
+    /// change with later edits.
+    pub fn rope(&self) -> &Rope {
+        &self.text
+    }
+
     /// Line count, at least 1 (a trailing break starts an empty line).
     pub fn len_lines(&self) -> usize {
         self.text.len_lines()
