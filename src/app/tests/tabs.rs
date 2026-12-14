@@ -753,3 +753,74 @@ fn a_tabs_menu_splits_the_way_the_groups_go() {
     let labels = menu_labels(&fx);
     assert!(!labels.iter().any(|l| l.starts_with("Split")), "{labels:?}");
 }
+
+#[test]
+fn ctrl_alt_arrows_move_the_tab_between_groups() {
+    let mut fx = Fixture::new("tab-move", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    let names = |fx: &Fixture, group: usize| -> Vec<String> {
+        fx.app
+            .workspace
+            .group_tabs(group)
+            .into_iter()
+            .map(|doc| fx.app.workspace.docs()[doc.unwrap()].buffer.name())
+            .collect()
+    };
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+
+    // From the last group, next is a new one: the tab moves, not copied.
+    fx.key(KeyCode::Right, ctrl_alt);
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert_eq!(
+        (names(&fx, 0), names(&fx, 1)),
+        (vec!["a.txt".into()], vec!["b.txt".into()])
+    );
+    assert_eq!(fx.app.workspace.focused_group(), 1, "it goes with the tab");
+
+    // Back to the end of the first group's tabs; the emptied group closes.
+    fx.key(KeyCode::Left, ctrl_alt);
+    assert_eq!(fx.app.workspace.group_count(), 1);
+    assert_eq!(names(&fx, 0), ["a.txt", "b.txt"]);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "b.txt");
+
+    fx.key(KeyCode::Left, ctrl_alt);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("There is no editor group before this one")
+    );
+    fx.app.workspace.activate(0);
+    fx.app.workspace.close(1);
+    fx.key(KeyCode::Right, ctrl_alt);
+    assert_eq!(fx.app.message.as_deref(), Some("The only tab in its group"));
+    assert_eq!(fx.app.workspace.group_count(), 1);
+}
+
+#[test]
+fn a_tabs_menu_moves_it_between_groups() {
+    let mut fx = Fixture::new("tab-move-menu", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    right_click_active_tab(&mut fx);
+    let labels = menu_labels(&fx);
+    assert!(labels.contains(&"Move into New Group"), "{labels:?}");
+    assert!(
+        !labels
+            .iter()
+            .any(|l| l.contains("Next") || l.contains("Previous"))
+    );
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "Move into New Group").expect(&screen));
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+
+    // Alone in the second group: back, but not into another new group.
+    right_click_active_tab(&mut fx);
+    let labels = menu_labels(&fx);
+    assert!(labels.contains(&"Move to Previous Group"), "{labels:?}");
+    assert!(!labels.contains(&"Move to Next Group") && !labels.contains(&"Move into New Group"));
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "Move to Previous Group").expect(&screen));
+    assert_eq!(fx.app.workspace.group_count(), 1);
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+}

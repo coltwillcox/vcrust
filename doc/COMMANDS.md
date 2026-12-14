@@ -150,6 +150,9 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | View: Split Editor | `workbench.action.splitEditor` | `Ctrl+\` |
 | View: Split Editor Down | `workbench.action.splitEditorDown` | `Ctrl+K Ctrl+\` |
 | View: Toggle Maximize Editor Group | `workbench.action.toggleMaximizeEditorGroup` | `Ctrl+K Shift+M` |
+| View: Move Editor into Next Group | `workbench.action.moveEditorToNextGroup` | `Ctrl+Alt+Right` |
+| View: Move Editor into Previous Group | `workbench.action.moveEditorToPreviousGroup` | `Ctrl+Alt+Left` |
+| View: Move Editor into New Group | `workbench.action.moveEditorToNewGroup` |  |
 | View: Toggle Maximized Panel | `workbench.action.toggleMaximizedPanel` |  |
 | Notifications: Show Notifications | `notifications.showList` |  |
 | Notifications: Clear All Notifications | `notifications.clearAll` |  |

@@ -234,6 +234,13 @@ impl App {
             KeyCode::Left | KeyCode::Right if alt && !ctrl && !shift => {
                 self.navigate(key.code == KeyCode::Right);
             }
+            // Ctrl+Alt+Right / Left: the tab into the next / previous group.
+            KeyCode::Right if ctrl && alt && !shift && self.focus == Focus::Editor => {
+                self.run_command(crate::commands::Command::MoveEditorToNextGroup)
+            }
+            KeyCode::Left if ctrl && alt && !shift && self.focus == Focus::Editor => {
+                self.run_command(crate::commands::Command::MoveEditorToPreviousGroup)
+            }
             // Ctrl+Shift+E.
             KeyCode::Char('0') if ctrl => self.show_explorer(),
             KeyCode::Char('e' | 'E') if ctrl && (shift || alt) => self.show_explorer(),

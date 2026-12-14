@@ -10,7 +10,10 @@ use crate::{
     settings,
 };
 
-use super::{App, CommitAction, Focus, OutlineSort, ScmButton, StatusItem, TabsToClose, TapeFlash};
+use super::{
+    App, CommitAction, Focus, OutlineSort, ScmButton, StatusItem, TabsToClose, TapeFlash,
+    groups::GroupMove,
+};
 
 impl App {
     /// Runs a palette or shortcuts list command.
@@ -152,6 +155,9 @@ impl App {
             Command::FocusThirdGroup => self.focus_group(2),
             Command::SplitEditor => self.split(false),
             Command::SplitEditorDown => self.split(true),
+            Command::MoveEditorToNextGroup => self.move_editor(GroupMove::Next),
+            Command::MoveEditorToPreviousGroup => self.move_editor(GroupMove::Previous),
+            Command::MoveEditorToNewGroup => self.move_editor(GroupMove::New),
             Command::ChangeLineEnding => self.click_status_item(StatusItem::LineEnding),
             Command::ChangeEncoding => self.click_status_item(StatusItem::Encoding),
             Command::GitCommit => self.commit(),

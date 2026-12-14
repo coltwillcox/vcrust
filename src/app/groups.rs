@@ -5,9 +5,18 @@ use ratatui::layout::Position;
 use crate::{
     explorer::{self},
     icons::Activity,
+    workspace::{MAX_GROUPS, TabDrop},
 };
 
 use super::{App, Focus, TabsToClose};
+
+/// Where Move Editor sends the active tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GroupMove {
+    Next,
+    Previous,
+    New,
+}
 
 impl App {
     /// Ctrl+\ / Ctrl+K Ctrl+\: the file in a new group beside or below.
@@ -25,6 +34,48 @@ impl App {
         self.focus = Focus::Editor;
     }
 
+    /// Ctrl+Alt+Right / Left, Move Editor into New Group: the active tab to
+    /// the end of the next or previous group's tabs, or alone into a new
+    /// group after its own (next, from the last group, as VS Code does). The
+    /// tab is moved, not copied; a group left empty closes.
+    pub(super) fn move_editor(&mut self, to: GroupMove) {
+        let ws = &self.workspace;
+        let (group, groups) = (ws.focused_group(), ws.group_count());
+        let Some(tab) = ws.active_index() else {
+            return;
+        };
+        let into = |group: usize| TabDrop::Tabs {
+            group,
+            index: ws.group_tabs(group).len(),
+        };
+        let new_group = TabDrop::Split {
+            group,
+            after: true,
+            stacked: ws.stacked(),
+        };
+        let drop = match to {
+            GroupMove::Next if group + 1 < groups => into(group + 1),
+            GroupMove::Previous if group > 0 => into(group - 1),
+            GroupMove::Next | GroupMove::New => new_group,
+            GroupMove::Previous => {
+                self.message = Some("There is no editor group before this one".into());
+                return;
+            }
+        };
+        if !self.workspace.move_tab(group, tab, drop) {
+            self.message = Some(match drop {
+                TabDrop::Split { .. } if groups >= MAX_GROUPS => {
+                    format!("At most {MAX_GROUPS} editor groups")
+                }
+                _ => "The only tab in its group".into(),
+            });
+            return;
+        }
+        self.find.close();
+        self.focus = Focus::Editor;
+        self.reveal_active();
+    }
+
     /// What the active tab's menu offers. Splits all go one way, so with
     /// groups already beside (or below) each other only that way is offered,
     /// as dragging a tab does; none past the most groups, or for Settings.
@@ -32,10 +83,14 @@ impl App {
         let ws = &self.workspace;
         let single = ws.group_count() == 1;
         let split = ws.group_count() < crate::workspace::MAX_GROUPS && !ws.settings_active();
+        let group = ws.focused_group();
         crate::menu::TabMenu {
             file: ws.active().is_some_and(|ed| ed.buffer.path().is_some()),
             split_right: split && (single || !ws.stacked()),
             split_down: split && (single || ws.stacked()),
+            previous_group: group > 0,
+            next_group: group + 1 < ws.group_count(),
+            new_group: ws.group_count() < MAX_GROUPS && ws.tab_count() > 1,
         }
     }
 

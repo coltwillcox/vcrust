@@ -60,6 +60,11 @@ pub struct TabMenu {
     pub split_right: bool,
     /// Split Down: room for a group, groups stacked (or one).
     pub split_down: bool,
+    /// Move Editor into Previous / Next Group: there is one.
+    pub previous_group: bool,
+    pub next_group: bool,
+    /// Move Editor into New Group: room for a group, and others tabs left.
+    pub new_group: bool,
 }
 
 impl Menu {
@@ -170,14 +175,31 @@ impl Menu {
             (tab.split_right, item("Split Right", Command::SplitEditor)),
             (tab.split_down, item("Split Down", Command::SplitEditorDown)),
         ];
-        let splits: Vec<Entry> = splits
-            .into_iter()
-            .filter(|(shown, _)| *shown)
-            .map(|(_, e)| e)
-            .collect();
-        if !splits.is_empty() {
-            entries.extend(splits);
-            entries.push(Entry::Separator);
+        let moves = [
+            (
+                tab.next_group,
+                item("Move to Next Group", Command::MoveEditorToNextGroup),
+            ),
+            (
+                tab.previous_group,
+                item("Move to Previous Group", Command::MoveEditorToPreviousGroup),
+            ),
+            (
+                tab.new_group,
+                item("Move into New Group", Command::MoveEditorToNewGroup),
+            ),
+        ];
+        // Each section where it has items, after a separator.
+        for section in [&splits[..], &moves[..]] {
+            let shown: Vec<Entry> = section
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|&(_, e)| e)
+                .collect();
+            if !shown.is_empty() {
+                entries.extend(shown);
+                entries.push(Entry::Separator);
+            }
         }
         entries.push(item("Keep Open", Command::KeepEditor));
         if tab.file {

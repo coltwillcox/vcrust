@@ -73,6 +73,9 @@ pub enum Command {
     SplitEditor,
     SplitEditorDown,
     ToggleMaximizeEditorGroup,
+    MoveEditorToNextGroup,
+    MoveEditorToPreviousGroup,
+    MoveEditorToNewGroup,
     ToggleMaximizedPanel,
     ShowNotifications,
     ClearNotifications,
@@ -196,7 +199,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 174] = [
+    pub const ALL: [Self; 177] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -333,6 +336,9 @@ impl Command {
         Self::SplitEditor,
         Self::SplitEditorDown,
         Self::ToggleMaximizeEditorGroup,
+        Self::MoveEditorToNextGroup,
+        Self::MoveEditorToPreviousGroup,
+        Self::MoveEditorToNewGroup,
         Self::ToggleMaximizedPanel,
         Self::ShowNotifications,
         Self::ClearNotifications,
@@ -444,6 +450,9 @@ impl Command {
             Self::SplitEditor => "View: Split Editor",
             Self::SplitEditorDown => "View: Split Editor Down",
             Self::ToggleMaximizeEditorGroup => "View: Toggle Maximize Editor Group",
+            Self::MoveEditorToNextGroup => "View: Move Editor into Next Group",
+            Self::MoveEditorToPreviousGroup => "View: Move Editor into Previous Group",
+            Self::MoveEditorToNewGroup => "View: Move Editor into New Group",
             Self::ToggleMaximizedPanel => "View: Toggle Maximized Panel",
             Self::ShowNotifications => "Notifications: Show Notifications",
             Self::ClearNotifications => "Notifications: Clear All Notifications",
@@ -623,6 +632,9 @@ impl Command {
             Self::SplitEditor => "Ctrl+\\",
             Self::SplitEditorDown => "Ctrl+K Ctrl+\\",
             Self::ToggleMaximizeEditorGroup => "Ctrl+K Shift+M",
+            Self::MoveEditorToNextGroup => "Ctrl+Alt+Right",
+            Self::MoveEditorToPreviousGroup => "Ctrl+Alt+Left",
+            Self::MoveEditorToNewGroup => "",
             Self::ToggleMaximizedPanel => "",
             Self::ShowNotifications => "",
             Self::ClearNotifications => "",
@@ -801,6 +813,9 @@ impl Command {
             Self::SplitEditor => "workbench.action.splitEditor",
             Self::SplitEditorDown => "workbench.action.splitEditorDown",
             Self::ToggleMaximizeEditorGroup => "workbench.action.toggleMaximizeEditorGroup",
+            Self::MoveEditorToNextGroup => "workbench.action.moveEditorToNextGroup",
+            Self::MoveEditorToPreviousGroup => "workbench.action.moveEditorToPreviousGroup",
+            Self::MoveEditorToNewGroup => "workbench.action.moveEditorToNewGroup",
             Self::ToggleMaximizedPanel => "workbench.action.toggleMaximizedPanel",
             Self::ShowNotifications => "notifications.showList",
             Self::ClearNotifications => "notifications.clearAll",
