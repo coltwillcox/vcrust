@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-14
+
 ### ✨ Added
 - **Markdown preview from a tab's menu** - a Markdown file's tab menu has Open Preview to the Side, as `Ctrl+K V` does
 - **Move tabs between groups** - `Ctrl+Alt+Right` / `Ctrl+Alt+Left` (VS Code's Move Editor into Next / Previous Group) move the tab to the end of the next or previous group's tabs, from the last group into a new one; *View: Move Editor into New Group* puts it alone in a new group after its own. The tab moves rather than copies, and a group left empty closes, as when dragging it. All three are in a tab's menu where they apply
