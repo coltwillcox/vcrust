@@ -86,7 +86,8 @@ fn main() -> anyhow::Result<()> {
     let (mut terminal, session) =
         TerminalSession::start().context("failed to set up the terminal")?;
     // After terminal setup, which reads replies from stdin itself.
-    let (mut tx, mut rx, input) = events::channel();
+    let (mut tx, mut rx, input) =
+        events::channel().context("failed to start reading the terminal")?;
     let (mut workspace, mut files_given) = (workspace, files_given);
     // Open Recent restarts everything but the terminal and input thread, on a
     // new channel.

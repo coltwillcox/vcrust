@@ -2,7 +2,7 @@
 //! Operations run in order on one thread; each result is an app event.
 
 use std::{
-    io::Write,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -119,21 +119,18 @@ pub struct OpDone {
 }
 
 /// Starts the operation thread; it ends with the app.
-pub(super) fn start(repo: Arc<Repo>, tx: Sender<AppEvent>) -> Sender<Op> {
+pub(super) fn start(repo: Arc<Repo>, tx: Sender<AppEvent>) -> io::Result<Sender<Op>> {
     let (ops, queue) = mpsc::channel::<Op>();
-    thread::Builder::new()
-        .name("git".into())
-        .spawn(move || {
-            for op in queue {
-                let kind = op.kind();
-                let result = run(&repo, op);
-                if tx.send(AppEvent::GitOp(OpDone { kind, result })).is_err() {
-                    return;
-                }
+    thread::Builder::new().name("git".into()).spawn(move || {
+        for op in queue {
+            let kind = op.kind();
+            let result = run(&repo, op);
+            if tx.send(AppEvent::GitOp(OpDone { kind, result })).is_err() {
+                return;
             }
-        })
-        .expect("failed to start the git thread");
-    ops
+        }
+    })?;
+    Ok(ops)
 }
 
 /// Runs `op`. Returns the message or error.

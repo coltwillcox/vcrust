@@ -55,13 +55,12 @@ const BLANK: Cell = Cell { ch: ' ', color: 0 };
 
 type Lanes = Vec<Option<(ObjectId, usize)>>;
 
-/// Lanes waiting for `id`, left to right.
-fn waiting(lanes: &Lanes, id: ObjectId) -> impl Iterator<Item = usize> + '_ {
+/// Lanes waiting for `id`, left to right, with their colors.
+fn waiting(lanes: &Lanes, id: ObjectId) -> impl Iterator<Item = (usize, usize)> + '_ {
     lanes
         .iter()
         .enumerate()
-        .filter(move |(_, lane)| lane.is_some_and(|(at, _)| at == id))
-        .map(|(i, _)| i)
+        .filter_map(move |(i, lane)| lane.filter(|&(at, _)| at == id).map(|(_, c)| (i, c)))
 }
 
 /// Rows for `commits`, newest first.
@@ -76,10 +75,10 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
     let mut rows = Vec::with_capacity(commits.len());
 
     for commit in commits {
-        let ending: Vec<usize> = waiting(&lanes, commit.id).collect();
+        let ending: Vec<(usize, usize)> = waiting(&lanes, commit.id).collect();
         // A branch tip: first free lane.
         let (lane, own_color) = match ending.first() {
-            Some(&first) => (first, lanes[first].unwrap().1),
+            Some(&first) => first,
             None => {
                 let free = lanes
                     .iter()
@@ -91,16 +90,13 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
         if lane == lanes.len() {
             lanes.push(None);
         }
-        let ended: Vec<(usize, usize)> = ending[ending.len().min(1)..]
-            .iter()
-            .map(|&i| (i, lanes[i].unwrap().1))
-            .collect();
+        let ended = &ending[ending.len().min(1)..];
         // Lanes passing this row, before changes.
         let through: Vec<Option<usize>> = lanes
             .iter()
             .enumerate()
             .map(|(i, l)| {
-                l.filter(|_| i != lane && !ending.contains(&i))
+                l.filter(|_| i != lane && !ending.iter().any(|&(e, _)| e == i))
                     .map(|(_, c)| c)
             })
             .collect();
@@ -108,13 +104,13 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
         // First parent continues; others join a waiting lane or start one (not
         // one ending here).
         lanes[lane] = commit.parents.first().map(|&p| (p, own_color));
-        for &(i, _) in &ended {
+        for &(i, _) in ended {
             lanes[i] = None;
         }
         let mut joined = Vec::new();
         for &parent in commit.parents.iter().skip(1) {
-            if let Some(i) = waiting(&lanes, parent).next() {
-                joined.push((i, lanes[i].unwrap().1, false));
+            if let Some((i, c)) = waiting(&lanes, parent).next() {
+                joined.push((i, c, false));
                 continue;
             }
             let free = (0..lanes.len())
@@ -162,7 +158,7 @@ pub fn layout(commits: &[Commit]) -> Vec<Row> {
             };
             corner.color = color;
         };
-        for &(i, c) in &ended {
+        for &(i, c) in ended {
             join(i, c, '╯', '╰');
         }
         for &(i, c, new) in &joined {

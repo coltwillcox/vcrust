@@ -52,23 +52,20 @@ pub enum AppEvent {
 pub type InputSender = Arc<Mutex<Sender<AppEvent>>>;
 
 /// Creates the channel and starts the input thread.
-pub fn channel() -> (Sender<AppEvent>, Receiver<AppEvent>, InputSender) {
+pub fn channel() -> io::Result<(Sender<AppEvent>, Receiver<AppEvent>, InputSender)> {
     let (tx, rx) = mpsc::channel();
     let input_tx: InputSender = Arc::new(Mutex::new(tx.clone()));
     let input = input_tx.clone();
-    thread::Builder::new()
-        .name("input".into())
-        .spawn(move || {
-            // Without this thread no key arrives, so a panic ends the app.
-            let read = panic::catch_unwind(AssertUnwindSafe(|| read_input(&input_tx)));
-            if read.is_err() {
-                let err = io::Error::other("reading the terminal's input panicked");
-                let tx = input_tx.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = tx.send(AppEvent::InputFailed(err));
-            }
-        })
-        .expect("failed to start the input thread");
-    (tx, rx, input)
+    thread::Builder::new().name("input".into()).spawn(move || {
+        // Without this thread no key arrives, so a panic ends the app.
+        let read = panic::catch_unwind(AssertUnwindSafe(|| read_input(&input_tx)));
+        if read.is_err() {
+            let err = io::Error::other("reading the terminal's input panicked");
+            let tx = input_tx.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = tx.send(AppEvent::InputFailed(err));
+        }
+    })?;
+    Ok((tx, rx, input))
 }
 
 /// Points the input thread at a new channel.

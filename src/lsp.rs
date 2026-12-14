@@ -702,14 +702,11 @@ impl Lsp {
                 },
             );
         }
-        let closed: Vec<PathBuf> = self
+        let closed: Vec<(PathBuf, _)> = self
             .docs
-            .keys()
-            .filter(|path| !open.contains(*path))
-            .cloned()
+            .extract_if(|path, _| !open.contains(path))
             .collect();
-        for path in closed {
-            let doc = self.docs.remove(&path).expect("listed");
+        for (path, doc) in closed {
             let params = json!({"textDocument": {"uri": path_to_uri(&path)}});
             self.servers[doc.server].notify("textDocument/didClose", params);
         }

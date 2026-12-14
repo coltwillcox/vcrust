@@ -579,17 +579,22 @@ impl Git {
         }
     }
 
-    /// Queues an operation; its result arrives as [`AppEvent::GitOp`]. Returns
-    /// whether there's a repository.
-    pub fn run(&mut self, op: Op) -> bool {
+    /// Queues an operation; its result arrives as [`AppEvent::GitOp`]. Errs,
+    /// with a message to show, without a repository or the thread to run it.
+    pub fn run(&mut self, op: Op) -> Result<(), String> {
         let Some(repo) = &self.repo else {
-            return false;
+            return Err("The folder currently open doesn't have a git repository".into());
         };
-        let tx = &self.tx;
-        let ops = self
-            .ops
-            .get_or_insert_with(|| ops::start(Arc::clone(repo), tx.clone()));
-        ops.send(op).is_ok()
+        let ops = match &self.ops {
+            Some(ops) => ops,
+            None => {
+                let ops = ops::start(Arc::clone(repo), self.tx.clone())
+                    .map_err(|err| format!("Git: failed to start: {err}"))?;
+                self.ops.insert(ops)
+            }
+        };
+        ops.send(op)
+            .map_err(|_| "Git: the operation thread has stopped".to_string())
     }
 
     /// Requests a snapshot including `files`' bases.

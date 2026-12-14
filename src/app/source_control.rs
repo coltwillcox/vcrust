@@ -664,8 +664,8 @@ impl App {
             self.message = Some("Git: wait for the last push, pull or fetch to finish".into());
         } else if empty {
             self.message = Some("There are no changes there".into());
-        } else if !self.git.run(op) {
-            self.message = Some("The folder currently open doesn't have a git repository".into());
+        } else if let Err(err) = self.git.run(op) {
+            self.message = Some(err);
         } else if let Some(progress) = progress {
             self.remote_busy = true;
             self.remote_progress = Some(progress);
@@ -689,7 +689,7 @@ impl App {
     /// later while another push, pull or fetch runs.
     pub(super) fn autofetch(&mut self) {
         self.fetched_at = Some(std::time::Instant::now());
-        if !self.remote_busy && self.git.run(Op::Fetch) {
+        if !self.remote_busy && self.git.run(Op::Fetch).is_ok() {
             self.remote_busy = true;
             self.autofetching = true;
         }
