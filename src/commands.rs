@@ -72,6 +72,8 @@ pub enum Command {
     FocusThirdGroup,
     SplitEditor,
     SplitEditorDown,
+    SplitEditorLeft,
+    SplitEditorUp,
     ToggleMaximizeEditorGroup,
     MoveEditorToNextGroup,
     MoveEditorToPreviousGroup,
@@ -199,7 +201,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 177] = [
+    pub const ALL: [Self; 179] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -335,6 +337,8 @@ impl Command {
         Self::FocusThirdGroup,
         Self::SplitEditor,
         Self::SplitEditorDown,
+        Self::SplitEditorLeft,
+        Self::SplitEditorUp,
         Self::ToggleMaximizeEditorGroup,
         Self::MoveEditorToNextGroup,
         Self::MoveEditorToPreviousGroup,
@@ -449,6 +453,8 @@ impl Command {
             Self::FocusThirdGroup => "View: Focus Third Editor Group",
             Self::SplitEditor => "View: Split Editor",
             Self::SplitEditorDown => "View: Split Editor Down",
+            Self::SplitEditorLeft => "View: Split Editor Left",
+            Self::SplitEditorUp => "View: Split Editor Up",
             Self::ToggleMaximizeEditorGroup => "View: Toggle Maximize Editor Group",
             Self::MoveEditorToNextGroup => "View: Move Editor into Next Group",
             Self::MoveEditorToPreviousGroup => "View: Move Editor into Previous Group",
@@ -631,6 +637,8 @@ impl Command {
             Self::FocusThirdGroup => "Ctrl+3",
             Self::SplitEditor => "Ctrl+\\",
             Self::SplitEditorDown => "Ctrl+K Ctrl+\\",
+            Self::SplitEditorLeft => "",
+            Self::SplitEditorUp => "",
             Self::ToggleMaximizeEditorGroup => "Ctrl+K Shift+M",
             Self::MoveEditorToNextGroup => "Ctrl+Alt+Right",
             Self::MoveEditorToPreviousGroup => "Ctrl+Alt+Left",
@@ -812,6 +820,8 @@ impl Command {
             Self::FocusThirdGroup => "workbench.action.focusThirdEditorGroup",
             Self::SplitEditor => "workbench.action.splitEditor",
             Self::SplitEditorDown => "workbench.action.splitEditorDown",
+            Self::SplitEditorLeft => "workbench.action.splitEditorLeft",
+            Self::SplitEditorUp => "workbench.action.splitEditorUp",
             Self::ToggleMaximizeEditorGroup => "workbench.action.toggleMaximizeEditorGroup",
             Self::MoveEditorToNextGroup => "workbench.action.moveEditorToNextGroup",
             Self::MoveEditorToPreviousGroup => "workbench.action.moveEditorToPreviousGroup",

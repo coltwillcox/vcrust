@@ -155,6 +155,8 @@ impl App {
             Command::FocusThirdGroup => self.focus_group(2),
             Command::SplitEditor => self.split(false),
             Command::SplitEditorDown => self.split(true),
+            Command::SplitEditorLeft => self.split_to(false, false),
+            Command::SplitEditorUp => self.split_to(true, false),
             Command::MoveEditorToNextGroup => self.move_editor(GroupMove::Next),
             Command::MoveEditorToPreviousGroup => self.move_editor(GroupMove::Previous),
             Command::MoveEditorToNewGroup => self.move_editor(GroupMove::New),

@@ -325,7 +325,14 @@ impl Workspace {
     /// Ctrl+\ (Ctrl+K Ctrl+\ stacked): a new group after the focused one
     /// showing its file, and focuses it. All groups follow the last split's
     /// direction. Settings isn't split.
+    #[cfg(test)]
     pub fn split(&mut self, stacked: bool) -> bool {
+        self.split_to(stacked, true)
+    }
+
+    /// Like `split`, the new group `after` the focused one or before it
+    /// (Split Left / Up).
+    pub fn split_to(&mut self, stacked: bool, after: bool) -> bool {
         if self.groups.len() >= MAX_GROUPS {
             return false;
         }
@@ -341,8 +348,9 @@ impl Workspace {
             tabs: vec![tab],
             active: Some(0),
         };
-        self.groups.insert(self.focused + 1, group);
-        self.focused += 1;
+        let at = self.focused + usize::from(after);
+        self.groups.insert(at, group);
+        self.focused = at;
         self.stacked = stacked;
         self.enter();
         true

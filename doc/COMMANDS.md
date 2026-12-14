@@ -149,6 +149,8 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | View: Focus Third Editor Group | `workbench.action.focusThirdEditorGroup` | `Ctrl+3` |
 | View: Split Editor | `workbench.action.splitEditor` | `Ctrl+\` |
 | View: Split Editor Down | `workbench.action.splitEditorDown` | `Ctrl+K Ctrl+\` |
+| View: Split Editor Left | `workbench.action.splitEditorLeft` |  |
+| View: Split Editor Up | `workbench.action.splitEditorUp` |  |
 | View: Toggle Maximize Editor Group | `workbench.action.toggleMaximizeEditorGroup` | `Ctrl+K Shift+M` |
 | View: Move Editor into Next Group | `workbench.action.moveEditorToNextGroup` | `Ctrl+Alt+Right` |
 | View: Move Editor into Previous Group | `workbench.action.moveEditorToPreviousGroup` | `Ctrl+Alt+Left` |

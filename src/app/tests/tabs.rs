@@ -720,10 +720,9 @@ fn a_tabs_menu_splits_the_way_the_groups_go() {
     fx.open("a.txt");
     right_click_active_tab(&mut fx);
     let labels = menu_labels(&fx);
-    assert!(
-        labels.contains(&"Split Right") && labels.contains(&"Split Down"),
-        "{labels:?}"
-    );
+    for split in ["Split Right", "Split Left", "Split Down", "Split Up"] {
+        assert!(labels.contains(&split), "{split}: {labels:?}");
+    }
 
     let screen = fx.screen();
     fx.click(find_on(&screen, "Split Right").expect(&screen));
@@ -740,10 +739,16 @@ fn a_tabs_menu_splits_the_way_the_groups_go() {
     right_click_active_tab(&mut fx);
     let labels = menu_labels(&fx);
     assert!(
-        labels.contains(&"Split Right") && !labels.contains(&"Split Down"),
+        labels.contains(&"Split Left") && !labels.contains(&"Split Up"),
         "{labels:?}"
     );
-    fx.press(KeyCode::Esc);
+
+    // Left: a new group before this one, focused, the others after it.
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "Split Left").expect(&screen));
+    assert_eq!(fx.app.workspace.group_count(), 3);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+    assert!(!fx.app.workspace.stacked());
 
     // No more at the most groups.
     while fx.app.workspace.group_count() < crate::workspace::MAX_GROUPS {
@@ -823,4 +828,20 @@ fn a_tabs_menu_moves_it_between_groups() {
     fx.click(find_on(&screen, "Move to Previous Group").expect(&screen));
     assert_eq!(fx.app.workspace.group_count(), 1);
     assert_eq!(fx.app.workspace.tab_count(), 2);
+}
+
+#[test]
+fn split_up_puts_the_new_group_above() {
+    let mut fx = Fixture::new("tab-split-up", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    right_click_active_tab(&mut fx);
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "Split Up").expect(&screen));
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert!(fx.app.workspace.stacked());
+    assert_eq!(fx.app.workspace.focused_group(), 0, "the new group, above");
+    assert_eq!(
+        fx.app.workspace.group_editor(1).unwrap().buffer.name(),
+        "a.txt"
+    );
 }

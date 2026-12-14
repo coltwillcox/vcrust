@@ -56,9 +56,9 @@ pub struct Menu {
 pub struct TabMenu {
     /// It shows a file: path, reveal and history items.
     pub file: bool,
-    /// Split Right: room for a group, groups side by side (or one).
+    /// Split Right / Left: room for a group, groups side by side (or one).
     pub split_right: bool,
-    /// Split Down: room for a group, groups stacked (or one).
+    /// Split Down / Up: room for a group, groups stacked (or one).
     pub split_down: bool,
     /// Move Editor into Previous / Next Group: there is one.
     pub previous_group: bool,
@@ -173,7 +173,12 @@ impl Menu {
         ];
         let splits = [
             (tab.split_right, item("Split Right", Command::SplitEditor)),
+            (
+                tab.split_right,
+                item("Split Left", Command::SplitEditorLeft),
+            ),
             (tab.split_down, item("Split Down", Command::SplitEditorDown)),
+            (tab.split_down, item("Split Up", Command::SplitEditorUp)),
         ];
         let moves = [
             (

@@ -21,10 +21,16 @@ pub(super) enum GroupMove {
 impl App {
     /// Ctrl+\ / Ctrl+K Ctrl+\: the file in a new group beside or below.
     pub(super) fn split(&mut self, stacked: bool) {
+        self.split_to(stacked, true);
+    }
+
+    /// Split Left / Up (`after` false) or Right / Down: the file in a new
+    /// group on that side.
+    pub(super) fn split_to(&mut self, stacked: bool, after: bool) {
         if self.workspace.active().is_none() {
             return;
         }
-        if !self.workspace.split(stacked) {
+        if !self.workspace.split_to(stacked, after) {
             self.message = Some(format!(
                 "At most {} editor groups",
                 crate::workspace::MAX_GROUPS
