@@ -3408,6 +3408,7 @@ dependencies = [
  "grep-regex",
  "grep-searcher",
  "ignore",
+ "memchr",
  "notify",
  "portable-pty",
  "pulldown-cmark",

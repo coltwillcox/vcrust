@@ -428,6 +428,11 @@ impl Highlighter {
         self.brackets.get(line).map(Vec::as_slice)
     }
 
+    /// Lines highlighted so far.
+    pub fn highlighted(&self) -> usize {
+        self.lines.len()
+    }
+
     /// Runs of a highlighted line.
     pub fn line(&self, line: usize) -> Option<&[Run]> {
         self.lines.get(line).map(Vec::as_slice)

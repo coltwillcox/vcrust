@@ -82,6 +82,13 @@ pub use conflict::{Conflict, ConflictAction, Resolution};
 pub use viewport::GLIDE_FRAME;
 pub use wrap::Row;
 
+/// What the enclosing pair depends on: the text, the cursor, and how far
+/// highlighting (which tells code brackets from those in strings) has got.
+type EnclosingKey = (u64, Position, usize);
+
+/// A bracket pair, opener first.
+type Pair = (Position, Position);
+
 pub struct Editor {
     pub buffer: Buffer,
     cursor: Position,
@@ -122,6 +129,8 @@ pub struct Editor {
     /// Gutter markers vs. `git_base`, and their revision.
     markers: Vec<Option<LineMarker>>,
     markers_revision: Option<u64>,
+    /// The enclosing bracket pair, and what it was found for.
+    enclosing_cache: std::cell::Cell<Option<(EnclosingKey, Option<Pair>)>>,
     /// Merge conflicts, and the revision they were found in.
     conflicts_cache: std::cell::RefCell<Option<(u64, Vec<conflict::Conflict>)>>,
     highlighter: Highlighter,
@@ -180,6 +189,7 @@ impl Editor {
             git_base: None,
             markers: Vec::new(),
             markers_revision: None,
+            enclosing_cache: Default::default(),
             conflicts_cache: Default::default(),
             occurrences: Vec::new(),
             occurrences_of: None,

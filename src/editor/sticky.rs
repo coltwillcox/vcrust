@@ -33,10 +33,19 @@ impl Editor {
 
     /// First lines of the regions enclosing `line`, outermost first. Walking
     /// up, only a less-indented line can start one.
-    fn enclosing(&self, line: usize) -> Vec<usize> {
+    pub(super) fn enclosing(&self, line: usize) -> Vec<usize> {
         let mut chain = Vec::new();
-        let mut bound = self.indent_of(line).unwrap_or(usize::MAX);
         let first = line.saturating_sub(BRACKET_SCAN_LINES);
+        // A blank line is in what the line above it is in, or what that line
+        // opens: no deeper than one past its indent. Unbounded, every line
+        // above would be tried.
+        let mut bound = match self.indent_of(line) {
+            Some(indent) => indent,
+            None => (first..line)
+                .rev()
+                .find_map(|l| self.indent_of(l))
+                .map_or(0, |indent| indent + 1),
+        };
         for start in (first..line).rev() {
             if bound == 0 {
                 break;
@@ -44,9 +53,18 @@ impl Editor {
             let Some(indent) = self.indent_of(start) else {
                 continue;
             };
-            if indent < bound && self.fold_range(start).is_some_and(|end| end >= line) {
-                chain.push(start);
-                bound = indent;
+            if indent >= bound {
+                continue;
+            }
+            match self.fold_range(start) {
+                Some(end) if end >= line => {
+                    chain.push(start);
+                    bound = indent;
+                }
+                // A block closed above: what encloses this line encloses it
+                // too, so starts less indented than it.
+                Some(_) => bound = indent,
+                None => {}
             }
         }
         chain.reverse();

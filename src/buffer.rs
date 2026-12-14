@@ -650,6 +650,36 @@ impl Buffer {
         (line, char_idx - self.text.line_to_char(line))
     }
 
+    /// Whether `needle` is anywhere in the text: a fast check before slower
+    /// scans.
+    pub fn contains(&self, needle: &str) -> bool {
+        let needle = needle.as_bytes();
+        let finder = memchr::memmem::Finder::new(needle);
+        let keep = needle.len().saturating_sub(1);
+        // The previous chunks' last bytes, for a match across chunks.
+        let mut tail: Vec<u8> = Vec::new();
+        for chunk in self.text.chunks() {
+            let bytes = chunk.as_bytes();
+            if finder.find(bytes).is_some() {
+                return true;
+            }
+            tail.extend_from_slice(&bytes[..bytes.len().min(keep)]);
+            if finder.find(&tail).is_some() {
+                return true;
+            }
+            tail.truncate(tail.len() - bytes.len().min(keep));
+            tail.extend_from_slice(bytes);
+            let cut = tail.len().saturating_sub(keep);
+            tail.drain(..cut);
+        }
+        false
+    }
+
+    /// The char at `char_idx`.
+    pub fn char_at(&self, char_idx: usize) -> char {
+        self.text.char(char_idx)
+    }
+
     /// Char index of (line, column).
     pub fn char_idx(&self, line: usize, col: usize) -> usize {
         self.text.line_to_char(line) + col
@@ -760,6 +790,18 @@ fn is_line_break(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contains_finds_text_across_the_ropes_chunks() {
+        let filler = "abc déf\n".repeat(400);
+        assert!(!Buffer::from_str(&filler).contains("<<<<<<<"));
+        assert!(!Buffer::from_str("<<<<<<").contains("<<<<<<<"), "one short");
+        // Every place, so some straddle chunk boundaries.
+        for at in (0..filler.len()).filter(|&i| filler.is_char_boundary(i)) {
+            let text = format!("{}<<<<<<<{}", &filler[..at], &filler[at..]);
+            assert!(Buffer::from_str(&text).contains("<<<<<<<"), "at {at}");
+        }
+    }
 
     #[test]
     fn large_files_open_read_only() {

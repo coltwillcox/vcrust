@@ -1132,3 +1132,14 @@ fn saving_trims_the_blank_lines_at_the_end() {
     assert_eq!(saved("\n\n", false), "\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn blank_lines_are_enclosed_by_the_blocks_around_them() {
+    let ed = editor("fn a() {\n    if x {\n        y();\n\n    }\n\n    z();\n}\n\n\nfn b() {}\n");
+    assert_eq!(ed.enclosing(3), [0, 1], "blank, in the if");
+    assert_eq!(ed.enclosing(5), [0], "blank, after the if");
+    assert!(ed.enclosing(8).is_empty(), "blank, between functions");
+    assert!(ed.enclosing(9).is_empty());
+    assert_eq!(ed.enclosing(2), [0, 1], "as before for text");
+    assert_eq!(ed.enclosing(6), [0], "past a closed block, still in the fn");
+}

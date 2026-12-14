@@ -74,6 +74,26 @@ impl Editor {
         }
     }
 
+    /// The line's code brackets, columns and chars, left to right: from
+    /// highlighting where done, which knows strings and comments, else every
+    /// bracket. Scans read these, not whole lines.
+    fn line_brackets(&self, line: usize) -> Vec<(usize, char)> {
+        match self.highlighter.code_brackets(line) {
+            Some(cols) => {
+                let start = self.buffer.char_idx(line, 0);
+                cols.iter()
+                    .map(|&col| (col, self.buffer.char_at(start + col)))
+                    .collect()
+            }
+            None => self
+                .buffer
+                .line_chars(line)
+                .enumerate()
+                .filter(|&(_, c)| closer_of(c).is_some() || opener_of(c).is_some())
+                .collect(),
+        }
+    }
+
     fn bracket_at(&self, p: Position) -> Option<char> {
         let c = self.buffer.line_chars(p.line).nth(p.col)?;
         let bracket = closer_of(c).is_some() || opener_of(c).is_some();
@@ -101,16 +121,21 @@ impl Editor {
             Box::new((at.line.saturating_sub(BRACKET_SCAN_LINES)..=at.line).rev())
         };
         for line in lines {
-            let chars: Vec<char> = self.buffer.line_chars(line).collect();
-            let cols: Box<dyn Iterator<Item = usize>> = match (forward, line == at.line) {
-                (true, true) => Box::new(at.col..chars.len()),
-                (true, false) => Box::new(0..chars.len()),
-                (false, true) => Box::new((0..=at.col.min(chars.len().saturating_sub(1))).rev()),
-                (false, false) => Box::new((0..chars.len()).rev()),
-            };
-            for col in cols {
-                let ch = chars[col];
-                if (ch != first && ch != step) || !self.is_code_bracket(line, col) {
+            let mut brackets = self.line_brackets(line);
+            if line == at.line {
+                brackets.retain(|&(col, _)| {
+                    if forward {
+                        col >= at.col
+                    } else {
+                        col <= at.col
+                    }
+                });
+            }
+            if !forward {
+                brackets.reverse();
+            }
+            for (col, ch) in brackets {
+                if ch != first && ch != step {
                     continue;
                 }
                 if ch == first {
@@ -141,7 +166,24 @@ impl Editor {
     }
 
     /// Innermost enclosing pair, opener first: the active pair for guides.
+    /// Found once per text and cursor, as each frame asks.
     pub fn enclosing_pair(&self) -> Option<(Position, Position)> {
+        let key = (
+            self.buffer.revision(),
+            self.cursor,
+            self.highlighter.highlighted(),
+        );
+        if let Some((at, pair)) = self.enclosing_cache.get()
+            && at == key
+        {
+            return pair;
+        }
+        let pair = self.find_enclosing_pair();
+        self.enclosing_cache.set(Some((key, pair)));
+        pair
+    }
+
+    fn find_enclosing_pair(&self) -> Option<(Position, Position)> {
         let mut depth = [0usize; 3];
         let kind = |c: char| match c {
             '(' | ')' => 0,
@@ -150,18 +192,12 @@ impl Editor {
         };
         let first = self.cursor.line.saturating_sub(BRACKET_SCAN_LINES);
         for line in (first..=self.cursor.line).rev() {
-            let chars: Vec<char> = self.buffer.line_chars(line).collect();
-            let end = if line == self.cursor.line {
-                self.cursor.col.min(chars.len())
-            } else {
-                chars.len()
-            };
-            for col in (0..end).rev() {
-                let c = chars[col];
-                let opening = closer_of(c).is_some();
-                if !(opening || opener_of(c).is_some()) || !self.is_code_bracket(line, col) {
+            let brackets = self.line_brackets(line);
+            for &(col, c) in brackets.iter().rev() {
+                if line == self.cursor.line && col >= self.cursor.col {
                     continue;
                 }
+                let opening = closer_of(c).is_some();
                 let k = kind(c);
                 if !opening {
                     depth[k] += 1;

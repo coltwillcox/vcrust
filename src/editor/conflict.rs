@@ -112,8 +112,12 @@ impl Editor {
         match &*cache {
             Some((at, conflicts)) if *at == revision => conflicts.clone(),
             _ => {
-                // Check markers by their first chars.
-                let conflicts = find(self.buffer.lines_starting_with(&MARKER_FIRSTS, 9));
+                // None without an opening marker, as in almost every file;
+                // else check markers by their first chars.
+                let conflicts = match self.buffer.contains("<<<<<<<") {
+                    true => find(self.buffer.lines_starting_with(&MARKER_FIRSTS, 9)),
+                    false => Vec::new(),
+                };
                 *cache = Some((revision, conflicts.clone()));
                 conflicts
             }
