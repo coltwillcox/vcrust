@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### 🐛 Fixed
+- **Large files redraw 10× faster** - each frame scanned the whole file for merge-conflict markers twice (about 130 ms on a 100,000-line file); the scan now reads only lines starting with a marker's character, once per edit. Typing, scrolling and Page Down there went from about 140 ms a frame to 13-35 ms
 - **No panic when a thread can't start** - if the git operation thread fails to start (out of threads or memory), the status bar says so instead of the app panicking with unsaved work open; the input thread failing at startup is an ordinary error
 
 ## [0.21.1] - 2026-12-11

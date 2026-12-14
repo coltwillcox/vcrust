@@ -122,6 +122,8 @@ pub struct Editor {
     /// Gutter markers vs. `git_base`, and their revision.
     markers: Vec<Option<LineMarker>>,
     markers_revision: Option<u64>,
+    /// Merge conflicts, and the revision they were found in.
+    conflicts_cache: std::cell::RefCell<Option<(u64, Vec<conflict::Conflict>)>>,
     highlighter: Highlighter,
     /// Occurrences of the word under the cursor, with revision and word.
     occurrences: Vec<std::ops::Range<usize>>,
@@ -177,6 +179,7 @@ impl Editor {
             git_base: None,
             markers: Vec::new(),
             markers_revision: None,
+            conflicts_cache: Default::default(),
             occurrences: Vec::new(),
             occurrences_of: None,
             highlighter,

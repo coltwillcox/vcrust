@@ -538,6 +538,22 @@ impl Buffer {
         self.text.line(line).chars().take(self.line_len(line))
     }
 
+    /// Lines starting with one of `firsts`, numbered, as their first `take`
+    /// chars (with the break, if that short): one pass, for scans of a whole
+    /// file where few lines match.
+    pub fn lines_starting_with<'a>(
+        &'a self,
+        firsts: &'a [char],
+        take: usize,
+    ) -> impl Iterator<Item = (usize, String)> + 'a {
+        self.text.lines().enumerate().filter_map(move |(i, line)| {
+            let first = line.chars().next()?;
+            firsts
+                .contains(&first)
+                .then(|| (i, line.chars().take(take).collect()))
+        })
+    }
+
     /// Char ranges where `word` appears as a whole word, at most `limit`.
     pub fn whole_words(&self, word: &str, limit: usize) -> Vec<Range<usize>> {
         let word: Vec<char> = word.chars().collect();

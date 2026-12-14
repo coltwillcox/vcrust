@@ -68,11 +68,15 @@ fn is_marker(line: &str, c: char) -> bool {
     }
 }
 
-/// Conflicts in `lines`; unterminated ones are dropped.
-pub fn find(lines: impl Iterator<Item = String>) -> Vec<Conflict> {
+/// The chars marker lines start with.
+const MARKER_FIRSTS: [char; 4] = ['<', '|', '=', '>'];
+
+/// Conflicts in numbered `lines`; unterminated ones are dropped. Other lines
+/// change nothing, so only those starting with a marker char need be given.
+pub fn find(lines: impl Iterator<Item = (usize, String)>) -> Vec<Conflict> {
     let mut found = Vec::new();
     let mut open: Option<(usize, Option<usize>, Option<usize>)> = None;
-    for (i, line) in lines.enumerate() {
+    for (i, line) in lines {
         if is_marker(&line, '<') {
             open = Some((i, None, None));
         } else if let Some((start, base, separator)) = &mut open {
@@ -97,15 +101,23 @@ pub fn find(lines: impl Iterator<Item = String>) -> Vec<Conflict> {
 }
 
 impl Editor {
-    /// The document's conflicts (none for large files).
+    /// The document's conflicts (none for large files). Found once per
+    /// revision: each frame asks, for the editor and the status bar.
     pub fn conflicts(&self) -> Vec<Conflict> {
         if self.buffer.is_large() {
             return Vec::new();
         }
-        // Check markers by their first chars.
-        let lines =
-            (0..self.buffer.len_lines()).map(|l| self.buffer.line_chars(l).take(9).collect());
-        find(lines)
+        let revision = self.buffer.revision();
+        let mut cache = self.conflicts_cache.borrow_mut();
+        match &*cache {
+            Some((at, conflicts)) if *at == revision => conflicts.clone(),
+            _ => {
+                // Check markers by their first chars.
+                let conflicts = find(self.buffer.lines_starting_with(&MARKER_FIRSTS, 9));
+                *cache = Some((revision, conflicts.clone()));
+                conflicts
+            }
+        }
     }
 
     /// The conflict containing `line`.
@@ -198,6 +210,22 @@ mod tests {
 
     fn editor(text: &str) -> Editor {
         Editor::new(Buffer::from_str(text))
+    }
+
+    #[test]
+    fn conflicts_follow_edits_and_crlf() {
+        let mut ed = editor(TEXT);
+        assert_eq!(ed.conflicts().len(), 1);
+        assert_eq!(ed.conflicts().len(), 1, "the same from the cache");
+        // Breaking the `=======` marker ends the conflict.
+        let at = ed.buffer.char_idx(3, 0);
+        ed.buffer.insert(at, "x");
+        assert!(ed.conflicts().is_empty());
+        ed.buffer.remove(at..at + 1);
+        assert_eq!(ed.conflicts()[0].separator, 3);
+
+        let crlf = TEXT.replace('\n', "\r\n");
+        assert_eq!(editor(&crlf).conflicts(), editor(TEXT).conflicts());
     }
 
     #[test]
