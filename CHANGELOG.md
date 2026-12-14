@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Active tab gradient** - `vcrust.activeTabGradient` (off by default) underlines the focused group's active tab with the gradient of the sidebar's selected row, along with its tape marker
+
 ### 🔧 Changed
 - **Background highlighting** - a jump far into a big file (Ctrl+End, Go to Line, a session reopening deep in one) is highlighted on a background thread: the colors fill in, every ~30 ms, while frames stay short (under 10 ms on a 100,000-line file, where 0.21.1 took two minutes of 150 ms frames to color the end). Edits and theme changes stop it and start over from the changed line; the few hundred lines nearest what is shown are still highlighted on the spot, so typing never shows plain text
 - **Incremental highlighting after edits** - an edit re-highlights from the line before it only until the grammar is back where it was, at most a checkpoint (16 lines) further, and keeps the rest, moved by the lines added or removed; before, everything from the edit to the bottom of the screen and the minimap was done again on every key. An edit that does change what follows (opening a block comment or a string) still re-highlights as far as it reaches

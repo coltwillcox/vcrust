@@ -636,6 +636,10 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         }
         let tab_area = Rect::new(x, area.y, width, 1);
         frame.render_widget(Line::from(spans), tab_area);
+        // `vcrust.activeTabGradient`: underlined as the sidebar's selected row.
+        if focused_group && active == Some(i) && crate::settings::current().active_tab_gradient {
+            super::underline_row(frame.buffer_mut(), tab_area);
+        }
         app.view.tabs.push(TabHit {
             group,
             index: i,

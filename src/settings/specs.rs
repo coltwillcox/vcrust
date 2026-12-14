@@ -544,6 +544,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.dim_inactive_tabs = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "vcrust.activeTabGradient",
+        group: Group::Workbench,
+        title: "Active Tab Gradient",
+        description: "The active tab is underlined with the gradient of the sidebar's selected row.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.active_tab_gradient),
+        set: |s, v| s.active_tab_gradient = v.as_bool().unwrap_or(false),
+    },
+    Spec {
         key: "workbench.editor.limit.enabled",
         group: Group::Workbench,
         title: "Limit Open Editors",

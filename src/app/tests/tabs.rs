@@ -583,3 +583,49 @@ fn inactive_tabs_are_dimmed_unless_turned_off() {
     assert_eq!(fg(&fx, a.x, "a"), palette.fg, "vcrust.dimInactiveTabs off");
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+#[test]
+fn the_active_tab_takes_the_sidebar_gradient_when_turned_on() {
+    let mut fx = Fixture::new("tabgradient", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let (a, b) = (fx.app.view.tabs[0].area, fx.app.view.tabs[1].area);
+    let underlines = |fx: &Fixture, tab: Rect| -> Vec<Option<ratatui::style::Color>> {
+        let buffer = fx.terminal.backend().buffer();
+        (tab.x..tab.right())
+            .map(|x| &buffer[(x, tab.y)])
+            .map(|cell| {
+                cell.modifier
+                    .contains(ratatui::style::Modifier::UNDERLINED)
+                    .then_some(cell.underline_color)
+            })
+            .collect()
+    };
+    assert!(
+        underlines(&fx, b).iter().all(Option::is_none),
+        "off by default"
+    );
+
+    crate::settings::apply(crate::settings::Settings {
+        active_tab_gradient: true,
+        ..Default::default()
+    });
+    fx.draw();
+    let line = underlines(&fx, b);
+    assert!(line.iter().all(Option::is_some), "the whole active tab");
+    let gradient = crate::theme::palette().border_gradient();
+    let ends = (
+        crate::theme::gradient(&gradient, 0.0),
+        crate::theme::gradient(&gradient, 1.0),
+    );
+    assert_eq!(
+        (line[0], line[line.len() - 1]),
+        (Some(ends.0), Some(ends.1))
+    );
+    assert!(
+        underlines(&fx, a).iter().all(Option::is_none),
+        "not the others"
+    );
+    crate::settings::apply(crate::settings::Settings::default());
+}
