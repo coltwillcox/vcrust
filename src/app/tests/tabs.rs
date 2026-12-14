@@ -679,3 +679,77 @@ fn unfocused_groups_are_dimmed_when_turned_on() {
     );
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+/// Right-clicks the focused group's active tab: its menu opens.
+fn right_click_active_tab(fx: &mut Fixture) {
+    fx.draw();
+    let group = fx.app.workspace.focused_group();
+    let active = fx.app.workspace.active_index();
+    let tab = fx
+        .app
+        .view
+        .tabs
+        .iter()
+        .find(|t| t.group == group && Some(t.index) == active)
+        .unwrap()
+        .area;
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Right),
+        Position::new(tab.x + 1, tab.y),
+    );
+}
+
+/// The open menu's labels.
+fn menu_labels(fx: &Fixture) -> Vec<&'static str> {
+    fx.app
+        .menu
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            crate::menu::Entry::Item { label, .. } => Some(*label),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_tabs_menu_splits_the_way_the_groups_go() {
+    let mut fx = Fixture::new("tab-split", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    right_click_active_tab(&mut fx);
+    let labels = menu_labels(&fx);
+    assert!(
+        labels.contains(&"Split Right") && labels.contains(&"Split Down"),
+        "{labels:?}"
+    );
+
+    let screen = fx.screen();
+    fx.click(find_on(&screen, "Split Right").expect(&screen));
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert!(!fx.app.workspace.stacked());
+    assert_eq!(
+        fx.app.workspace.focused_group(),
+        1,
+        "the new group, focused"
+    );
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.txt");
+
+    // Side by side now: down would turn every group.
+    right_click_active_tab(&mut fx);
+    let labels = menu_labels(&fx);
+    assert!(
+        labels.contains(&"Split Right") && !labels.contains(&"Split Down"),
+        "{labels:?}"
+    );
+    fx.press(KeyCode::Esc);
+
+    // No more at the most groups.
+    while fx.app.workspace.group_count() < crate::workspace::MAX_GROUPS {
+        assert!(fx.app.workspace.split(false));
+    }
+    right_click_active_tab(&mut fx);
+    let labels = menu_labels(&fx);
+    assert!(!labels.iter().any(|l| l.starts_with("Split")), "{labels:?}");
+}

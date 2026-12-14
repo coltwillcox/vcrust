@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Split from a tab's menu** - a tab's right-click menu has Split Right and Split Down, copying the tab into a new group beside or below as `Ctrl+\` and `Ctrl+K Ctrl+\` do; only the way existing groups go (they share one direction), and neither at four groups or on Settings
 - **Dim unfocused groups** - with the editor split, the groups other than the focused one are drawn a little darker below their tabs: text, line numbers, breadcrumbs, the minimap, and diffs, previews or Settings shown there, each cell's color blended 30% toward its background, which stays. Off by default; `vcrust.dimUnfocusedGroups` turns it on
 - **Active tab gradient** - `vcrust.activeTabGradient` (off by default) underlines the focused group's active tab with the gradient of the sidebar's selected row, along with its tape marker
 

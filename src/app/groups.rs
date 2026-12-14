@@ -25,6 +25,20 @@ impl App {
         self.focus = Focus::Editor;
     }
 
+    /// What the active tab's menu offers. Splits all go one way, so with
+    /// groups already beside (or below) each other only that way is offered,
+    /// as dragging a tab does; none past the most groups, or for Settings.
+    pub(super) fn tab_menu(&self) -> crate::menu::TabMenu {
+        let ws = &self.workspace;
+        let single = ws.group_count() == 1;
+        let split = ws.group_count() < crate::workspace::MAX_GROUPS && !ws.settings_active();
+        crate::menu::TabMenu {
+            file: ws.active().is_some_and(|ed| ed.buffer.path().is_some()),
+            split_right: split && (single || !ws.stacked()),
+            split_down: split && (single || ws.stacked()),
+        }
+    }
+
     /// Ctrl+K Shift+M: the focused group fills the window, hiding the
     /// sidebar, the panel and the other groups, till pressed again.
     pub(super) fn toggle_zoom(&mut self) {

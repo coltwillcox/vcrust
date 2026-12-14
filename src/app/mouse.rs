@@ -397,11 +397,8 @@ impl App {
             self.workspace.activate(tab.index);
             self.focus = Focus::Editor;
             self.reveal_active();
-            let file = self
-                .workspace
-                .active()
-                .is_some_and(|ed| ed.buffer.path().is_some());
-            self.menu = Some(crate::menu::Menu::tab(menu_at, file));
+            let menu = self.tab_menu();
+            self.menu = Some(crate::menu::Menu::tab(menu_at, menu));
             return true;
         }
         if self.view.groups.iter().any(|g| g.text.contains(at)) {

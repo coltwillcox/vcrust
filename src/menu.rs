@@ -51,6 +51,17 @@ pub struct Menu {
     pub anchor: Option<(u16, u16)>,
 }
 
+/// What a tab's menu offers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabMenu {
+    /// It shows a file: path, reveal and history items.
+    pub file: bool,
+    /// Split Right: room for a group, groups side by side (or one).
+    pub split_right: bool,
+    /// Split Down: room for a group, groups stacked (or one).
+    pub split_down: bool,
+}
+
 impl Menu {
     /// The gear's Manage menu; the minimap and inline blame checked while on.
     pub fn manage(minimap: bool, blame: bool) -> Self {
@@ -143,8 +154,9 @@ impl Menu {
         }
     }
 
-    /// A tab's menu; `file` adds path, reveal and history items.
-    pub fn tab(at: (u16, u16), file: bool) -> Self {
+    /// A tab's menu: splits where they can go, then path, reveal and
+    /// history items for a file.
+    pub fn tab(at: (u16, u16), tab: TabMenu) -> Self {
         let item = |label, command| Entry::Item { label, command };
         let mut entries = vec![
             item("Close", Command::CloseEditor),
@@ -153,9 +165,22 @@ impl Menu {
             item("Close Saved", Command::CloseSavedEditors),
             item("Close All", Command::CloseAllEditors),
             Entry::Separator,
-            item("Keep Open", Command::KeepEditor),
         ];
-        if file {
+        let splits = [
+            (tab.split_right, item("Split Right", Command::SplitEditor)),
+            (tab.split_down, item("Split Down", Command::SplitEditorDown)),
+        ];
+        let splits: Vec<Entry> = splits
+            .into_iter()
+            .filter(|(shown, _)| *shown)
+            .map(|(_, e)| e)
+            .collect();
+        if !splits.is_empty() {
+            entries.extend(splits);
+            entries.push(Entry::Separator);
+        }
+        entries.push(item("Keep Open", Command::KeepEditor));
+        if tab.file {
             entries.extend([
                 Entry::Separator,
                 item("Copy Path", Command::CopyPath),
