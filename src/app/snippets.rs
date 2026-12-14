@@ -4,7 +4,10 @@ use std::path::Path;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::{App, lsp::Completion, lsp::CompletionItem};
+use super::{
+    App,
+    completion::{Completion, CompletionItem},
+};
 use crate::{
     language,
     quick::{Item, QuickOpen, Target},

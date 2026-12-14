@@ -1,0 +1,585 @@
+//! Tabs and editor groups: activating, closing, scrolling, dragging,
+//! menus, reopening and how the tabs look.
+
+use super::*;
+use crate::workspace::TabDrop;
+
+#[test]
+fn ctrl_b_hides_the_sidebar_and_tabs_cycle() {
+    let mut fx = Fixture::new("sidebar", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    assert!(fx.screen().contains("EXPLORER"));
+    fx.ctrl('b');
+    assert!(!fx.screen().contains("EXPLORER"));
+
+    let name = |fx: &Fixture| fx.app.workspace.active().unwrap().buffer.name();
+    assert_eq!(name(&fx), "b.txt");
+    fx.key(KeyCode::PageDown, KeyModifiers::CONTROL);
+    assert_eq!(name(&fx), "a.txt", "wraps around");
+    fx.key(KeyCode::Char('9'), KeyModifiers::ALT);
+    assert_eq!(name(&fx), "b.txt", "Alt+9: the last tab");
+}
+
+#[test]
+fn tabs_activate_on_a_click_and_close_on_a_middle_click() {
+    let mut fx = Fixture::new("tabs", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let tab = |fx: &Fixture, index: usize| {
+        let hit = fx.app.view.tabs.iter().find(|t| t.index == index).unwrap();
+        hit.area.as_position()
+    };
+    let first = tab(&fx, 0);
+    fx.click(first);
+    assert_eq!(fx.app.workspace.active_index(), Some(0));
+    fx.mouse(MouseEventKind::Down(MouseButton::Middle), first);
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "b.txt");
+}
+
+#[test]
+fn the_wheel_scrolls_the_tab_bar() {
+    let names: Vec<String> = (0..12).map(|i| format!("file-{i:02}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x\n")).collect();
+    let mut fx = Fixture::new("tab-wheel", &files);
+    for name in &names {
+        fx.open(name);
+    }
+    let bar = |fx: &mut Fixture| {
+        fx.draw();
+        fx.app.view.tab_bars[0]
+    };
+    let shown = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        fx.app
+            .view
+            .tabs
+            .iter()
+            .any(|t| fx.app.workspace.tab_doc(t.index).unwrap().buffer.name() == name)
+    };
+    let start = bar(&mut fx);
+    assert!(start.first > 0, "the last, active, is shown");
+    assert!(!shown(&mut fx, "file-00.txt"));
+    let at = Position::new(start.area.x + 2, start.area.y);
+
+    // Up scrolls toward the first tab; the active one stays.
+    for _ in 0..start.first {
+        fx.mouse(MouseEventKind::ScrollUp, at);
+    }
+    assert_eq!(bar(&mut fx).first, 0);
+    assert!(shown(&mut fx, "file-00.txt"));
+    assert_eq!(fx.app.workspace.active_index(), Some(11));
+    fx.mouse(MouseEventKind::ScrollUp, at);
+    assert_eq!(bar(&mut fx).first, 0, "no further");
+
+    // Down stops when the last tab is whole.
+    for _ in 0..20 {
+        fx.mouse(MouseEventKind::ScrollRight, at);
+    }
+    assert_eq!(bar(&mut fx).first, start.max_first);
+    assert!(shown(&mut fx, "file-11.txt"));
+
+    // Activating a tab scrolls to it.
+    for _ in 0..start.first {
+        fx.mouse(MouseEventKind::ScrollUp, at);
+    }
+    fx.key(KeyCode::PageUp, KeyModifiers::CONTROL);
+    assert!(shown(&mut fx, "file-10.txt"));
+    assert!(bar(&mut fx).first > 0);
+}
+
+#[test]
+fn arrows_show_and_scroll_the_tabs_out_of_sight() {
+    let names: Vec<String> = (0..12).map(|i| format!("file-{i:02}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x\n")).collect();
+    let mut fx = Fixture::new("tab-arrows", &files);
+    fx.open(&names[0]);
+    fx.draw();
+    assert!(fx.app.view.tab_bars[0].arrows.is_none(), "one tab: none");
+    for name in &names[1..] {
+        fx.open(name);
+    }
+    let bar = |fx: &mut Fixture| {
+        fx.draw();
+        fx.app.view.tab_bars[0]
+    };
+    let start = bar(&mut fx);
+    let (left, right) = start.arrows.expect("arrows past the tabs");
+    let cell = |fx: &Fixture, at: Rect| fx.terminal.backend().buffer()[(at.x, at.y)].clone();
+    assert_eq!(cell(&fx, left).symbol(), "‹");
+    assert_eq!(cell(&fx, right).symbol(), "›");
+    // At the end: tabs hidden on the left only.
+    assert_eq!(cell(&fx, left).fg, crate::theme::palette().info);
+    assert_eq!(cell(&fx, right).fg, crate::theme::palette().border);
+
+    // ‹ and › scroll a tab.
+    fx.click(Position::new(left.x, left.y));
+    assert_eq!(bar(&mut fx).first, start.first - 1);
+    assert_eq!(cell(&fx, right).fg, crate::theme::palette().info);
+    fx.click(Position::new(right.x, right.y));
+    assert_eq!(bar(&mut fx).first, start.first);
+    // Off a tab: active stays.
+    assert_eq!(fx.app.workspace.active_index(), Some(11));
+}
+
+#[test]
+fn a_tabs_menu_closes_others_copies_and_reveals() {
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (*n, "x\n")).collect();
+    let mut fx = Fixture::new("tab-menu", &files);
+    for name in names {
+        fx.open(name);
+    }
+    let tabs = |fx: &Fixture| -> Vec<String> {
+        (0..fx.app.workspace.tab_count())
+            .map(|i| fx.app.workspace.tab_doc(i).unwrap().buffer.name())
+            .collect()
+    };
+    let right_click_tab = |fx: &mut Fixture, name: &str| {
+        fx.draw();
+        let tab = fx
+            .app
+            .view
+            .tabs
+            .iter()
+            .find(|t| fx.app.workspace.tab_doc(t.index).unwrap().buffer.name() == name)
+            .expect(name)
+            .area;
+        fx.mouse(
+            MouseEventKind::Down(MouseButton::Right),
+            Position::new(tab.x + 1, tab.y),
+        );
+    };
+    let choose = |fx: &mut Fixture, item: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, item).expect(&screen);
+        fx.click(at);
+    };
+
+    // Right click activates the tab and opens its menu.
+    right_click_tab(&mut fx, "b.txt");
+    assert_eq!(fx.app.workspace.active_index(), Some(1));
+    let screen = fx.screen();
+    for item in [
+        "Close Others",
+        "Close to the Right",
+        "Close All",
+        "Keep Open",
+        "Copy Path",
+    ] {
+        assert!(screen.contains(item), "{item}: {screen}");
+    }
+    choose(&mut fx, "Close to the Right");
+    assert_eq!(tabs(&fx), ["a.txt", "b.txt"]);
+
+    // Close Others keeps unsaved tabs.
+    fx.open("c.txt");
+    fx.type_text("y");
+    fx.open("a.txt");
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Close Others");
+    assert_eq!(tabs(&fx), ["a.txt", "c.txt"]);
+    assert!(fx.app.message.as_deref().unwrap().contains("Kept 1 tab"));
+
+    // Copy Path, Reveal in Explorer View.
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Copy Path");
+    let path = fx.path("a.txt").display().to_string();
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, path);
+    right_click_tab(&mut fx, "a.txt");
+    choose(&mut fx, "Reveal in Explorer View");
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    assert_eq!(fx.app.sidebar_view, Activity::Explorer);
+
+    // Ctrl+K W: Close All (unsaved stays).
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.press(KeyCode::Char('w'));
+    assert_eq!(tabs(&fx), ["c.txt"]);
+}
+
+#[test]
+fn tabs_drag_to_reorder_split_and_move_between_groups() {
+    let mut fx = Fixture::new(
+        "drag-tabs",
+        &[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")],
+    );
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fx.open(name);
+    }
+    fx.draw();
+    let tab = |fx: &Fixture, group: usize, index: usize| {
+        let hit = fx
+            .app
+            .view
+            .tabs
+            .iter()
+            .find(|t| t.group == group && t.index == index)
+            .copied()
+            .unwrap();
+        hit.area
+    };
+    let names = |fx: &Fixture, group: usize| -> Vec<String> {
+        fx.app
+            .workspace
+            .group_tabs(group)
+            .into_iter()
+            .map(|doc| fx.app.workspace.docs()[doc.unwrap()].buffer.name())
+            .collect()
+    };
+    let drag = |fx: &mut Fixture, from: Position, to: Position| {
+        fx.mouse(MouseEventKind::Down(MouseButton::Left), from);
+        fx.mouse(MouseEventKind::Drag(MouseButton::Left), to);
+    };
+
+    // A click alone moves nothing.
+    let a = tab(&fx, 0, 0);
+    fx.click(Position::new(a.x + 1, a.y));
+    assert_eq!(names(&fx, 0), ["a.txt", "b.txt", "c.txt"]);
+
+    // Onto c's right half: after it, marked in the bar while dragging.
+    let c = tab(&fx, 0, 2);
+    let c_right = Position::new(c.right() - 1, c.y);
+    drag(&mut fx, Position::new(a.x + 1, a.y), c_right);
+    assert_eq!(fx.app.tab_drop, Some(TabDrop::Tabs { group: 0, index: 3 }));
+    assert!(fx.screen().contains('▌'), "the insertion bar");
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), c_right);
+    assert_eq!(names(&fx, 0), ["b.txt", "c.txt", "a.txt"]);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "a.txt");
+    assert!(fx.app.tab_drop.is_none());
+
+    // Onto the editor's right edge: a new group there.
+    fx.draw();
+    let b = tab(&fx, 0, 0);
+    let editor = fx.app.view.groups[0].area;
+    let edge = Position::new(editor.right() - 2, editor.y + editor.height / 2);
+    drag(&mut fx, Position::new(b.x + 1, b.y), edge);
+    assert!(matches!(
+        fx.app.tab_drop,
+        Some(TabDrop::Split {
+            group: 0,
+            after: true,
+            stacked: false
+        })
+    ));
+    // The right half tinted, the left not.
+    fx.draw();
+    let right = Position::new(editor.right() - 3, editor.y + editor.height - 2);
+    let left = Position::new(editor.x + 2, editor.y + editor.height - 2);
+    assert_ne!(fx.cell_at(right).bg, fx.cell_at(left).bg);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), edge);
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    assert_eq!(names(&fx, 0), ["c.txt", "a.txt"]);
+    assert_eq!(names(&fx, 1), ["b.txt"]);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+
+    // Back into the first group's middle: after its tabs, and the emptied
+    // group closes.
+    fx.draw();
+    let b = tab(&fx, 1, 0);
+    let first = fx.app.view.groups[0].area;
+    let middle = Position::new(first.x + first.width / 2, first.y + first.height / 2);
+    drag(&mut fx, Position::new(b.x + 1, b.y), middle);
+    assert_eq!(fx.app.tab_drop, Some(TabDrop::Tabs { group: 0, index: 2 }));
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), middle);
+    assert_eq!(fx.app.workspace.group_count(), 1);
+    assert_eq!(names(&fx, 0), ["c.txt", "a.txt", "b.txt"]);
+}
+
+#[test]
+fn a_zoomed_group_hides_the_sidebar_panel_and_other_groups() {
+    let mut fx = Fixture::new("zoom-group", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.ctrl('\\');
+    fx.open("b.txt");
+    fx.app.run_command(Command::ToggleProblems);
+    fx.ctrl('2');
+    fx.draw();
+    assert!(fx.app.view.areas.sidebar.is_some());
+    let whole = fx.app.view.areas.editor;
+    let zoom = |fx: &mut Fixture| {
+        fx.ctrl('k');
+        fx.key(KeyCode::Char('M'), KeyModifiers::SHIFT);
+        fx.draw();
+    };
+
+    // Ctrl+K Shift+M: group 2 alone, over the sidebar's room too.
+    zoom(&mut fx);
+    assert!(fx.app.zoomed.is_some());
+    assert!(fx.app.view.areas.sidebar.is_none());
+    assert_eq!(fx.app.view.panel, Rect::default());
+    assert_eq!(fx.app.view.groups[0].area, Rect::default());
+    let zoomed = fx.app.view.groups[1].area;
+    assert_eq!(zoomed.width, fx.app.view.areas.editor.width);
+    assert!(zoomed.width > whole.width && zoomed.height > whole.height / 2);
+    assert!(fx.screen().contains("b.txt") && !fx.screen().contains("EXPLORER"));
+
+    // Again: all back.
+    zoom(&mut fx);
+    assert!(fx.app.zoomed.is_none());
+    assert!(fx.app.view.areas.sidebar.is_some());
+    assert!(fx.app.view.panel.height > 0);
+
+    // A new group, or the sidebar, ends it.
+    zoom(&mut fx);
+    fx.ctrl('\\');
+    fx.draw();
+    assert!(fx.app.zoomed.is_none());
+    zoom(&mut fx);
+    fx.ctrl('b');
+    fx.draw();
+    assert!(fx.app.zoomed.is_none());
+    assert!(fx.app.view.areas.sidebar.is_some());
+}
+
+#[test]
+fn copy_relative_path_from_keys_and_the_tabs_menu() {
+    let mut fx = Fixture::new("relative-path", &[("src/a.txt", "a\n")]);
+    fx.open("src/a.txt");
+    let relative = Path::new("src").join("a.txt").display().to_string();
+    let copied = |fx: &mut Fixture| fx.app.clipboard.paste().map(|c| c.text);
+
+    // Ctrl+K Shift+P.
+    fx.ctrl('k');
+    fx.key(KeyCode::Char('P'), KeyModifiers::SHIFT);
+    assert_eq!(copied(&mut fx), Some(relative.clone()));
+    assert_eq!(fx.app.message, Some(format!("Copied {relative}")));
+    // Ctrl+K P stays the full path.
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('p'));
+    assert_eq!(
+        copied(&mut fx),
+        Some(fx.path("src/a.txt").display().to_string())
+    );
+    // VS Code's Ctrl+K Ctrl+Shift+C, where the terminal sends it.
+    fx.ctrl('k');
+    fx.key(
+        KeyCode::Char('C'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(copied(&mut fx), Some(relative.clone()));
+
+    // The tab's menu has it after Copy Path.
+    fx.app.clipboard.copy(crate::clipboard::Clip {
+        text: String::new(),
+        linewise: false,
+    });
+    fx.draw();
+    let tab = fx.app.view.tabs[0].area;
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Right),
+        Position::new(tab.x + 1, tab.y),
+    );
+    let screen = fx.screen();
+    assert!(screen.contains("Copy Relative Path"), "{screen}");
+    let menu = fx.app.menu.as_ref().unwrap();
+    let index = menu
+        .entries
+        .iter()
+        .position(|e| {
+            matches!(
+                e,
+                crate::menu::Entry::Item {
+                    label: "Copy Relative Path",
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    fx.app.menu.as_mut().unwrap().selected = Some(index);
+    fx.press(KeyCode::Enter);
+    assert_eq!(copied(&mut fx), Some(relative));
+}
+
+#[test]
+fn closed_editors_reopen_last_first_at_their_cursor() {
+    let mut fx = Fixture::new(
+        "reopen",
+        &[
+            ("a.txt", "a\nb\nc\n"),
+            ("b.txt", "x\ny\n"),
+            ("c.txt", "c\n"),
+        ],
+    );
+    fx.open("a.txt");
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Right);
+    fx.open("b.txt");
+    fx.press(KeyCode::Down);
+    fx.open("c.txt");
+    let name = |fx: &Fixture| fx.app.workspace.active().unwrap().buffer.name();
+
+    // Close a (not active) and b, then c's file goes from disk.
+    fx.app.workspace.activate(0);
+    fx.ctrl('w');
+    fx.app.workspace.activate(0);
+    fx.ctrl('w');
+    assert_eq!(
+        (fx.app.workspace.tab_count(), name(&fx)),
+        (1, "c.txt".to_string())
+    );
+    fs::remove_file(fx.path("c.txt")).unwrap();
+    fx.ctrl('w');
+
+    // Ctrl+Shift+T: the last closed still there first (c is gone), at its
+    // cursor; then Ctrl+T, kitty's stand-in.
+    fx.key(
+        KeyCode::Char('T'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!((name(&fx), fx.cursor()), ("b.txt".to_string(), (1, 0)));
+    fx.ctrl('t');
+    assert_eq!((name(&fx), fx.cursor()), ("a.txt".to_string(), (2, 1)));
+    fx.ctrl('t');
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("No closed editor to reopen")
+    );
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+}
+
+#[test]
+fn close_saved_leaves_only_unsaved_tabs() {
+    let mut fx = Fixture::new(
+        "close-saved",
+        &[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")],
+    );
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fx.open(name);
+    }
+    fx.app.workspace.activate(1);
+    fx.type_text("x");
+    // Ctrl+K U.
+    fx.ctrl('k');
+    fx.press(KeyCode::Char('u'));
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+    assert_eq!(fx.app.workspace.active().unwrap().buffer.name(), "b.txt");
+    assert!(
+        fx.app.message.is_none(),
+        "nothing to say about the kept one"
+    );
+
+    // From the tab's menu, after Close Others and before Close All.
+    fx.open("a.txt");
+    fx.draw();
+    let tab = fx.app.view.tabs[0].area;
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Right),
+        Position::new(tab.x + 1, tab.y),
+    );
+    let labels: Vec<&str> = fx
+        .app
+        .menu
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            crate::menu::Entry::Item { label, .. } => Some(*label),
+            _ => None,
+        })
+        .take(5)
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Close",
+            "Close Others",
+            "Close to the Right",
+            "Close Saved",
+            "Close All"
+        ]
+    );
+    fx.app.menu.as_mut().unwrap().selected = Some(3);
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.workspace.tab_count(), 1);
+}
+
+#[test]
+fn show_tabs_shows_one_tab_or_none() {
+    let mut fx = Fixture::new("show-tabs", &[("one.txt", "1\n"), ("two.txt", "2\n")]);
+    fx.open("one.txt");
+    fx.open("two.txt");
+    let screen = fx.screen();
+    assert!(screen.contains("one.txt") && screen.contains("two.txt"));
+    let body = fx.app.view.groups[0].text;
+    settings::apply(settings::Settings {
+        show_tabs: "single".into(),
+        ..Default::default()
+    });
+    let screen = fx.screen();
+    let bar = screen
+        .lines()
+        .nth(fx.app.view.tab_bars[0].area.y as usize)
+        .unwrap();
+    assert!(bar.contains("two.txt") && !bar.contains("one.txt"), "{bar}");
+    settings::apply(settings::Settings {
+        show_tabs: "none".into(),
+        ..Default::default()
+    });
+    fx.screen();
+    assert!(fx.app.view.tab_bars.is_empty());
+    assert_eq!(fx.app.view.groups[0].text.y + 1, body.y, "a row higher");
+    settings::apply(settings::Settings::default());
+    assert_eq!(
+        crate::settings::parse(r#"{"workbench.editor.showTabs": false}"#)
+            .unwrap()
+            .show_tabs,
+        "none"
+    );
+}
+
+#[test]
+fn the_active_tab_has_a_tape_marker_between_lit_separators() {
+    let mut fx = Fixture::new("tabmarker", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let palette = crate::theme::palette();
+    let (a, b) = (fx.app.view.tabs[0].area, fx.app.view.tabs[1].area);
+    let close = fx.app.view.tabs[1].close;
+    let cell = |fx: &Fixture, x: u16| {
+        let cell = &fx.terminal.backend().buffer()[(x, b.y)];
+        (cell.symbol().to_owned(), cell.fg)
+    };
+    // `▶` before the active tab, a space before the other.
+    assert_eq!(cell(&fx, b.x), ("▶".to_owned(), palette.emphasis));
+    assert_eq!(cell(&fx, a.x).0, " ");
+    // Its separators in the badge gradient's ends.
+    assert_eq!(cell(&fx, a.right()), ("│".to_owned(), palette.emphasis));
+    assert_eq!(cell(&fx, b.right()), ("│".to_owned(), palette.highlight));
+
+    // Unsaved: `●` as the status bar's REC, the close button kept.
+    fx.press(KeyCode::Char('x'));
+    fx.draw();
+    assert_eq!(cell(&fx, b.x), ("●".to_owned(), palette.emphasis));
+    assert_eq!(cell(&fx, close.x).0, "×");
+}
+
+#[test]
+fn inactive_tabs_are_dimmed_unless_turned_off() {
+    let mut fx = Fixture::new("tabdim", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.draw();
+    let palette = crate::theme::palette();
+    let (a, b) = (fx.app.view.tabs[0].area, fx.app.view.tabs[1].area);
+    let fg = |fx: &Fixture, x: u16, name: &str| {
+        let buffer = fx.terminal.backend().buffer();
+        let x = (x..x + 6)
+            .find(|&x| buffer[(x, a.y)].symbol() == name)
+            .unwrap();
+        buffer[(x, a.y)].fg
+    };
+    assert_ne!(fg(&fx, a.x, "a"), palette.fg, "dimmed");
+    assert_eq!(fg(&fx, b.x, "b"), palette.fg, "the active one");
+    crate::settings::apply(crate::settings::Settings {
+        dim_inactive_tabs: false,
+        ..Default::default()
+    });
+    fx.draw();
+    assert_eq!(fg(&fx, a.x, "a"), palette.fg, "vcrust.dimInactiveTabs off");
+    crate::settings::apply(crate::settings::Settings::default());
+}

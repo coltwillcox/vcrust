@@ -16,6 +16,7 @@ use ratatui::{
 
 use super::*;
 use crate::{
+    find::Button,
     git::{ChangeKind, Repo},
     keybindings,
     scm_graph::Item,
@@ -290,10 +291,13 @@ impl Fixture {
     }
 }
 
+mod chrome;
 mod editing;
 mod hovers;
 mod language;
 mod perf;
+mod preferences;
 mod replacing;
 mod scm;
+mod tabs;
 mod workbench;

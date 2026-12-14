@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 
 use crate::{
     git::{self, LineCommit, LineMarker},
@@ -13,7 +13,7 @@ use crate::{
     settings,
 };
 
-use super::{App, Hover, HoverTarget, commit_lines};
+use super::App;
 
 impl App {
     /// Mouse moved: a new target restarts the wait; leaving hides. Returns
@@ -290,4 +290,87 @@ impl App {
         }
         true
     }
+}
+
+/// A hover target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HoverTarget {
+    Tab {
+        group: usize,
+        index: usize,
+    },
+    Breadcrumb(PathBuf),
+    /// An activity bar icon.
+    Activity(crate::ui::ActivityHit),
+    /// Text: diagnostics and the server's hover.
+    Text {
+        path: PathBuf,
+        line: usize,
+        col: usize,
+    },
+    /// A graph commit.
+    Commit(gix::ObjectId),
+    /// A button tooltip.
+    Tip {
+        area: Rect,
+        lines: Vec<String>,
+    },
+    /// A gutter change marker.
+    Marker {
+        file: PathBuf,
+        marker: LineMarker,
+        /// What the line was, at its place in `HEAD`, for blame.
+        base_line: Option<usize>,
+    },
+}
+
+/// A commit tooltip: summary, author and date, id, message start, refs.
+pub fn commit_lines(commit: &crate::git::Commit) -> Vec<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let mut lines = vec![
+        commit.summary.clone(),
+        format!(
+            "{} <{}>, {}",
+            commit.author,
+            commit.email,
+            crate::git::ago(commit.seconds, now)
+        ),
+        commit.id.to_string(),
+    ];
+    if commit.incoming {
+        lines.push("Incoming: not pulled yet".into());
+    }
+    if !commit.refs.is_empty() {
+        let names: Vec<&str> = commit.refs.iter().map(|r| r.name.as_str()).collect();
+        lines.push(names.join(", "));
+    }
+    const BODY: usize = 10;
+    let body: Vec<&str> = commit
+        .message
+        .lines()
+        .skip(1)
+        .skip_while(|l| l.trim().is_empty())
+        .collect();
+    if !body.is_empty() {
+        lines.push(String::new());
+        lines.extend(body.iter().take(BODY).map(|l| l.to_string()));
+        if body.len() > BODY {
+            lines.push("...".into());
+        }
+    }
+    lines.push(String::new());
+    lines.push("Right click, ⋯ or Shift+F10: checkout, branch, cherry-pick, revert".into());
+    lines
+}
+
+/// A hover: target, mouse position, and lines once shown.
+#[derive(Clone, Debug)]
+pub struct Hover {
+    pub target: HoverTarget,
+    pub at: Position,
+    pub(super) since: Instant,
+    pub shown: bool,
+    pub lines: Vec<String>,
 }

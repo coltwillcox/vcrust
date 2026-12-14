@@ -1,0 +1,378 @@
+//! A mock server for tests: the test binary itself, run as
+//! `mock_language_server` with `VCRUST_MOCK_LSP`. Reports `bad` as an error and
+//! `meh` as a warning, and gives fixed answers.
+
+use std::io::{BufReader, Write};
+
+use serde_json::{Value, json};
+
+use super::{ServerConfig, path_to_uri, rpc, uri_to_path};
+
+/// Runs the mock for Rust files.
+pub fn config() -> ServerConfig {
+    ServerConfig {
+        name: "mock".into(),
+        command: std::env::current_exe()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        args: [
+            "--exact",
+            "lsp::mock::mock_language_server",
+            "--nocapture",
+            "-q",
+        ]
+        .map(String::from)
+        .to_vec(),
+        env: vec![("VCRUST_MOCK_LSP".into(), "1".into())],
+        languages: vec![("Rust".into(), "rust".into())],
+        initialization_options: Value::Null,
+    }
+}
+
+fn send(message: Value) {
+    let body = message.to_string();
+    let mut out = std::io::stdout().lock();
+    let _ = write!(out, "Content-Length: {}\r\n\r\n{body}", body.len());
+    let _ = out.flush();
+}
+
+fn range(sl: usize, sc: usize, el: usize, ec: usize) -> Value {
+    json!({"start": {"line": sl, "character": sc}, "end": {"line": el, "character": ec}})
+}
+
+fn diagnostics(uri: &str, text: &str) {
+    let mut list = Vec::new();
+    for (line, content) in text.lines().enumerate() {
+        for (word, severity, message) in [("bad", 1, "bad call"), ("meh", 2, "meh value")] {
+            if let Some(at) = content.find(word) {
+                let col = content[..at].chars().count();
+                list.push(json!({
+                    "range": range(line, col, line, col + 3),
+                    "severity": severity,
+                    "message": message,
+                    "source": "mock",
+                    "code": "M1",
+                }));
+            }
+        }
+    }
+    send(json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/publishDiagnostics",
+        "params": {"uri": uri, "diagnostics": list},
+    }));
+}
+
+/// Top-level `fn`s and `struct`s (to the next column-0 `}`); a struct's
+/// `name:` lines are fields.
+fn symbols(text: &str) -> Value {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut list = Vec::new();
+    for (line, content) in lines.iter().enumerate() {
+        let (kind, rest) = if let Some(rest) = content.strip_prefix("fn ") {
+            (12, rest)
+        } else if let Some(rest) = content.strip_prefix("struct ") {
+            (23, rest)
+        } else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let end = (line..lines.len())
+            .find(|&l| lines[l].starts_with('}'))
+            .unwrap_or(line);
+        let at = content.len() - rest.len();
+        let mut children = Vec::new();
+        for (l, field) in lines.iter().enumerate().take(end).skip(line + 1) {
+            if kind == 23
+                && let Some((field_name, _)) = field.trim().split_once(':')
+            {
+                let col = field.len() - field.trim_start().len();
+                children.push(json!({
+                    "name": field_name, "kind": 8, "detail": "i32",
+                    "range": range(l, col, l, field.trim_end().len()),
+                    "selectionRange": range(l, col, l, col + field_name.len()),
+                }));
+            }
+        }
+        list.push(json!({
+            "name": name, "kind": kind,
+            "detail": if kind == 12 { format!("fn {name}()") } else { String::new() },
+            "range": range(line, 0, end, 1),
+            "selectionRange": range(line, at, line, at + name.len()),
+            "children": children,
+        }));
+    }
+    Value::Array(list)
+}
+
+#[test]
+fn mock_language_server() {
+    if std::env::var_os("VCRUST_MOCK_LSP").is_none() {
+        return;
+    }
+    let mut reader = BufReader::new(std::io::stdin());
+    let mut texts = std::collections::HashMap::<String, String>::new();
+    let mut root = std::path::PathBuf::new();
+    // Like rust-analyzer while loading: a file with `loading` gets no hints
+    // at first, then a refresh (if supported).
+    let mut loaded = false;
+    let mut refresh = false;
+    while let Some(message) = rpc::read_message(&mut reader) {
+        let method = message["method"].as_str().unwrap_or_default().to_string();
+        let params = &message["params"];
+        let uri = params["textDocument"]["uri"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let position = &params["position"];
+        let result = match method.as_str() {
+            "initialize" => {
+                root = uri_to_path(params["rootUri"].as_str().unwrap()).unwrap();
+                refresh =
+                    params["capabilities"]["workspace"]["inlayHint"]["refreshSupport"] == true;
+                json!({"capabilities": {
+                    "positionEncoding": "utf-16",
+                    "textDocumentSync": 1,
+                    "hoverProvider": true,
+                    "definitionProvider": true,
+                    "referencesProvider": true,
+                    "renameProvider": true,
+                    "completionProvider": {"triggerCharacters": ["."]},
+                    "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
+                    "documentFormattingProvider": true,
+                    "documentSymbolProvider": true,
+                    "foldingRangeProvider": true,
+                    "selectionRangeProvider": true,
+                    "colorProvider": true,
+                    "codeActionProvider": true,
+                    "inlayHintProvider": true,
+                    "executeCommandProvider": {"commands": ["mock.mark"]},
+                }})
+            }
+            "textDocument/didOpen" => {
+                let text = params["textDocument"]["text"].as_str().unwrap().to_string();
+                diagnostics(&uri, &text);
+                texts.insert(uri, text);
+                continue;
+            }
+            "textDocument/didChange" => {
+                let text = params["contentChanges"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                diagnostics(&uri, &text);
+                texts.insert(uri, text);
+                continue;
+            }
+            "exit" => return,
+            // The client's answer to our request.
+            "" => continue,
+            // On a `bad` line: a quick fix edit and a refactor command that
+            // requests its edit.
+            "textDocument/codeAction" => {
+                let line = params["range"]["start"]["line"].as_u64().unwrap() as usize;
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let content = text.lines().nth(line).unwrap_or_default();
+                match content.find("bad") {
+                    Some(at) => {
+                        let col = content[..at].chars().count();
+                        json!([
+                            {"title": "Mark the line", "kind": "refactor.rewrite",
+                             "command": {"title": "Mark the line", "command": "mock.mark",
+                                         "arguments": [uri, line]}},
+                            {"title": "Replace with good", "kind": "quickfix",
+                             "isPreferred": true,
+                             "edit": {"changes": {uri.clone(): [
+                                 {"range": range(line, col, line, col + 3), "newText": "good"},
+                             ]}}},
+                            {"title": "Not here", "kind": "refactor",
+                             "disabled": {"reason": "no"}},
+                        ])
+                    }
+                    None => json!([]),
+                }
+            }
+            // A type after each `let` name, a parameter name in `add(`.
+            "textDocument/inlayHint" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                if text.contains("loading") && !std::mem::replace(&mut loaded, true) {
+                    send(json!({"jsonrpc": "2.0", "id": message["id"], "result": []}));
+                    if refresh {
+                        send(json!({"jsonrpc": "2.0", "id": 901,
+                                    "method": "workspace/inlayHint/refresh"}));
+                    }
+                    continue;
+                }
+                let mut hints = Vec::new();
+                for (line, content) in text.lines().enumerate() {
+                    if let Some(at) = content.find("let ") {
+                        let name = content[at + 4..]
+                            .chars()
+                            .take_while(|c| c.is_alphanumeric() || *c == '_')
+                            .count();
+                        hints.push(json!({
+                            "position": {"line": line, "character": at + 4 + name},
+                            "label": ": i32", "kind": 1,
+                        }));
+                    }
+                    if let Some(at) = content.find("add(") {
+                        hints.push(json!({
+                            "position": {"line": line, "character": at + 4},
+                            "label": [{"value": "a"}, {"value": ":"}], "kind": 2,
+                            "paddingRight": true,
+                        }));
+                    }
+                }
+                Value::Array(hints)
+            }
+            "workspace/executeCommand" => {
+                let args = &params["arguments"];
+                let target = args[0].as_str().unwrap_or_default();
+                let line = args[1].as_u64().unwrap_or_default() as usize;
+                send(
+                    json!({"jsonrpc": "2.0", "id": 900, "method": "workspace/applyEdit",
+                    "params": {"label": "Mark", "edit": {"changes": {target: [
+                        {"range": range(line, 0, line, 0), "newText": "// marked\n"},
+                    ]}}}}),
+                );
+                Value::Null
+            }
+            "textDocument/hover" => json!({"contents": {
+                "kind": "markdown",
+                "value": "```rust\nfn main()\n```\n\nThe entry point.",
+            }}),
+            "textDocument/definition" => {
+                json!({"uri": uri, "range": range(0, 3, 0, 7)})
+            }
+            "textDocument/references" => json!([
+                {"uri": uri, "range": range(0, 3, 0, 7)},
+                {"uri": uri, "range": range(2, 4, 2, 7)},
+            ]),
+            "textDocument/rename" => {
+                let name = params["newName"].as_str().unwrap();
+                let other = path_to_uri(&root.join("b.rs"));
+                json!({"documentChanges": [
+                    {"textDocument": {"uri": uri, "version": null},
+                     "edits": [{"range": range(0, 3, 0, 7), "newText": name}]},
+                    {"textDocument": {"uri": other, "version": null},
+                     "edits": [{"range": range(0, 0, 0, 4), "newText": name}]},
+                ]})
+            }
+            "textDocument/completion" => json!({"isIncomplete": false, "items": [
+                {"label": "println!", "kind": 3, "detail": "macro",
+                 "insertText": "println!(\"$1\")$0", "insertTextFormat": 2},
+                {"label": "print", "kind": 3, "detail": "fn print()"},
+                {"label": "main", "kind": 3},
+            ]}),
+            "textDocument/signatureHelp" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let line = position["line"].as_u64().unwrap() as usize;
+                let col = position["character"].as_u64().unwrap() as usize;
+                let before: String = text
+                    .lines()
+                    .nth(line)
+                    .unwrap_or_default()
+                    .chars()
+                    .take(col)
+                    .collect();
+                match before.rfind('(') {
+                    Some(open) if !before[open..].contains(')') => {
+                        let commas = before[open..].matches(',').count();
+                        json!({
+                            "signatures": [{
+                                "label": "fn add(a: i32, b: i32)",
+                                "parameters": [{"label": [7, 13]}, {"label": [15, 21]}],
+                            }],
+                            "activeSignature": 0,
+                            "activeParameter": commas,
+                        })
+                    }
+                    _ => Value::Null,
+                }
+            }
+            // Each `fn` to before its `}`, and a comment block above it.
+            "textDocument/foldingRange" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let lines: Vec<&str> = text.lines().collect();
+                let mut ranges = Vec::new();
+                for (line, content) in lines.iter().enumerate() {
+                    if content.starts_with("fn ")
+                        && let Some(end) = (line..lines.len()).find(|&l| lines[l].starts_with('}'))
+                        && end > line + 1
+                    {
+                        ranges.push(json!({"startLine": line, "endLine": end - 1}));
+                    }
+                }
+                if lines.len() > 1 && lines[0].starts_with("//") && lines[1].starts_with("//") {
+                    ranges.push(json!({"startLine": 0, "endLine": 1, "kind": "comment"}));
+                }
+                Value::Array(ranges)
+            }
+            // The word at the position, then its line from the first
+            // non-blank char: one the local steps don't make on their own
+            // is the whole line, with its indentation.
+            // Each `RED` is red, `GREY` half grey.
+            "textDocument/documentColor" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let mut colors = Vec::new();
+                for (line, content) in text.lines().enumerate() {
+                    for (name, value) in [
+                        ("RED", [1.0, 0.0, 0.0, 1.0]),
+                        ("GREY", [0.5, 0.5, 0.5, 0.5]),
+                    ] {
+                        for (at, _) in content.match_indices(name) {
+                            let at = content[..at].chars().count();
+                            colors.push(json!({
+                                "range": {
+                                    "start": {"line": line, "character": at},
+                                    "end": {"line": line, "character": at + name.len()},
+                                },
+                                "color": {"red": value[0], "green": value[1], "blue": value[2], "alpha": value[3]},
+                            }));
+                        }
+                    }
+                }
+                Value::Array(colors)
+            }
+            "textDocument/selectionRange" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let at = &params["positions"][0];
+                let (line, col) = (
+                    at["line"].as_u64().unwrap_or(0) as usize,
+                    at["character"].as_u64().unwrap_or(0) as usize,
+                );
+                let content = text.lines().nth(line).unwrap_or_default();
+                let word = |c: char| c.is_alphanumeric() || c == '_';
+                let chars: Vec<char> = content.chars().collect();
+                let start = (0..col.min(chars.len()))
+                    .rev()
+                    .take_while(|&i| word(chars[i]))
+                    .last()
+                    .unwrap_or(col);
+                let end = (col..chars.len())
+                    .find(|&i| !word(chars[i]))
+                    .unwrap_or(chars.len());
+                let range = |l: usize, a: usize, b: usize| json!({"start": {"line": l, "character": a}, "end": {"line": l, "character": b}});
+                json!([{
+                    "range": range(line, start, end),
+                    "parent": {"range": range(line, 0, chars.len())},
+                }])
+            }
+            "textDocument/documentSymbol" => {
+                symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())
+            }
+            "textDocument/formatting" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let lines = text.lines().count();
+                json!([{"range": range(0, 0, lines, 0), "newText": text.replace("( ", "(")}])
+            }
+            _ if message.get("id").is_none() => continue,
+            _ => Value::Null,
+        };
+        send(json!({"jsonrpc": "2.0", "id": message["id"], "result": result}));
+    }
+}
