@@ -26,6 +26,12 @@ cargo build --release
 cargo run --release -- ~/code/project
 ```
 
+`cargo test` runs the tests. Timings for a 100,000-line file (opening, highlighting, typing, scrolling, search, diff) are ignored tests, run optimized and one at a time:
+
+```bash
+cargo test --release perf_ -- --ignored --nocapture --test-threads=1
+```
+
 ## ⌨️ Command line
 
 ```bash

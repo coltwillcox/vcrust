@@ -293,6 +293,7 @@ impl Fixture {
 mod editing;
 mod hovers;
 mod language;
+mod perf;
 mod replacing;
 mod scm;
 mod workbench;
