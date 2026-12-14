@@ -234,8 +234,9 @@ impl Editor {
     /// Highlights up to `end` (exclusive) from the first edited line until
     /// `deadline`. Returns whether done.
     pub fn highlight(&mut self, end: usize, deadline: Instant) -> bool {
-        if let Some(line) = self.buffer.take_changed_from() {
-            self.highlighter.invalidate_from(line);
+        if let Some((from, tail)) = self.buffer.take_changed() {
+            let lines = self.buffer.len_lines();
+            self.highlighter.edited(from, tail, lines);
         }
         self.highlighter
             .highlight_until(&self.buffer, end, deadline)

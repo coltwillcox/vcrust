@@ -283,8 +283,9 @@ pub struct Buffer {
     revision: u64,
     /// Over [`LARGE_FILE`]: read-only.
     large: bool,
-    /// First line changed since [`Buffer::take_changed_from`].
-    changed_from: Option<usize>,
+    /// Lines changed since [`Buffer::take_changed`]: the first, and how many
+    /// at the end are untouched.
+    changed: Option<(usize, usize)>,
     /// Edits since [`Buffer::take_edits`], for folds and snippet stops; `None`
     /// if too many.
     edits: Option<Vec<Edit>>,
@@ -389,7 +390,7 @@ impl Buffer {
             untitled: 0,
             dirty: false,
             revision: next_revision(),
-            changed_from: None,
+            changed: None,
             edits: Some(Vec::new()),
             large: false,
         }
@@ -654,9 +655,11 @@ impl Buffer {
         self.text.line_to_char(line) + col
     }
 
-    /// Takes the first line changed since the last call.
-    pub fn take_changed_from(&mut self) -> Option<usize> {
-        self.changed_from.take()
+    /// Takes the lines changed since the last call: the first, and how many
+    /// lines at the end no edit touched (counted from the end, so edits above
+    /// leave them right).
+    pub fn take_changed(&mut self) -> Option<(usize, usize)> {
+        self.changed.take()
     }
 
     /// Takes edits since the last call, oldest first; `None` if too many
@@ -675,16 +678,22 @@ impl Buffer {
         }
     }
 
-    fn mark_changed(&mut self, char_idx: usize) {
-        let line = self.text.char_to_line(char_idx);
-        self.changed_from = Some(self.changed_from.map_or(line, |l| l.min(line)));
+    /// Notes an edit of lines `first..=last`, as they are after it.
+    fn mark_changed(&mut self, first: usize, last: usize) {
+        let tail = self.text.len_lines() - 1 - last;
+        self.changed = Some(match self.changed {
+            Some((from, untouched)) => (from.min(first), untouched.min(tail)),
+            None => (first, tail),
+        });
     }
 
     pub fn insert(&mut self, char_idx: usize, text: &str) {
-        self.mark_changed(char_idx);
         let line = self.text.char_to_line(char_idx);
         let before = (self.text.len_lines(), self.text.len_chars());
         self.text.insert(char_idx, text);
+        let added_lines = self.text.len_lines() - before.0;
+        // A break after a `\r` joins them as `\r\n`: the line before changes.
+        self.mark_changed(line.saturating_sub(1), line + added_lines);
         self.log_edit(Edit {
             at: char_idx,
             removed: 0,
@@ -701,11 +710,15 @@ impl Buffer {
         if range.is_empty() {
             return;
         }
-        self.mark_changed(range.start);
         let line = self.text.char_to_line(range.start);
         let removed_lines = self.text.char_to_line(range.end) - line;
         let (at, removed) = (range.start, range.len());
         self.text.remove(range);
+        // Removing between `\r` and `\n` joins them: the line before changes.
+        self.mark_changed(
+            line.saturating_sub(1),
+            (line + 1).min(self.text.len_lines() - 1),
+        );
         self.log_edit(Edit {
             at,
             removed,

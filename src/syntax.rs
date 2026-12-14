@@ -249,7 +249,7 @@ pub struct Run {
 }
 
 /// Parser state at a line start.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct LineState {
     parse: ParseState,
     scopes: ScopeStack,
@@ -261,8 +261,27 @@ struct LineState {
 struct Done {
     runs: Vec<Run>,
     brackets: Vec<usize>,
-    /// The state after it, when the next line starts a checkpoint.
-    checkpoint: Option<LineState>,
+    /// The next line and the state at its start, when it starts a
+    /// checkpoint.
+    checkpoint: Option<(usize, LineState)>,
+}
+
+/// What was highlighted below an edit, kept until highlighting from the edit
+/// meets it again: when the parser's state at one of its checkpoints is as
+/// before, the rest is as before too, moved by the lines added or removed.
+struct Stale {
+    /// Where its lines started.
+    from: usize,
+    /// Lines added (negative: removed) by the edit.
+    shift: isize,
+    /// The first line, in the new text, the edit left alone.
+    untouched: usize,
+    lines: Vec<Vec<Run>>,
+    brackets: Vec<Vec<usize>>,
+    /// Checkpoints in lines the edit left alone, at their old lines.
+    checkpoints: Vec<(usize, LineState)>,
+    /// State after its last line.
+    next: Option<LineState>,
 }
 
 /// A worker's lines so far, and the state after them; `None` if the grammar
@@ -301,8 +320,9 @@ impl Drop for Running {
 
 pub struct Highlighter {
     syntax: Option<&'static SyntaxReference>,
-    /// State at line `k * CHECKPOINT_LINES`, for lines highlighted so far.
-    checkpoints: Vec<LineState>,
+    /// States at line starts, line 0 first, about every [`CHECKPOINT_LINES`]
+    /// lines of those highlighted.
+    checkpoints: Vec<(usize, LineState)>,
     /// State at the first unhighlighted line.
     next: Option<LineState>,
     lines: Vec<Vec<Run>>,
@@ -313,6 +333,14 @@ pub struct Highlighter {
     palette: usize,
     /// The worker highlighting further, if any.
     job: Option<Job>,
+    /// Lines below the last edit, highlighted before it.
+    stale: Option<Stale>,
+    /// Lines in the text last highlighted, to tell what an edit added.
+    text_lines: usize,
+    /// Lines highlighted on this thread, ever: tests check how few an edit
+    /// takes.
+    #[cfg(test)]
+    parsed: usize,
 }
 
 impl Highlighter {
@@ -337,12 +365,16 @@ impl Highlighter {
         });
         Self {
             syntax,
-            checkpoints: start.clone().into_iter().collect(),
+            checkpoints: start.clone().map(|state| (0, state)).into_iter().collect(),
             next: start,
             lines: Vec::new(),
             brackets: Vec::new(),
             palette: theme::index(),
             job: None,
+            stale: None,
+            text_lines: 0,
+            #[cfg(test)]
+            parsed: 0,
         }
     }
 
@@ -360,12 +392,16 @@ impl Highlighter {
         };
         let mut highlighter = Self {
             syntax: Some(syntax),
-            checkpoints: vec![start.clone()],
+            checkpoints: vec![(0, start.clone())],
             next: Some(start),
             lines: Vec::new(),
             brackets: Vec::new(),
             palette: theme::index(),
             job: None,
+            stale: None,
+            text_lines: 0,
+            #[cfg(test)]
+            parsed: 0,
         };
         let buffer = Buffer::from_str(code);
         let lines = buffer.len_lines();
@@ -401,14 +437,95 @@ impl Highlighter {
     /// worker stops, its text out of date.
     pub fn invalidate_from(&mut self, line: usize) {
         self.job = None;
-        if line >= self.lines.len() {
+        self.stale = None;
+        let Some(k) = self.checkpoint_before(line) else {
             return;
-        }
-        let k = line / CHECKPOINT_LINES;
+        };
+        let at = self.checkpoints[k].0;
         self.checkpoints.truncate(k + 1);
-        self.lines.truncate(k * CHECKPOINT_LINES);
-        self.brackets.truncate(k * CHECKPOINT_LINES);
-        self.next = self.checkpoints.get(k).cloned();
+        self.lines.truncate(at);
+        self.brackets.truncate(at);
+        self.next = Some(self.checkpoints[k].1.clone());
+    }
+
+    /// Lines `from` and on were edited, up to `tail` lines before the end of
+    /// the text, which now has `lines` lines: highlighting restarts at the
+    /// edit and, once back in step with what it found before, keeps the rest.
+    pub fn edited(&mut self, from: usize, tail: usize, lines: usize) {
+        self.job = None;
+        self.stale = None;
+        let shift = lines as isize - self.text_lines as isize;
+        let old_untouched = self.text_lines.saturating_sub(tail);
+        self.text_lines = lines;
+        let Some(k) = self.checkpoint_before(from) else {
+            return;
+        };
+        let at = self.checkpoints[k].0;
+        let mut old = (
+            self.lines.split_off(at),
+            self.brackets.split_off(at),
+            self.checkpoints.split_off(k + 1),
+        );
+        old.2.retain(|(line, _)| *line >= old_untouched);
+        self.stale = Some(Stale {
+            from: at,
+            shift,
+            untouched: lines.saturating_sub(tail),
+            lines: old.0,
+            brackets: old.1,
+            checkpoints: old.2,
+            next: self.next.replace(self.checkpoints[k].1.clone()),
+        });
+    }
+
+    /// Index of the checkpoint at or before `line`, if highlighted that far.
+    fn checkpoint_before(&self, line: usize) -> Option<usize> {
+        if line >= self.lines.len() || self.checkpoints.is_empty() {
+            return None;
+        }
+        Some(self.checkpoints.partition_point(|(at, _)| *at <= line) - 1)
+    }
+
+    /// After highlighting up to `line`, whose start is in `state`: the lines
+    /// before the edit are met again if `state` is as it was there, and their
+    /// highlighting is taken back. Returns whether they were.
+    fn rejoin(&mut self, line: usize, state: &LineState) -> bool {
+        let Some(stale) = &self.stale else {
+            return false;
+        };
+        let old = line as isize - stale.shift;
+        // Past what was highlighted, or past every checkpoint: no meeting.
+        let last = stale.checkpoints.last().map(|(at, _)| *at as isize);
+        if last.is_none_or(|last| old > last) {
+            self.stale = None;
+            return false;
+        }
+        if line < stale.untouched {
+            return false;
+        }
+        let Ok(i) = stale
+            .checkpoints
+            .binary_search_by_key(&old, |(at, _)| *at as isize)
+        else {
+            return false;
+        };
+        if stale.checkpoints[i].1 != *state {
+            return false;
+        }
+        let Some(mut stale) = self.stale.take() else {
+            return false;
+        };
+        let skip = old as usize - stale.from;
+        self.lines.extend(stale.lines.drain(skip..));
+        self.brackets.extend(stale.brackets.drain(skip..));
+        let moved = |(at, state): (usize, LineState)| ((at as isize + stale.shift) as usize, state);
+        if self.checkpoints.last().is_none_or(|(at, _)| *at < line) {
+            self.checkpoints.push((line, state.clone()));
+        }
+        self.checkpoints
+            .extend(stale.checkpoints.drain(i + 1..).map(moved));
+        self.next = stale.next;
+        true
     }
 
     /// Highlights up to `end` (exclusive) until `deadline`. Returns whether
@@ -420,6 +537,7 @@ impl Highlighter {
             self.palette = theme::index();
             self.invalidate_from(0);
         }
+        self.text_lines = buffer.len_lines();
         self.take_batches();
         let end = end.min(buffer.len_lines());
         if self.lines.len() >= end || self.next.is_none() {
@@ -429,16 +547,18 @@ impl Highlighter {
             job.target.fetch_max(end, Ordering::Relaxed);
             return true;
         }
-        if end - self.lines.len() <= SYNC_LINES {
+        // After an edit, here: highlighting soon meets what it found before.
+        let near = end - self.lines.len() <= SYNC_LINES || self.stale.is_some();
+        if near || !self.start_job(buffer.rope().clone(), end) {
             return self.highlight_here(buffer.rope(), end, deadline);
         }
-        self.start_job(buffer.rope().clone(), end);
         true
     }
 
     /// Highlights up to `end` on this thread until `deadline`. Returns
     /// whether done.
     fn highlight_here(&mut self, text: &Rope, end: usize, deadline: Instant) -> bool {
+        self.text_lines = text.len_lines();
         let palette = self.palette;
         while self.lines.len() < end {
             let Some(mut state) = self.next.take() else {
@@ -451,8 +571,16 @@ impl Highlighter {
             };
             self.lines.push(runs);
             self.brackets.push(brackets);
-            if self.lines.len().is_multiple_of(CHECKPOINT_LINES) {
-                self.checkpoints.push(state.clone());
+            #[cfg(test)]
+            {
+                self.parsed += 1;
+            }
+            let line = self.lines.len();
+            if self.rejoin(line, &state) {
+                continue;
+            }
+            if line.is_multiple_of(CHECKPOINT_LINES) {
+                self.checkpoints.push((line, state.clone()));
             }
             self.next = Some(state);
             if Instant::now() >= deadline {
@@ -466,6 +594,7 @@ impl Highlighter {
     fn grammar_failed(&mut self) {
         self.syntax = None;
         self.job = None;
+        self.stale = None;
         self.next = None;
         self.checkpoints.clear();
         self.lines.clear();
@@ -473,11 +602,13 @@ impl Highlighter {
     }
 
     /// Starts a worker on `text` from the first unhighlighted line, up to
-    /// `end`.
-    fn start_job(&mut self, text: Rope, end: usize) {
+    /// `end`. Returns whether it started. Lines kept from before an edit are
+    /// let go: a jump that far doesn't come back to them soon.
+    fn start_job(&mut self, text: Rope, end: usize) -> bool {
         let Some(mut state) = self.next.clone() else {
-            return;
+            return false;
         };
+        self.stale = None;
         let (tx, batches) = mpsc::channel();
         let target = Arc::new(AtomicUsize::new(end));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -501,7 +632,9 @@ impl Highlighter {
                         return;
                     };
                     line += 1;
-                    let checkpoint = line.is_multiple_of(CHECKPOINT_LINES).then(|| state.clone());
+                    let checkpoint = line
+                        .is_multiple_of(CHECKPOINT_LINES)
+                        .then(|| (line, state.clone()));
                     done.push(Done {
                         runs,
                         brackets,
@@ -528,6 +661,7 @@ impl Highlighter {
                 cancel,
             });
         }
+        self.job.is_some()
     }
 
     /// Takes in the worker's lines; drops it once it has stopped.
@@ -693,6 +827,138 @@ mod tests {
         text
     }
 
+    /// Fresh highlighting of `buffer`, all of it.
+    fn fresh(buffer: &Buffer) -> Highlighter {
+        let mut hl = Highlighter::new(Some(Path::new("a.rs")), "");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        assert!(hl.highlight_here(buffer.rope(), buffer.len_lines(), deadline));
+        hl
+    }
+
+    /// Takes `buffer`'s edits as the editor does, and highlights it all.
+    fn catch_up(hl: &mut Highlighter, buffer: &mut Buffer) {
+        if let Some((from, tail)) = buffer.take_changed() {
+            hl.edited(from, tail, buffer.len_lines());
+        }
+        let end = buffer.len_lines();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !hl.highlight_until(buffer, end, deadline) || hl.lines.len() < end {
+            assert!(Instant::now() < deadline, "highlighting never finished");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Same runs, code brackets and checkpoint states as fresh highlighting.
+    fn assert_as_fresh(hl: &Highlighter, buffer: &Buffer, what: &str) {
+        let fresh = fresh(buffer);
+        assert_eq!(hl.lines.len(), fresh.lines.len(), "{what}");
+        for line in 0..fresh.lines.len() {
+            assert_eq!(hl.line(line), fresh.line(line), "{what}: line {line}");
+            assert_eq!(
+                hl.code_brackets(line),
+                fresh.code_brackets(line),
+                "{what}: line {line}"
+            );
+        }
+        // One pass, stopping at each checkpoint to compare.
+        let mut probe = Highlighter::new(Some(Path::new("a.rs")), "");
+        let far = Instant::now() + Duration::from_secs(20);
+        for (at, state) in &hl.checkpoints {
+            probe.highlight_here(buffer.rope(), *at, far);
+            assert!(
+                probe.next.as_ref() == Some(state),
+                "{what}: checkpoint at {at}"
+            );
+        }
+        assert!(hl.next == fresh.next, "{what}: next");
+    }
+
+    #[test]
+    fn typing_rehighlights_only_up_to_where_the_old_highlighting_resumes() {
+        let mut buffer = Buffer::from_str(&long_rust(2000));
+        let mut hl = fresh(&buffer);
+        let before = hl.parsed;
+        let at = buffer.char_idx(1000, 3);
+        buffer.insert(at, "x");
+        catch_up(&mut hl, &mut buffer);
+        let parsed = hl.parsed - before;
+        assert!(
+            parsed <= 2 * CHECKPOINT_LINES,
+            "{parsed} lines highlighted again"
+        );
+        assert_as_fresh(&hl, &buffer, "a char typed");
+
+        // A new line moves the rest down a line, its highlighting with it.
+        let before = hl.parsed;
+        buffer.insert(at, "\n");
+        catch_up(&mut hl, &mut buffer);
+        assert!(hl.parsed - before <= 2 * CHECKPOINT_LINES);
+        assert_as_fresh(&hl, &buffer, "a line added");
+        let before = hl.parsed;
+        buffer.remove(at..buffer.char_idx(1003, 0));
+        catch_up(&mut hl, &mut buffer);
+        assert!(hl.parsed - before <= 2 * CHECKPOINT_LINES);
+        assert_as_fresh(&hl, &buffer, "lines removed");
+    }
+
+    #[test]
+    fn an_edit_that_changes_what_follows_rehighlights_it_all() {
+        let mut buffer = Buffer::from_str(&long_rust(400));
+        let mut hl = fresh(&buffer);
+        let at = buffer.char_idx(100, 0);
+        buffer.insert(at, "/*");
+        catch_up(&mut hl, &mut buffer);
+        assert_as_fresh(&hl, &buffer, "a comment opened");
+        buffer.remove(at..at + 2);
+        catch_up(&mut hl, &mut buffer);
+        assert_as_fresh(&hl, &buffer, "and closed");
+    }
+
+    #[test]
+    fn random_edits_highlight_as_fresh() {
+        // Edits that change the parser's state, between ones that don't.
+        const PIECES: &[&str] = &[
+            "x",
+            "\n",
+            "\n\n",
+            "/*",
+            "*/",
+            "\"",
+            "r#\"",
+            "\"#",
+            "{",
+            "}",
+            "// c",
+            " ",
+            "\r\n",
+            "\r",
+            "fn g() {\n}\n",
+        ];
+        let mut seed: u64 = 0x5eed;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let mut buffer = Buffer::from_str(&long_rust(200));
+        let mut hl = fresh(&buffer);
+        for round in 0..60 {
+            // Sometimes several edits between frames, as multiple carets make.
+            for _ in 0..1 + next(3) {
+                let len = buffer.len_chars();
+                let at = next(len + 1);
+                if next(3) == 0 && at < len {
+                    buffer.remove(at..(at + 1 + next(40)).min(len));
+                } else {
+                    buffer.insert(at, PIECES[next(PIECES.len())]);
+                }
+            }
+            catch_up(&mut hl, &mut buffer);
+            assert_as_fresh(&hl, &buffer, &format!("round {round}"));
+        }
+    }
+
     #[test]
     fn a_worker_highlights_far_ahead_as_on_the_spot() {
         let text = long_rust(4000);
@@ -836,7 +1102,7 @@ mod tests {
     fn edits_rehighlight_from_the_changed_line() {
         let (mut hl, mut buffer) = highlight("a.rs", "let a = 1;\nlet b = 2;\n");
         buffer.insert(0, "/* ");
-        hl.invalidate_from(buffer.take_changed_from().unwrap());
+        hl.invalidate_from(buffer.take_changed().unwrap().0);
         assert!(hl.line(0).is_none() && hl.line(1).is_none());
         assert!(hl.next.is_some(), "resumes from the first checkpoint");
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -856,7 +1122,7 @@ mod tests {
         assert_eq!(hl.checkpoints.len(), 3, "lines 0, 16 and 32");
         let at = buffer.char_idx(20, 0);
         buffer.insert(at, "/* ");
-        hl.invalidate_from(buffer.take_changed_from().unwrap());
+        hl.invalidate_from(buffer.take_changed().unwrap().0);
         assert_eq!(hl.lines.len(), 16);
         assert_eq!(hl.checkpoints.len(), 2);
         let deadline = Instant::now() + Duration::from_secs(10);
