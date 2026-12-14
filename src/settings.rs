@@ -132,6 +132,9 @@ pub struct Settings {
     /// The focused group's active tab underlined with the selected sidebar
     /// row's gradient.
     pub active_tab_gradient: bool,
+    /// The text of groups other than the focused one blended a little toward
+    /// the background.
+    pub dim_unfocused_groups: bool,
     /// Close the least recently used tabs past `editor_limit_value`.
     pub editor_limit: bool,
     /// Tabs a group keeps.
@@ -297,6 +300,7 @@ impl Default for Settings {
             show_tabs: "multiple".into(),
             dim_inactive_tabs: true,
             active_tab_gradient: false,
+            dim_unfocused_groups: true,
             startup_editor: "welcomePage".into(),
             editor_limit: false,
             editor_limit_value: 10,

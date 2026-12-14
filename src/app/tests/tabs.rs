@@ -629,3 +629,49 @@ fn the_active_tab_takes_the_sidebar_gradient_when_turned_on() {
     );
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+#[test]
+fn unfocused_groups_are_dimmed_unless_turned_off() {
+    let mut fx = Fixture::new("groupdim", &[("a.rs", RUST)]);
+    fx.open("a.rs");
+    assert!(fx.app.workspace.split(false));
+    fx.draw();
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+    // The same `fn` at the top left of each group's text.
+    let cell = |fx: &Fixture, group: usize| {
+        let text = fx.app.view.groups[group].text;
+        fx.terminal.backend().buffer()[(text.x, text.y)].clone()
+    };
+    let (other, focused) = (cell(&fx, 0), cell(&fx, 1));
+    assert_eq!((other.symbol(), focused.symbol()), ("f", "f"));
+    assert_eq!(
+        other.fg,
+        crate::theme::lerp(focused.fg, focused.bg, crate::ui::UNFOCUSED_DIM),
+        "blended toward the background"
+    );
+    assert_eq!(other.bg, focused.bg, "the background stays");
+    // Its tab bar is left to `vcrust.dimInactiveTabs`.
+    let tab = fx.app.view.tabs.iter().find(|t| t.group == 0).unwrap().area;
+    let name = (tab.x..tab.right())
+        .map(|x| &fx.terminal.backend().buffer()[(x, tab.y)])
+        .find(|c| c.symbol() == "a")
+        .unwrap()
+        .fg;
+    assert_eq!(
+        name,
+        crate::theme::palette().fg,
+        "the active tab's name, undimmed"
+    );
+
+    crate::settings::apply(crate::settings::Settings {
+        dim_unfocused_groups: false,
+        ..Default::default()
+    });
+    fx.draw();
+    assert_eq!(
+        cell(&fx, 0).fg,
+        cell(&fx, 1).fg,
+        "vcrust.dimUnfocusedGroups off"
+    );
+    crate::settings::apply(crate::settings::Settings::default());
+}

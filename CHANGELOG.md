@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Dim unfocused groups** - with the editor split, the groups other than the focused one are drawn a little darker below their tabs: text, line numbers, breadcrumbs, the minimap, and diffs, previews or Settings shown there, each cell's color blended 30% toward its background, which stays. `vcrust.dimUnfocusedGroups` (on by default) turns it off
 - **Active tab gradient** - `vcrust.activeTabGradient` (off by default) underlines the focused group's active tab with the gradient of the sidebar's selected row, along with its tape marker
 
 ### 🔧 Changed

@@ -553,6 +553,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.active_tab_gradient = v.as_bool().unwrap_or(false),
     },
     Spec {
+        key: "vcrust.dimUnfocusedGroups",
+        group: Group::Workbench,
+        title: "Dim Unfocused Groups",
+        description: "With the editor split, the text of the groups other than the focused one is drawn a little darker, so the focused one stands out.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.dim_unfocused_groups),
+        set: |s, v| s.dim_unfocused_groups = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "workbench.editor.limit.enabled",
         group: Group::Workbench,
         title: "Limit Open Editors",

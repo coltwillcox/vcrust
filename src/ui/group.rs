@@ -117,12 +117,54 @@ fn set_focused_hit(app: &mut App, focused: usize) {
     }
 }
 
+/// How far `vcrust.dimUnfocusedGroups` blends text toward the background.
+pub const UNFOCUSED_DIM: f32 = 0.3;
+
 /// An editor group: tabs, breadcrumbs, editor. Only the focused group shows
-/// find and the cursor.
+/// find and the cursor; with `vcrust.dimUnfocusedGroups`, the others are
+/// dimmed below their tabs (dimmed on their own).
 fn render_group(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
+    render_group_content(frame, app, group, area);
+    if group != app.workspace.focused_group() && crate::settings::current().dim_unfocused_groups {
+        let bar = tab_bar_height(app);
+        let below = Rect {
+            y: area.y + bar,
+            height: area.height.saturating_sub(bar),
+            ..area
+        };
+        dim_area(frame.buffer_mut(), below);
+    }
+}
+
+/// Text in `area` blended toward each cell's background, which stays.
+fn dim_area(buf: &mut ratatui::buffer::Buffer, area: Rect) {
+    let palette = theme::palette();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buf[(x, y)];
+            let fg = match cell.fg {
+                ratatui::style::Color::Reset => palette.fg,
+                fg => fg,
+            };
+            let bg = match cell.bg {
+                ratatui::style::Color::Rgb(..) => cell.bg,
+                _ => palette.bg,
+            };
+            cell.fg = theme::lerp(fg, bg, UNFOCUSED_DIM);
+        }
+    }
+}
+
+/// Rows of a group's tab bar: none with `workbench.editor.showTabs` `none`
+/// or in Zen mode.
+fn tab_bar_height(app: &App) -> u16 {
+    u16::from(crate::settings::current().show_tabs != "none" && !app.zen)
+}
+
+fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
     // `workbench.editor.showTabs`: none hides the bar. Zen mode hides it and
     // the breadcrumbs.
-    let bar = u16::from(crate::settings::current().show_tabs != "none" && !app.zen);
+    let bar = tab_bar_height(app);
     let [tabs, breadcrumbs, body] = Layout::vertical([
         Constraint::Length(bar),
         Constraint::Length(u16::from(!app.zen)),

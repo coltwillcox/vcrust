@@ -34,6 +34,8 @@ mod toasts;
 mod undercurl;
 mod zen;
 
+#[cfg(test)]
+pub use group::UNFOCUSED_DIM;
 use group::render_editor_part;
 use panel::render_panel;
 use popups::{MenuPlace, render_about, render_hover, render_menu, render_prompt, render_quick};
