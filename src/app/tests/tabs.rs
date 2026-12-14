@@ -631,10 +631,14 @@ fn the_active_tab_takes_the_sidebar_gradient_when_turned_on() {
 }
 
 #[test]
-fn unfocused_groups_are_dimmed_unless_turned_off() {
+fn unfocused_groups_are_dimmed_when_turned_on() {
     let mut fx = Fixture::new("groupdim", &[("a.rs", RUST)]);
     fx.open("a.rs");
     assert!(fx.app.workspace.split(false));
+    crate::settings::apply(crate::settings::Settings {
+        dim_unfocused_groups: true,
+        ..Default::default()
+    });
     fx.draw();
     assert_eq!(fx.app.workspace.focused_group(), 1);
     // The same `fn` at the top left of each group's text.
