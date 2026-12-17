@@ -48,6 +48,8 @@ pub(super) struct DrawnEditor {
     pub(super) lightbulb: Option<Rect>,
     /// Inlay hint areas.
     pub(super) inlays: Vec<Rect>,
+    /// Code lens titles: where, and which lens.
+    pub(super) lenses: Vec<(Rect, usize)>,
     /// Gliding to a new scroll: redraw for its next frame.
     pub(super) gliding: bool,
     /// The scrollbars drawn: where, what they show, and which way.
@@ -108,6 +110,62 @@ fn with_swatches(
     out.extend(theirs);
     out.sort_by_key(|h| (h.line, h.col));
     out
+}
+
+/// Code lens rows: each line's lens titles, `|` between, at its indent, dim
+/// as VS Code's. Returns each title's area and lens.
+fn paint_code_lenses(
+    buf: &mut Buffer,
+    ed: &Editor,
+    rows: &[crate::editor::Row],
+    text: Rect,
+) -> Vec<(Rect, usize)> {
+    let mut hits = Vec::new();
+    let lenses = ed.code_lenses();
+    if lenses.is_empty() {
+        return hits;
+    }
+    let palette = theme::palette();
+    let dim = Style::new().fg(theme::lerp(palette.bg, palette.fg, 0.55));
+    let bar = Style::new().fg(theme::lerp(palette.bg, palette.border, 0.8));
+    for (i, row) in rows.iter().enumerate().filter(|(_, row)| row.lens) {
+        let y = text.y + i as u16;
+        if y >= text.bottom() {
+            break;
+        }
+        let indent = ed
+            .buffer
+            .line_chars(row.line)
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .count();
+        let vcol = text::vcol_of(ed.buffer.line_chars(row.line), indent);
+        let mut x = text.x + vcol.saturating_sub(ed.scroll_vcol()) as u16;
+        let from = lenses.partition_point(|lens| lens.line < row.line);
+        let titled = lenses[from..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, lens)| lens.line == row.line)
+            .filter_map(|(k, lens)| Some((from + k, lens.title.as_deref()?)))
+            .filter(|(_, title)| !title.is_empty());
+        for (n, (index, title)) in titled.enumerate() {
+            if n > 0 {
+                if x + 3 > text.right() {
+                    break;
+                }
+                buf.set_string(x, y, " | ", bar);
+                x += 3;
+            }
+            let room = text.right().saturating_sub(x);
+            let width = (title.width() as u16).min(room);
+            if width == 0 {
+                break;
+            }
+            let (end, _) = buf.set_stringn(x, y, title, width as usize, dim);
+            hits.push((Rect::new(x, y, end - x, 1), index));
+            x = end;
+        }
+    }
+    hits
 }
 
 /// Draws a document: line numbers, text, minimap (if room) and scrollbar.
@@ -186,6 +244,7 @@ pub(super) fn render_editor(
             blame: None,
             lightbulb: None,
             inlays: Vec::new(),
+            lenses: Vec::new(),
             gliding: false,
             scrollbars: Vec::new(),
         };
@@ -213,7 +272,7 @@ pub(super) fn render_editor(
         .iter()
         .map(|row| {
             let i = row.line;
-            if !chevrons || row.start > 0 {
+            if !chevrons || row.start > 0 || row.lens {
                 None
             } else if ed.is_folded(i) {
                 Some(true)
@@ -236,6 +295,7 @@ pub(super) fn render_editor(
                 Style::new().fg(theme::palette().border)
             };
             let marker = match markers.get(i).copied().flatten() {
+                _ if row.lens => Span::raw(" "),
                 None => Span::raw(" "),
                 Some(LineMarker::Added) => {
                     Span::styled("▎", Style::new().fg(theme::palette().gutter_added))
@@ -268,7 +328,7 @@ pub(super) fn render_editor(
             // Wrapped lines number their first row; relative numbers count from
             // the cursor line.
             let number = match line_numbers {
-                _ if row.start > 0 => String::new(),
+                _ if row.start > 0 || row.lens => String::new(),
                 LineNumbers::Off => String::new(),
                 LineNumbers::Relative if i != cursor.line => i.abs_diff(cursor.line).to_string(),
                 _ => (i + 1).to_string(),
@@ -309,6 +369,7 @@ pub(super) fn render_editor(
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
+    let lenses = paint_code_lenses(frame.buffer_mut(), ed, &rows, text);
     let conflicts = ed.conflicts();
     paint_conflicts(frame.buffer_mut(), ed, &conflicts, text);
     // Folded lines end with `⋯`.
@@ -552,6 +613,7 @@ pub(super) fn render_editor(
         blame: blame_area,
         lightbulb: lightbulb_area,
         inlays: inlays.into_iter().map(|(rect, _)| rect).collect(),
+        lenses,
         gliding: ed.glide_wait().is_some(),
         scrollbars,
     }

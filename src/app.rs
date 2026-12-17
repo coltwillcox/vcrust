@@ -40,6 +40,7 @@ use crate::{
 
 mod blame;
 mod code_actions;
+mod code_lens;
 mod completion;
 mod config;
 mod conflicts;

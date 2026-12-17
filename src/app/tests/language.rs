@@ -1167,3 +1167,82 @@ fn workspace_symbols_search_every_file_and_open_one() {
     assert_eq!(ed.buffer.path(), Some(fx.path("b.rs").as_path()));
     assert_eq!(ed.cursor(), crate::editor::Position { line: 3, col: 7 });
 }
+
+#[test]
+fn code_lenses_sit_above_their_lines_and_run() {
+    let text = "struct Point {\n    x: i32,\n}\n\nimpl Show for Point {\n}\n\nfn main() {\n}\n";
+    let mut fx = Fixture::new("lsp-code-lens", &[("a.rs", text)]).with_mock_lsp();
+    fx.resize(100, 30);
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the lenses, resolved", |app| {
+        let lenses = app.workspace.active().unwrap().code_lenses();
+        lenses.len() == 2 && lenses.iter().all(|lens| lens.title.is_some())
+    });
+    let screen = fx.screen();
+    let lines: Vec<&str> = screen.lines().collect();
+    let row_of = |needle: &str| lines.iter().position(|l| l.contains(needle)).unwrap();
+    // Each over its line, at its indent, without a line number.
+    let struct_row = row_of("struct Point");
+    assert!(
+        lines[struct_row - 1].contains("1 implementation"),
+        "{screen}"
+    );
+    let main_row = row_of("fn main()");
+    assert!(lines[main_row - 1].contains("▶ Run"), "{screen}");
+    assert!(
+        !lines[main_row - 1].contains('8'),
+        "no number: {}",
+        lines[main_row - 1]
+    );
+    assert!(lines[main_row].contains('8'), "{}", lines[main_row]);
+    let hit = |fx: &Fixture, index: usize| {
+        let lens = fx
+            .app
+            .view
+            .code_lenses
+            .iter()
+            .find(|(_, _, i)| *i == index)
+            .unwrap();
+        Position::new(lens.0.x, lens.0.y)
+    };
+    let text_area = fx.app.view.editor_text;
+    assert_eq!(hit(&fx, 1).x, text_area.x, "at the line's indent");
+
+    // `1 implementation`: a peek at it.
+    fx.click(hit(&fx, 0));
+    let peek = fx.app.location_peek.as_ref().expect("a peek");
+    assert_eq!(peek.targets.len(), 1);
+    assert_eq!(peek.target().line, 4);
+    fx.press(KeyCode::Esc);
+
+    // `▶ Run`: its line typed into a new terminal, the editor kept.
+    fx.click(hit(&fx, 1));
+    assert_eq!(fx.app.panel.shells.len(), 1);
+    assert!(fx.app.panel.visible);
+    assert_eq!(fx.app.focus, Focus::Editor);
+    fx.wait_until("it ran", |app| {
+        app.panel.shells[0].with_screen(|s| s.contents().contains("ran main\n"))
+    });
+
+    // From the palette: the cursor line's lenses.
+    fx.app.workspace.active_mut().unwrap().go_to(7, 0);
+    fx.app.run_command(Command::ShowCodeLensCommands);
+    let quick = fx.app.quick.as_ref().unwrap();
+    assert_eq!(quick.items.len(), 1);
+    assert_eq!(quick.items[0].label, "▶ Run");
+    fx.press(KeyCode::Esc);
+
+    // Off: no lens rows.
+    crate::settings::apply(crate::settings::Settings {
+        code_lens: false,
+        ..Default::default()
+    });
+    fx.app.sync_lsp();
+    let screen = fx.screen();
+    assert!(
+        !screen.contains("▶ Run") && !screen.contains("implementation"),
+        "{screen}"
+    );
+    crate::settings::apply(crate::settings::Settings::default());
+}

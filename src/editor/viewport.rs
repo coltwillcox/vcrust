@@ -219,10 +219,15 @@ impl Editor {
                 .min(h.saturating_sub(1) / 2)
         };
         let row = self.row_in_view(at);
+        // Scrolling up to the line shows its code lenses too.
+        let above = match at.1 > 0 && self.pieces(at.0)[at.1 - 1].lens {
+            true => (at.0, at.1 - 1),
+            false => at,
+        };
         let top = if center && row.is_none() {
             self.step_rows(at, -((h / 2) as isize))
-        } else if at < (self.scroll_line, self.scroll_row) || row.is_some_and(|r| r < margin) {
-            self.step_rows(at, -(margin as isize))
+        } else if above < (self.scroll_line, self.scroll_row) || row.is_some_and(|r| r < margin) {
+            self.step_rows(above, -(margin as isize))
         } else if row.is_none_or(|r| r + margin >= h) {
             self.step_rows(at, (1 + margin) as isize - h as isize)
         } else {

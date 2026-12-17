@@ -146,6 +146,7 @@ fn mock_language_server() {
                     "documentFormattingProvider": true,
                     "documentSymbolProvider": true,
                     "workspaceSymbolProvider": true,
+                    "codeLensProvider": {"resolveProvider": true},
                     "foldingRangeProvider": true,
                     "selectionRangeProvider": true,
                     "colorProvider": true,
@@ -396,6 +397,56 @@ fn mock_language_server() {
                     }
                 }
                 Value::Array(found)
+            }
+            // As rust-analyzer's: `▶ Run` over each `fn`, resolved, its cargo
+            // line in the folder; over each `struct`, one to resolve to its
+            // implementations (the `impl` lines naming it).
+            "textDocument/codeLens" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let mut lenses = Vec::new();
+                for (line, content) in text.lines().enumerate() {
+                    let range = range(line, 0, line, 2);
+                    if let Some(rest) = content.strip_prefix("fn ") {
+                        let name: String = rest
+                            .chars()
+                            .take_while(|c| c.is_alphanumeric() || *c == '_')
+                            .collect();
+                        lenses.push(json!({"range": range, "command": {
+                            "title": "\u{25b6}\u{fe0e} Run ",
+                            "command": "rust-analyzer.runSingle",
+                            "arguments": [{"label": format!("run {name}"), "kind": "shell", "args": {
+                                "cwd": root, "program": "echo", "args": [format!("ran {name}")],
+                            }}],
+                        }}));
+                    } else if content.starts_with("struct ") {
+                        lenses.push(json!({"range": range, "data": {"uri": uri, "line": line}}));
+                    }
+                }
+                Value::Array(lenses)
+            }
+            "codeLens/resolve" => {
+                let uri = params["data"]["uri"].as_str().unwrap_or_default();
+                let line = params["data"]["line"].as_u64().unwrap_or(0) as usize;
+                let text = texts.get(uri).cloned().unwrap_or_default();
+                let name: String = text.lines().nth(line).unwrap_or_default()["struct ".len()..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric())
+                    .collect();
+                let places: Vec<Value> = text
+                    .lines()
+                    .enumerate()
+                    .filter(|(_, l)| l.starts_with("impl ") && l.contains(&format!(" {name} ")))
+                    .map(|(l, content)| json!({"uri": uri, "range": range(l, 0, l, content.len())}))
+                    .collect();
+                let title = match places.len() {
+                    1 => "1 implementation".to_string(),
+                    n => format!("{n} implementations"),
+                };
+                json!({"range": params["range"], "command": {
+                    "title": title,
+                    "command": "rust-analyzer.showReferences",
+                    "arguments": [uri, params["range"]["start"], places],
+                }})
             }
             "textDocument/documentSymbol" => {
                 symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())

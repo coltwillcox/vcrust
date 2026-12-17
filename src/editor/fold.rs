@@ -10,9 +10,11 @@ impl Editor {
         let Some(edits) = self.buffer.take_edits() else {
             self.folds.clear();
             self.snippet = None;
+            self.follow_lens_edits(None);
             return;
         };
         self.follow_edits(&edits);
+        self.follow_lens_edits(Some(&edits));
         if self.folds.is_empty() {
             return;
         }
@@ -102,14 +104,16 @@ impl Editor {
         self.step_shown(self.scroll_line, row as isize)
     }
 
-    /// Line on view `row`, if any.
+    /// Line on view `row`, if any (not on a code lens's row).
     pub fn line_on_row(&self, row: usize) -> Option<usize> {
-        self.view_rows.get(row).map(|r| r.line)
+        self.view_rows.get(row).filter(|r| !r.lens).map(|r| r.line)
     }
 
-    /// First view row of `line`, if visible.
+    /// First view row of `line`'s text, if visible.
     pub fn row_of(&self, line: usize) -> Option<usize> {
-        self.view_rows.iter().position(|r| r.line == line)
+        self.view_rows
+            .iter()
+            .position(|r| r.line == line && !r.lens)
     }
 
     /// Last view row of `line`, if visible.

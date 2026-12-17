@@ -63,6 +63,7 @@ const WHEEL_LINES: usize = 3;
 
 mod brackets;
 mod carets;
+mod code_lens;
 mod conflict;
 mod editing;
 mod expand;
@@ -78,6 +79,7 @@ mod viewport;
 mod wrap;
 
 pub use carets::Caret;
+pub use code_lens::CodeLens;
 pub use conflict::{Conflict, ConflictAction, Resolution};
 pub use viewport::GLIDE_FRAME;
 pub use wrap::Row;
@@ -147,6 +149,12 @@ pub struct Editor {
     fold_ranges: Option<(u64, Vec<(usize, usize)>)>,
     /// Active snippet's tab stops.
     snippet: Option<tabstops::Session>,
+    /// The language server's code lenses, the lines they are over, the
+    /// revision asked for, and which set they are.
+    code_lenses: Vec<CodeLens>,
+    lens_lines: Vec<usize>,
+    code_lens_revision: Option<u64>,
+    code_lens_generation: u64,
     /// Language override (Change Language Mode).
     language: Option<&'static str>,
     /// Indentation override (Indent Using...).
@@ -199,6 +207,10 @@ impl Editor {
             folds: Vec::new(),
             fold_ranges: None,
             snippet: None,
+            code_lenses: Vec::new(),
+            lens_lines: Vec::new(),
+            code_lens_revision: None,
+            code_lens_generation: 0,
             language: None,
             indent_spaces: None,
             carets: Vec::new(),

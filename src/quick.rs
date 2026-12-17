@@ -91,6 +91,11 @@ pub enum Target {
         character: usize,
         encoding: crate::lsp::PosEncoding,
     },
+    /// A code lens of `path` to run.
+    CodeLens {
+        path: PathBuf,
+        index: usize,
+    },
 }
 
 /// A result row.
@@ -888,7 +893,7 @@ mod tests {
         assert_eq!(quick.items.len(), Command::ALL.len());
         assert_eq!(quick.items[0].target, Target::Command(Command::Save));
         assert_eq!(quick.items[1].label, "Add Cursor Above", "then by title");
-        let quick = QuickOpen::new(root, ">line del", Vec::new(), Vec::new());
+        let quick = QuickOpen::new(root, ">line delete", Vec::new(), Vec::new());
         let labels: Vec<&str> = quick.items.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["Delete Line"]);
         let mut keys = QuickOpen::keyboard_shortcuts(root);

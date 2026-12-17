@@ -52,6 +52,7 @@ pub enum Command {
     ShowOutline,
     GoToSymbol,
     GoToWorkspaceSymbol,
+    ShowCodeLensCommands,
     Fold,
     Unfold,
     ToggleFold,
@@ -202,7 +203,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 180] = [
+    pub const ALL: [Self; 181] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -320,6 +321,7 @@ impl Command {
         Self::OutlineSortByCategory,
         Self::GoToSymbol,
         Self::GoToWorkspaceSymbol,
+        Self::ShowCodeLensCommands,
         Self::Fold,
         Self::Unfold,
         Self::ToggleFold,
@@ -438,6 +440,7 @@ impl Command {
             Self::OutlineSortByCategory => "Outline: Sort By: Category",
             Self::GoToSymbol => "Go to Symbol in Editor...",
             Self::GoToWorkspaceSymbol => "Go to Symbol in Workspace...",
+            Self::ShowCodeLensCommands => "Show CodeLens Commands for Current Line",
             Self::Fold => "Fold",
             Self::Unfold => "Unfold",
             Self::ToggleFold => "Toggle Fold",
@@ -625,6 +628,7 @@ impl Command {
             Self::ShowSourceControl => "Ctrl+Shift+G",
             Self::GoToSymbol => "Ctrl+Shift+O",
             Self::GoToWorkspaceSymbol => "Ctrl+Alt+T",
+            Self::ShowCodeLensCommands => "",
             Self::Fold => "Ctrl+Shift+[",
             Self::Unfold => "Ctrl+Shift+]",
             Self::ToggleFold => "Ctrl+K Ctrl+L",
@@ -809,6 +813,7 @@ impl Command {
             Self::OutlineSortByCategory => "outline.sortByKind",
             Self::GoToSymbol => "workbench.action.gotoSymbol",
             Self::GoToWorkspaceSymbol => "workbench.action.showAllSymbols",
+            Self::ShowCodeLensCommands => "codelens.showLensesInCurrentLine",
             Self::Fold => "editor.fold",
             Self::Unfold => "editor.unfold",
             Self::ToggleFold => "editor.toggleFold",

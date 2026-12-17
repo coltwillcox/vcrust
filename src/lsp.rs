@@ -239,6 +239,17 @@ pub enum Request {
     WorkspaceSymbols {
         query: String,
     },
+    /// `path`'s code lenses at `revision`.
+    CodeLens {
+        path: PathBuf,
+        revision: u64,
+    },
+    /// Lens `index` of `path`'s set `generation`, to resolve.
+    CodeLensResolve {
+        path: PathBuf,
+        generation: u64,
+        index: usize,
+    },
 }
 
 /// An inlay hint: a type or parameter name, or a color's swatch.
@@ -355,6 +366,8 @@ pub enum Update {
     /// `workspace/inlayHint/refresh` (e.g. after loading): re-request all
     /// hints.
     InlayHintsRefresh,
+    /// `workspace/codeLens/refresh`: re-request all lenses.
+    CodeLensRefresh,
     /// The server requests a workspace edit (e.g. from a code action command).
     ApplyEdit {
         edit: Value,
@@ -803,8 +816,13 @@ impl Lsp {
                     | "client/unregisterCapability"
                     | "window/showMessageRequest"
                     | "workspace/diagnostic/refresh"
-                    | "workspace/semanticTokens/refresh"
-                    | "workspace/codeLens/refresh" => Value::Null,
+                    | "workspace/semanticTokens/refresh" => Value::Null,
+                    "workspace/codeLens/refresh" => {
+                        server.process.send(json!({
+                            "jsonrpc": "2.0", "id": id, "result": null,
+                        }));
+                        return vec![Update::CodeLensRefresh];
+                    }
                     "workspace/inlayHint/refresh" => {
                         server.process.send(json!({
                             "jsonrpc": "2.0", "id": id, "result": null,
@@ -985,8 +1003,9 @@ fn client_capabilities() -> Value {
             "applyEdit": true,
             "executeCommand": {},
             "symbol": {},
-            // Servers report hint changes only if asked.
+            // Servers report hint and lens changes only if asked.
             "inlayHint": {"refreshSupport": true},
+            "codeLens": {"refreshSupport": true},
         },
         "textDocument": {
             "synchronization": {"didSave": true, "dynamicRegistration": false},
@@ -1017,6 +1036,7 @@ fn client_capabilities() -> Value {
             "selectionRange": {},
             "colorProvider": {},
             "inlayHint": {},
+            "codeLens": {},
             // No resolveSupport: actions arrive with full edits.
             "codeAction": {
                 "codeActionLiteralSupport": {"codeActionKind": {"valueSet": [
@@ -1027,6 +1047,12 @@ fn client_capabilities() -> Value {
                 "disabledSupport": true,
             },
         },
+        // rust-analyzer's lenses run commands the client carries out: a
+        // runnable (▶ Run, Run Tests) and a list of places (implementations).
+        "experimental": {"commands": {"commands": [
+            "rust-analyzer.runSingle",
+            "rust-analyzer.showReferences",
+        ]}},
     })
 }
 

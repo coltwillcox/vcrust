@@ -335,6 +335,12 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
             .extend(drawn.sticky.iter().map(|&(row, line)| (row, group, line)));
         app.view.lightbulb = drawn.lightbulb;
         app.view.inlays.extend(&drawn.inlays);
+        app.view.code_lenses.extend(
+            drawn
+                .lenses
+                .iter()
+                .map(|&(rect, index)| (rect, group, index)),
+        );
         app.view.conflict_actions.extend(
             drawn
                 .conflict_actions

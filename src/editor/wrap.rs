@@ -1,6 +1,7 @@
 //! View rows. Each row is a whole line or, with word wrap (`editor.wordWrap`,
-//! Alt+Z), a piece of it, continued at its indent and broken after spaces.
-//! Drawing, mouse and vertical moves use rows.
+//! Alt+Z), a piece of it, continued at its indent and broken after spaces; a
+//! line with code lenses has their row above it, holding no text. Drawing,
+//! mouse and vertical moves use rows.
 
 use super::{Editor, Position};
 use crate::text;
@@ -18,6 +19,8 @@ pub struct Row {
     pub x: usize,
     /// The line's last row, holding the position past its end.
     pub last: bool,
+    /// The row of the line's code lenses, above its text: no position.
+    pub lens: bool,
 }
 
 impl Row {
@@ -45,8 +48,29 @@ impl Editor {
         &self.view_rows
     }
 
-    /// Rows of `line`.
+    /// Rows of `line`: its code lenses' first, if it has any.
     pub(super) fn pieces(&self, line: usize) -> Vec<Row> {
+        let mut rows = self.text_pieces(line);
+        if self.has_lens(line) {
+            let first = rows[0];
+            rows.insert(
+                0,
+                Row {
+                    end: 0,
+                    end_vcol: 0,
+                    vcol: 0,
+                    start: 0,
+                    last: false,
+                    lens: true,
+                    ..first
+                },
+            );
+        }
+        rows
+    }
+
+    /// Rows of `line`'s text.
+    fn text_pieces(&self, line: usize) -> Vec<Row> {
         let len = self.buffer.line_len(line);
         let width = self.viewport_width.min(self.wrap_column).max(1);
         if !self.wrap {
@@ -58,6 +82,7 @@ impl Editor {
                 end_vcol: usize::MAX,
                 x: 0,
                 last: true,
+                lens: false,
             }];
         }
         let chars: Vec<char> = self.buffer.line_chars(line).collect();
@@ -102,6 +127,7 @@ impl Editor {
                     end_vcol: usize::MAX,
                     x,
                     last: true,
+                    lens: false,
                 });
                 return rows;
             }
@@ -126,6 +152,7 @@ impl Editor {
                     end_vcol: usize::MAX,
                     x: indent,
                     last: true,
+                    lens: false,
                 });
                 return rows;
             }
@@ -137,6 +164,7 @@ impl Editor {
                 end_vcol: vcols[end],
                 x,
                 last: false,
+                lens: false,
             });
             start = end;
             x = indent;
@@ -227,8 +255,12 @@ impl Editor {
         (x < self.viewport_width).then_some((i, x))
     }
 
-    /// Column of a click at `cell`; on wrapped rows, at most the last char.
+    /// Column of a click at `cell`; on wrapped rows, at most the last char;
+    /// on a lens row, the line's start.
     pub(super) fn col_on_row(&self, row: &Row, cell: usize) -> usize {
+        if row.lens {
+            return 0;
+        }
         let vcol = row.vcol + cell.saturating_sub(row.x) + self.scroll_vcol;
         let col = text::col_at_vcol(self.buffer.line_chars(row.line), vcol).max(row.start);
         if row.last { col } else { col.min(row.end - 1) }
@@ -254,7 +286,15 @@ impl Editor {
             Some((x, at)) if at == cursor => x,
             _ => pieces[i].x + self.cursor_vcol() - pieces[i].vcol,
         };
-        let (line, r) = self.step_rows((cursor.line, i), delta);
+        let (mut line, mut r) = self.step_rows((cursor.line, i), delta);
+        // Over a lens row: on past it, or back to the text below at the top.
+        if self.pieces(line)[r].lens {
+            let past = self.step_rows((line, r), delta.signum());
+            (line, r) = match past == (line, r) {
+                true => (line, r + 1),
+                false => past,
+            };
+        }
         let row = self.pieces(line)[r];
         self.cursor = Position {
             line,

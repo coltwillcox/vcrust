@@ -316,6 +316,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.inlay_hints = v.as_str() == Some("on"),
     },
     Spec {
+        key: "editor.codeLens",
+        group: Group::TextEditor,
+        title: "Code Lens",
+        description: "The language server's actions on a row above a line, as rust-analyzer's ▶ Run over main and tests, or a trait's implementations; a click runs one.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.code_lens),
+        set: |s, v| s.code_lens = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "editor.colorDecorators",
         group: Group::TextEditor,
         title: "Color Decorators",

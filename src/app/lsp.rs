@@ -47,6 +47,7 @@ impl App {
             match update {
                 Update::Diagnostics | Update::Progress => {}
                 Update::InlayHintsRefresh => self.inlay_hints_changed(),
+                Update::CodeLensRefresh => self.code_lenses_changed(),
                 Update::Message(text) => self.message = Some(text),
                 Update::ApplyEdit {
                     edit,
@@ -63,6 +64,9 @@ impl App {
                     }
                     if let Request::Folding { path, revision } = &request {
                         self.folding_came(path, *revision, None);
+                    }
+                    if let Request::CodeLens { path, revision } = &request {
+                        self.code_lens_came(path, *revision, None);
                     }
                     if let Request::WorkspaceSymbols { query } = &request {
                         self.workspace_symbols_came(query, None, PosEncoding::default());
@@ -183,6 +187,14 @@ impl App {
             Request::WorkspaceSymbols { query } => {
                 self.workspace_symbols_came(&query, Some(&result), encoding)
             }
+            Request::CodeLens { path, revision } => {
+                self.code_lens_came(&path, revision, Some(&result))
+            }
+            Request::CodeLensResolve {
+                path,
+                generation,
+                index,
+            } => self.code_lens_resolved(&path, generation, index, Some(&result)),
             Request::SelectionRange {
                 path,
                 revision,

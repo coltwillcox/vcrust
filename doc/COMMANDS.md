@@ -131,6 +131,7 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Outline: Sort By: Category | `outline.sortByKind` |  |
 | Go to Symbol in Editor... | `workbench.action.gotoSymbol` | `Ctrl+Shift+O` |
 | Go to Symbol in Workspace... | `workbench.action.showAllSymbols` | `Ctrl+Alt+T` |
+| Show CodeLens Commands for Current Line | `codelens.showLensesInCurrentLine` |  |
 | Fold | `editor.fold` | `Ctrl+Shift+[` |
 | Unfold | `editor.unfold` | `Ctrl+Shift+]` |
 | Toggle Fold | `editor.toggleFold` | `Ctrl+K Ctrl+L` |

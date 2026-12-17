@@ -591,6 +591,7 @@ impl App {
             return true;
         }
         if self.press_lightbulb(at)
+            || self.press_code_lens(at)
             || self.press_sticky(at)
             || self.press_blame(at)
             || self.press_conflict_action(at)
@@ -958,6 +959,24 @@ impl App {
             return false;
         }
         self.quick_fix();
+        true
+    }
+
+    /// Runs the code lens clicked.
+    fn press_code_lens(&mut self, at: Position) -> bool {
+        let Some(&(_, group, index)) = self.view.code_lenses.iter().find(|(r, ..)| r.contains(at))
+        else {
+            return false;
+        };
+        let Some(path) = self
+            .workspace
+            .group_editor(group)
+            .and_then(|ed| ed.buffer.path())
+            .map(std::path::Path::to_path_buf)
+        else {
+            return false;
+        };
+        self.run_code_lens(&path, index);
         true
     }
 

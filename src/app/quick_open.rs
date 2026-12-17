@@ -173,6 +173,10 @@ impl App {
                 }
                 return;
             }
+            Target::CodeLens { path, index } => {
+                let (path, index) = (path.clone(), *index);
+                return self.run_code_lens(&path, index);
+            }
             Target::CommitFile {
                 commit,
                 path,
