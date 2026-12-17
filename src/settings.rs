@@ -262,7 +262,7 @@ impl Default for Settings {
             smooth_scrolling: false,
             scrollbar_vertical: "auto".into(),
             scrollbar_horizontal: "auto".into(),
-            scrollbar_style: "block".into(),
+            scrollbar_style: "line".into(),
             scrollbar_characters: String::new(),
             rainbow_indent_guides: false,
             cursor_surrounding_lines: 0,

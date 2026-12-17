@@ -73,16 +73,16 @@ impl Look {
 fn style(name: &str, axis: Axis) -> (char, char) {
     let vertical = axis == Axis::Vertical;
     match name {
-        "line" if vertical => ('┃', '│'),
-        "line" => ('━', '─'),
+        "block" if vertical => ('▐', '▐'),
+        "block" => ('▄', '▄'),
         "thin" if vertical => ('│', '╎'),
         "thin" => ('─', '╌'),
         "full" => ('█', '░'),
         "shade" => ('▓', '░'),
         "dots" => ('●', '·'),
-        // `block`.
-        _ if vertical => ('▐', '▐'),
-        _ => ('▄', '▄'),
+        // `line`.
+        _ if vertical => ('┃', '│'),
+        _ => ('━', '─'),
     }
 }
 
@@ -243,11 +243,11 @@ mod tests {
             let look = Look::of(s, axis);
             (look.thumb, look.track)
         };
-        assert_eq!(look(&settings, Axis::Vertical), ('▐', '▐'));
-        assert_eq!(look(&settings, Axis::Horizontal), ('▄', '▄'));
-        settings.scrollbar_style = "line".into();
         assert_eq!(look(&settings, Axis::Vertical), ('┃', '│'));
         assert_eq!(look(&settings, Axis::Horizontal), ('━', '─'));
+        settings.scrollbar_style = "block".into();
+        assert_eq!(look(&settings, Axis::Vertical), ('▐', '▐'));
+        assert_eq!(look(&settings, Axis::Horizontal), ('▄', '▄'));
         settings.scrollbar_characters = "#.".into();
         assert_eq!(look(&settings, Axis::Horizontal), ('#', '.'));
         settings.scrollbar_characters = "▐▕▄▁".into();
@@ -256,7 +256,7 @@ mod tests {
         // Three, or a wide one: the style's.
         for wrong in ["abc", "日."] {
             settings.scrollbar_characters = wrong.into();
-            assert_eq!(look(&settings, Axis::Vertical), ('┃', '│'), "{wrong}");
+            assert_eq!(look(&settings, Axis::Vertical), ('▐', '▐'), "{wrong}");
         }
         settings.scrollbar_vertical = "hidden".into();
         assert_eq!(Show::of(&settings, Axis::Vertical), Show::Hidden);

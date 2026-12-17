@@ -398,10 +398,10 @@ pub static SPECS: &[Spec] = &[
         key: "vcrust.scrollbarStyle",
         group: Group::TextEditor,
         title: "Scrollbar Style",
-        description: "What scrollbars are drawn with, thumb over track: block ▐ ▄, line ┃ ━ on │ ─, thin │ ─ on ╎ ╌, full █ on ░, shade ▓ on ░, dots ● on ·.",
-        kind: Kind::Choice(&["block", "line", "thin", "full", "shade", "dots"]),
+        description: "What scrollbars are drawn with, thumb over track: line ┃ ━ on │ ─, block ▐ ▄, thin │ ─ on ╎ ╌, full █ on ░, shade ▓ on ░, dots ● on ·.",
+        kind: Kind::Choice(&["line", "block", "thin", "full", "shade", "dots"]),
         get: |s| Value::from(s.scrollbar_style.clone()),
-        set: |s, v| s.scrollbar_style = v.as_str().unwrap_or("block").to_string(),
+        set: |s, v| s.scrollbar_style = v.as_str().unwrap_or("line").to_string(),
     },
     Spec {
         key: "vcrust.scrollbarCharacters",

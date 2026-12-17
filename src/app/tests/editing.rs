@@ -304,7 +304,7 @@ fn the_horizontal_scrollbar_scrolls_sideways() {
     assert_eq!(hit.area.y, text.bottom(), "right under the text");
     assert_eq!(
         fx.cell_at(Position::new(hit.area.x, hit.area.y)).symbol(),
-        "▄"
+        "━"
     );
 
     // Dragged to the right end: the end of the long line shows.
@@ -363,28 +363,28 @@ fn scrollbars_can_be_hidden_always_shown_and_restyled() {
         (text.width + 1, text.height + 1)
     );
 
-    // Visible, in the line style: the track, the thumb over all of it.
+    // Visible, in the block style: the track, the thumb over all of it.
     crate::settings::apply(crate::settings::Settings {
         scrollbar_vertical: "visible".into(),
         scrollbar_horizontal: "visible".into(),
-        scrollbar_style: "line".into(),
+        scrollbar_style: "block".into(),
         ..Default::default()
     });
     fx.draw();
     let vertical = scrollbar_along(&fx, Axis::Vertical).unwrap();
     let horizontal = scrollbar_along(&fx, Axis::Horizontal).unwrap();
     for y in vertical.area.top()..vertical.area.bottom() {
-        assert_eq!(fx.cell_at(Position::new(vertical.area.x, y)).symbol(), "┃");
+        assert_eq!(fx.cell_at(Position::new(vertical.area.x, y)).symbol(), "▐");
     }
     let row = horizontal.area.y;
     assert_eq!(
         fx.cell_at(Position::new(horizontal.area.x, row)).symbol(),
-        "━"
+        "▄"
     );
     assert_eq!(
         fx.cell_at(Position::new(horizontal.area.right() - 1, row))
             .symbol(),
-        "━"
+        "▄"
     );
 
     // Own characters: the track shows past a thumb that doesn't fill it.
@@ -418,7 +418,7 @@ fn dragging_the_scrollbar_thumb_scrolls_the_editor() {
     let thumb = hit.bar.thumb(hit.area.height as usize);
     assert_eq!(thumb.start, 0);
     let cell = fx.cell_at(Position::new(hit.area.x, hit.area.y));
-    assert_eq!(cell.symbol(), "▐");
+    assert_eq!(cell.symbol(), "┃");
 
     // Grabbed at its top and dragged to the bottom: the last line shows.
     let x = hit.area.x;
