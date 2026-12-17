@@ -53,6 +53,7 @@ use crate::{
 };
 
 pub fn render(frame: &mut Frame, app: &mut App) {
+    BOXES.with(|boxes| boxes.borrow_mut().clear());
     frame.render_widget(
         Block::new().style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg)),
         frame.area(),
@@ -189,6 +190,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
     render_hover(frame, app);
+    join_boxes(frame.buffer_mut());
     links::unlink_overwritten(frame.buffer_mut());
     links::record(frame.buffer_mut(), &mut app.view.links);
     if let Some(hovered) = app.link_hover {
@@ -211,6 +213,72 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             cell.fg = theme::to_ansi256(cell.fg);
             cell.bg = theme::to_ansi256(cell.bg);
             cell.underline_color = theme::to_ansi256(cell.underline_color);
+        }
+    }
+}
+
+thread_local! {
+    /// This frame's popup boxes, to join to the lines behind them.
+    static BOXES: std::cell::RefCell<Vec<Rect>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A popup, hover or notification box drawn at `rect` this frame.
+pub(super) fn mark_box(rect: Rect) {
+    BOXES.with(|boxes| boxes.borrow_mut().push(rect));
+}
+
+/// Joins each box marked this frame to the workbench lines that run into it
+/// (the sidebar's edge, the tab border, lines between groups, the outer
+/// frame), so they look to pass behind it rather than stop short: a line
+/// from above meets the top edge as `┬`, one from the left the left edge as
+/// `┤`. Only lines in the border color, not text or indent guides.
+fn join_boxes(buf: &mut ratatui::buffer::Buffer) {
+    let boxes = BOXES.with(|boxes| std::mem::take(&mut *boxes.borrow_mut()));
+    let border = theme::palette().border;
+    let set = border_set();
+    let area = buf.area;
+    for rect in boxes {
+        let rect = rect.intersection(area);
+        if rect.width < 2 || rect.height < 2 {
+            continue;
+        }
+        let (left, right) = (rect.left(), rect.right() - 1);
+        let (top, bottom) = (rect.top(), rect.bottom() - 1);
+        let ring = (left..=right)
+            .flat_map(|x| [(x, top), (x, bottom)])
+            .chain((top + 1..bottom).flat_map(|y| [(left, y), (right, y)]));
+        for (x, y) in ring {
+            let Some(mut strokes) = status::strokes(buf[(x, y)].symbol()) else {
+                continue;
+            };
+            // [up, down, left, right]: the neighbor outside, and the stroke
+            // it must have toward the box.
+            let outside = [
+                (y == top).then(|| y.checked_sub(1).map(|y| ((x, y), 1))),
+                (y == bottom).then(|| Some(((x, y + 1), 0))),
+                (x == left).then(|| x.checked_sub(1).map(|x| ((x, y), 3))),
+                (x == right).then(|| Some(((x + 1, y), 2))),
+            ];
+            let mut joined = false;
+            for (stroke, neighbor) in outside.into_iter().enumerate() {
+                let Some(Some((at, toward))) = neighbor else {
+                    continue;
+                };
+                if !area.contains(at.into()) {
+                    continue;
+                }
+                let cell = &buf[at];
+                if cell.fg == border
+                    && status::strokes(cell.symbol()).is_some_and(|s| s[toward])
+                    && !strokes[stroke]
+                {
+                    strokes[stroke] = true;
+                    joined = true;
+                }
+            }
+            if joined {
+                buf[(x, y)].set_symbol(status::stroke_symbol(strokes, &set));
+            }
         }
     }
 }

@@ -61,6 +61,7 @@ pub(super) fn render_location_peek(
     };
     let area = Rect::new(body.x, y, body.width, height);
     frame.render_widget(Clear, area);
+    super::mark_box(area);
 
     let count = peek.targets.len();
     let target = peek.target().clone();

@@ -35,6 +35,7 @@ pub(super) fn render_hover(frame: &mut Frame, app: &App) {
     };
     let rect = Rect::new(x, y, width, height);
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
@@ -112,6 +113,7 @@ pub(super) fn render_about(frame: &mut Frame, app: &mut App) {
     );
     app.view.about = rect;
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .title(Line::styled(" About ", Style::new().fg(theme::palette().fg)).centered())
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
@@ -201,6 +203,7 @@ pub(super) fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
     }
     app.view.menu = rect;
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
@@ -264,6 +267,7 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     let rect = Rect::new(area.x + (area.width - width) / 2, area.y + 1, width, height);
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
@@ -406,6 +410,7 @@ pub(super) fn render_prompt(
     let x = area.x + (area.width - width) / 2;
     let rect = Rect::new(x, area.y + 1, width, height);
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg))
         .title(Span::styled(

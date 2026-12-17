@@ -182,6 +182,7 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
     };
     let rect = Rect::new(x, y, width, height);
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
@@ -273,6 +274,7 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     };
     let rect = Rect::new(x, y, width, height);
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);

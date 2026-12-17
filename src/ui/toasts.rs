@@ -131,6 +131,7 @@ fn draw(buf: &mut Buffer, rect: Rect, lines: &[String], shift: u16, fade: f32, c
             &mut own,
         );
     }
+    super::mark_box(Rect::new(rect.x + shift, rect.y, rect.width, rect.height).intersection(clip));
     for y in 0..rect.height {
         for x in 0..rect.width {
             let to = (rect.x + x + shift, rect.y + y);

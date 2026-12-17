@@ -1163,3 +1163,28 @@ fn the_window_title_can_be_turned_off() {
     assert!(!fx.screen().contains("▶ VCRUST"));
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+#[test]
+fn popups_join_the_lines_they_lie_on() {
+    let mut fx = Fixture::new("popup-joins", &[("main.rs", RUST), ("b.rs", RUST)]);
+    fx.resize(100, 16);
+    fx.open("main.rs");
+    fx.open("b.rs");
+    fx.draw();
+    let tabs = fx.app.view.tabs[0].area;
+    let border_row = tabs.y as usize + 1;
+    // Quick open's top edge lies on the line under the tabs: the line goes
+    // on through its corners, the tab separators meet its edge.
+    fx.app.run_command(crate::commands::Command::QuickOpen);
+    let screen = fx.screen();
+    let row: String = screen.lines().nth(border_row).unwrap().chars().collect();
+    let editor = fx.app.view.areas.editor;
+    let row: String = row
+        .chars()
+        .skip(editor.x as usize)
+        .take(editor.width as usize)
+        .collect();
+    assert!(!row.contains('┌') && !row.contains('┐'), "{row}");
+    assert_eq!(row.matches('┬').count(), 2, "both corners joined: {row}");
+    assert!(row.contains('┴'), "a separator meets its edge: {row}");
+}

@@ -18,6 +18,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### 🔧 Changed
 - **Plain tab separators** - the separators either side of the active tab are drawn in the border color as the others, no longer in the badge gradient's yellow and pink
+- **Popups join the lines behind them** - where a popup, hover, menu, notification, peek or the find widget lies across a workbench line (the sidebar's edge, the line under the tabs, the lines between groups, the outer frame), its border is joined to the line (`┬` `┴` `├` `┤`) instead of cutting it off, so the line seems to pass behind it. Only lines in the border color: text and indent guides under a popup stay as they are
 
 ### 🐛 Fixed
 - **Emoji with VS16** - `⚠️`, `🗂️` and other emoji written with VS16 (U+FE0F) are drawn as text, one width wherever they show. In kitty, scrolling past one (README.md's warning) pushed the rest of its row a column right, leaving stray characters on the scrollbar and the right frame; in the editor the cursor after one was a column off

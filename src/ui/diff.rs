@@ -547,6 +547,7 @@ pub(super) fn render_peek(
     // Covering the line numbers too.
     let area = Rect::new(body.x, y, body.width, height);
     frame.render_widget(Clear, area);
+    super::mark_box(area);
     let title = format!(
         " {}: {} of {} changes ",
         ed.buffer.name(),

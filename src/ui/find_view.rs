@@ -46,6 +46,7 @@ pub(super) fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
         return;
     }
     frame.render_widget(Clear, rect);
+    super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
     let inner = block.inner(rect);
