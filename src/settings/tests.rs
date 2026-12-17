@@ -103,6 +103,7 @@ fn every_field_has_its_setting() {
         confirm_drag_and_drop,
         terminal_background,
         outer_frame,
+        window_title,
         rounded_corners,
         eject_animation,
         tape_flash,
@@ -200,6 +201,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*confirm_drag_and_drop, defaults.confirm_drag_and_drop);
     assert_ne!(*terminal_background, defaults.terminal_background);
     assert_ne!(*outer_frame, defaults.outer_frame);
+    assert_ne!(*window_title, defaults.window_title);
     assert_ne!(*rounded_corners, defaults.rounded_corners);
     assert_ne!(*eject_animation, defaults.eject_animation);
     assert_ne!(*tape_flash, defaults.tape_flash);

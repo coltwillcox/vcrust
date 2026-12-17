@@ -652,6 +652,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.outer_frame = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "vcrust.windowTitle",
+        group: Group::Workbench,
+        title: "Window Title",
+        description: "The title, ▶ VCRUST and the file, folder and app's names, on the outer frame's top edge (a row of its own without the frame). Off, the edge is a plain line; unframed, the row goes to the rest.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.window_title),
+        set: |s, v| s.window_title = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "vcrust.roundedCorners",
         group: Group::Workbench,
         title: "Rounded Corners",

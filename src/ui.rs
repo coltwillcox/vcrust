@@ -69,7 +69,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     };
     let areas = match app.zen {
         true => zen::areas(frame.area()),
-        false => Areas::compute(frame.area(), layout, crate::settings::current().outer_frame),
+        false => {
+            let settings = crate::settings::current();
+            Areas::compute(
+                frame.area(),
+                layout,
+                settings.outer_frame,
+                settings.window_title,
+            )
+        }
     };
     app.view.search_hits.clear();
     app.view.search_actions.clear();
@@ -146,7 +154,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         if let Some(area) = areas.frame {
             render_outer_frame(frame.buffer_mut(), area);
         }
-        render_title(frame, app, &areas);
+        if crate::settings::current().window_title {
+            render_title(frame, app, &areas);
+        }
     }
     toasts::render_toasts(frame, app, &areas);
     if app.focus == Focus::Editor && app.prompt.is_none() && app.quick.is_none() {

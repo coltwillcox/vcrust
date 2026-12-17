@@ -8,7 +8,8 @@
 //! ```
 //!
 //! With `vcrust.outerFrame` a border surrounds everything and the title sits on
-//! its top edge.
+//! its top edge. Without `vcrust.windowTitle` there is none: the frame's top
+//! edge is a plain line, or unframed, the title bar's row goes to the rest.
 
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -116,11 +117,14 @@ pub struct Areas {
 }
 
 impl Areas {
-    /// Parts of `area`; `framed` insets them unless the screen is too small.
-    pub fn compute(area: Rect, state: &LayoutState, framed: bool) -> Self {
+    /// Parts of `area`; `framed` insets them unless the screen is too small,
+    /// and `titled` keeps a title bar (the frame's top edge, when framed).
+    pub fn compute(area: Rect, state: &LayoutState, framed: bool, titled: bool) -> Self {
         let framed = framed && area.width >= 3 && area.height >= 5;
+        // Framed, the top edge is a row either way.
+        let title_rows = u16::from(framed || titled);
         let [title, body] =
-            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+            Layout::vertical([Constraint::Length(title_rows), Constraint::Fill(1)]).areas(area);
         let body = if framed {
             Rect::new(
                 body.x + 1,
@@ -222,7 +226,12 @@ mod tests {
 
     #[test]
     fn default_layout() {
-        let areas = Areas::compute(Rect::new(0, 0, 100, 30), &LayoutState::default(), false);
+        let areas = Areas::compute(
+            Rect::new(0, 0, 100, 30),
+            &LayoutState::default(),
+            false,
+            true,
+        );
         assert_eq!(areas.title, Rect::new(0, 0, 100, 1));
         assert_eq!(areas.status, Rect::new(0, 29, 100, 1));
         assert_eq!(areas.status_border, Rect::new(0, 28, 100, 1));
@@ -233,9 +242,23 @@ mod tests {
     }
 
     #[test]
+    fn without_a_title_bar_the_rest_takes_its_row() {
+        let state = LayoutState::default();
+        let area = Rect::new(0, 0, 100, 30);
+        let titled = Areas::compute(area, &state, false, true);
+        let bare = Areas::compute(area, &state, false, false);
+        assert_eq!(bare.title.height, 0);
+        assert_eq!(bare.activity_bar.y, 0);
+        assert_eq!(bare.editor.height, titled.editor.height + 1);
+        // Framed: the top edge stays, plain.
+        let framed = Areas::compute(area, &state, true, false);
+        assert_eq!(framed, Areas::compute(area, &state, true, true));
+    }
+
+    #[test]
     fn the_outer_frame_takes_a_cell_on_each_side_but_the_title() {
         let area = Rect::new(0, 0, 100, 30);
-        let areas = Areas::compute(area, &LayoutState::default(), true);
+        let areas = Areas::compute(area, &LayoutState::default(), true, true);
         assert_eq!(areas.frame, Some(area));
         assert_eq!(areas.title, Rect::new(0, 0, 100, 1), "on the top edge");
         assert_eq!(areas.status, Rect::new(1, 28, 98, 1));
@@ -244,7 +267,7 @@ mod tests {
         assert_eq!(areas.sidebar, Some(Rect::new(7, 1, 30, 26)));
         assert_eq!(areas.editor, Rect::new(37, 1, 62, 26));
 
-        let tiny = Areas::compute(Rect::new(0, 0, 2, 4), &LayoutState::default(), true);
+        let tiny = Areas::compute(Rect::new(0, 0, 2, 4), &LayoutState::default(), true, true);
         assert_eq!(tiny.frame, None, "no room for it");
     }
 
@@ -254,7 +277,7 @@ mod tests {
             sidebar_visible: false,
             ..LayoutState::default()
         };
-        let areas = Areas::compute(Rect::new(0, 0, 100, 30), &state, false);
+        let areas = Areas::compute(Rect::new(0, 0, 100, 30), &state, false, true);
         assert_eq!(areas.sidebar, None);
         assert_eq!(areas.editor, Rect::new(6, 1, 94, 27));
     }
@@ -262,11 +285,11 @@ mod tests {
     #[test]
     fn sidebar_shrinks_then_hides_on_narrow_terminals() {
         let state = LayoutState::default();
-        let areas = Areas::compute(Rect::new(0, 0, 46, 10), &state, false);
+        let areas = Areas::compute(Rect::new(0, 0, 46, 10), &state, false, true);
         assert_eq!(areas.sidebar.map(|s| s.width), Some(20));
         assert_eq!(areas.editor.width, MIN_EDITOR_WIDTH);
 
-        let areas = Areas::compute(Rect::new(0, 0, 32, 10), &state, false);
+        let areas = Areas::compute(Rect::new(0, 0, 32, 10), &state, false, true);
         assert_eq!(areas.sidebar, None);
     }
 

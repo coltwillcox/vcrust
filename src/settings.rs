@@ -157,6 +157,8 @@ pub struct Settings {
     pub terminal_background: bool,
     /// Border around the screen.
     pub outer_frame: bool,
+    /// `vcrust.windowTitle`: the title bar (on the frame's top edge).
+    pub window_title: bool,
     /// Boxes' corners rounded.
     pub rounded_corners: bool,
     /// Closing the last tab slides the cassette in.
@@ -299,6 +301,7 @@ impl Default for Settings {
             confirm_drag_and_drop: true,
             terminal_background: false,
             outer_frame: true,
+            window_title: true,
             rounded_corners: false,
             eject_animation: false,
             tape_flash: true,

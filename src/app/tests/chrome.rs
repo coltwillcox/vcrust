@@ -1113,3 +1113,42 @@ fn the_open_views_box_takes_the_active_icon_border_colors() {
     assert_eq!(fg(&fx, width - 1), Color::Rgb(0, 0, 0xff));
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+#[test]
+fn the_window_title_can_be_turned_off() {
+    let mut fx = Fixture::new("no-title", &[("main.rs", RUST)]);
+    fx.resize(80, 20);
+    fx.open("main.rs");
+    let screen = fx.screen();
+    assert!(
+        screen.lines().next().unwrap().contains("▶ VCRUST"),
+        "on by default"
+    );
+
+    // Framed: a plain top edge.
+    crate::settings::apply(crate::settings::Settings {
+        window_title: false,
+        ..Default::default()
+    });
+    let screen = fx.screen();
+    let top = screen.lines().next().unwrap();
+    assert!(
+        !screen.contains("▶ VCRUST") && !top.contains("main.rs"),
+        "{screen}"
+    );
+    assert!(
+        top.chars().skip(1).take(10).all(|c| c == '─' || c == '┬'),
+        "{top}"
+    );
+
+    // Unframed: the row goes to the rest.
+    crate::settings::apply(crate::settings::Settings {
+        window_title: false,
+        outer_frame: false,
+        ..Default::default()
+    });
+    fx.draw();
+    assert_eq!(fx.app.view.areas.activity_bar.y, 0);
+    assert!(!fx.screen().contains("▶ VCRUST"));
+    crate::settings::apply(crate::settings::Settings::default());
+}
