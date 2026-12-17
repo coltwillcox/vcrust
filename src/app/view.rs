@@ -202,6 +202,8 @@ pub struct View {
     /// Minimap and its first line.
     pub minimap: Rect,
     pub minimap_top: usize,
+    /// Scrollbars drawn in editor groups.
+    pub scrollbars: Vec<ScrollbarHit>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +235,14 @@ pub enum StatusItem {
     /// The bell; lists notifications.
     Notifications,
     Progress,
+}
+
+/// A scrollbar drawn in an editor group: its column and what it showed.
+#[derive(Clone, Copy, Debug)]
+pub struct ScrollbarHit {
+    pub group: usize,
+    pub area: Rect,
+    pub bar: crate::scrollbar::Bar,
 }
 
 /// An editor group's drawn area.

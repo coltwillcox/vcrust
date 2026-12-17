@@ -8,7 +8,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
+    widgets::{Clear, Paragraph},
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -21,7 +21,13 @@ use super::paint::{
     paint_rulers, paint_whitespace, position, tint_range,
 };
 use super::{HIGHLIGHT_BUDGET, paint_background_glow, underline_row};
-use crate::{editor::Editor, git::LineMarker, minimap, text, theme};
+use crate::{
+    editor::Editor,
+    git::LineMarker,
+    minimap,
+    scrollbar::{self, Bar},
+    text, theme,
+};
 
 /// Where a document was drawn.
 pub(super) struct DrawnEditor {
@@ -44,6 +50,8 @@ pub(super) struct DrawnEditor {
     pub(super) inlays: Vec<Rect>,
     /// Gliding to a new scroll: redraw for its next frame.
     pub(super) gliding: bool,
+    /// The scrollbar's column and what it shows (empty in Zen mode).
+    pub(super) scrollbar: (Rect, Bar),
 }
 
 /// Find matches and the current index.
@@ -167,6 +175,7 @@ pub(super) fn render_editor(
             lightbulb: None,
             inlays: Vec::new(),
             gliding: false,
+            scrollbar: (Rect::default(), Bar::default()),
         };
     }
     let cursor = ed.cursor();
@@ -372,18 +381,9 @@ pub(super) fn render_editor(
     };
     paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
 
-    if buffer_lines > text.height as usize && !zen {
-        let mut state = ScrollbarState::new(buffer_lines.saturating_sub(text.height as usize))
-            .position(scroll_line)
-            .viewport_content_length(text.height as usize);
-        let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-            .begin_symbol(None)
-            .end_symbol(None)
-            .track_symbol(None)
-            .thumb_symbol("▐")
-            .thumb_style(Style::new().fg(theme::palette().scroll_thumb));
-        frame.render_stateful_widget(bar, scrollbar, &mut state);
-    }
+    let bar = Bar::new(buffer_lines, text.height as usize, scroll_line);
+    let scrollbar = if zen { Rect::default() } else { scrollbar };
+    scrollbar::render(frame.buffer_mut(), scrollbar, bar);
     if !zen {
         lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
         paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
@@ -517,6 +517,7 @@ pub(super) fn render_editor(
         lightbulb: lightbulb_area,
         inlays: inlays.into_iter().map(|(rect, _)| rect).collect(),
         gliding: ed.glide_wait().is_some(),
+        scrollbar: (scrollbar, bar),
     }
 }
 

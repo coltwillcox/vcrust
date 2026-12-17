@@ -275,6 +275,94 @@ fn the_minimap_marks_git_changes_and_rulers() {
     assert_eq!((ruler.fg, ruler.bg), (faint, faint), "{ruler:?}");
 }
 
+/// The focused group's scrollbar column.
+fn scrollbar(fx: &Fixture) -> crate::app::ScrollbarHit {
+    let group = fx.app.workspace.focused_group();
+    *fx.app
+        .view
+        .scrollbars
+        .iter()
+        .find(|hit| hit.group == group)
+        .unwrap()
+}
+
+#[test]
+fn dragging_the_scrollbar_thumb_scrolls_the_editor() {
+    let text: String = (0..500).map(|i| format!("line {i}\n")).collect();
+    let mut fx = Fixture::new("scrollbar-drag", &[("a.txt", &text)]);
+    fx.open("a.txt");
+    fx.draw();
+    let hit = scrollbar(&fx);
+    let scroll = |fx: &Fixture| fx.app.workspace.active().unwrap().scroll_line();
+    let thumb = hit.bar.thumb(hit.area.height as usize);
+    assert_eq!(thumb.start, 0);
+    let cell = fx.cell_at(Position::new(hit.area.x, hit.area.y));
+    assert_eq!(cell.symbol(), "▐");
+
+    // Grabbed at its top and dragged to the bottom: the last line shows.
+    let x = hit.area.x;
+    fx.mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        Position::new(x, hit.area.y),
+    );
+    assert_eq!(scroll(&fx), 0, "grabbing doesn't move it");
+    fx.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        Position::new(x, hit.area.bottom() - 1),
+    );
+    fx.mouse(
+        MouseEventKind::Up(MouseButton::Left),
+        Position::new(x, hit.area.bottom() - 1),
+    );
+    assert_eq!(scroll(&fx), hit.bar.max_position());
+    assert_eq!(fx.cursor(), (0, 0), "the cursor stays");
+    fx.draw();
+    let thumb = scrollbar(&fx).bar.thumb(hit.area.height as usize);
+    assert_eq!(
+        thumb.end, hit.area.height as usize,
+        "the thumb at the bottom"
+    );
+
+    // A press on the track jumps the thumb's middle there.
+    let middle = hit.area.y + hit.area.height / 2;
+    fx.click(Position::new(x, middle));
+    fx.draw();
+    let hit = scrollbar(&fx);
+    let thumb = hit.bar.thumb(hit.area.height as usize);
+    assert!(
+        thumb.contains(&((middle - hit.area.y) as usize)),
+        "{thumb:?}"
+    );
+    let max = hit.bar.max_position();
+    assert!(
+        (max / 3..2 * max / 3).contains(&scroll(&fx)),
+        "{}",
+        scroll(&fx)
+    );
+}
+
+#[test]
+fn dragging_a_previews_scrollbar_scrolls_it() {
+    let text: String = (0..300).map(|i| format!("Paragraph {i}.\n\n")).collect();
+    let mut fx = Fixture::new("scrollbar-preview", &[("a.md", &text)]);
+    fx.open("a.md");
+    fx.app
+        .run_command(crate::commands::Command::MarkdownPreview);
+    fx.draw();
+    let hit = scrollbar(&fx);
+    assert!(hit.bar.overflows());
+    let group = fx.app.workspace.focused_group();
+    let (top, bottom) = (
+        Position::new(hit.area.x, hit.area.y),
+        Position::new(hit.area.x, hit.area.bottom() + 5),
+    );
+    fx.mouse(MouseEventKind::Down(MouseButton::Left), top);
+    fx.mouse(MouseEventKind::Drag(MouseButton::Left), bottom);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), bottom);
+    let scroll = fx.app.workspace.group_markdown(group).unwrap().1;
+    assert_eq!(scroll, hit.bar.max_position());
+}
+
 /// An `impl` with a `fn` of `body` lines, then closers.
 fn nested_rust(body: usize) -> String {
     let mut text = String::from("impl A {\n    fn b() {\n");

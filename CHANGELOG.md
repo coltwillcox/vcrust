@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Scrollable scrollbars** - the scrollbar of an editor, a diff or a Markdown preview scrolls with the mouse, as VS Code's does: drag its thumb, or click the track to jump the thumb's middle there and keep dragging. Before, only the wheel and the minimap scrolled
+
 ## [0.22.0] - 2026-12-14
 
 ### ✨ Added

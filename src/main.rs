@@ -32,6 +32,7 @@ mod prompt;
 mod quick;
 mod scm;
 mod scm_graph;
+mod scrollbar;
 mod search;
 mod session;
 mod settings;

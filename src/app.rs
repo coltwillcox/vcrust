@@ -460,6 +460,9 @@ pub struct App {
     pub resizing_graph: bool,
     /// Dragging the minimap slider: grab offset in lines.
     minimap_grab: Option<isize>,
+    /// Dragging a group's scrollbar thumb: the group, and the grab's offset
+    /// into the thumb in cells.
+    scrollbar_grab: Option<(usize, usize)>,
     /// A text press is held: drags select.
     selecting_text: bool,
     /// Last text press, for double and triple clicks.
@@ -593,6 +596,7 @@ impl App {
             resizing_panel: false,
             resizing_graph: false,
             minimap_grab: None,
+            scrollbar_grab: None,
             selecting_text: false,
             last_click: None,
             last_press: None,

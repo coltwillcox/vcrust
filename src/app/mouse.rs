@@ -1,5 +1,5 @@
-//! Mouse: clicks, drags (text selection, minimap slider, sidebar resize,
-//! explorer moves) and the wheel.
+//! Mouse: clicks, drags (text selection, minimap slider, scrollbar thumb,
+//! sidebar resize, explorer moves) and the wheel.
 
 use std::time::Instant;
 
@@ -587,6 +587,9 @@ impl App {
         }
         self.focus_group_at(at);
         self.focus = Focus::Editor;
+        if self.press_scrollbar(at) {
+            return true;
+        }
         if self.press_lightbulb(at)
             || self.press_sticky(at)
             || self.press_blame(at)
@@ -607,7 +610,11 @@ impl App {
     /// Left drag: slider, sidebar edge, selection or explorer entry. Returns
     /// whether to redraw.
     fn drag(&mut self, at: Position) -> bool {
-        if let Some(grab) = self.minimap_grab {
+        if let Some((group, grab)) = self.scrollbar_grab {
+            self.workspace.with_group(group, |ed| ed.snap_scroll());
+            self.drag_scrollbar(at, group, grab);
+            true
+        } else if let Some(grab) = self.minimap_grab {
             if let Some(ed) = self.workspace.active_mut() {
                 ed.snap_scroll();
             }
@@ -767,6 +774,7 @@ impl App {
         // The line above the graph goes back to its color.
         let graph_line = std::mem::take(&mut self.resizing_graph);
         self.minimap_grab = None;
+        self.scrollbar_grab = None;
         self.selecting_text = false;
         dropped || graph_line
     }
@@ -890,6 +898,52 @@ impl App {
         let capacity = area.height as usize * 2;
         let total = ed.buffer.len_lines();
         ed.scroll_to(minimap::scroll_for_slider(line - grab, total, capacity));
+    }
+
+    /// Grabs a scrollbar's thumb, or jumps the thumb's middle to the press
+    /// and grabs it there, as VS Code does.
+    fn press_scrollbar(&mut self, at: Position) -> bool {
+        let Some(hit) = self
+            .view
+            .scrollbars
+            .iter()
+            .find(|h| h.area.contains(at))
+            .copied()
+        else {
+            return false;
+        };
+        if hit.bar.overflows() {
+            let offset = (at.y - hit.area.y) as usize;
+            let grab = hit.bar.grab(offset, hit.area.height as usize);
+            self.scrollbar_grab = Some((hit.group, grab));
+            self.drag_scrollbar(at, hit.group, grab);
+        }
+        true
+    }
+
+    /// Scrolls `group` so its thumb's top sits `grab` cells above the mouse.
+    fn drag_scrollbar(&mut self, at: Position, group: usize, grab: usize) {
+        let Some(hit) = self
+            .view
+            .scrollbars
+            .iter()
+            .find(|h| h.group == group)
+            .copied()
+        else {
+            return;
+        };
+        let top = at.y as isize - hit.area.y as isize - grab as isize;
+        let position = hit.bar.position_for(top, hit.area.height as usize);
+        if let Some(key) = self.diff_key(group) {
+            if let Some(doc) = self.diffs.get_mut(&key) {
+                doc.scroll = position;
+            }
+        } else if self.workspace.group_markdown(group).is_some() {
+            self.workspace.set_markdown_scroll(group, position);
+        } else {
+            self.workspace
+                .with_group(group, |ed| ed.scroll_to(position));
+        }
     }
 
     /// Shows code actions.

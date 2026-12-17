@@ -24,8 +24,8 @@ use super::{
     logo_spans, lsp, markdown_view, settings_view, span_width,
 };
 use crate::{
-    app::GroupHit,
     app::{App, DiffButton, Focus, TabHit},
+    app::{GroupHit, ScrollbarHit},
     theme,
     workspace::TabDrop,
 };
@@ -38,6 +38,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.groups.clear();
     app.view.markdown_pages.clear();
     app.view.split_buttons.clear();
+    app.view.scrollbars.clear();
     app.view.editor_body = Rect::default();
     app.view.editor_text = Rect::default();
     app.view.highlight_pending = false;
@@ -250,6 +251,12 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
                     .iter()
                     .map(|&(rect, line, action)| (rect, group, line, action)),
             );
+            let (bar_area, bar) = drawn.scrollbar;
+            app.view.scrollbars.push(ScrollbarHit {
+                group,
+                area: bar_area,
+                bar,
+            });
             app.view.groups.push(GroupHit {
                 area,
                 body: drawn.body,
@@ -335,6 +342,12 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
             app.view.location_peek_hits = drawn.hits;
             app.view.highlight_pending |= drawn.pending;
         }
+        let (bar_area, bar) = drawn.scrollbar;
+        app.view.scrollbars.push(ScrollbarHit {
+            group,
+            area: bar_area,
+            bar,
+        });
         app.view.groups.push(GroupHit {
             area,
             body: drawn.body,

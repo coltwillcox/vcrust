@@ -11,17 +11,18 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Borders, Clear, Scrollbar, ScrollbarOrientation, ScrollbarState},
+    widgets::{Borders, Clear},
 };
 use unicode_width::UnicodeWidthStr;
 
 use super::{HIGHLIGHT_BUDGET, paint_background_glow, purple_border, underline_row};
 use crate::{
-    app::{App, DiffHit, PeekButton},
+    app::{App, DiffHit, PeekButton, ScrollbarHit},
     diff::{DiffDoc, DiffKind, Row as DiffRow},
     editor::{Editor, Position},
     find::Button,
     icons::GitAction,
+    scrollbar::{self, Bar},
     text, theme,
 };
 
@@ -60,6 +61,7 @@ pub(super) fn render_diff(
         ..DiffHit::default()
     };
     let mut pending = false;
+    let mut drawn_bar = None;
     let mut draw = |ed: &mut Editor| {
         match kind {
             DiffKind::WorkingTree => {
@@ -132,7 +134,9 @@ pub(super) fn render_diff(
             painter.selection_row(buf, y, row);
         }
 
-        render_scrollbar(frame, doc, scrollbar, height);
+        let bar = Bar::new(doc.rows.len(), height, doc.scroll);
+        scrollbar::render(frame.buffer_mut(), scrollbar, bar);
+        drawn_bar = Some((scrollbar, bar));
 
         // Cursor on the new side.
         let new_text = columns.new_text;
@@ -157,6 +161,9 @@ pub(super) fn render_diff(
     }
     app.view.highlight_pending |= pending;
     app.view.diff_hits.push(hit);
+    if let Some((area, bar)) = drawn_bar {
+        app.view.scrollbars.push(ScrollbarHit { group, area, bar });
+    }
 }
 
 /// Follows cursor moves: a step past an edge scrolls a row; a jump centers at a
@@ -404,23 +411,6 @@ impl RowPainter<'_> {
             ));
         }
     }
-}
-
-/// Scrollbar, when rows overflow.
-fn render_scrollbar(frame: &mut Frame, doc: &DiffDoc, area: Rect, height: usize) {
-    if doc.rows.len() <= height {
-        return;
-    }
-    let mut state = ScrollbarState::new(doc.rows.len().saturating_sub(height))
-        .position(doc.scroll)
-        .viewport_content_length(height);
-    let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(None)
-        .end_symbol(None)
-        .track_symbol(None)
-        .thumb_symbol("▐")
-        .thumb_style(Style::new().fg(theme::palette().scroll_thumb));
-    frame.render_stateful_widget(bar, area, &mut state);
 }
 
 /// A file's text in a snapshot; empty if absent.

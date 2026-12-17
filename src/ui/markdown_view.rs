@@ -3,17 +3,14 @@
 
 use std::rc::Rc;
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::Style,
-    widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
-};
+use ratatui::{Frame, layout::Rect, style::Style, widgets::Paragraph};
 
 use super::paint_background_glow;
 use crate::{
-    app::{App, LinkTarget},
-    markdown, theme,
+    app::{App, LinkTarget, ScrollbarHit},
+    markdown,
+    scrollbar::{self, Bar},
+    theme,
 };
 
 /// Text wider than this is hard to read.
@@ -102,19 +99,10 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
             .links
             .push((Rect::new(from, y, to - from, 1), target, true));
     }
-    if lines.len() > height {
-        let bar = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
-        let mut state = ScrollbarState::new(max)
-            .position(scroll)
-            .viewport_content_length(height);
-        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-            .begin_symbol(None)
-            .end_symbol(None)
-            .track_symbol(None)
-            .thumb_symbol("▐")
-            .thumb_style(Style::new().fg(theme::palette().scroll_thumb));
-        frame.render_stateful_widget(scrollbar, bar, &mut state);
-    }
+    let area = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
+    let bar = Bar::new(lines.len(), height, scroll);
+    scrollbar::render(frame.buffer_mut(), area, bar);
+    app.view.scrollbars.push(ScrollbarHit { group, area, bar });
     lines.len()
 }
 
