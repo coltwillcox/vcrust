@@ -527,16 +527,15 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
 /// The tab bar: the active tab bold behind a tape marker, `▶` or `●` while
 /// unsaved as the status bar's badge, between separators in the badge
 /// gradient's colors; purple separators, a dot for unsaved tabs.
-/// Where a tab bar drew its separators (and their colors) and the active tab.
+/// Where a tab bar drew its separators and the active tab.
 #[derive(Default)]
 struct DrawnTabs {
-    separators: Vec<(u16, ratatui::style::Color)>,
+    separators: Vec<u16>,
     active: Option<Rect>,
 }
 
 /// `vcrust.tabBorder`: a line under the tabs, the separators joined to it,
-/// open under the active tab as a folder's front tab, its corners in the
-/// colors of the separators beside it.
+/// open under the active tab as a folder's front tab.
 fn render_tab_border(buf: &mut ratatui::buffer::Buffer, row: Rect, drawn: &DrawnTabs) {
     let border = theme::palette().border;
     let set = super::border_set();
@@ -545,18 +544,14 @@ fn render_tab_border(buf: &mut ratatui::buffer::Buffer, row: Rect, drawn: &Drawn
         buf[(x, y)].set_symbol("─").set_fg(border);
     }
     let gap = drawn.active.map(|tab| tab.left()..tab.right());
-    for &(x, color) in &drawn.separators {
+    for &x in &drawn.separators {
         let (up, left, right) = match &gap {
             // Left of the active tab: the line comes from the left only.
             Some(gap) if x + 1 == gap.start => (true, true, false),
             Some(gap) if x == gap.end => (true, false, true),
             _ => (true, true, true),
         };
-        let cell = &mut buf[(x, y)];
-        cell.set_symbol(super::status::stroke_symbol([up, false, left, right], &set));
-        if !(left && right) {
-            cell.set_fg(color);
-        }
+        buf[(x, y)].set_symbol(super::status::stroke_symbol([up, false, left, right], &set));
     }
     if let Some(gap) = gap {
         for x in gap.filter(|&x| x < row.right()) {
@@ -806,19 +801,11 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) -> Dr
         });
         x += width;
         if x < area.right() {
-            // Round the focused group's active tab: the badge gradient's ends,
-            // as the activity bar's brackets.
-            let palette = theme::palette();
-            let color = match focused_group {
-                true if active == Some(i + 1) => palette.emphasis,
-                true if active == Some(i) => palette.highlight,
-                _ => palette.border,
-            };
             frame.render_widget(
-                Span::styled("│", Style::new().fg(color)),
+                Span::styled("│", Style::new().fg(theme::palette().border)),
                 Rect::new(x, area.y, 1, 1),
             );
-            drawn.separators.push((x, color));
+            drawn.separators.push(x);
             x += 1;
         }
     }

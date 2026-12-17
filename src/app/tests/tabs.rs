@@ -536,7 +536,7 @@ fn show_tabs_shows_one_tab_or_none() {
 }
 
 #[test]
-fn the_active_tab_has_a_tape_marker_between_lit_separators() {
+fn the_active_tab_has_a_tape_marker_between_plain_separators() {
     let mut fx = Fixture::new("tabmarker", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
     fx.open("a.txt");
     fx.open("b.txt");
@@ -551,9 +551,9 @@ fn the_active_tab_has_a_tape_marker_between_lit_separators() {
     // `▶` before the active tab, a space before the other.
     assert_eq!(cell(&fx, b.x), ("▶".to_owned(), palette.emphasis));
     assert_eq!(cell(&fx, a.x).0, " ");
-    // Its separators in the badge gradient's ends.
-    assert_eq!(cell(&fx, a.right()), ("│".to_owned(), palette.emphasis));
-    assert_eq!(cell(&fx, b.right()), ("│".to_owned(), palette.highlight));
+    // Its separators as the others, in the border color.
+    assert_eq!(cell(&fx, a.right()), ("│".to_owned(), palette.border));
+    assert_eq!(cell(&fx, b.right()), ("│".to_owned(), palette.border));
 
     // Unsaved: `●` as the status bar's REC, the close button kept.
     fx.press(KeyCode::Char('x'));
