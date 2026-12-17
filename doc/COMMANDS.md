@@ -177,6 +177,12 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Add Selection to Next Find Match | `editor.action.addSelectionToNextFindMatch` | `Ctrl+D` |
 | Select All Occurrences of Find Match | `editor.action.selectHighlights` | `Ctrl+Shift+L` |
 | Add Cursor Above | `editor.action.insertCursorAbove` | `Ctrl+Alt+Up` |
+| Column Select Up | `cursorColumnSelectUp` | `Ctrl+Shift+Alt+Up` |
+| Column Select Down | `cursorColumnSelectDown` | `Ctrl+Shift+Alt+Down` |
+| Column Select Left | `cursorColumnSelectLeft` | `Ctrl+Shift+Alt+Left` |
+| Column Select Right | `cursorColumnSelectRight` | `Ctrl+Shift+Alt+Right` |
+| Column Select Page Up | `cursorColumnSelectPageUp` | `Ctrl+Shift+Alt+PageUp` |
+| Column Select Page Down | `cursorColumnSelectPageDown` | `Ctrl+Shift+Alt+PageDown` |
 | Add Cursor Below | `editor.action.insertCursorBelow` | `Ctrl+Alt+Down` |
 | Delete Line | `editor.action.deleteLines` | `Ctrl+Shift+K` |
 | Move Line Up | `editor.action.moveLinesUpAction` | `Alt+Up` |

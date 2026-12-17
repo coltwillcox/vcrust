@@ -99,11 +99,19 @@ impl App {
                 let close_armed = self.close_armed.take();
                 match button {
                     MouseButton::Left => self.press(at, mouse.modifiers, close_armed),
-                    MouseButton::Middle => self.middle_press(at, close_armed),
+                    MouseButton::Middle => {
+                        self.middle_press(at, close_armed) || self.column_press(at, true, true)
+                    }
                     MouseButton::Right => self.right_press(at),
                 }
             }
+            MouseEventKind::Drag(MouseButton::Left | MouseButton::Middle)
+                if self.selecting_columns =>
+            {
+                self.column_press(at, false, false)
+            }
             MouseEventKind::Drag(MouseButton::Left) => self.drag(at),
+            MouseEventKind::Up(MouseButton::Middle) => std::mem::take(&mut self.selecting_columns),
             MouseEventKind::Up(MouseButton::Left) => self.release(),
             // Shift+wheel scrolls sideways, as terminals send no horizontal
             // wheel.
@@ -285,8 +293,9 @@ impl App {
             self.press_sidebar(at);
             true
         } else if areas.editor.contains(at)
-            && modifiers == KeyModifiers::ALT
-            && self.alt_click_editor(at)
+            && ((modifiers == KeyModifiers::ALT && self.alt_click_editor(at))
+                || (modifiers == KeyModifiers::SHIFT | KeyModifiers::ALT
+                    && self.column_press(at, true, false)))
         {
             true
         } else if areas.editor.contains(at) {
@@ -777,6 +786,7 @@ impl App {
         self.minimap_grab = None;
         self.scrollbar_grab = None;
         self.selecting_text = false;
+        self.selecting_columns = false;
         dropped || graph_line
     }
 
@@ -1055,6 +1065,37 @@ impl App {
             return false;
         };
         ed.toggle_caret_at(row as usize, cell as usize);
+        self.find.focused = false;
+        self.focus = super::Focus::Editor;
+        true
+    }
+
+    /// Shift+Alt or the middle button in text: a column selection to `at`
+    /// (`start`: a new one, from the cursor or, `here`, from `at`), grown
+    /// while dragged. Not in diffs.
+    fn column_press(&mut self, at: Position, start: bool, here: bool) -> bool {
+        if start && here {
+            self.focus_group_at(at);
+        }
+        let text = self.view.editor_text;
+        let group = self.workspace.focused_group();
+        if start
+            && (!self.view.editor_body.contains(at)
+                || self.view.diff_hits.iter().any(|h| h.group == group))
+        {
+            return false;
+        }
+        if text.is_empty() {
+            return false;
+        }
+        let at = self.view.unshift(at);
+        let row = at.y.clamp(text.y, text.bottom() - 1) - text.y;
+        let cell = at.x.saturating_sub(text.x);
+        let Some(ed) = self.workspace.active_mut() else {
+            return false;
+        };
+        ed.column_select_at(row as usize, cell as usize, start, here);
+        self.selecting_columns = true;
         self.find.focused = false;
         self.focus = super::Focus::Editor;
         true

@@ -64,6 +64,7 @@ const WHEEL_LINES: usize = 3;
 mod brackets;
 mod carets;
 mod code_lens;
+mod column_select;
 mod conflict;
 mod editing;
 mod expand;
@@ -152,6 +153,8 @@ pub struct Editor {
     /// The language server's code lenses, the lines they are over, the
     /// revision asked for, and which set they are.
     code_lenses: Vec<CodeLens>,
+    /// The column selection the carets make, if they still do.
+    column_box: Option<column_select::ColumnBox>,
     lens_lines: Vec<usize>,
     code_lens_revision: Option<u64>,
     code_lens_generation: u64,
@@ -208,6 +211,7 @@ impl Editor {
             fold_ranges: None,
             snippet: None,
             code_lenses: Vec::new(),
+            column_box: None,
             lens_lines: Vec::new(),
             code_lens_revision: None,
             code_lens_generation: 0,

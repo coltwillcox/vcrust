@@ -1213,3 +1213,76 @@ fn emoji_with_vs16_are_drawn_as_text_one_width_everywhere() {
     assert!(screen.contains('\u{26A0}'), "{screen}");
     assert!(!has_vs16(&fx));
 }
+
+#[test]
+fn column_selection_by_keys_shift_alt_and_the_middle_button() {
+    let mut fx = Fixture::new(
+        "column-select",
+        &[("a.txt", "abcdef\nab\nabcdef\nabcdef\n")],
+    );
+    fx.open("a.txt");
+    fx.draw();
+    let mods = KeyModifiers::CONTROL | KeyModifiers::SHIFT | KeyModifiers::ALT;
+    // Ctrl+Shift+Alt+Down twice, Right twice, from (0, 2).
+    fx.app.workspace.active_mut().unwrap().go_to(0, 2);
+    fx.key(KeyCode::Down, mods);
+    fx.key(KeyCode::Down, mods);
+    fx.key(KeyCode::Right, mods);
+    fx.key(KeyCode::Right, mods);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.carets().len(), 2, "a caret per line");
+    assert_eq!(ed.selected_text().as_deref(), Some("cd"));
+    // Typing replaces each part; the short line gets it at its end.
+    fx.type_text("X");
+    assert_eq!(
+        fx.app.workspace.active().unwrap().buffer.contents(),
+        "abXef\nabX\nabXef\nabcdef\n"
+    );
+    fx.press(KeyCode::Esc);
+
+    // Shift+Alt+click: from the cursor to the click.
+    let text = fx.app.view.editor_text;
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.draw();
+    let event = |kind, x: u16, y: u16, modifiers| {
+        Event::Mouse(MouseEvent {
+            kind,
+            column: text.x + x,
+            row: text.y + y,
+            modifiers,
+        })
+    };
+    let shift_alt = KeyModifiers::SHIFT | KeyModifiers::ALT;
+    fx.event(event(
+        MouseEventKind::Down(MouseButton::Left),
+        2,
+        3,
+        shift_alt,
+    ));
+    fx.event(event(
+        MouseEventKind::Up(MouseButton::Left),
+        2,
+        3,
+        shift_alt,
+    ));
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.carets().len(), 3);
+    assert_eq!((ed.cursor().line, ed.cursor().col), (3, 2));
+    assert_eq!(ed.selected_text().as_deref(), Some("ab"));
+
+    // A middle-button drag: from its press, past a line's end.
+    let none = KeyModifiers::NONE;
+    fx.event(event(MouseEventKind::Down(MouseButton::Middle), 1, 2, none));
+    fx.event(event(MouseEventKind::Drag(MouseButton::Middle), 4, 1, none));
+    fx.event(event(MouseEventKind::Up(MouseButton::Middle), 4, 1, none));
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.carets().len(), 1, "two lines");
+    assert_eq!(
+        (ed.cursor().line, ed.cursor().col),
+        (1, 3),
+        "`abX` ends short of the box"
+    );
+    // A plain drag afterwards selects as before.
+    fx.event(event(MouseEventKind::Drag(MouseButton::Left), 0, 0, none));
+    assert!(!fx.app.selecting_columns);
+}

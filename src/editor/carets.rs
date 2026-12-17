@@ -34,6 +34,14 @@ impl Caret {
         }
     }
 
+    /// At `cursor`, moving up and down at visual column `vcol`.
+    pub(super) fn with_vcol(cursor: Position, vcol: usize) -> Self {
+        Self {
+            vcol,
+            ..Self::at(cursor)
+        }
+    }
+
     /// Selection, start first; `None` if empty.
     pub fn selection(&self) -> Option<(Position, Position)> {
         let anchor = self.anchor.filter(|&a| a != self.cursor)?;
@@ -103,7 +111,7 @@ impl Editor {
 
     /// Makes `carets` the carets, `primary` of them the primary; merges those
     /// that meet.
-    fn set_carets(&mut self, mut carets: Vec<Caret>, primary: usize) {
+    pub(super) fn set_carets(&mut self, mut carets: Vec<Caret>, primary: usize) {
         let mut primary = carets[primary];
         carets.sort_by_key(Caret::start);
         let mut merged: Vec<Caret> = Vec::with_capacity(carets.len());

@@ -310,6 +310,18 @@ impl App {
             }
             Command::InsertCursorAbove if carets => ed.add_caret_vertical(true),
             Command::InsertCursorBelow if carets => ed.add_caret_vertical(false),
+            Command::ColumnSelectUp if carets => ed.column_select_by(-1, 0),
+            Command::ColumnSelectDown if carets => ed.column_select_by(1, 0),
+            Command::ColumnSelectLeft if carets => ed.column_select_by(0, -1),
+            Command::ColumnSelectRight if carets => ed.column_select_by(0, 1),
+            Command::ColumnSelectPageUp if carets => {
+                let page = ed.viewport_height() as isize;
+                ed.column_select_by(-page, 0)
+            }
+            Command::ColumnSelectPageDown if carets => {
+                let page = ed.viewport_height() as isize;
+                ed.column_select_by(page, 0)
+            }
             Command::DeleteLine => ed.delete_lines(),
             Command::MoveLineUp => ed.move_lines(true),
             Command::MoveLineDown => ed.move_lines(false),

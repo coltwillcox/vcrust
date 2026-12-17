@@ -10,8 +10,9 @@ paste, tabs, windows, scrolling), so those never reach VCRust there; each
 has a second key it leaves alone, listed beside it (`Ctrl+K F`, `Ctrl+Alt+G`,
 `Ctrl+Alt+O`, `Ctrl+Alt+P`, `Ctrl+F2`, `Ctrl+Alt+Shift+←`...). To have the `Ctrl+Shift` ones too, move
 kitty's shortcuts to another modifier with `kitty_mod ctrl+alt+shift` in
-`kitty.conf` (VCRust uses no `Ctrl+Alt+Shift` keys), or free a single one
-with `map ctrl+shift+f no_op`.
+`kitty.conf` (then kitty takes VCRust's `Ctrl+Alt+Shift` arrows, those
+stand-ins and the column selection, for itself), or free a single one with
+`map ctrl+shift+f no_op`.
 
 Your own keys go in `keybindings.json`, beside `settings.json`, in VS Code's
 format: `{ "key": "ctrl+shift+d", "command": "editor.action.copyLinesDownAction" }`,
@@ -92,6 +93,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+D` | Select the word at the cursor; again, add the next match of the selection as another cursor (whole words when it began from a word), wrapping |
 | `Ctrl+Shift+L` / `Ctrl+F2` | A cursor at every match of the selection, or of the word at the cursor (*kitty*; legacy terminals send it as `Ctrl+L`) |
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor on the line above the top one, or below the bottom one (`Ctrl+Shift+↑` / `↓` too, where the desktop takes `Ctrl+Alt`) |
+| `Ctrl+Shift+Alt+↑` / `↓` / `PageUp` / `PageDown` | Column (box) selection: grow a rectangle up or down from the cursor, a cursor on each line selecting its part, lines too short for it a cursor at their end; then `Ctrl+Shift+Alt+←` / `→` narrow or widen it (without a box, they select by word) |
 | `Esc` | With several cursors, back to one; else drop the selection |
 | `Ctrl+C` | Copy the selection; without one, the whole line |
 | `Ctrl+X` | Cut the selection; without one, the whole line |
@@ -590,7 +592,7 @@ panel.
 | Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it (kept with the session), its `↻` reads it again, and (in a sidebar wide enough) its `⇩` `↓` `↑` fetch, pull and push |
 | Link (a URL in the editor, a preview or a hover) | `Ctrl`+click opens it with the system's handler (with `Ctrl` held, the mouse over it underlines it); in a Markdown preview a click does, a relative link opening its file in VCRust; the terminal's own link click works too (kitty: `Ctrl+Shift`+click) |
-| Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Alt`+click to add a cursor (again on one: remove it); `Ctrl`+click a symbol to go to its definition (a link: opens it); rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Quick Fix, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |
+| Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Alt`+click to add a cursor (again on one: remove it); `Shift`+`Alt`+drag (or click) a column selection from the cursor, or drag with the middle button one from where it is pressed (kitty keeps `Shift` with the mouse for its own selection: use the middle button, or `terminal_select_modifiers` another modifier); `Ctrl`+click a symbol to go to its definition (a link: opens it); rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Quick Fix, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |
 | Problems view | Click a problem to open it; rest on one for its whole message, source, code and place; right click for its menu: Go to Problem, Copy Message |
 | Status bar `⊗ 1 ⚠ 2` | The errors and warnings: show or hide the Problems view |
 | Minimap | Click to jump there, drag the slider to scroll (`View: Toggle Minimap` in the palette hides or shows it) |

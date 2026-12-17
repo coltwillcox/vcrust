@@ -465,6 +465,9 @@ pub struct App {
     scrollbar_grab: Option<(usize, crate::scrollbar::Axis, usize)>,
     /// A text press is held: drags select.
     selecting_text: bool,
+    /// A Shift+Alt or middle-button press is held: drags grow the column
+    /// selection.
+    selecting_columns: bool,
     /// Last text press, for double and triple clicks.
     last_click: Option<(Instant, Position, u8)>,
     /// Last tab or explorer press, for double clicks.
@@ -598,6 +601,7 @@ impl App {
             minimap_grab: None,
             scrollbar_grab: None,
             selecting_text: false,
+            selecting_columns: false,
             last_click: None,
             last_press: None,
             quit_armed: false,

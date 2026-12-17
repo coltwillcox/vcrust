@@ -384,6 +384,24 @@ impl App {
             KeyCode::Char('v' | 'V') if ctrl && alt => {
                 self.run_command(crate::commands::Command::MarkdownPreview)
             }
+            // Column selection, as VS Code's. Without a box, Left / Right
+            // select by word, as kitty keeps Ctrl+Shift+Left / Right.
+            KeyCode::Up if carets && ctrl && shift && alt => ed.column_select_by(-1, 0),
+            KeyCode::Down if carets && ctrl && shift && alt => ed.column_select_by(1, 0),
+            KeyCode::Left if carets && ctrl && shift && alt && ed.has_column_box() => {
+                ed.column_select_by(0, -1)
+            }
+            KeyCode::Right if carets && ctrl && shift && alt && ed.has_column_box() => {
+                ed.column_select_by(0, 1)
+            }
+            KeyCode::PageUp if carets && ctrl && shift && alt => {
+                let page = ed.viewport_height() as isize;
+                ed.column_select_by(-page, 0);
+            }
+            KeyCode::PageDown if carets && ctrl && shift && alt => {
+                let page = ed.viewport_height() as isize;
+                ed.column_select_by(page, 0);
+            }
             // Multiple cursors. Ctrl+Shift+Up / Down as VS Code on Linux, where
             // the desktop often takes Ctrl+Alt+arrows.
             KeyCode::Up if carets && ctrl && (alt || shift) => ed.add_caret_vertical(true),

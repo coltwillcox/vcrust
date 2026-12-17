@@ -100,6 +100,12 @@ pub enum Command {
     AddSelectionToNextFindMatch,
     SelectHighlights,
     InsertCursorAbove,
+    ColumnSelectUp,
+    ColumnSelectDown,
+    ColumnSelectLeft,
+    ColumnSelectRight,
+    ColumnSelectPageUp,
+    ColumnSelectPageDown,
     InsertCursorBelow,
     DeleteLine,
     MoveLineUp,
@@ -203,7 +209,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 181] = [
+    pub const ALL: [Self; 187] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -367,6 +373,12 @@ impl Command {
         Self::AddSelectionToNextFindMatch,
         Self::SelectHighlights,
         Self::InsertCursorAbove,
+        Self::ColumnSelectUp,
+        Self::ColumnSelectDown,
+        Self::ColumnSelectLeft,
+        Self::ColumnSelectRight,
+        Self::ColumnSelectPageUp,
+        Self::ColumnSelectPageDown,
         Self::InsertCursorBelow,
         Self::DeleteLine,
         Self::MoveLineUp,
@@ -485,6 +497,12 @@ impl Command {
             Self::AddSelectionToNextFindMatch => "Add Selection to Next Find Match",
             Self::SelectHighlights => "Select All Occurrences of Find Match",
             Self::InsertCursorAbove => "Add Cursor Above",
+            Self::ColumnSelectUp => "Column Select Up",
+            Self::ColumnSelectDown => "Column Select Down",
+            Self::ColumnSelectLeft => "Column Select Left",
+            Self::ColumnSelectRight => "Column Select Right",
+            Self::ColumnSelectPageUp => "Column Select Page Up",
+            Self::ColumnSelectPageDown => "Column Select Page Down",
             Self::InsertCursorBelow => "Add Cursor Below",
             Self::DeleteLine => "Delete Line",
             Self::MoveLineUp => "Move Line Up",
@@ -671,6 +689,12 @@ impl Command {
             Self::AddSelectionToNextFindMatch => "Ctrl+D",
             Self::SelectHighlights => "Ctrl+Shift+L",
             Self::InsertCursorAbove => "Ctrl+Alt+Up",
+            Self::ColumnSelectUp => "Ctrl+Shift+Alt+Up",
+            Self::ColumnSelectDown => "Ctrl+Shift+Alt+Down",
+            Self::ColumnSelectLeft => "Ctrl+Shift+Alt+Left",
+            Self::ColumnSelectRight => "Ctrl+Shift+Alt+Right",
+            Self::ColumnSelectPageUp => "Ctrl+Shift+Alt+PageUp",
+            Self::ColumnSelectPageDown => "Ctrl+Shift+Alt+PageDown",
             Self::InsertCursorBelow => "Ctrl+Alt+Down",
             Self::DeleteLine => "Ctrl+Shift+K",
             Self::MoveLineUp => "Alt+Up",
@@ -856,6 +880,12 @@ impl Command {
             Self::AddSelectionToNextFindMatch => "editor.action.addSelectionToNextFindMatch",
             Self::SelectHighlights => "editor.action.selectHighlights",
             Self::InsertCursorAbove => "editor.action.insertCursorAbove",
+            Self::ColumnSelectUp => "cursorColumnSelectUp",
+            Self::ColumnSelectDown => "cursorColumnSelectDown",
+            Self::ColumnSelectLeft => "cursorColumnSelectLeft",
+            Self::ColumnSelectRight => "cursorColumnSelectRight",
+            Self::ColumnSelectPageUp => "cursorColumnSelectPageUp",
+            Self::ColumnSelectPageDown => "cursorColumnSelectPageDown",
             Self::InsertCursorBelow => "editor.action.insertCursorBelow",
             Self::DeleteLine => "editor.action.deleteLines",
             Self::MoveLineUp => "editor.action.moveLinesUpAction",
@@ -975,6 +1005,12 @@ impl Command {
                     | Self::SelectHighlights
                     | Self::InsertCursorAbove
                     | Self::InsertCursorBelow
+                    | Self::ColumnSelectUp
+                    | Self::ColumnSelectDown
+                    | Self::ColumnSelectLeft
+                    | Self::ColumnSelectRight
+                    | Self::ColumnSelectPageUp
+                    | Self::ColumnSelectPageDown
                     | Self::ChangeEncoding
                     | Self::ChangeLanguageMode
                     | Self::IndentUsingSpaces
@@ -1019,6 +1055,12 @@ impl Command {
                 | Self::SelectHighlights
                 | Self::InsertCursorAbove
                 | Self::InsertCursorBelow
+                | Self::ColumnSelectUp
+                | Self::ColumnSelectDown
+                | Self::ColumnSelectLeft
+                | Self::ColumnSelectRight
+                | Self::ColumnSelectPageUp
+                | Self::ColumnSelectPageDown
                 | Self::DeleteLine
                 | Self::MoveLineUp
                 | Self::MoveLineDown
