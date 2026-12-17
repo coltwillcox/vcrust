@@ -15,6 +15,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### 🐛 Fixed
 - **Emoji with VS16** - `⚠️`, `🗂️` and other emoji written with VS16 (U+FE0F) are drawn as text, one width wherever they show. In kitty, scrolling past one (README.md's warning) pushed the rest of its row a column right, leaving stray characters on the scrollbar and the right frame; in the editor the cursor after one was a column off
+- **Symbols terminals draw wider** - kitty draws some symbols wider than VCRust counts them (`✍`, README.md's Editor heading, is two cells there, one by Unicode's tables); everything drawn after one in the same update then landed a column right, leaving stray characters on the scrollbar and the right frame while scrolling. After any symbol, emoji or icon the cursor is now placed again, and the cell after it is drawn first, so such a symbol shows whole without moving the rest of its row, whichever width the terminal gives it
 
 ## [0.22.0] - 2026-12-14
 

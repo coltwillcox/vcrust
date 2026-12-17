@@ -9,7 +9,6 @@ use std::{
 
 use notify::Watcher;
 use ratatui::{
-    DefaultTerminal,
     crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     layout::{Position, Rect},
 };
@@ -616,7 +615,7 @@ impl App {
     /// Draws, then sleeps until events; redraws only on change.
     pub fn run(
         &mut self,
-        terminal: &mut DefaultTerminal,
+        terminal: &mut crate::backend::Screen,
         events: &Receiver<AppEvent>,
     ) -> anyhow::Result<()> {
         let mut redraw = true;

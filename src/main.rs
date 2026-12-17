@@ -2,6 +2,7 @@
 
 mod about;
 mod app;
+mod backend;
 mod buffer;
 mod clipboard;
 mod colors;

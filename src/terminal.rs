@@ -10,8 +10,9 @@ use std::{
     thread::{self, ThreadId},
 };
 
+use crate::backend::{Anchored, Screen};
 use ratatui::{
-    DefaultTerminal, Terminal,
+    Terminal,
     backend::CrosstermBackend,
     crossterm::{
         cursor::{SetCursorStyle, Show},
@@ -62,12 +63,12 @@ impl TerminalSession {
         self.keyboard_enhanced
     }
 
-    pub fn start() -> io::Result<(DefaultTerminal, Self)> {
+    pub fn start() -> io::Result<(Screen, Self)> {
         install_panic_hook();
         enable_raw_mode()?;
         ACTIVE.store(true, Ordering::SeqCst);
         let terminal = execute!(io::stdout(), EnterAlternateScreen)
-            .and_then(|()| Terminal::new(CrosstermBackend::new(io::stdout())));
+            .and_then(|()| Terminal::new(Anchored(CrosstermBackend::new(io::stdout()))));
         let terminal = match terminal {
             Ok(terminal) => terminal,
             Err(err) => {
