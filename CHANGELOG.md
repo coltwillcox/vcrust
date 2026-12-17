@@ -17,7 +17,6 @@ All notable changes to VCRust will be documented in this file.
 - **Tab border** - a line under the tab bar, as folder tabs: the separators between tabs join it (`┴`), it opens under the active tab (`┘ … └`), and its ends join the sidebar's edge, the lines between groups and the outer frame. On by default; `vcrust.tabBorder` turns it off for the row back
 
 ### 🔧 Changed
-- **Active tab gradient on by default** - `vcrust.activeTabGradient` now starts on: the focused group's active tab is underlined with the gradient of the sidebar's selected row unless turned off
 - **Plain tab separators** - the separators either side of the active tab are drawn in the border color as the others, no longer in the badge gradient's yellow and pink
 
 ### 🐛 Fixed

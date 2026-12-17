@@ -322,7 +322,7 @@ impl Default for Settings {
             show_tabs: "multiple".into(),
             dim_inactive_tabs: true,
             tab_border: true,
-            active_tab_gradient: true,
+            active_tab_gradient: false,
             dim_unfocused_groups: false,
             startup_editor: "welcomePage".into(),
             editor_limit: false,
