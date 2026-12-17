@@ -250,6 +250,9 @@ impl App {
                 self.show_view(Activity::SourceControl)
             }
             KeyCode::Char('o' | 'O') if ctrl && (shift || alt) => self.go_to_symbol(),
+            // VS Code's Ctrl+T; Ctrl+T itself reopens a closed editor here,
+            // as kitty keeps Ctrl+Shift+T.
+            KeyCode::Char('t' | 'T') if ctrl && alt => self.open_quick("#"),
             // Needs kitty, or use the palette.
             KeyCode::Char('m' | 'M') if ctrl && shift => self.toggle_problems(),
             // Ctrl+1..3 focus a group (2 and 3 need kitty); one past the last

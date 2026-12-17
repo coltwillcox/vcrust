@@ -237,6 +237,60 @@ impl App {
         Some(items)
     }
 
+    /// `#` in Quick Open: asks the servers for the typed query, unless asked
+    /// already; earlier questions are cancelled. Nothing typed asks nothing.
+    pub(super) fn ask_workspace_symbols(&mut self) {
+        let Some(quick) = &self.quick else {
+            return;
+        };
+        let Some(query) = quick.workspace_query() else {
+            return;
+        };
+        if quick.asked_query() == Some(query) {
+            return;
+        }
+        let query = query.to_string();
+        self.lsp
+            .cancel(|r| matches!(r, Request::WorkspaceSymbols { .. }));
+        let asked = match query.is_empty() {
+            true => 0,
+            false => {
+                self.sync_lsp();
+                let params = json!({"query": query});
+                self.lsp.request_all(
+                    "workspaceSymbolProvider",
+                    "workspace/symbol",
+                    params,
+                    || Request::WorkspaceSymbols {
+                        query: query.clone(),
+                    },
+                )
+            }
+        };
+        if let Some(quick) = &mut self.quick {
+            quick.ask_workspace_symbols(&query, asked);
+        }
+    }
+
+    /// A server's `workspace/symbol` answer (`None`: refused) for `query`.
+    pub(super) fn workspace_symbols_came(
+        &mut self,
+        query: &str,
+        result: Option<&Value>,
+        encoding: PosEncoding,
+    ) {
+        let root = self.workspace.root().to_path_buf();
+        let items = result
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|symbol| workspace_symbol_item(symbol, &root, encoding))
+            .collect();
+        if let Some(quick) = &mut self.quick {
+            quick.add_workspace_symbols(query, items);
+        }
+    }
+
     /// Ctrl+Shift+O: Quick Open with `@`.
     pub(super) fn go_to_symbol(&mut self) {
         self.open_quick("@");
@@ -352,4 +406,41 @@ fn symbol_description(symbol: &Symbol) -> String {
         Some(detail) if !detail.is_empty() => format!("{kind}  {detail}"),
         _ => kind.to_string(),
     }
+}
+
+/// A `SymbolInformation` or `WorkspaceSymbol` as a row: its name, then its
+/// kind, container and file (relative to `root`). One without a range (to
+/// be resolved) opens at the file's top.
+fn workspace_symbol_item(symbol: &Value, root: &Path, encoding: PosEncoding) -> Option<Item> {
+    let name = symbol["name"].as_str()?;
+    let location = &symbol["location"];
+    let path = lsp::uri_to_path(location["uri"].as_str()?)?;
+    let start = &location["range"]["start"];
+    let line = start["line"].as_u64().unwrap_or(0) as usize;
+    let character = start["character"].as_u64().unwrap_or(0) as usize;
+    let relative = path
+        .strip_prefix(root)
+        .unwrap_or(&path)
+        .display()
+        .to_string();
+    let kind = symbols::kind_name(symbol["kind"].as_u64().unwrap_or(13));
+    let container = symbol["containerName"].as_str().unwrap_or_default();
+    let description = [kind, container, &relative]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ");
+    Some(Item {
+        label: name.to_string(),
+        label_hits: Vec::new(),
+        description,
+        description_hits: Vec::new(),
+        key: String::new(),
+        target: Target::ServerLocation {
+            path,
+            line,
+            character,
+            encoding,
+        },
+    })
 }

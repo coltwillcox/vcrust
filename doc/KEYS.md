@@ -62,6 +62,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+Shift+F` / `Ctrl+K F` | Search in files: the Search view, in its input (`Ctrl+Shift+F`: *kitty*, with its own unmapped; or click its icon) |
 | `Ctrl+Alt+H` / `Ctrl+Shift+H` | Replace in files: the Search view with its replace input (or `Search: Replace in Files` in the palette, or the chevron left of the query). `Ctrl+Shift+H` needs kitty with its own `ctrl+shift+h` (the scrollback) unmapped: `map ctrl+shift+h no_op` in `kitty.conf` |
 | `Ctrl+Shift+O` / `Ctrl+Alt+O` | Go to a symbol of the file: Quick Open with `@`, its functions, types, fields... filtered by what is typed (*kitty*; or type `@` in `Ctrl+P`) |
+| `Ctrl+Alt+T` | Go to a symbol of the workspace: Quick Open with `#` (VS Code's `Ctrl+T`, which reopens a closed editor here; or type `#` in `Ctrl+P`) |
 | `Ctrl+Shift+M` | Show the Problems view in the panel and move there; again, hide it (*kitty*; or click the problem counts in the status bar) |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Move to the first / second / third editor group; one past the last splits (*kitty*; or `Esc` in the sidebar) |
 | `Ctrl+\` | Split the editor: the file in a new group to the right (*kitty*: legacy terminals send it as `Ctrl+4`, which goes to the bracket; click the split button at the right of the tabs) |
@@ -185,6 +186,7 @@ first.
 |-----|--------|
 | *typing* | Match the letters in order anywhere in the path, the file name first; `name:42` or `name:42:7` goes to that line and column |
 | `@` *name* | A symbol of the active file, from its language server |
+| `#` *name* | A symbol anywhere in the workspace, from the running language servers: its kind, container and file beside it; `Enter` opens the file at it |
 | `↑` `↓` / `Ctrl+P` | Choose (`Ctrl+P` goes down) |
 | `PageUp` / `PageDown` | A page up / down |
 | `Enter` | Open the file |

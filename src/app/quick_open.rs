@@ -26,6 +26,7 @@ impl App {
             quick.set_symbols(items);
         }
         self.quick = Some(quick);
+        self.ask_workspace_symbols();
     }
 
     /// Closes Quick Open, restoring a previewed view.
@@ -94,6 +95,7 @@ impl App {
                 if edit_field(&mut quick.field, key) {
                     quick.update();
                     self.preview_line();
+                    self.ask_workspace_symbols();
                 }
             }
         }
@@ -148,6 +150,25 @@ impl App {
                 if let Some(ed) = self.workspace.active_mut()
                     && ed.buffer.path() == Some(path.as_path())
                 {
+                    ed.go_to(line, col);
+                }
+                return;
+            }
+            Target::ServerLocation {
+                path,
+                line,
+                character,
+                encoding,
+            } => {
+                let (path, line, character, encoding) =
+                    (path.clone(), *line, *character, *encoding);
+                self.open_file(path.clone(), true);
+                if let Some(ed) = self.workspace.active_mut()
+                    && ed.buffer.path() == Some(path.as_path())
+                {
+                    let line = line.min(ed.buffer.len_lines().saturating_sub(1));
+                    let col =
+                        crate::lsp::from_lsp_col(ed.buffer.line_chars(line), character, encoding);
                     ed.go_to(line, col);
                 }
                 return;

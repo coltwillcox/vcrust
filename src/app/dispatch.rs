@@ -67,6 +67,7 @@ impl App {
             Command::OutlineSortByName => self.sort_outline(OutlineSort::Name),
             Command::OutlineSortByCategory => self.sort_outline(OutlineSort::Category),
             Command::GoToSymbol => self.go_to_symbol(),
+            Command::GoToWorkspaceSymbol => self.open_quick("#"),
             Command::InsertSnippet => self.pick_snippet(),
             Command::ConfigureSnippets => self.configure_snippets(),
             Command::Fold | Command::Unfold | Command::ToggleFold => {

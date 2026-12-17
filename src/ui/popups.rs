@@ -324,6 +324,14 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
             quick::Mode::Commands => " No matching commands",
             quick::Mode::Symbols if !quick.has_symbols() => " Loading symbols...",
             quick::Mode::Symbols if quick.field.text == "@" => " No editor symbols",
+            quick::Mode::WorkspaceSymbols => match quick.workspace_servers() {
+                _ if quick.workspace_query() == Some("") => {
+                    " Type to search symbols across the workspace"
+                }
+                Some((0, _)) => " No language server running: open a file of its language",
+                Some((_, waiting)) if waiting > 0 => " Searching symbols...",
+                _ => " No matching symbols",
+            },
             quick::Mode::Branches => " Type the new branch's name",
             _ if quick.field.text.is_empty() => " No recently opened files",
             _ => " No matching results",

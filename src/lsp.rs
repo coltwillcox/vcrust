@@ -50,8 +50,13 @@ impl ServerConfig {
 
 /// Known servers.
 pub fn builtin() -> Vec<ServerConfig> {
+    let mut rust = ServerConfig::new("rust-analyzer", "rust-analyzer", &[], &[("Rust", "rust")]);
+    // Workspace symbols of every kind, not types alone: functions too, as
+    // VS Code's Ctrl+T lists them for other languages.
+    rust.initialization_options =
+        json!({"workspace": {"symbol": {"search": {"kind": "all_symbols"}}}});
     vec![
-        ServerConfig::new("rust-analyzer", "rust-analyzer", &[], &[("Rust", "rust")]),
+        rust,
         ServerConfig::new("gopls", "gopls", &[], &[("Go", "go")]),
         ServerConfig::new("clangd", "clangd", &[], &[("C", "c"), ("C++", "cpp")]),
         ServerConfig::new(
@@ -229,6 +234,10 @@ pub enum Request {
         path: PathBuf,
         revision: u64,
         origin: crate::editor::Position,
+    },
+    /// Symbols across the workspace matching `query`, for `#` in Ctrl+P.
+    WorkspaceSymbols {
+        query: String,
     },
 }
 
@@ -648,6 +657,39 @@ impl Lsp {
         true
     }
 
+    /// Sends `method` to every running server offering `capability`, each
+    /// answer arriving as its own [`Update::Response`]. Returns how many were
+    /// asked.
+    pub fn request_all(
+        &mut self,
+        capability: &str,
+        method: &str,
+        params: Value,
+        request: impl Fn() -> Request,
+    ) -> usize {
+        let mut asked = 0;
+        for server in &mut self.servers {
+            let offers = match server.state {
+                State::Exited => false,
+                // Its capabilities are not known yet: asked, queued.
+                State::Starting(..) => true,
+                State::Ready => !matches!(
+                    server.capabilities[capability],
+                    Value::Null | Value::Bool(false)
+                ),
+            };
+            if !offers {
+                continue;
+            }
+            let id = server.next_id;
+            server.next_id += 1;
+            server.pending.insert(id, request());
+            server.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            asked += 1;
+        }
+        asked
+    }
+
     /// Cancels pending requests `stale` matches.
     pub fn cancel(&mut self, stale: impl Fn(&Request) -> bool) {
         for server in &mut self.servers {
@@ -942,6 +984,7 @@ fn client_capabilities() -> Value {
             "workspaceEdit": {"documentChanges": true},
             "applyEdit": true,
             "executeCommand": {},
+            "symbol": {},
             // Servers report hint changes only if asked.
             "inlayHint": {"refreshSupport": true},
         },

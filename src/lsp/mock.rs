@@ -145,6 +145,7 @@ fn mock_language_server() {
                     "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
                     "documentFormattingProvider": true,
                     "documentSymbolProvider": true,
+                    "workspaceSymbolProvider": true,
                     "foldingRangeProvider": true,
                     "selectionRangeProvider": true,
                     "colorProvider": true,
@@ -361,6 +362,40 @@ fn mock_language_server() {
                     "range": range(line, start, end),
                     "parent": {"range": range(line, 0, chars.len())},
                 }])
+            }
+            // Top-level symbols of the workspace's .rs files (open ones as
+            // edited) whose names contain the query, any case.
+            "workspace/symbol" => {
+                let query = params["query"].as_str().unwrap_or_default().to_lowercase();
+                let mut found = Vec::new();
+                let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.extension().is_some_and(|e| e == "rs"))
+                    .collect();
+                paths.sort();
+                for path in paths {
+                    let uri = path_to_uri(&path);
+                    let text = match texts.get(&uri) {
+                        Some(text) => text.clone(),
+                        None => std::fs::read_to_string(&path).unwrap_or_default(),
+                    };
+                    for symbol in symbols(&text).as_array().unwrap() {
+                        let name = symbol["name"].as_str().unwrap_or_default();
+                        if !name.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        found.push(json!({
+                            "name": name,
+                            "kind": symbol["kind"],
+                            "containerName": "mock",
+                            "location": {"uri": uri, "range": symbol["selectionRange"]},
+                        }));
+                    }
+                }
+                Value::Array(found)
             }
             "textDocument/documentSymbol" => {
                 symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())

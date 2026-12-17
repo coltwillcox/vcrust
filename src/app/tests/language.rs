@@ -1092,3 +1092,78 @@ fn new_server_settings_restart_the_servers() {
     fx.app.sync_lsp();
     fx.wait_until("a new server", |app| app.lsp.has_server(&path));
 }
+
+#[test]
+fn workspace_symbols_search_every_file_and_open_one() {
+    let a = "fn main() {\n}\n";
+    let b = "struct Other {\n}\n\nstruct Point {\n    x: i32,\n}\n\nfn point_at() {\n}\n";
+    let mut fx = Fixture::new("lsp-workspace-symbols", &[("a.rs", a), ("b.rs", b)]).with_mock_lsp();
+
+    // No server yet: nothing to ask.
+    fx.ctrl('p');
+    fx.type_text("#poi");
+    assert!(fx.app.quick.as_ref().unwrap().items.is_empty());
+    assert!(fx.screen().contains("No language server running"));
+    fx.press(KeyCode::Esc);
+
+    // A Rust file starts the server; Ctrl+Alt+T opens Quick Open with `#`.
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    fx.key(
+        KeyCode::Char('t'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    );
+    assert_eq!(fx.app.quick.as_ref().unwrap().field.text, "#");
+    assert!(
+        fx.screen()
+            .contains("Type to search symbols across the workspace")
+    );
+
+    // Symbols of an unopened file, best match first, with kind, container
+    // and file.
+    fx.type_text("poi");
+    fx.wait_until("the symbols", |app| {
+        app.quick
+            .as_ref()
+            .is_some_and(|q| q.workspace_servers() == Some((1, 0)))
+    });
+    let quick = fx.app.quick.as_ref().unwrap();
+    let labels: Vec<&str> = quick.items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, ["Point", "point_at"]);
+    assert_eq!(quick.items[0].label_hits, [0, 1, 2]);
+    assert!(
+        fx.screen().contains("Point struct  mock  b.rs"),
+        "{}",
+        fx.screen()
+    );
+
+    // Typing on narrows what arrived at once, then asks again.
+    fx.type_text("n");
+    let quick = fx.app.quick.as_ref().unwrap();
+    assert_eq!(quick.asked_query(), Some("poin"));
+    fx.wait_until("the new symbols", |app| {
+        app.quick
+            .as_ref()
+            .is_some_and(|q| q.workspace_servers() == Some((1, 0)))
+    });
+    fx.type_text("tz");
+    fx.wait_until("no symbols", |app| {
+        app.quick
+            .as_ref()
+            .is_some_and(|q| q.workspace_servers() == Some((1, 0)))
+    });
+    assert!(fx.screen().contains("No matching symbols"));
+    fx.press(KeyCode::Backspace);
+    fx.press(KeyCode::Backspace);
+    fx.wait_until("Point again", |app| {
+        app.quick
+            .as_ref()
+            .is_some_and(|q| q.workspace_servers() == Some((1, 0)) && !q.items.is_empty())
+    });
+
+    // Enter opens the file at the name.
+    fx.press(KeyCode::Enter);
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.buffer.path(), Some(fx.path("b.rs").as_path()));
+    assert_eq!(ed.cursor(), crate::editor::Position { line: 3, col: 7 });
+}

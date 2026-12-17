@@ -64,6 +64,9 @@ impl App {
                     if let Request::Folding { path, revision } = &request {
                         self.folding_came(path, *revision, None);
                     }
+                    if let Request::WorkspaceSymbols { query } = &request {
+                        self.workspace_symbols_came(query, None, PosEncoding::default());
+                    }
                     if let Request::DocumentColor { path, revision } = &request {
                         self.document_colors_came(
                             path.clone(),
@@ -176,6 +179,9 @@ impl App {
             }
             Request::Folding { path, revision } => {
                 self.folding_came(&path, revision, Some(&result))
+            }
+            Request::WorkspaceSymbols { query } => {
+                self.workspace_symbols_came(&query, Some(&result), encoding)
             }
             Request::SelectionRange {
                 path,

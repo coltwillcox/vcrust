@@ -1,6 +1,6 @@
 //! Quick Open (Ctrl+P): workspace files, fuzzy matched, recent first;
 //! `file.rs:42` jumps to a line. `:` goes to a line (Ctrl+G), `>` lists
-//! commands (Ctrl+Shift+P). Also hosts the keyboard shortcuts list and other
+//! commands (Ctrl+Shift+P), `@` the file's symbols, `#` the workspace's. Also hosts the keyboard shortcuts list and other
 //! pickers.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
@@ -37,6 +37,8 @@ pub enum Mode {
     List,
     /// `@` symbol of the active file.
     Symbols,
+    /// `#` symbol anywhere in the workspace, from the language servers.
+    WorkspaceSymbols,
 }
 
 /// What a row stands for.
@@ -80,6 +82,15 @@ pub enum Target {
         line: usize,
         col: usize,
     },
+    /// A position as a language server gave it, its column in the server's
+    /// units: placed once the file is open, so unopened files aren't read
+    /// for every result.
+    ServerLocation {
+        path: PathBuf,
+        line: usize,
+        character: usize,
+        encoding: crate::lsp::PosEncoding,
+    },
 }
 
 /// A result row.
@@ -95,6 +106,19 @@ pub struct Item {
     /// A command's key, right-aligned.
     pub key: String,
     pub target: Target,
+}
+
+/// `#`'s results.
+struct WorkspaceSymbols {
+    /// The query asked.
+    query: String,
+    /// What has arrived for it.
+    items: Vec<Item>,
+    /// The last query's, shown until the first answer.
+    previous: Vec<Item>,
+    /// Servers asked, and yet to answer.
+    asked: usize,
+    waiting: usize,
 }
 
 /// A workspace file.
@@ -127,6 +151,9 @@ pub struct QuickOpen {
     list: Option<(String, Vec<Item>)>,
     /// Symbols for `@` (`None`: pending).
     symbols: Option<Vec<Item>>,
+    /// Symbols for `#`: the query asked, what has arrived for it, and how
+    /// many servers have yet to answer.
+    workspace_symbols: Option<WorkspaceSymbols>,
     /// Going to a line: the view before, restored by Esc.
     pub preview: Option<ViewState>,
 }
@@ -154,6 +181,7 @@ impl QuickOpen {
             create_only: false,
             list: None,
             symbols: None,
+            workspace_symbols: None,
             preview: None,
         };
         quick.update();
@@ -194,6 +222,63 @@ impl QuickOpen {
             self.update();
             self.selected = selected.min(self.items.len().saturating_sub(1));
         }
+    }
+
+    /// `#`'s query: the text after it, trimmed (`None` in other modes).
+    pub fn workspace_query(&self) -> Option<&str> {
+        (self.mode() == Mode::WorkspaceSymbols)
+            .then(|| self.field.text.strip_prefix('#').unwrap_or_default().trim())
+    }
+
+    /// The query last asked of the servers.
+    pub fn asked_query(&self) -> Option<&str> {
+        self.workspace_symbols.as_ref().map(|w| w.query.as_str())
+    }
+
+    /// `query` was asked of `servers` servers: what arrives for it is kept,
+    /// the last query's results shown (filtered) meanwhile.
+    pub fn ask_workspace_symbols(&mut self, query: &str, servers: usize) {
+        let previous = self.workspace_symbols.take();
+        self.workspace_symbols = Some(WorkspaceSymbols {
+            query: query.to_string(),
+            items: Vec::new(),
+            previous: previous.map(|w| w.items).unwrap_or_default(),
+            asked: servers,
+            waiting: servers,
+        });
+        self.refilter();
+    }
+
+    /// A server's symbols for `query` (dropped if another was asked since).
+    pub fn add_workspace_symbols(&mut self, query: &str, items: Vec<Item>) {
+        let Some(found) = &mut self.workspace_symbols else {
+            return;
+        };
+        if found.query != query {
+            return;
+        }
+        found.items.extend(items);
+        found.waiting = found.waiting.saturating_sub(1);
+        // The old results go once the first answer is in.
+        found.previous.clear();
+        self.refilter();
+    }
+
+    /// Servers asked for `#`'s query, and those yet to answer; `None`
+    /// before asking.
+    pub fn workspace_servers(&self) -> Option<(usize, usize)> {
+        self.workspace_symbols
+            .as_ref()
+            .map(|w| (w.asked, w.waiting))
+    }
+
+    /// Refilters in place, keeping the selected row's place.
+    fn refilter(&mut self) {
+        let selected = self.selected;
+        let scroll = self.scroll;
+        self.update();
+        self.selected = selected.min(self.items.len().saturating_sub(1));
+        self.scroll = scroll.min(self.selected);
     }
 
     /// Symbols have arrived.
@@ -251,6 +336,7 @@ impl QuickOpen {
             Mode::Branches => self.update_branches(),
             Mode::List => self.update_list(),
             Mode::Symbols => self.update_symbols(),
+            Mode::WorkspaceSymbols => self.update_workspace_symbols(),
             Mode::Files => self.update_files(),
         }
     }
@@ -449,6 +535,58 @@ impl QuickOpen {
             .collect();
     }
 
+    /// The servers' symbols (or, while they search, the last query's) that
+    /// fuzzy match the query, best first, the servers' order kept between
+    /// equals; the servers' own matches that don't are kept last.
+    fn update_workspace_symbols(&mut self) {
+        let query: String = self
+            .field
+            .text
+            .strip_prefix('#')
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let Some(found) = &self.workspace_symbols else {
+            self.items.clear();
+            return;
+        };
+        if query.is_empty() {
+            self.items.clear();
+            return;
+        }
+        let answered = found
+            .query
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .eq(query.chars());
+        let mut scored: Vec<(Option<i64>, Item)> = found
+            .items
+            .iter()
+            .chain(&found.previous)
+            .filter_map(|item| {
+                let mut item = item.clone();
+                match score_path(&query, &item.label) {
+                    Some((score, hits)) => {
+                        item.label_hits = hits;
+                        Some((Some(score), item))
+                    }
+                    None if answered => {
+                        item.label_hits.clear();
+                        Some((None, item))
+                    }
+                    None => None,
+                }
+            })
+            .collect();
+        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+        self.items = scored
+            .into_iter()
+            .take(KEPT)
+            .map(|(_, item)| item)
+            .collect();
+    }
+
     pub fn mode(&self) -> Mode {
         if self.keys {
             return Mode::Keys;
@@ -463,6 +601,7 @@ impl QuickOpen {
             Some(':') => Mode::Line,
             Some('>') => Mode::Commands,
             Some('@') => Mode::Symbols,
+            Some('#') => Mode::WorkspaceSymbols,
             _ => Mode::Files,
         }
     }
