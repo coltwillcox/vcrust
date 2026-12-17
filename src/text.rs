@@ -19,6 +19,10 @@ pub fn set_tab_size(size: usize) {
     TAB_SIZE.store(size.clamp(1, 16), Ordering::Relaxed);
 }
 
+/// Variation selector 16: shows the char before it as an emoji. Never drawn,
+/// so that char keeps its own (text) width, as the editor counts it.
+pub const VS16: char = '\u{FE0F}';
+
 /// Cells `c` takes at visual column `vcol`.
 pub fn char_width(c: char, vcol: usize) -> usize {
     if c == '\t' {
@@ -102,6 +106,8 @@ pub fn visible_runs<T: Copy + PartialEq>(
             break;
         } else if c == '\t' {
             push(tag, &mut std::iter::repeat_n(' ', w));
+        } else if c == VS16 {
+            // Zero width here; drawn, it would widen the char before it.
         } else if c.width().is_none() {
             push(tag, &mut std::iter::once('\u{FFFD}'));
         } else {
@@ -219,6 +225,11 @@ mod tests {
             "cut on the right"
         );
         assert_eq!(visible_text("a\u{1}".chars(), 0, 5), "a\u{FFFD}");
+        assert_eq!(
+            visible_text("\u{26A0}\u{FE0F}a".chars(), 0, 5),
+            "\u{26A0}a",
+            "VS16 not drawn"
+        );
     }
 
     #[test]

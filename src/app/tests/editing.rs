@@ -1065,3 +1065,30 @@ fn ctrl_alone_underlines_the_link_the_mouse_rests_on() {
             .starts_with("Ax")
     );
 }
+
+#[test]
+fn emoji_with_vs16_are_drawn_as_text_one_width_everywhere() {
+    let text = "> \u{26A0}\u{FE0F}x **WARNING** \u{26A0}\u{FE0F}\n";
+    let mut fx = Fixture::new("vs16", &[("a.md", text)]);
+    fx.open("a.md");
+    let has_vs16 = |fx: &Fixture| {
+        let buffer = fx.terminal.backend().buffer();
+        buffer
+            .content
+            .iter()
+            .any(|c| c.symbol().contains('\u{FE0F}'))
+    };
+    // In the editor the selector takes no cell, as the editor counts it.
+    let screen = fx.screen();
+    assert!(
+        screen.contains("> \u{26A0}x **WARNING** \u{26A0}"),
+        "{screen}"
+    );
+    assert!(!has_vs16(&fx));
+    // Nor anywhere else: the preview's lines are left as they wrapped.
+    fx.app
+        .run_command(crate::commands::Command::MarkdownPreview);
+    let screen = fx.screen();
+    assert!(screen.contains('\u{26A0}'), "{screen}");
+    assert!(!has_vs16(&fx));
+}

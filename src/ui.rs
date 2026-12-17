@@ -185,6 +185,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         links::underline_hovered(frame.buffer_mut(), &app.view.links, hovered);
     }
     undercurl::apply(frame.buffer_mut());
+    strip_emoji_presentation(frame.buffer_mut());
 
     // Use the terminal's own background.
     if crate::settings::current().terminal_background {
@@ -200,6 +201,21 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             cell.fg = theme::to_ansi256(cell.fg);
             cell.bg = theme::to_ansi256(cell.bg);
             cell.underline_color = theme::to_ansi256(cell.underline_color);
+        }
+    }
+}
+
+/// Emoji drawn as text: VS16 (U+FE0F, emoji presentation) left out of every
+/// cell. Terminals disagree on how wide `⚠️` is, and ratatui rewrites the cell
+/// after one without moving the cursor, which kitty has already moved past:
+/// the rest of the row then lands a column right, over the scrollbar and the
+/// frame. Without it the symbol is as wide everywhere; a cell it no longer
+/// covers is the blank ratatui left there.
+fn strip_emoji_presentation(buf: &mut ratatui::buffer::Buffer) {
+    for cell in &mut buf.content {
+        if cell.symbol().contains(crate::text::VS16) {
+            let symbol = cell.symbol().replace(crate::text::VS16, "");
+            cell.set_symbol(&symbol);
         }
     }
 }
