@@ -751,6 +751,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.key_hints = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "vcrust.activeIconBorderColors",
+        group: Group::Workbench,
+        title: "Active Icon Border Colors",
+        description: "The box round the open view's icon in the activity bar (and the gear's, its menu open), a gradient from left to right: #743ad5, rgb(743ad5) or rgb(116, 58, 213) each, one for a solid box. Empty for the theme's (Synthwave: #743ad5, #f222ff, #743ad5).",
+        kind: Kind::Strings,
+        get: |s| Value::from(s.active_icon_border_colors.clone()),
+        set: |s, v| s.active_icon_border_colors = strings(v),
+    },
+    Spec {
         key: "vcrust.activityBarSize",
         group: Group::Workbench,
         title: "Activity Bar Size",

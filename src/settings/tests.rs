@@ -71,6 +71,7 @@ fn every_field_has_its_setting() {
         scrollbar_horizontal,
         scrollbar_style,
         scrollbar_characters,
+        active_icon_border_colors,
         rainbow_indent_guides,
         cursor_surrounding_lines,
         match_brackets,
@@ -156,6 +157,10 @@ fn every_field_has_its_setting() {
     assert_ne!(*scrollbar_horizontal, defaults.scrollbar_horizontal);
     assert_ne!(*scrollbar_style, defaults.scrollbar_style);
     assert_ne!(*scrollbar_characters, defaults.scrollbar_characters);
+    assert_ne!(
+        *active_icon_border_colors,
+        defaults.active_icon_border_colors
+    );
     assert_ne!(*rainbow_indent_guides, defaults.rainbow_indent_guides);
     assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
     assert_ne!(*match_brackets, defaults.match_brackets);

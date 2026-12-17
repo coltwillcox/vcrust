@@ -213,9 +213,9 @@ fn activity_label(activity: Activity) -> &'static str {
     }
 }
 
-/// A box around a whole slot from `top`: in `color`, or for the open view
-/// along the badge gradient clockwise from the top-left corner. A slot too
-/// low (compact) or cut off by the bar's end brackets the icon instead.
+/// A box around a whole slot from `top`: in `color`, or for the open view in
+/// [`active_icon_border`] from left to right. A slot too low (compact) or cut
+/// off by the bar's end brackets the icon instead.
 fn render_activity_box(
     buf: &mut ratatui::buffer::Buffer,
     area: Rect,
@@ -223,11 +223,11 @@ fn render_activity_box(
     bar: ActivityBarSize,
     color: Option<ratatui::style::Color>,
 ) {
-    let gradient = theme::palette().badge_gradient();
-    let stops: &[ratatui::style::Color] = match &color {
-        Some(color) => std::slice::from_ref(color),
-        None => &gradient,
+    let stops = match color {
+        Some(color) => vec![color],
+        None => active_icon_border(),
     };
+    let stops = stops.as_slice();
     let rect = Rect::new(area.x, top, area.width.saturating_sub(1), bar.slot);
     // Compact, or cut off by the bar's end: brackets round the icon.
     if bar.slot < 3 || rect.bottom() > area.bottom() {
@@ -255,8 +255,8 @@ fn render_activity_box(
     cells.extend((1..h).map(|y| (w - 1, y)));
     cells.extend((0..w - 1).rev().map(|x| (x, h - 1)));
     cells.extend((1..h - 1).rev().map(|y| (0, y)));
-    let last = (cells.len() - 1).max(1) as f32;
-    for (i, &(x, y)) in cells.iter().enumerate() {
+    let widest = (w - 1).max(1) as f32;
+    for &(x, y) in &cells {
         let symbol = match (x, y) {
             (0, 0) => set.top_left,
             (x, 0) if x == w - 1 => set.top_right,
@@ -279,7 +279,21 @@ fn render_activity_box(
             _ => symbol,
         };
         cell.set_symbol(symbol)
-            .set_fg(theme::gradient(stops, i as f32 / last));
+            .set_fg(theme::gradient(stops, x as f32 / widest));
+    }
+}
+
+/// `vcrust.activeIconBorderColors`, else the theme's border gradient
+/// (Synthwave: `#743ad5`, `#f222ff`, `#743ad5`, as its VS Code CSS).
+fn active_icon_border() -> Vec<ratatui::style::Color> {
+    let own: Vec<_> = crate::settings::current()
+        .active_icon_border_colors
+        .iter()
+        .filter_map(|text| crate::colors::parse_setting(text))
+        .collect();
+    match own.is_empty() {
+        true => theme::palette().border_gradient().to_vec(),
+        false => own,
     }
 }
 
