@@ -46,6 +46,13 @@ impl App {
         self.sync_bookmarks();
     }
 
+    /// A bookmarked file neither open nor on disk (deleted or moved
+    /// elsewhere): its bookmarks stay, should it come back, but are not gone
+    /// to.
+    pub fn bookmark_file_gone(&self, path: &Path) -> bool {
+        self.doc_index(path).is_none() && !path.exists()
+    }
+
     /// Ctrl+Alt+L / Ctrl+Alt+J: the next (previous) bookmark after (before)
     /// the cursor's line, on into the next file's, by path, round to the
     /// first (last). A file without a path goes round its own.
@@ -60,6 +67,7 @@ impl App {
             Some(_) => self
                 .bookmarks
                 .iter()
+                .filter(|(path, _)| !self.bookmark_file_gone(path))
                 .flat_map(|(path, lines)| lines.iter().map(|&line| (path.clone(), line)))
                 .collect(),
             None => ed
@@ -96,6 +104,7 @@ impl App {
         let items: Vec<Item> = self
             .bookmarks
             .iter()
+            .filter(|(path, _)| !self.bookmark_file_gone(path))
             .flat_map(|(path, lines)| lines.iter().map(move |&line| (path, line)))
             .map(|(path, line)| {
                 let text = self.line_text(path, line).unwrap_or_default();
@@ -168,7 +177,15 @@ impl App {
 
     /// How many bookmarks there are in all, and in the active file.
     pub fn bookmark_counts(&self) -> (usize, usize) {
-        let total = self.bookmarks.values().map(Vec::len).sum();
+        // Untitled files' too: the map holds only saved ones.
+        let untitled: usize = self
+            .workspace
+            .docs()
+            .iter()
+            .filter(|ed| ed.buffer.path().is_none())
+            .map(|ed| ed.bookmarks().len())
+            .sum();
+        let total = self.bookmarks.values().map(Vec::len).sum::<usize>() + untitled;
         let here = self.workspace.active().map_or(0, |ed| ed.bookmarks().len());
         (total, here)
     }
@@ -245,13 +262,30 @@ impl App {
         self.bookmark_list.selected.min(last)
     }
 
-    /// Goes to row `row`'s bookmark, or a file row's first.
-    fn open_bookmark_row(&mut self, row: usize) {
+    /// Goes to row `row`'s bookmark, or a file row's first; false if not.
+    fn open_bookmark_row(&mut self, row: usize) -> bool {
         let Some((path, line)) = self.bookmark_row_target(row) else {
-            return;
+            return false;
         };
+        if self.refuse_gone_bookmark(&path) {
+            return false;
+        }
         self.open_file(path.clone(), true);
         self.go_to_opened_bookmark(&path, line);
+        true
+    }
+
+    /// Says so if `path` is gone, rather than open a new empty file there.
+    fn refuse_gone_bookmark(&mut self, path: &Path) -> bool {
+        let gone = self.bookmark_file_gone(path);
+        if gone {
+            let shown = path.strip_prefix(self.workspace.root()).unwrap_or(path);
+            self.message = Some(format!(
+                "{} no longer exists: Delete removes its bookmarks",
+                shown.display()
+            ));
+        }
+        gone
     }
 
     /// After opening `path`: its bookmarks restored, the cursor at `line`.
@@ -267,8 +301,8 @@ impl App {
     /// Bookmarks: Go to Bookmark, the selected row's; `leave` focuses the
     /// editor.
     pub(super) fn go_to_bookmark_row(&mut self, leave: bool) {
-        self.open_bookmark_row(self.selected_bookmark_row());
-        self.focus = match leave {
+        let went = self.open_bookmark_row(self.selected_bookmark_row());
+        self.focus = match leave && went {
             true => super::Focus::Editor,
             false => super::Focus::Sidebar,
         };
@@ -279,6 +313,9 @@ impl App {
         let Some((path, line)) = self.bookmark_row_target(self.selected_bookmark_row()) else {
             return;
         };
+        if self.refuse_gone_bookmark(&path) {
+            return;
+        }
         match self.workspace.open_beside(&path) {
             Ok(()) => {
                 self.focus = super::Focus::Editor;

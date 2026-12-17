@@ -401,6 +401,10 @@ fn render_bookmarks(frame: &mut Frame, app: &mut App, inner: Rect) {
                         Style::new().fg(palette.border),
                     ));
                 }
+                if app.bookmark_file_gone(path) {
+                    let style = Style::new().fg(palette.diagnostic_error);
+                    spans.push(Span::styled(" deleted", style));
+                }
                 let count = Span::styled(count.to_string(), Style::new().fg(palette.accent));
                 (spans, Some(count))
             }

@@ -34,12 +34,26 @@ impl Editor {
     }
 
     /// Sets the bookmarks (a restored file's), within the text.
-    pub fn set_bookmarks(&mut self, mut lines: Vec<usize>) {
+    pub fn set_bookmarks(&mut self, lines: Vec<usize>) {
+        // Edits not yet followed would move them again.
+        self.sync_folds();
         self.bookmarks_restored = true;
+        self.place_bookmarks(lines);
+    }
+
+    /// `lines`, within the text, in order, each once, and their spans.
+    fn place_bookmarks(&mut self, mut lines: Vec<usize>) {
         let last = self.last_line();
         lines.retain(|&line| line <= last);
         lines.sort_unstable();
         lines.dedup();
+        self.bookmark_spans = lines
+            .iter()
+            .map(|&line| {
+                let start = self.buffer.char_idx(line, 0);
+                (start, start + self.buffer.line_len(line))
+            })
+            .collect();
         self.bookmarks = lines;
     }
 
@@ -55,13 +69,13 @@ impl Editor {
             .collect();
         lines.sort_unstable();
         lines.dedup();
-        if lines.iter().all(|line| self.bookmarks.contains(line)) {
-            self.bookmarks.retain(|line| !lines.contains(line));
+        let mut all = self.bookmarks.clone();
+        if lines.iter().all(|line| all.contains(line)) {
+            all.retain(|line| !lines.contains(line));
         } else {
-            self.bookmarks.extend(lines);
-            let all = std::mem::take(&mut self.bookmarks);
-            self.set_bookmarks(all);
+            all.extend(lines);
         }
+        self.place_bookmarks(all);
     }
 
     /// Whether an edit starting at char `at` began at `line`'s start.
@@ -69,25 +83,62 @@ impl Editor {
         line < self.buffer.len_lines() && at == self.buffer.char_idx(line, 0)
     }
 
-    /// Moves bookmarks with the edits; `None` (the buffer was replaced, as by
-    /// a reload): kept where they are, within the text.
+    /// Moves bookmarks with the edits, one after another, as chars: a line
+    /// whose text and break all went (or, the last, its text and the break
+    /// before it) takes its bookmark; one joined to the line above moves
+    /// onto it. `None` (the buffer was replaced, as by a reload): kept where
+    /// they are, within the text.
     pub(super) fn follow_bookmark_edits(&mut self, edits: Option<&[Edit]>) {
         if self.bookmarks.is_empty() {
             return;
         }
-        if let Some(edits) = edits {
-            for edit in edits {
-                let at_start = self.starts_line(edit.line, edit.at);
-                self.bookmarks = self
-                    .bookmarks
-                    .iter()
-                    .filter_map(|&line| moved_line(line, edit, at_start))
-                    .collect();
-            }
+        let Some(edits) = edits else {
+            let lines = std::mem::take(&mut self.bookmarks);
+            return self.place_bookmarks(lines);
+        };
+        let mut spans = std::mem::take(&mut self.bookmark_spans);
+        // The text's end, before each edit: a line ending there has no break.
+        let mut len = self.buffer.len_chars();
+        for edit in edits.iter().rev() {
+            len = len + edit.removed - edit.added;
         }
-        let all = std::mem::take(&mut self.bookmarks);
-        self.set_bookmarks(all);
+        for edit in edits {
+            spans.retain_mut(|span| {
+                let gone = moved_span(span, edit, len);
+                !gone
+            });
+            len = len - edit.removed + edit.added;
+        }
+        let lines = spans
+            .iter()
+            .map(|&(start, _)| self.buffer.line_col(start.min(self.buffer.len_chars())).0)
+            .collect();
+        self.place_bookmarks(lines);
     }
+}
+
+/// Moves a bookmarked line's `span` past `edit` in a text `len` chars long
+/// before it; true if the line went.
+fn moved_span(span: &mut (usize, usize), edit: &Edit, len: usize) -> bool {
+    let (start, end) = *span;
+    let (from, to) = (edit.at, edit.at + edit.removed);
+    // Its text and its break, or the break before it (the last line's).
+    let broken = to > end || (end == len && from < start);
+    if edit.removed > 0 && from <= start && to >= end && broken {
+        return true;
+    }
+    let map = |pos: usize, after_insert: bool| {
+        if pos < from || (pos == from && edit.removed == 0 && !after_insert) {
+            pos
+        } else if pos >= to {
+            pos - edit.removed + edit.added
+        } else {
+            from + edit.added
+        }
+    };
+    // Text put at its start goes before it; at its end, into it.
+    *span = (map(start, true), map(end, true).max(map(start, true)));
+    false
 }
 
 #[cfg(test)]
@@ -133,6 +184,39 @@ mod tests {
         assert_eq!(ed.bookmarks(), [3]);
         // Past the end after a reload: kept within the text.
         ed.set_bookmarks(vec![1, 99]);
+        assert_eq!(ed.bookmarks(), [1]);
+    }
+
+    #[test]
+    fn bookmarks_survive_lines_deleted_or_joined_next_to_them() {
+        let view = |ed: &mut Editor| ed.prepare_view(20, 10);
+        // A whole line deleted above a mark: it moves up, not away.
+        let mut ed = editor();
+        ed.set_bookmarks(vec![2]);
+        ed.go_to(1, 0);
+        ed.delete_lines();
+        view(&mut ed);
+        assert_eq!(ed.bookmarks(), [1]);
+        // The last line deleted (its break before it goes): its mark too.
+        let mut ed = Editor::new(Buffer::from_str("a\nb\nc"));
+        ed.set_bookmarks(vec![1, 2]);
+        ed.go_to(2, 0);
+        ed.delete_lines();
+        view(&mut ed);
+        assert_eq!(ed.bookmarks(), [1]);
+        // A line joined to the one above (Delete at its end): onto it.
+        let mut ed = editor();
+        ed.set_bookmarks(vec![2]);
+        ed.go_to(1, 1);
+        ed.delete();
+        view(&mut ed);
+        assert_eq!(ed.bookmarks(), [1]);
+        // Typing at a marked line's start keeps it on its line.
+        let mut ed = editor();
+        ed.set_bookmarks(vec![1]);
+        ed.go_to(1, 0);
+        ed.insert_char('x');
+        view(&mut ed);
         assert_eq!(ed.bookmarks(), [1]);
     }
 }

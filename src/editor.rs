@@ -156,6 +156,9 @@ pub struct Editor {
     code_lenses: Vec<CodeLens>,
     /// Bookmarked lines, in order, and whether the saved ones came.
     bookmarks: Vec<usize>,
+    /// Each bookmark's line as chars: its start and its end (before the
+    /// line break), moved edit by edit.
+    bookmark_spans: Vec<(usize, usize)>,
     bookmarks_restored: bool,
     /// The column selection the carets make, if they still do.
     column_box: Option<column_select::ColumnBox>,
@@ -217,6 +220,7 @@ impl Editor {
             code_lenses: Vec::new(),
             column_box: None,
             bookmarks: Vec::new(),
+            bookmark_spans: Vec::new(),
             bookmarks_restored: false,
             lens_lines: Vec::new(),
             code_lens_revision: None,

@@ -143,6 +143,8 @@ impl App {
 
     /// Moves tabs with their files; updates and selects in the explorer.
     pub(super) fn follow_file_op(&mut self, done: &Done) {
+        // Bookmarks under the old paths first, before the tabs move.
+        self.sync_bookmarks();
         let changed: Vec<PathBuf> = match done {
             Done::Created(path) | Done::Removed(path) => vec![path.clone()],
             Done::Moved { from, to } => {
@@ -181,6 +183,16 @@ impl App {
             .filter_map(|path| follow(path))
             .collect();
         self.navigation.follow(follow);
+        // Bookmarks: with their files, gone with them.
+        let bookmarks = std::mem::take(&mut self.bookmarks);
+        for (path, lines) in bookmarks {
+            if let Some(path) = follow(&path) {
+                let all = self.bookmarks.entry(path).or_default();
+                all.extend(lines);
+                all.sort_unstable();
+                all.dedup();
+            }
+        }
         self.workspace.follow_closed(follow);
         let mut paths = changed.clone();
         paths.extend(changed.iter().filter_map(|p| p.parent().map(PathBuf::from)));

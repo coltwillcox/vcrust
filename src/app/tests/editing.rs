@@ -1551,3 +1551,89 @@ fn a_bookmark_rows_menu_goes_copies_and_removes() {
     assert!(fx.app.bookmarks.is_empty());
     assert!(fx.app.workspace.active().unwrap().bookmarks().is_empty());
 }
+
+#[test]
+fn bookmarks_follow_every_cursors_edit_and_their_files() {
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    let mut fx = Fixture::new(
+        "bookmark_follow",
+        &[
+            ("a.txt", "a0\na1\na2\na3\na4\n"),
+            ("b.txt", "b0\nb1\n"),
+            ("gone.txt", "g0\ng1\n"),
+        ],
+    );
+    // Lines opened at three lines' starts: each mark moves past those above.
+    fx.open("a.txt");
+    let ed = fx.app.workspace.active_mut().unwrap();
+    ed.set_bookmarks(vec![1, 3]);
+    ed.go_to(1, 0);
+    ed.add_caret_vertical(false);
+    ed.add_caret_vertical(false);
+    fx.press(KeyCode::Enter);
+    fx.draw();
+    assert_eq!(fx.text(), "a0\n\na1\n\na2\n\na3\na4\n");
+    assert_eq!(fx.app.workspace.active().unwrap().bookmarks(), [2, 6]);
+
+    // Renamed in the explorer, open or closed: the bookmarks go along.
+    let mut session = fx.app.session();
+    session.bookmarks.insert(fx.path("b.txt"), vec![1]);
+    session.bookmarks.insert(fx.path("gone.txt"), vec![1]);
+    fx.app.apply_session(session);
+    for (from, to) in [("a.txt", "c.txt"), ("b.txt", "d.txt")] {
+        let done = fx.app.file_ops.rename(&fx.path(from), &fx.path(to));
+        fx.app.apply_file_op(done, "rename");
+    }
+    fx.app.sync_lsp();
+    let names = |fx: &Fixture| -> Vec<String> {
+        let names = fx.app.bookmarks.keys().map(|p| p.file_name().unwrap());
+        names.map(|n| n.to_string_lossy().into_owned()).collect()
+    };
+    assert_eq!(names(&fx), ["c.txt", "d.txt", "gone.txt"]);
+    assert_eq!(fx.app.bookmarks[&fx.path("d.txt")], [1]);
+
+    // Deleted in the explorer, closed: its bookmarks go with it.
+    let done = fx.app.file_ops.trash(&fx.path("d.txt"));
+    fx.app.apply_file_op(done, "delete");
+    assert!(!fx.app.bookmarks.contains_key(&fx.path("d.txt")));
+
+    // Deleted elsewhere: kept, marked, but not gone to (no empty new file).
+    std::fs::remove_file(fx.path("gone.txt")).unwrap();
+    fx.app.workspace.active_mut().unwrap().go_to(9, 0);
+    let at = |fx: &mut Fixture| {
+        fx.key(KeyCode::Char('l'), ctrl_alt);
+        let ed = fx.app.workspace.active().unwrap();
+        ed.buffer.path().unwrap().file_name().unwrap().to_owned()
+    };
+    assert_eq!(at(&mut fx), "c.txt", "round, past gone.txt");
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 2);
+    fx.app.run_command(Command::ShowBookmarks);
+    fx.draw();
+    assert!(fx.screen().contains("gone.txt deleted"), "{}", fx.screen());
+    let row = fx
+        .app
+        .bookmark_rows()
+        .iter()
+        .position(|r| r.path().ends_with("gone.txt"));
+    fx.app.bookmark_list.selected = row.unwrap() + 1;
+    fx.press(KeyCode::Enter);
+    assert!(!fx.path("gone.txt").exists());
+    assert_eq!(fx.app.focus, Focus::Sidebar, "stayed");
+    assert!(
+        fx.app
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("no longer exists")
+    );
+
+    // An untitled file's count too.
+    fx.app.run_command(Command::NewFile);
+    fx.key(KeyCode::Char('b'), ctrl_alt);
+    fx.app.sync_lsp();
+    assert_eq!(
+        fx.app.bookmark_counts(),
+        (4, 1),
+        "c.txt 2, gone.txt 1, untitled 1"
+    );
+}
