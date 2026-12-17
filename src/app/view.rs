@@ -243,6 +243,7 @@ pub struct ScrollbarHit {
     pub group: usize,
     pub area: Rect,
     pub bar: crate::scrollbar::Bar,
+    pub axis: crate::scrollbar::Axis,
 }
 
 /// An editor group's drawn area.

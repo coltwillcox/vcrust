@@ -10,6 +10,8 @@ All notable changes to VCRust will be documented in this file.
 
 ### ✨ Added
 - **Scrollable scrollbars** - the scrollbar of an editor, a diff or a Markdown preview scrolls with the mouse, as VS Code's does: drag its thumb, or click the track to jump the thumb's middle there and keep dragging. Before, only the wheel and the minimap scrolled
+- **Horizontal scrollbar** - a row under the editor's text when word wrap is off, its thumb showing how far the widest line shown is scrolled sideways; drag it or click the track, as the vertical one
+- **Scrollbar options** - `editor.scrollbar.vertical` and `editor.scrollbar.horizontal`, as VS Code's: `auto` (the default: the room kept, the thumb shown when there is more to scroll), `visible` (the track drawn too) or `hidden` (no bar; the text takes its column or row). `vcrust.scrollbarStyle` draws them `block` (▐ ▄, the default), `line` (┃ ━ on │ ─), `thin`, `full`, `shade` or `dots`; `vcrust.scrollbarCharacters` with your own thumb and track, two characters for both bars or four for each its own. Error, warning and conflict marks take the thumb's character
 
 ### 🐛 Fixed
 - **Emoji with VS16** - `⚠️`, `🗂️` and other emoji written with VS16 (U+FE0F) are drawn as text, one width wherever they show. In kitty, scrolling past one (README.md's warning) pushed the rest of its row a column right, leaving stray characters on the scrollbar and the right frame; in the editor the cursor after one was a column off

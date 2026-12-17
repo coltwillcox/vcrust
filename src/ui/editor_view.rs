@@ -25,7 +25,7 @@ use crate::{
     editor::Editor,
     git::LineMarker,
     minimap,
-    scrollbar::{self, Bar},
+    scrollbar::{self, Axis, Bar, Look},
     text, theme,
 };
 
@@ -50,8 +50,8 @@ pub(super) struct DrawnEditor {
     pub(super) inlays: Vec<Rect>,
     /// Gliding to a new scroll: redraw for its next frame.
     pub(super) gliding: bool,
-    /// The scrollbar's column and what it shows (empty in Zen mode).
-    pub(super) scrollbar: (Rect, Bar),
+    /// The scrollbars drawn: where, what they show, and which way.
+    pub(super) scrollbars: Vec<(Rect, Bar, Axis)>,
 }
 
 /// Find matches and the current index.
@@ -142,10 +142,14 @@ pub(super) fn render_editor(
         LineNumbers::Off => 4,
         _ => buffer_lines.to_string().len() as u16 + 4,
     };
+    let settings = ed.settings();
+    let vertical_look = Look::of(&settings, Axis::Vertical);
+    let horizontal_look = Look::of(&settings, Axis::Horizontal);
+    let vertical_room = if zen { 0 } else { vertical_look.show.room() };
     let [body, scrollbar] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(u16::from(!zen))]).areas(inner);
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(vertical_room)]).areas(inner);
     let room = gutter_width + minimap::MIN_TEXT_WIDTH + minimap::WIDTH;
-    let minimap_on = ed.settings().minimap && !ed.buffer.is_large() && !zen;
+    let minimap_on = settings.minimap && !ed.buffer.is_large() && !zen;
     let (body, minimap_area) = if minimap_on && body.width >= room {
         let [body, minimap_area] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(minimap::WIDTH)])
@@ -154,12 +158,20 @@ pub(super) fn render_editor(
     } else {
         (body, Rect::default())
     };
+    // Large files aren't wrapped; wrapped text doesn't scroll sideways, so
+    // has no horizontal bar.
+    let wrap = settings.wrap_width().filter(|_| !ed.buffer.is_large());
+    ed.set_wrap(wrap);
+    let horizontal_room = if zen || wrap.is_some() {
+        0
+    } else {
+        horizontal_look.show.room()
+    };
+    let [body, bottom] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(horizontal_room)]).areas(body);
     let [gutter, text] =
         Layout::horizontal([Constraint::Length(gutter_width), Constraint::Fill(1)]).areas(body);
-
-    // Large files aren't wrapped.
-    let wrap = ed.settings().wrap_width();
-    ed.set_wrap(wrap.filter(|_| !ed.buffer.is_large()));
+    let hscrollbar = Rect::new(text.x, bottom.y, text.width, bottom.height);
     ed.prepare_view(text.width as usize, text.height as usize);
     // Zero-size text area: nothing to paint.
     if text.is_empty() {
@@ -175,7 +187,7 @@ pub(super) fn render_editor(
             lightbulb: None,
             inlays: Vec::new(),
             gliding: false,
-            scrollbar: (Rect::default(), Bar::default()),
+            scrollbars: Vec::new(),
         };
     }
     let cursor = ed.cursor();
@@ -382,11 +394,35 @@ pub(super) fn render_editor(
     paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
 
     let bar = Bar::new(buffer_lines, text.height as usize, scroll_line);
-    let scrollbar = if zen { Rect::default() } else { scrollbar };
-    scrollbar::render(frame.buffer_mut(), scrollbar, bar);
-    if !zen {
-        lsp::paint_scrollbar_marks(frame.buffer_mut(), scrollbar, buffer_lines, diagnostics);
-        paint_conflict_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, &conflicts);
+    scrollbar::render(frame.buffer_mut(), scrollbar, bar, vertical_look);
+    let mark = vertical_look.thumb.to_string();
+    lsp::paint_scrollbar_marks(
+        frame.buffer_mut(),
+        scrollbar,
+        buffer_lines,
+        diagnostics,
+        &mark,
+    );
+    paint_conflict_scrollbar(
+        frame.buffer_mut(),
+        scrollbar,
+        buffer_lines,
+        &conflicts,
+        &mark,
+    );
+    let mut scrollbars = vec![(scrollbar, bar, Axis::Vertical)];
+    if !hscrollbar.is_empty() {
+        // As far as the wheel goes: the widest line shown, and a column past.
+        let widest = rows
+            .iter()
+            .map(|r| ed.line_width(r.line))
+            .max()
+            .unwrap_or(0);
+        let width = text.width as usize;
+        let total = (widest + 1).max(scroll_vcol + width);
+        let bar = Bar::new(total, width, scroll_vcol);
+        scrollbar::render(frame.buffer_mut(), hscrollbar, bar, horizontal_look);
+        scrollbars.push((hscrollbar, bar, Axis::Horizontal));
     }
 
     let mut blame_area = None;
@@ -517,7 +553,7 @@ pub(super) fn render_editor(
         lightbulb: lightbulb_area,
         inlays: inlays.into_iter().map(|(rect, _)| rect).collect(),
         gliding: ed.glide_wait().is_some(),
-        scrollbar: (scrollbar, bar),
+        scrollbars,
     }
 }
 

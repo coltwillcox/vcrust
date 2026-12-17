@@ -67,6 +67,15 @@ pub struct Settings {
     pub scroll_beyond_last_line: bool,
     /// Jumps and pages glide rather than snap.
     pub smooth_scrolling: bool,
+    /// `editor.scrollbar.vertical` and `.horizontal`: `auto`, `visible` or
+    /// `hidden`.
+    pub scrollbar_vertical: String,
+    pub scrollbar_horizontal: String,
+    /// `vcrust.scrollbarStyle`: the characters scrollbars are drawn with.
+    pub scrollbar_style: String,
+    /// `vcrust.scrollbarCharacters`: thumb and track (then the horizontal
+    /// bar's), over the style; empty for the style's.
+    pub scrollbar_characters: String,
     /// Indent guides in the bracket pair colors by depth.
     pub rainbow_indent_guides: bool,
     /// On save.
@@ -251,6 +260,10 @@ impl Default for Settings {
             sticky_scroll: true,
             scroll_beyond_last_line: true,
             smooth_scrolling: false,
+            scrollbar_vertical: "auto".into(),
+            scrollbar_horizontal: "auto".into(),
+            scrollbar_style: "block".into(),
+            scrollbar_characters: String::new(),
             rainbow_indent_guides: false,
             cursor_surrounding_lines: 0,
             match_brackets: "always".into(),

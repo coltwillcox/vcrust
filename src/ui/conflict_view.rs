@@ -57,6 +57,7 @@ pub(super) fn paint_conflict_scrollbar(
     bar: Rect,
     total: usize,
     conflicts: &[crate::editor::Conflict],
+    mark: &str,
 ) {
     if bar.is_empty() || total == 0 {
         return;
@@ -68,7 +69,7 @@ pub(super) fn paint_conflict_scrollbar(
                 continue;
             };
             let cell = &mut buf[(bar.x, bar.y + row_of(line) as u16)];
-            cell.set_symbol("▐");
+            cell.set_symbol(mark);
             cell.fg = color;
         }
     }

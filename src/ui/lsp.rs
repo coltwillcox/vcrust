@@ -107,6 +107,7 @@ pub fn paint_scrollbar_marks(
     bar: Rect,
     total: usize,
     diagnostics: &[Diagnostic],
+    mark: &str,
 ) {
     if bar.is_empty() || total == 0 {
         return;
@@ -119,7 +120,7 @@ pub fn paint_scrollbar_marks(
     for d in sorted {
         let row = (d.start.0 * bar.height as usize / total).min(bar.height as usize - 1);
         let cell = &mut buf[(bar.x, bar.y + row as u16)];
-        cell.set_symbol("▐");
+        cell.set_symbol(mark);
         cell.fg = severity_color(d.severity);
     }
 }

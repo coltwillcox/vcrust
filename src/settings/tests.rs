@@ -67,6 +67,10 @@ fn every_field_has_its_setting() {
         sticky_scroll,
         scroll_beyond_last_line,
         smooth_scrolling,
+        scrollbar_vertical,
+        scrollbar_horizontal,
+        scrollbar_style,
+        scrollbar_characters,
         rainbow_indent_guides,
         cursor_surrounding_lines,
         match_brackets,
@@ -148,6 +152,10 @@ fn every_field_has_its_setting() {
     assert_ne!(*sticky_scroll, defaults.sticky_scroll);
     assert_ne!(*scroll_beyond_last_line, defaults.scroll_beyond_last_line);
     assert_ne!(*smooth_scrolling, defaults.smooth_scrolling);
+    assert_ne!(*scrollbar_vertical, defaults.scrollbar_vertical);
+    assert_ne!(*scrollbar_horizontal, defaults.scrollbar_horizontal);
+    assert_ne!(*scrollbar_style, defaults.scrollbar_style);
+    assert_ne!(*scrollbar_characters, defaults.scrollbar_characters);
     assert_ne!(*rainbow_indent_guides, defaults.rainbow_indent_guides);
     assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
     assert_ne!(*match_brackets, defaults.match_brackets);

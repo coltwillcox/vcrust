@@ -9,7 +9,7 @@ use super::paint_background_glow;
 use crate::{
     app::{App, LinkTarget, ScrollbarHit},
     markdown,
-    scrollbar::{self, Bar},
+    scrollbar::{self, Axis, Bar, Look},
     theme,
 };
 
@@ -99,10 +99,21 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
             .links
             .push((Rect::new(from, y, to - from, 1), target, true));
     }
-    let area = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
+    let look = Look::of(&crate::settings::current(), Axis::Vertical);
+    let area = Rect::new(
+        area.right().saturating_sub(1),
+        area.y,
+        look.show.room(),
+        area.height,
+    );
     let bar = Bar::new(lines.len(), height, scroll);
-    scrollbar::render(frame.buffer_mut(), area, bar);
-    app.view.scrollbars.push(ScrollbarHit { group, area, bar });
+    scrollbar::render(frame.buffer_mut(), area, bar, look);
+    app.view.scrollbars.push(ScrollbarHit {
+        group,
+        area,
+        bar,
+        axis: Axis::Vertical,
+    });
     lines.len()
 }
 

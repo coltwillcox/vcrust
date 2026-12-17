@@ -10,7 +10,7 @@ use ratatui::{
 
 use super::{App, DOUBLE_CLICK, DiffButton, Focus, PeekButton, PeekHit, TabHit};
 use crate::workspace::TabDrop;
-use crate::{diff::DiffKind, icons::Activity, minimap, search::Row, ui};
+use crate::{diff::DiffKind, icons::Activity, minimap, scrollbar::Axis, search::Row, ui};
 
 /// Columns per sideways wheel step.
 const WHEEL_COLUMNS: isize = 6;
@@ -610,9 +610,9 @@ impl App {
     /// Left drag: slider, sidebar edge, selection or explorer entry. Returns
     /// whether to redraw.
     fn drag(&mut self, at: Position) -> bool {
-        if let Some((group, grab)) = self.scrollbar_grab {
+        if let Some((group, axis, grab)) = self.scrollbar_grab {
             self.workspace.with_group(group, |ed| ed.snap_scroll());
-            self.drag_scrollbar(at, group, grab);
+            self.drag_scrollbar(at, group, axis, grab);
             true
         } else if let Some(grab) = self.minimap_grab {
             if let Some(ed) = self.workspace.active_mut() {
@@ -913,28 +913,34 @@ impl App {
             return false;
         };
         if hit.bar.overflows() {
-            let offset = (at.y - hit.area.y) as usize;
-            let grab = hit.bar.grab(offset, hit.area.height as usize);
-            self.scrollbar_grab = Some((hit.group, grab));
-            self.drag_scrollbar(at, hit.group, grab);
+            let (offset, track) = along(hit, at);
+            let grab = hit.bar.grab(offset.max(0) as usize, track);
+            self.scrollbar_grab = Some((hit.group, hit.axis, grab));
+            self.drag_scrollbar(at, hit.group, hit.axis, grab);
         }
         true
     }
 
-    /// Scrolls `group` so its thumb's top sits `grab` cells above the mouse.
-    fn drag_scrollbar(&mut self, at: Position, group: usize, grab: usize) {
+    /// Scrolls `group` so its thumb's start sits `grab` cells before the
+    /// mouse.
+    fn drag_scrollbar(&mut self, at: Position, group: usize, axis: Axis, grab: usize) {
         let Some(hit) = self
             .view
             .scrollbars
             .iter()
-            .find(|h| h.group == group)
+            .find(|h| h.group == group && h.axis == axis)
             .copied()
         else {
             return;
         };
-        let top = at.y as isize - hit.area.y as isize - grab as isize;
-        let position = hit.bar.position_for(top, hit.area.height as usize);
-        if let Some(key) = self.diff_key(group) {
+        let (offset, track) = along(hit, at);
+        let position = hit.bar.position_for(offset - grab as isize, track);
+        if axis == Axis::Horizontal {
+            self.workspace.with_group(group, |ed| {
+                let columns = position as isize - ed.scroll_vcol() as isize;
+                ed.scroll_sideways(columns, None);
+            });
+        } else if let Some(key) = self.diff_key(group) {
             if let Some(doc) = self.diffs.get_mut(&key) {
                 doc.scroll = position;
             }
@@ -1062,5 +1068,17 @@ impl App {
         if let Some(ed) = self.workspace.active_mut() {
             ed.click(row as usize, cell as usize, extend);
         }
+    }
+}
+
+/// How far along a scrollbar's track `at` is (maybe before it), and the
+/// track's length.
+fn along(hit: super::ScrollbarHit, at: Position) -> (isize, usize) {
+    match hit.axis {
+        Axis::Vertical => (
+            at.y as isize - hit.area.y as isize,
+            hit.area.height as usize,
+        ),
+        Axis::Horizontal => (at.x as isize - hit.area.x as isize, hit.area.width as usize),
     }
 }

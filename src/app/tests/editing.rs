@@ -275,15 +275,136 @@ fn the_minimap_marks_git_changes_and_rulers() {
     assert_eq!((ruler.fg, ruler.bg), (faint, faint), "{ruler:?}");
 }
 
-/// The focused group's scrollbar column.
+/// The focused group's vertical scrollbar.
 fn scrollbar(fx: &Fixture) -> crate::app::ScrollbarHit {
+    scrollbar_along(fx, crate::scrollbar::Axis::Vertical).unwrap()
+}
+
+/// The focused group's scrollbar along `axis`, if drawn.
+fn scrollbar_along(fx: &Fixture, axis: crate::scrollbar::Axis) -> Option<crate::app::ScrollbarHit> {
     let group = fx.app.workspace.focused_group();
-    *fx.app
+    fx.app
         .view
         .scrollbars
         .iter()
-        .find(|hit| hit.group == group)
-        .unwrap()
+        .find(|hit| hit.group == group && hit.axis == axis && !hit.area.is_empty())
+        .copied()
+}
+
+#[test]
+fn the_horizontal_scrollbar_scrolls_sideways() {
+    use crate::scrollbar::Axis;
+    let long = format!("{}end\nshort\n", "x".repeat(300));
+    let mut fx = Fixture::new("hscrollbar", &[("a.txt", &long)]);
+    fx.open("a.txt");
+    fx.draw();
+    let hit = scrollbar_along(&fx, Axis::Horizontal).expect("a row under the text");
+    let text = fx.app.view.editor_text;
+    assert_eq!((hit.area.x, hit.area.width), (text.x, text.width));
+    assert_eq!(hit.area.y, text.bottom(), "right under the text");
+    assert_eq!(
+        fx.cell_at(Position::new(hit.area.x, hit.area.y)).symbol(),
+        "▄"
+    );
+
+    // Dragged to the right end: the end of the long line shows.
+    let ends = (
+        Position::new(hit.area.x, hit.area.y),
+        Position::new(hit.area.right() + 3, hit.area.y),
+    );
+    fx.mouse(MouseEventKind::Down(MouseButton::Left), ends.0);
+    fx.mouse(MouseEventKind::Drag(MouseButton::Left), ends.1);
+    fx.mouse(MouseEventKind::Up(MouseButton::Left), ends.1);
+    let vcol = fx.app.workspace.active().unwrap().scroll_vcol();
+    assert_eq!(vcol, hit.bar.max_position());
+    assert!(fx.screen().contains("xxend"));
+    assert_eq!(fx.cursor(), (0, 0), "the cursor stays");
+
+    // Wrapped text doesn't scroll sideways: no bar.
+    crate::settings::apply(crate::settings::Settings {
+        word_wrap: "on".into(),
+        ..Default::default()
+    });
+    fx.draw();
+    assert!(scrollbar_along(&fx, Axis::Horizontal).is_none());
+    crate::settings::apply(crate::settings::Settings::default());
+}
+
+#[test]
+fn scrollbars_can_be_hidden_always_shown_and_restyled() {
+    use crate::scrollbar::Axis;
+    let long: String = (0..200).map(|i| format!("{i}\n")).collect();
+    let mut fx = Fixture::new(
+        "scrollbar-options",
+        &[("a.txt", "short\n"), ("b.txt", &long)],
+    );
+    fx.open("a.txt");
+    fx.draw();
+    let text = fx.app.view.editor_text;
+    // Auto: room kept, nothing to scroll, so no thumb.
+    let auto = scrollbar_along(&fx, Axis::Vertical).unwrap();
+    assert_eq!(
+        fx.cell_at(Position::new(auto.area.x, auto.area.y)).symbol(),
+        " "
+    );
+
+    // Hidden: the text takes the column and the row.
+    crate::settings::apply(crate::settings::Settings {
+        scrollbar_vertical: "hidden".into(),
+        scrollbar_horizontal: "hidden".into(),
+        ..Default::default()
+    });
+    fx.draw();
+    assert!(scrollbar_along(&fx, Axis::Vertical).is_none());
+    assert!(scrollbar_along(&fx, Axis::Horizontal).is_none());
+    let wider = fx.app.view.editor_text;
+    assert_eq!(
+        (wider.width, wider.height),
+        (text.width + 1, text.height + 1)
+    );
+
+    // Visible, in the line style: the track, the thumb over all of it.
+    crate::settings::apply(crate::settings::Settings {
+        scrollbar_vertical: "visible".into(),
+        scrollbar_horizontal: "visible".into(),
+        scrollbar_style: "line".into(),
+        ..Default::default()
+    });
+    fx.draw();
+    let vertical = scrollbar_along(&fx, Axis::Vertical).unwrap();
+    let horizontal = scrollbar_along(&fx, Axis::Horizontal).unwrap();
+    for y in vertical.area.top()..vertical.area.bottom() {
+        assert_eq!(fx.cell_at(Position::new(vertical.area.x, y)).symbol(), "┃");
+    }
+    let row = horizontal.area.y;
+    assert_eq!(
+        fx.cell_at(Position::new(horizontal.area.x, row)).symbol(),
+        "━"
+    );
+    assert_eq!(
+        fx.cell_at(Position::new(horizontal.area.right() - 1, row))
+            .symbol(),
+        "━"
+    );
+
+    // Own characters: the track shows past a thumb that doesn't fill it.
+    fx.open("b.txt");
+    crate::settings::apply(crate::settings::Settings {
+        scrollbar_vertical: "visible".into(),
+        scrollbar_characters: "#.".into(),
+        ..Default::default()
+    });
+    fx.draw();
+    let vertical = scrollbar_along(&fx, Axis::Vertical).unwrap();
+    let column: String = (vertical.area.top()..vertical.area.bottom())
+        .map(|y| {
+            fx.cell_at(Position::new(vertical.area.x, y))
+                .symbol()
+                .to_string()
+        })
+        .collect();
+    assert!(column.starts_with('#') && column.ends_with('.'), "{column}");
+    crate::settings::apply(crate::settings::Settings::default());
 }
 
 #[test]

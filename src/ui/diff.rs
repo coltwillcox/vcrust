@@ -22,7 +22,7 @@ use crate::{
     editor::{Editor, Position},
     find::Button,
     icons::GitAction,
-    scrollbar::{self, Bar},
+    scrollbar::{self, Axis, Bar, Look},
     text, theme,
 };
 
@@ -82,8 +82,10 @@ pub(super) fn render_diff(
                 doc.update(&old, Some(&new), ed, &path, inline);
             }
         }
+        let look = Look::of(&crate::settings::current(), Axis::Vertical);
         let [body, scrollbar] =
-            Layout::horizontal([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(look.show.room())])
+                .areas(area);
         let height = body.height as usize;
         doc.height = height;
 
@@ -135,7 +137,7 @@ pub(super) fn render_diff(
         }
 
         let bar = Bar::new(doc.rows.len(), height, doc.scroll);
-        scrollbar::render(frame.buffer_mut(), scrollbar, bar);
+        scrollbar::render(frame.buffer_mut(), scrollbar, bar, look);
         drawn_bar = Some((scrollbar, bar));
 
         // Cursor on the new side.
@@ -162,7 +164,12 @@ pub(super) fn render_diff(
     app.view.highlight_pending |= pending;
     app.view.diff_hits.push(hit);
     if let Some((area, bar)) = drawn_bar {
-        app.view.scrollbars.push(ScrollbarHit { group, area, bar });
+        app.view.scrollbars.push(ScrollbarHit {
+            group,
+            area,
+            bar,
+            axis: Axis::Vertical,
+        });
     }
 }
 

@@ -251,12 +251,19 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
                     .iter()
                     .map(|&(rect, line, action)| (rect, group, line, action)),
             );
-            let (bar_area, bar) = drawn.scrollbar;
-            app.view.scrollbars.push(ScrollbarHit {
-                group,
-                area: bar_area,
-                bar,
-            });
+            app.view
+                .scrollbars
+                .extend(
+                    drawn
+                        .scrollbars
+                        .iter()
+                        .map(|&(area, bar, axis)| ScrollbarHit {
+                            group,
+                            area,
+                            bar,
+                            axis,
+                        }),
+                );
             app.view.groups.push(GroupHit {
                 area,
                 body: drawn.body,
@@ -342,12 +349,19 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
             app.view.location_peek_hits = drawn.hits;
             app.view.highlight_pending |= drawn.pending;
         }
-        let (bar_area, bar) = drawn.scrollbar;
-        app.view.scrollbars.push(ScrollbarHit {
-            group,
-            area: bar_area,
-            bar,
-        });
+        app.view
+            .scrollbars
+            .extend(
+                drawn
+                    .scrollbars
+                    .iter()
+                    .map(|&(area, bar, axis)| ScrollbarHit {
+                        group,
+                        area,
+                        bar,
+                        axis,
+                    }),
+            );
         app.view.groups.push(GroupHit {
             area,
             body: drawn.body,
