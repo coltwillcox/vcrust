@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.22.0** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.23.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -33,9 +33,9 @@
 ---
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-main.png" width="776" alt="VCRust editing its own source: the explorer, two tabs, a selection, the minimap and the status bar">
+  <img src="https://raw.githubusercontent.com/coltwillcox/vcrust/master/images/screen-main.png" width="776" alt="VCRust editing its own source: the explorer, two tabs, a selection, code lenses, the minimap and the status bar">
   <br>
-  <sub><b>The workbench</b><br>VCRust on its own source: the explorer with the open file revealed, tabs and breadcrumbs, Rust in the theme's neon colors with bracket pairs by depth, a selection, the minimap and the status bar.</sub>
+  <sub><b>The workbench</b><br>VCRust on its own source: the explorer with the open file revealed, tabs and breadcrumbs, Rust in the theme's neon colors with bracket pairs by depth, a selection, code lenses counting implementations, the minimap and the status bar.</sub>
 </p>
 
 ---
@@ -93,8 +93,8 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 </p>
 
 - **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`; any other in `vcrust.languageServers`
-- **Diagnostics, completion, navigation** - squiggles (wavy where the terminal draws them) and the Problems view, suggestions with signatures, go to definition and references
-- **Refactoring** - rename across files, formatting, code actions, inlay hints
+- **Diagnostics, completion, navigation** - squiggles (wavy where the terminal draws them) and the Problems view, suggestions with signatures, go to definition and references, symbols across the workspace (`Ctrl+Alt+T`)
+- **Refactoring** - rename across files, formatting, code actions, inlay hints, code lenses (`▶ Run`, references) above their lines
 
 ### ✍️ Editor
 
@@ -208,5 +208,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.22.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.23.0 ▄▀▄▀▄▀</code>
 </p>

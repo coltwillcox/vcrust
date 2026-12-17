@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-17
+
 ### ✨ Added
 - **Bookmarks view menu** - a right click on a row, or `Shift+F10` / `Menu`: Go to Bookmark (a file's first), Open to the Side (`Ctrl+Enter`), Copy Location (`Ctrl+C`, as `path:line`), Remove Bookmark (a file's: Remove Bookmarks in File) and Clear Bookmarks from All Files, also `Bookmarks: Clear from All Files` in the palette
 - **Bookmarks view** - an activity bar icon, its badge the number of bookmarks, opens a sidebar view of them all, as the Bookmarks extension's: each file with its count, under it each bookmark's line number and text (a closed file's read from disk), the one at the cursor selected. A click or `Enter` goes to one (`Space`: and stays), `Delete` removes it or a file's all; `View: Show Bookmarks` opens it
