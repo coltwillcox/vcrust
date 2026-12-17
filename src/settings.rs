@@ -73,9 +73,9 @@ pub struct Settings {
     pub scrollbar_horizontal: String,
     /// `vcrust.scrollbarStyle`: the characters scrollbars are drawn with.
     pub scrollbar_style: String,
-    /// `vcrust.activeIconBorderColors`: the open view's box in the activity
-    /// bar, a gradient left to right; empty for the theme's.
-    pub active_icon_border_colors: Vec<String>,
+    /// `vcrust.activeIconBorder`: how the open view's box in the activity bar
+    /// is drawn: `gradient`, `badge`, `plain`, `accent` or `none`.
+    pub active_icon_border: String,
     /// `vcrust.scrollbarCharacters`: thumb and track (then the horizontal
     /// bar's), over the style; empty for the style's.
     pub scrollbar_characters: String,
@@ -269,7 +269,7 @@ impl Default for Settings {
             scrollbar_horizontal: "auto".into(),
             scrollbar_style: "line".into(),
             scrollbar_characters: String::new(),
-            active_icon_border_colors: Vec::new(),
+            active_icon_border: "gradient".into(),
             rainbow_indent_guides: false,
             cursor_surrounding_lines: 0,
             match_brackets: "always".into(),

@@ -213,9 +213,9 @@ fn activity_label(activity: Activity) -> &'static str {
     }
 }
 
-/// A box around a whole slot from `top`: in `color`, or for the open view in
-/// [`active_icon_border`] from left to right. A slot too low (compact) or cut
-/// off by the bar's end brackets the icon instead.
+/// A box around a whole slot from `top`: in `color`, or for the open view as
+/// `vcrust.activeIconBorder` says ([`ActiveBorder`]). A slot too low
+/// (compact) or cut off by the bar's end brackets the icon instead.
 fn render_activity_box(
     buf: &mut ratatui::buffer::Buffer,
     area: Rect,
@@ -223,11 +223,15 @@ fn render_activity_box(
     bar: ActivityBarSize,
     color: Option<ratatui::style::Color>,
 ) {
-    let stops = match color {
-        Some(color) => vec![color],
-        None => active_icon_border(),
+    let border = match color {
+        Some(color) => ActiveBorder::Across(vec![color]),
+        None => ActiveBorder::current(),
     };
-    let stops = stops.as_slice();
+    let (stops, clockwise) = match &border {
+        ActiveBorder::None => return,
+        ActiveBorder::Across(stops) => (stops.as_slice(), false),
+        ActiveBorder::Clockwise(stops) => (stops.as_slice(), true),
+    };
     let rect = Rect::new(area.x, top, area.width.saturating_sub(1), bar.slot);
     // Compact, or cut off by the bar's end: brackets round the icon.
     if bar.slot < 3 || rect.bottom() > area.bottom() {
@@ -256,7 +260,8 @@ fn render_activity_box(
     cells.extend((0..w - 1).rev().map(|x| (x, h - 1)));
     cells.extend((1..h - 1).rev().map(|y| (0, y)));
     let widest = (w - 1).max(1) as f32;
-    for &(x, y) in &cells {
+    let last = (cells.len() - 1).max(1) as f32;
+    for (i, &(x, y)) in cells.iter().enumerate() {
         let symbol = match (x, y) {
             (0, 0) => set.top_left,
             (x, 0) if x == w - 1 => set.top_right,
@@ -278,22 +283,36 @@ fn render_activity_box(
             }
             _ => symbol,
         };
-        cell.set_symbol(symbol)
-            .set_fg(theme::gradient(stops, x as f32 / widest));
+        let t = match clockwise {
+            true => i as f32 / last,
+            false => x as f32 / widest,
+        };
+        cell.set_symbol(symbol).set_fg(theme::gradient(stops, t));
     }
 }
 
-/// `vcrust.activeIconBorderColors`, else the theme's border gradient
-/// (Synthwave: `#743ad5`, `#f222ff`, `#743ad5`, as its VS Code CSS).
-fn active_icon_border() -> Vec<ratatui::style::Color> {
-    let own: Vec<_> = crate::settings::current()
-        .active_icon_border_colors
-        .iter()
-        .filter_map(|text| crate::colors::parse_setting(text))
-        .collect();
-    match own.is_empty() {
-        true => theme::palette().border_gradient().to_vec(),
-        false => own,
+/// How the open view's box is drawn.
+enum ActiveBorder {
+    /// No box.
+    None,
+    /// A gradient from left to right.
+    Across(Vec<ratatui::style::Color>),
+    /// A gradient clockwise from the top-left corner.
+    Clockwise(Vec<ratatui::style::Color>),
+}
+
+impl ActiveBorder {
+    /// `vcrust.activeIconBorder`, in the theme's colors.
+    fn current() -> Self {
+        let palette = theme::palette();
+        match crate::settings::current().active_icon_border.as_str() {
+            "badge" => Self::Clockwise(palette.badge_gradient().to_vec()),
+            "plain" => Self::Across(vec![palette.border]),
+            "accent" => Self::Across(vec![palette.accent]),
+            "none" => Self::None,
+            // `gradient`: as the Synthwave x Fluoromachine CSS boxes it.
+            _ => Self::Across(palette.border_gradient().to_vec()),
+        }
     }
 }
 

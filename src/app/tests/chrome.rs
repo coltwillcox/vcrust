@@ -1080,8 +1080,7 @@ fn zen_mode_shows_the_text_alone_over_a_grid() {
 }
 
 #[test]
-fn the_open_views_box_takes_the_active_icon_border_colors() {
-    use ratatui::style::Color;
+fn the_open_views_box_is_drawn_as_the_active_icon_border_says() {
     let mut fx = Fixture::new("icon-border", &[("main.rs", RUST)]);
     fx.open("main.rs");
     // The open view's box: its top-left corner in the activity bar.
@@ -1092,25 +1091,37 @@ fn the_open_views_box_takes_the_active_icon_border_colors() {
             .map(|y| Position::new(bar.x, y))
             .find(|&at| matches!(fx.cell_at(at).symbol(), "┌" | "╭"))
             .map(|at| (at, bar.width - 1))
-            .unwrap()
     };
-    let (at, width) = corner(&mut fx);
+    let (at, width) = corner(&mut fx).unwrap();
     let fg = |fx: &Fixture, dx: u16, dy: u16| fx.cell_at(Position::new(at.x + dx, at.y + dy)).fg;
     let palette = crate::theme::palette();
-    // Left to right: the border color at the sides, the accent between.
+    // Gradient, the default: the border color at the sides, the accent
+    // between.
     assert_eq!(fg(&fx, 0, 0), palette.border);
     assert_eq!(fg(&fx, width - 1, 0), palette.border);
     assert_eq!(fg(&fx, 0, 1), palette.border, "the sides all one end");
     assert_eq!(fg(&fx, (width - 1) / 2, 0), palette.accent);
 
-    crate::settings::apply(crate::settings::Settings {
-        active_icon_border_colors: vec!["rgb(ff0000)".into(), "#0000ff".into()],
-        ..Default::default()
-    });
-    let (at, width) = corner(&mut fx);
-    let fg = |fx: &Fixture, dx: u16| fx.cell_at(Position::new(at.x + dx, at.y)).fg;
-    assert_eq!(fg(&fx, 0), Color::Rgb(0xff, 0, 0));
-    assert_eq!(fg(&fx, width - 1), Color::Rgb(0, 0, 0xff));
+    let with = |fx: &mut Fixture, style: &str| {
+        crate::settings::apply(crate::settings::Settings {
+            active_icon_border: style.into(),
+            ..Default::default()
+        });
+        corner(fx)
+    };
+    with(&mut fx, "plain");
+    assert!(
+        [0, width - 1]
+            .iter()
+            .all(|&dx| fg(&fx, dx, 0) == palette.border)
+    );
+    assert_eq!(fg(&fx, (width - 1) / 2, 0), palette.border);
+    with(&mut fx, "accent");
+    assert_eq!(fg(&fx, 0, 0), palette.accent);
+    // Badge: clockwise, so the top-left corner starts it.
+    with(&mut fx, "badge");
+    assert_eq!(fg(&fx, 0, 0), palette.badge_gradient()[0]);
+    assert_eq!(with(&mut fx, "none"), None, "no box");
     crate::settings::apply(crate::settings::Settings::default());
 }
 

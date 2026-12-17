@@ -59,34 +59,6 @@ pub fn line_colors(line: &str, bare_digits: bool) -> Vec<(usize, Rgba)> {
     out
 }
 
-/// A color a setting names: `#743ad5` (or without `#`, 3 to 8 digits),
-/// Hyprland's `rgb(743ad5)` / `rgba(743ad5ff)`, or CSS `rgb(116, 58, 213)`
-/// and `hsl(…)`. Alpha is dropped.
-pub fn parse_setting(text: &str) -> Option<ratatui::style::Color> {
-    let text = text.trim();
-    let hyprland = text
-        .strip_prefix("rgba(")
-        .or_else(|| text.strip_prefix("rgb("))
-        .and_then(|rest| rest.strip_suffix(')'))
-        .filter(|inner| inner.chars().all(|c| c.is_ascii_hexdigit()));
-    let rgba = match hyprland {
-        Some(hex) => parse_hex(hex)?,
-        None => match text.strip_prefix('#') {
-            Some(hex) => parse_hex(hex)?,
-            None if text.chars().all(|c| c.is_ascii_hexdigit()) => parse_hex(text)?,
-            None => {
-                let chars: Vec<char> = text.chars().collect();
-                let (len, rgba) = parse_function(&chars)?;
-                if len != chars.len() {
-                    return None;
-                }
-                rgba
-            }
-        },
-    };
-    Some(ratatui::style::Color::Rgb(rgba.r, rgba.g, rgba.b))
-}
-
 /// `rgb`, `rgba`, `RRGGBB`, `RRGGBBAA` hex digits.
 fn parse_hex(hex: &str) -> Option<Rgba> {
     let digit = |i: usize| u8::from_str_radix(&hex[i..i + 1], 16).ok();
@@ -179,25 +151,6 @@ mod tests {
 
     fn rgb(r: u8, g: u8, b: u8) -> Rgba {
         Rgba { r, g, b, a: 255 }
-    }
-
-    #[test]
-    fn setting_colors_in_their_forms() {
-        use ratatui::style::Color;
-        let purple = Some(Color::Rgb(0x74, 0x3a, 0xd5));
-        for text in [
-            "#743ad5",
-            "743ad5",
-            "rgb(743ad5)",
-            "rgba(743ad5ff)",
-            "rgb(116, 58, 213)",
-            " #743AD5 ",
-        ] {
-            assert_eq!(parse_setting(text), purple, "{text}");
-        }
-        for text in ["", "#74", "purple", "rgb(743ad5", "#743ad5 x"] {
-            assert_eq!(parse_setting(text), None, "{text}");
-        }
     }
 
     #[test]
