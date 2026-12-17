@@ -551,7 +551,11 @@ The Bookmarks view (its icon in the activity bar, its badge the number of
 bookmarks, or `View: Show Bookmarks`) lists every file with bookmarks and
 how many, and under each its bookmarks' line numbers and text, the one at
 the cursor selected: `↑` `↓` choose, `Enter` goes to one (`Space`: and
-stays), `Delete` removes it, or a file's all, `Esc` goes back to the
+stays, `Ctrl+Enter`: in the group beside), `Delete` removes it, or a
+file's all, `Ctrl+C` copies its location (`path:line`), `Shift+F10` or
+`Menu` opens its menu (also a right click): Go to Bookmark, Open to the
+Side, Copy Location, Remove Bookmark (on a file, Remove Bookmarks in
+File) and Clear Bookmarks from All Files, `Esc` goes back to the
 editor. The status bar shows `◆ 2/5` while there are any, the file's
 bookmarks of all; a click opens the view.
 
@@ -596,7 +600,7 @@ panel.
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer, a symbol to go to it; rest on a folder or file for its full path |
 | Outline | Click a symbol to go to it |
-| Bookmarks | Click a bookmark to go to it, a file for its first |
+| Bookmarks | Click a bookmark to go to it, a file for its first; right-click for its menu |
 | Gutter chevron | Fold or unfold the region starting on that line |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Definition / references peek | Click a listed target to show it, double-click it or click the code to go there; the title's `↑` `↓` pick, `×` closes, the wheel goes through them; a click elsewhere closes it |

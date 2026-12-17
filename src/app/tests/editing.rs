@@ -1486,3 +1486,68 @@ fn the_bookmarks_view_lists_them_by_file_and_the_status_bar_counts_them() {
     assert!(ed.buffer.path().unwrap().ends_with("a.txt"));
     assert_eq!((ed.cursor().line, fx.app.focus), (0, Focus::Editor));
 }
+
+#[test]
+fn a_bookmark_rows_menu_goes_copies_and_removes() {
+    let mut fx = Fixture::new(
+        "bookmark_menu",
+        &[("a.txt", "a0\na1\na2\n"), ("sub/b.txt", "b0\nb1\n")],
+    );
+    let mut session = fx.app.session();
+    session.bookmarks.insert(fx.path("a.txt"), vec![0, 2]);
+    session.bookmarks.insert(fx.path("sub/b.txt"), vec![1]);
+    fx.app.apply_session(session);
+    fx.app.run_command(Command::ShowBookmarks);
+    fx.draw();
+    let list = fx.app.view.sidebar_list;
+    let row = |i: u16| Position::new(list.x + 4, list.y + i);
+    let menu = |fx: &Fixture| -> Vec<String> {
+        let menu = fx.app.menu.as_ref().expect("a menu");
+        (0..menu.entries.len())
+            .filter_map(|i| menu.command(i).map(|c| c.title().to_string()))
+            .collect()
+    };
+
+    // A bookmark's: Copy Location copies relative:line.
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), row(4));
+    assert_eq!(fx.app.bookmark_list.selected, 4);
+    assert!(menu(&fx).contains(&"Bookmarks: Copy Location".to_string()));
+    let screen = fx.screen();
+    assert!(
+        screen.contains("Remove Bookmark ") && screen.contains("Clear Bookmarks from All Files"),
+        "{screen}"
+    );
+    let copy = find_on(&screen, "Copy Location").unwrap();
+    fx.click(Position::new(copy.x + 1, copy.y));
+    assert!(fx.app.menu.is_none());
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "sub/b.txt:2");
+
+    // A file's: goes to its first, removes all of its.
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), row(0));
+    let screen = fx.screen();
+    assert!(
+        screen.contains("Go to First Bookmark") && screen.contains("Remove Bookmarks in File"),
+        "{screen}"
+    );
+    let remove = find_on(&screen, "Remove Bookmarks in File").unwrap();
+    fx.click(Position::new(remove.x + 1, remove.y));
+    assert!(!fx.app.bookmarks.contains_key(&fx.path("a.txt")));
+
+    // Keys: Shift+F10 opens it; Ctrl+Enter beside a.txt.
+    fx.open("a.txt");
+    fx.app.focus = Focus::Sidebar;
+    fx.app.bookmark_list.selected = 1;
+    fx.key(KeyCode::F(10), KeyModifiers::SHIFT);
+    assert!(fx.app.menu.is_some());
+    fx.press(KeyCode::Esc);
+    fx.key(KeyCode::Enter, KeyModifiers::CONTROL);
+    assert_eq!(fx.app.workspace.group_count(), 2);
+    let ed = fx.app.workspace.active().unwrap();
+    assert!(ed.buffer.path().unwrap().ends_with("sub/b.txt"));
+    assert_eq!((ed.cursor().line, fx.app.focus), (1, Focus::Editor));
+
+    // Clear from All Files, open ones too.
+    fx.app.run_command(Command::ClearAllBookmarks);
+    assert!(fx.app.bookmarks.is_empty());
+    assert!(fx.app.workspace.active().unwrap().bookmarks().is_empty());
+}

@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::App;
 use crate::quick::{Item, QuickOpen, Target};
@@ -228,25 +228,109 @@ impl App {
         }
     }
 
-    /// Goes to row `row`'s bookmark, or a file row's first.
-    fn open_bookmark_row(&mut self, row: usize) {
-        let Some(row) = self.bookmark_rows().get(row).cloned() else {
-            return;
-        };
-        let (path, line) = match row {
+    /// Row `row`'s file and line: its bookmark's, or a file row's first.
+    fn bookmark_row_target(&self, row: usize) -> Option<(PathBuf, usize)> {
+        Some(match self.bookmark_rows().get(row)?.clone() {
             BookmarkRow::Mark(path, line) => (path, line),
             BookmarkRow::File(path, _) => {
                 let first = self.bookmarks.get(&path).and_then(|l| l.first()).copied();
                 (path, first.unwrap_or(0))
             }
+        })
+    }
+
+    /// The selected row, kept within the rows.
+    fn selected_bookmark_row(&self) -> usize {
+        let last = self.bookmark_rows().len().saturating_sub(1);
+        self.bookmark_list.selected.min(last)
+    }
+
+    /// Goes to row `row`'s bookmark, or a file row's first.
+    fn open_bookmark_row(&mut self, row: usize) {
+        let Some((path, line)) = self.bookmark_row_target(row) else {
+            return;
         };
         self.open_file(path.clone(), true);
+        self.go_to_opened_bookmark(&path, line);
+    }
+
+    /// After opening `path`: its bookmarks restored, the cursor at `line`.
+    fn go_to_opened_bookmark(&mut self, path: &Path, line: usize) {
         self.sync_bookmarks();
         if let Some(ed) = self.workspace.active_mut()
-            && ed.buffer.path() == Some(path.as_path())
+            && ed.buffer.path() == Some(path)
         {
             ed.go_to(line, 0);
         }
+    }
+
+    /// Bookmarks: Go to Bookmark, the selected row's; `leave` focuses the
+    /// editor.
+    pub(super) fn go_to_bookmark_row(&mut self, leave: bool) {
+        self.open_bookmark_row(self.selected_bookmark_row());
+        self.focus = match leave {
+            true => super::Focus::Editor,
+            false => super::Focus::Sidebar,
+        };
+    }
+
+    /// Bookmarks: Open to the Side, in the group beside.
+    pub(super) fn open_bookmark_to_side(&mut self) {
+        let Some((path, line)) = self.bookmark_row_target(self.selected_bookmark_row()) else {
+            return;
+        };
+        match self.workspace.open_beside(&path) {
+            Ok(()) => {
+                self.focus = super::Focus::Editor;
+                self.find.close();
+                self.go_to_opened_bookmark(&path, line);
+            }
+            Err(err) => self.message = Some(format!("Cannot open {}: {err}", path.display())),
+        }
+    }
+
+    /// Bookmarks: Copy Location, as `relative/path:line`.
+    pub(super) fn copy_bookmark_location(&mut self) {
+        let Some((path, line)) = self.bookmark_row_target(self.selected_bookmark_row()) else {
+            return;
+        };
+        let shown = path.strip_prefix(self.workspace.root()).unwrap_or(&path);
+        let text = format!("{}:{}", shown.display(), line + 1);
+        self.clipboard.copy(crate::clipboard::Clip {
+            text: text.clone(),
+            linewise: false,
+        });
+        self.message = Some(format!("Copied {text}"));
+    }
+
+    /// Bookmarks: Remove, the selected row's: its bookmark or its file's all.
+    pub(super) fn remove_selected_bookmark(&mut self) {
+        let selected = self.selected_bookmark_row();
+        self.remove_bookmark_row(selected);
+        self.bookmark_list.selected = selected.min(self.bookmark_rows().len().saturating_sub(1));
+    }
+
+    /// Bookmarks: Clear from All Files, open and closed.
+    pub(super) fn clear_all_bookmarks(&mut self) {
+        let count = self.bookmark_counts().0;
+        self.bookmarks.clear();
+        for ed in self.workspace.docs_mut() {
+            ed.set_bookmarks(Vec::new());
+        }
+        self.bookmark_list.selected = 0;
+        self.message = Some(match count {
+            1 => "Cleared 1 bookmark".into(),
+            n => format!("Cleared {n} bookmarks"),
+        });
+    }
+
+    /// The selected row's menu at `at`.
+    pub(super) fn open_bookmark_menu(&mut self, at: (u16, u16)) {
+        let file = match self.bookmark_rows().get(self.selected_bookmark_row()) {
+            Some(row) => matches!(row, BookmarkRow::File(..)),
+            None => return,
+        };
+        self.menu = Some(crate::menu::Menu::bookmark(at, file));
     }
 
     /// Delete on a row: that bookmark, or all of a file's.
@@ -272,11 +356,14 @@ impl App {
         self.sync_bookmarks();
     }
 
-    /// The Bookmarks view's keys: move, Enter goes (Space stays), Delete
-    /// removes, Esc back to the editor.
+    /// The Bookmarks view's keys: move, Enter goes (Space stays,
+    /// Ctrl+Enter beside), Delete removes, Ctrl+C copies the location,
+    /// Shift+F10 / Menu the row's menu, Esc back to the editor.
     pub(super) fn on_bookmarks_key(&mut self, key: KeyEvent) {
         let last = self.bookmark_rows().len().saturating_sub(1);
-        let selected = self.bookmark_list.selected.min(last);
+        let selected = self.selected_bookmark_row();
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         self.bookmark_list.selected = match key.code {
             KeyCode::Up => selected.saturating_sub(1),
             KeyCode::Down => (selected + 1).min(last),
@@ -284,18 +371,27 @@ impl App {
             KeyCode::PageDown => (selected + 10).min(last),
             KeyCode::Home => 0,
             KeyCode::End => last,
+            KeyCode::Enter if ctrl => {
+                self.open_bookmark_to_side();
+                return;
+            }
             KeyCode::Enter | KeyCode::Char(' ') => {
-                self.open_bookmark_row(selected);
-                if key.code == KeyCode::Enter {
-                    self.focus = super::Focus::Editor;
-                } else {
-                    self.focus = super::Focus::Sidebar;
-                }
+                self.go_to_bookmark_row(key.code == KeyCode::Enter);
+                return;
+            }
+            KeyCode::Char('c') if ctrl => {
+                self.copy_bookmark_location();
                 selected
             }
             KeyCode::Delete | KeyCode::Backspace => {
-                self.remove_bookmark_row(selected);
-                selected.min(self.bookmark_rows().len().saturating_sub(1))
+                self.remove_selected_bookmark();
+                return;
+            }
+            KeyCode::F(10) | KeyCode::Menu if shift || key.code == KeyCode::Menu => {
+                let list = self.view.sidebar_list;
+                let row = selected.saturating_sub(self.bookmark_list.scroll) as u16;
+                self.open_bookmark_menu((list.x + 2, list.y + row + 1));
+                selected
             }
             KeyCode::Esc => {
                 self.focus = super::Focus::Editor;

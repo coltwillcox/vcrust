@@ -75,6 +75,11 @@ impl App {
             Command::PreviousBookmark => self.jump_to_bookmark(false),
             Command::ListBookmarks => self.list_bookmarks(),
             Command::ClearBookmarks => self.clear_bookmarks(),
+            Command::BookmarksGoTo => self.go_to_bookmark_row(true),
+            Command::BookmarksOpenToSide => self.open_bookmark_to_side(),
+            Command::BookmarksCopyLocation => self.copy_bookmark_location(),
+            Command::BookmarksRemove => self.remove_selected_bookmark(),
+            Command::ClearAllBookmarks => self.clear_all_bookmarks(),
             Command::InsertSnippet => self.pick_snippet(),
             Command::ConfigureSnippets => self.configure_snippets(),
             Command::Fold | Command::Unfold | Command::ToggleFold => {

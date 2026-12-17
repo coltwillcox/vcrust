@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Bookmarks view menu** - a right click on a row, or `Shift+F10` / `Menu`: Go to Bookmark (a file's first), Open to the Side (`Ctrl+Enter`), Copy Location (`Ctrl+C`, as `path:line`), Remove Bookmark (a file's: Remove Bookmarks in File) and Clear Bookmarks from All Files, also `Bookmarks: Clear from All Files` in the palette
 - **Bookmarks view** - an activity bar icon, its badge the number of bookmarks, opens a sidebar view of them all, as the Bookmarks extension's: each file with its count, under it each bookmark's line number and text (a closed file's read from disk), the one at the cursor selected. A click or `Enter` goes to one (`Space`: and stays), `Delete` removes it or a file's all; `View: Show Bookmarks` opens it
 - **Bookmarks in the status bar** - `◆ 2/5`, the file's bookmarks of all, while there are any; a click opens the Bookmarks view
 - **Bookmarks** - `Ctrl+Alt+B` bookmarks the cursor's line, or every cursor's (again: unmarked), shown in the gutter's free cell left of the number, at the minimap's right edge and in the scrollbar; `Ctrl+Alt+L` / `Ctrl+Alt+J` go to the next / previous across files, opening closed ones, round to the first / last. Bookmarks move with lines added or removed above them, go with a deleted line, and are kept for closed files and in the session. `Bookmarks: List from All Files` and `Bookmarks: Clear` in the palette; the commands carry the Bookmarks extension's IDs for `keybindings.json`

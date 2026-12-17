@@ -182,6 +182,11 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Bookmarks: Jump to Previous | `bookmarks.jumpToPrevious` | `Ctrl+Alt+J` |
 | Bookmarks: List from All Files | `bookmarks.listFromAllFiles` |  |
 | Bookmarks: Clear | `bookmarks.clear` |  |
+| Bookmarks: Go to Bookmark | `bookmarksExplorer.goTo` | `Enter` |
+| Bookmarks: Open to the Side | `bookmarksExplorer.openToSide` | `Ctrl+Enter` |
+| Bookmarks: Copy Location | `bookmarksExplorer.copyLocation` | `Ctrl+C` |
+| Bookmarks: Remove | `bookmarksExplorer.remove` | `Delete` |
+| Bookmarks: Clear from All Files | `bookmarks.clearFromAllFiles` |  |
 | Add Cursor Above | `editor.action.insertCursorAbove` | `Ctrl+Alt+Up` |
 | Column Select Up | `cursorColumnSelectUp` | `Ctrl+Shift+Alt+Up` |
 | Column Select Down | `cursorColumnSelectDown` | `Ctrl+Shift+Alt+Down` |

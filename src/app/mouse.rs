@@ -421,6 +421,15 @@ impl App {
             }
             return true;
         }
+        if self.sidebar_view == Activity::Bookmarks && list.contains(at) {
+            self.focus = Focus::Sidebar;
+            let row = self.bookmark_list.scroll + (at.y - list.y) as usize;
+            if row < self.bookmark_rows().len() {
+                self.bookmark_list.selected = row;
+                self.open_bookmark_menu(menu_at);
+            }
+            return true;
+        }
         if self.sidebar_view == Activity::SourceControl && list.contains(at) {
             self.focus = Focus::Sidebar;
             self.scm.in_input = false;

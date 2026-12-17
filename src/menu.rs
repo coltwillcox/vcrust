@@ -280,6 +280,29 @@ impl Menu {
         }
     }
 
+    /// A Bookmarks view row's menu; `file` for a file's row, whose items
+    /// take its first bookmark or all of its.
+    pub fn bookmark(at: (u16, u16), file: bool) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        let (go, remove) = match file {
+            true => ("Go to First Bookmark", "Remove Bookmarks in File"),
+            false => ("Go to Bookmark", "Remove Bookmark"),
+        };
+        Self {
+            entries: vec![
+                item(go, Command::BookmarksGoTo),
+                item("Open to the Side", Command::BookmarksOpenToSide),
+                Entry::Separator,
+                item("Copy Location", Command::BookmarksCopyLocation),
+                Entry::Separator,
+                item(remove, Command::BookmarksRemove),
+                item("Clear Bookmarks from All Files", Command::ClearAllBookmarks),
+            ],
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// Source Control `⋯` menu.
     pub fn source_control(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };
