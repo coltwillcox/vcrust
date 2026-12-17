@@ -585,7 +585,7 @@ fn inactive_tabs_are_dimmed_unless_turned_off() {
 }
 
 #[test]
-fn the_active_tab_takes_the_sidebar_gradient_when_turned_on() {
+fn the_active_tab_takes_the_sidebar_gradient_unless_turned_off() {
     let mut fx = Fixture::new("tabgradient", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
     fx.open("a.txt");
     fx.open("b.txt");
@@ -602,16 +602,7 @@ fn the_active_tab_takes_the_sidebar_gradient_when_turned_on() {
             })
             .collect()
     };
-    assert!(
-        underlines(&fx, b).iter().all(Option::is_none),
-        "off by default"
-    );
-
-    crate::settings::apply(crate::settings::Settings {
-        active_tab_gradient: true,
-        ..Default::default()
-    });
-    fx.draw();
+    // On by default.
     let line = underlines(&fx, b);
     assert!(line.iter().all(Option::is_some), "the whole active tab");
     let gradient = crate::theme::palette().border_gradient();
@@ -627,6 +618,13 @@ fn the_active_tab_takes_the_sidebar_gradient_when_turned_on() {
         underlines(&fx, a).iter().all(Option::is_none),
         "not the others"
     );
+
+    crate::settings::apply(crate::settings::Settings {
+        active_tab_gradient: false,
+        ..Default::default()
+    });
+    fx.draw();
+    assert!(underlines(&fx, b).iter().all(Option::is_none), "turned off");
     crate::settings::apply(crate::settings::Settings::default());
 }
 

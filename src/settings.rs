@@ -316,7 +316,7 @@ impl Default for Settings {
             enable_preview: false,
             show_tabs: "multiple".into(),
             dim_inactive_tabs: true,
-            active_tab_gradient: false,
+            active_tab_gradient: true,
             dim_unfocused_groups: false,
             startup_editor: "welcomePage".into(),
             editor_limit: false,

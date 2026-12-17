@@ -586,7 +586,7 @@ pub static SPECS: &[Spec] = &[
         description: "The active tab is underlined with the gradient of the sidebar's selected row.",
         kind: Kind::Flag,
         get: |s| Value::from(s.active_tab_gradient),
-        set: |s, v| s.active_tab_gradient = v.as_bool().unwrap_or(false),
+        set: |s, v| s.active_tab_gradient = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "vcrust.dimUnfocusedGroups",
