@@ -50,6 +50,7 @@ pub enum Command {
     ExplorerOpenToSide,
     ShowSourceControl,
     ShowOutline,
+    ShowBookmarks,
     GoToSymbol,
     GoToWorkspaceSymbol,
     ShowCodeLensCommands,
@@ -214,7 +215,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 192] = [
+    pub const ALL: [Self; 193] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -326,6 +327,7 @@ impl Command {
         Self::ExplorerOpenToSide,
         Self::ShowSourceControl,
         Self::ShowOutline,
+        Self::ShowBookmarks,
         Self::OutlineFollowCursor,
         Self::OutlineSortByPosition,
         Self::OutlineSortByName,
@@ -456,6 +458,7 @@ impl Command {
             Self::ExplorerCollapse => "Explorer: Collapse Folders in Explorer",
             Self::ShowSourceControl => "View: Show Source Control",
             Self::ShowOutline => "View: Show Outline",
+            Self::ShowBookmarks => "View: Show Bookmarks",
             Self::OutlineFollowCursor => "Outline: Follow Cursor",
             Self::OutlineSortByPosition => "Outline: Sort By: Position",
             Self::OutlineSortByName => "Outline: Sort By: Name",
@@ -728,6 +731,7 @@ impl Command {
             Self::ChangeLineEnding
             | Self::ChangeEncoding
             | Self::ShowOutline
+            | Self::ShowBookmarks
             | Self::OutlineFollowCursor
             | Self::OutlineSortByPosition
             | Self::OutlineSortByName
@@ -851,6 +855,7 @@ impl Command {
             Self::ExplorerCollapse => "workbench.files.action.collapseExplorerFolders",
             Self::ShowSourceControl => "workbench.view.scm",
             Self::ShowOutline => "outline.focus",
+            Self::ShowBookmarks => "bookmarksExplorer.focus",
             Self::OutlineFollowCursor => "outline.followCursor",
             Self::OutlineSortByPosition => "outline.sortByPosition",
             Self::OutlineSortByName => "outline.sortByName",

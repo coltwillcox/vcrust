@@ -77,6 +77,7 @@ mod themes;
 mod tips;
 mod view;
 
+pub use bookmarks::BookmarkRow;
 pub use completion::COMPLETION_ROWS;
 pub use hover::{Hover, HoverTarget, commit_lines};
 pub use inlay_hints::{colors_for, hints_for};
@@ -399,6 +400,8 @@ pub struct App {
     recent: Vec<PathBuf>,
     /// Bookmarked lines by file: open files' copied from them.
     bookmarks: std::collections::BTreeMap<PathBuf, Vec<usize>>,
+    /// The Bookmarks view.
+    pub bookmark_list: bookmarks::BookmarkList,
     /// Recent palette commands, newest first.
     recent_commands: Vec<Command>,
     /// The prompt's purpose.
@@ -569,6 +572,7 @@ impl App {
             settings_editor: Default::default(),
             recent: Vec::new(),
             bookmarks: Default::default(),
+            bookmark_list: Default::default(),
             recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
             branch_start: None,
@@ -945,11 +949,17 @@ impl App {
     }
 
     fn show_view(&mut self, view: Activity) {
-        // Outline opens on the symbol at the cursor.
+        // Outline opens on the symbol at the cursor;
         if view == Activity::Outline
             && let Some(row) = self.outline_cursor_row()
         {
             self.outline.selected = row;
+        }
+        // Bookmarks, on the one at the cursor.
+        if view == Activity::Bookmarks
+            && let Some(row) = self.bookmark_cursor_row()
+        {
+            self.bookmark_list.selected = row;
         }
         self.sidebar_view = view;
         self.layout.sidebar_visible = true;

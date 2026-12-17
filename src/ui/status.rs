@@ -235,6 +235,21 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         ));
         left.push(Span::raw("  "));
     }
+    // Bookmarks: this file's of all; clicking opens their view.
+    let (total, here) = app.bookmark_counts();
+    if total > 0 {
+        let label = format!("{} {here}/{total}", app.icons.bookmark());
+        let x = area.x + span_width(&left);
+        let width = (label.width() as u16).min(area.right().saturating_sub(x));
+        app.view
+            .status_items
+            .push((Rect::new(x, area.y, width, 1), StatusItem::Bookmarks));
+        left.push(Span::styled(
+            label,
+            Style::new().fg(theme::palette().accent),
+        ));
+        left.push(Span::raw("  "));
+    }
     // Idle hints; clicks run them (except quit).
     let mut hints = Vec::new();
     if spinners && let Some(progress) = app.remote_progress {

@@ -222,6 +222,8 @@ pub enum StatusItem {
     Problems,
     /// Goes to the next conflict.
     Conflicts,
+    /// `◆ 2/5`, this file's bookmarks of all; opens the Bookmarks view.
+    Bookmarks,
     /// `LF` / `CRLF`; click converts.
     LineEnding,
     /// `UTF-8`; reopen or save with an encoding.

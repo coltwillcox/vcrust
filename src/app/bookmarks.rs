@@ -1,8 +1,11 @@
 //! Bookmarks across files: kept per file while it is closed and in the
 //! session; Ctrl+Alt+J / Ctrl+Alt+L go to the previous / next, file by file;
-//! Bookmarks: List from All Files picks one.
+//! Bookmarks: List from All Files picks one; the Bookmarks view in the
+//! sidebar lists them all, by file.
 
 use std::path::{Path, PathBuf};
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::App;
 use crate::quick::{Item, QuickOpen, Target};
@@ -117,5 +120,197 @@ impl App {
         }
         self.prompt = None;
         self.quick = Some(QuickOpen::list(&root, "Select a bookmark", items));
+    }
+}
+
+/// The Bookmarks view's selection and scroll.
+#[derive(Default)]
+pub struct BookmarkList {
+    pub selected: usize,
+    pub scroll: usize,
+    /// Closed files' lines, read once per change on disk, for the rows.
+    texts: std::collections::HashMap<PathBuf, (Option<std::time::SystemTime>, Vec<String>)>,
+}
+
+/// A row of the Bookmarks view: a file and how many it has, or one of its
+/// bookmarks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BookmarkRow {
+    File(PathBuf, usize),
+    Mark(PathBuf, usize),
+}
+
+impl BookmarkRow {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::File(path, _) | Self::Mark(path, _) => path,
+        }
+    }
+}
+
+/// Closed files bigger than this show no line text.
+const TEXT_MAX_BYTES: u64 = 16 << 20;
+
+impl App {
+    /// Every bookmark: the files by path, each followed by its lines.
+    pub fn bookmark_rows(&self) -> Vec<BookmarkRow> {
+        let mut rows = Vec::new();
+        for (path, lines) in &self.bookmarks {
+            rows.push(BookmarkRow::File(path.clone(), lines.len()));
+            rows.extend(
+                lines
+                    .iter()
+                    .map(|&line| BookmarkRow::Mark(path.clone(), line)),
+            );
+        }
+        rows
+    }
+
+    /// How many bookmarks there are in all, and in the active file.
+    pub fn bookmark_counts(&self) -> (usize, usize) {
+        let total = self.bookmarks.values().map(Vec::len).sum();
+        let here = self.workspace.active().map_or(0, |ed| ed.bookmarks().len());
+        (total, here)
+    }
+
+    /// The row of the bookmark at the cursor's line, if it has one.
+    pub fn bookmark_cursor_row(&self) -> Option<usize> {
+        let ed = self.workspace.active()?;
+        let here = BookmarkRow::Mark(ed.buffer.path()?.to_path_buf(), ed.cursor().line);
+        self.bookmark_rows().iter().position(|row| *row == here)
+    }
+
+    /// `line`'s text: an open file's as edited, a closed one's from disk.
+    pub fn bookmark_text(&mut self, path: &Path, line: usize) -> String {
+        if self.doc_index(path).is_none() {
+            self.read_bookmark_file(path);
+        }
+        self.cached_bookmark_text(path, line)
+    }
+
+    /// `line`'s text as last read: an open file's, or a closed one's when the
+    /// view drew it.
+    pub(super) fn cached_bookmark_text(&self, path: &Path, line: usize) -> String {
+        if let Some(index) = self.doc_index(path) {
+            let ed = &self.workspace.docs()[index];
+            return match line < ed.buffer.len_lines() {
+                true => ed.buffer.line_chars(line).collect(),
+                false => String::new(),
+            };
+        }
+        let lines = self.bookmark_list.texts.get(path).map(|(_, lines)| lines);
+        lines
+            .and_then(|lines| lines.get(line))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// A closed file's lines, again if it changed on disk.
+    fn read_bookmark_file(&mut self, path: &Path) {
+        let meta = std::fs::metadata(path).ok();
+        let modified = meta.as_ref().and_then(|m| m.modified().ok());
+        let cached = self.bookmark_list.texts.get(path);
+        if cached.is_none_or(|(when, _)| *when != modified) {
+            let lines = match meta.is_some_and(|m| m.len() <= TEXT_MAX_BYTES) {
+                true => std::fs::read(path)
+                    .map(|bytes| {
+                        String::from_utf8_lossy(&bytes)
+                            .lines()
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                false => Vec::new(),
+            };
+            self.bookmark_list
+                .texts
+                .insert(path.to_path_buf(), (modified, lines));
+        }
+    }
+
+    /// Goes to row `row`'s bookmark, or a file row's first.
+    fn open_bookmark_row(&mut self, row: usize) {
+        let Some(row) = self.bookmark_rows().get(row).cloned() else {
+            return;
+        };
+        let (path, line) = match row {
+            BookmarkRow::Mark(path, line) => (path, line),
+            BookmarkRow::File(path, _) => {
+                let first = self.bookmarks.get(&path).and_then(|l| l.first()).copied();
+                (path, first.unwrap_or(0))
+            }
+        };
+        self.open_file(path.clone(), true);
+        self.sync_bookmarks();
+        if let Some(ed) = self.workspace.active_mut()
+            && ed.buffer.path() == Some(path.as_path())
+        {
+            ed.go_to(line, 0);
+        }
+    }
+
+    /// Delete on a row: that bookmark, or all of a file's.
+    fn remove_bookmark_row(&mut self, row: usize) {
+        let Some(row) = self.bookmark_rows().get(row).cloned() else {
+            return;
+        };
+        let path = row.path().to_path_buf();
+        let mut lines = self.bookmarks.get(&path).cloned().unwrap_or_default();
+        match row {
+            BookmarkRow::Mark(_, line) => lines.retain(|&l| l != line),
+            BookmarkRow::File(..) => lines.clear(),
+        }
+        match self.doc_index(&path) {
+            Some(index) => self.workspace.docs_mut()[index].set_bookmarks(lines),
+            None if lines.is_empty() => {
+                self.bookmarks.remove(&path);
+            }
+            None => {
+                self.bookmarks.insert(path, lines);
+            }
+        }
+        self.sync_bookmarks();
+    }
+
+    /// The Bookmarks view's keys: move, Enter goes (Space stays), Delete
+    /// removes, Esc back to the editor.
+    pub(super) fn on_bookmarks_key(&mut self, key: KeyEvent) {
+        let last = self.bookmark_rows().len().saturating_sub(1);
+        let selected = self.bookmark_list.selected.min(last);
+        self.bookmark_list.selected = match key.code {
+            KeyCode::Up => selected.saturating_sub(1),
+            KeyCode::Down => (selected + 1).min(last),
+            KeyCode::PageUp => selected.saturating_sub(10),
+            KeyCode::PageDown => (selected + 10).min(last),
+            KeyCode::Home => 0,
+            KeyCode::End => last,
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                self.open_bookmark_row(selected);
+                if key.code == KeyCode::Enter {
+                    self.focus = super::Focus::Editor;
+                } else {
+                    self.focus = super::Focus::Sidebar;
+                }
+                selected
+            }
+            KeyCode::Delete | KeyCode::Backspace => {
+                self.remove_bookmark_row(selected);
+                selected.min(self.bookmark_rows().len().saturating_sub(1))
+            }
+            KeyCode::Esc => {
+                self.focus = super::Focus::Editor;
+                selected
+            }
+            _ => selected,
+        };
+    }
+
+    /// Click: select and go there.
+    pub(super) fn click_bookmark(&mut self, row: usize) {
+        let row = self.bookmark_list.scroll + row;
+        if row < self.bookmark_rows().len() {
+            self.bookmark_list.selected = row;
+            self.open_bookmark_row(row);
+        }
     }
 }

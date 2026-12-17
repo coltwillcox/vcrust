@@ -942,17 +942,17 @@ fn a_cut_off_open_view_is_bracketed_rather_than_unmarked() {
 #[test]
 fn neighboring_boxes_share_their_edge() {
     let mut fx = Fixture::new("shared-edge", &[]);
-    // The gear's slot right under Outline's: they share a row.
-    fx.resize(100, 15);
-    fx.app.sidebar_view = crate::icons::Activity::Outline;
+    // The gear's slot right under Bookmarks', the last: they share a row.
+    fx.resize(100, 17);
+    fx.app.sidebar_view = crate::icons::Activity::Bookmarks;
     fx.app.click_activity(crate::ui::ActivityHit::Manage);
     assert!(fx.app.menu.is_some());
     let screen = fx.screen();
     let bar = fx.app.view.areas.activity_bar;
-    assert_eq!(bar.height, 11, "{screen}");
+    assert_eq!(bar.height, 13, "{screen}");
     let rows: Vec<String> = screen
         .lines()
-        .skip(bar.y as usize + 6)
+        .skip(bar.y as usize + 8)
         .take(5)
         .map(|line| {
             line.chars()
@@ -966,7 +966,7 @@ fn neighboring_boxes_share_their_edge() {
         rows,
         [
             "┌───┐│".to_string(),
-            "│ O ││".into(),
+            "│ B ││".into(),
             "├───┤│".into(),
             format!("│ {gear} ││"),
             "└───┘│".into(),

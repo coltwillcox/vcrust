@@ -31,6 +31,9 @@ impl App {
             self.focus = Focus::Editor;
             return self.go_to_conflict(true);
         }
+        if item == StatusItem::Bookmarks {
+            return self.run_command(Command::ShowBookmarks);
+        }
         if item == StatusItem::Position {
             return self.run_command(Command::GoToLine);
         }
@@ -58,6 +61,7 @@ impl App {
             | StatusItem::Publish
             | StatusItem::Problems
             | StatusItem::Conflicts
+            | StatusItem::Bookmarks
             | StatusItem::Position
             | StatusItem::Indentation
             | StatusItem::Language

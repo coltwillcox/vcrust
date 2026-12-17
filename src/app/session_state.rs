@@ -42,6 +42,7 @@ impl App {
             Activity::Search => "search",
             Activity::SourceControl => "scm",
             Activity::Outline => "outline",
+            Activity::Bookmarks => "bookmarks",
         };
         Session {
             root: root.clone(),
@@ -172,6 +173,7 @@ impl App {
             "search" => Activity::Search,
             "scm" => Activity::SourceControl,
             "outline" => Activity::Outline,
+            "bookmarks" => Activity::Bookmarks,
             _ => Activity::Explorer,
         };
         self.explorer.restore_expanded(session.expanded);

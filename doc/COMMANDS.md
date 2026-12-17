@@ -125,6 +125,7 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Explorer: Open to the Side | `explorer.openToSide` | `Ctrl+Enter` |
 | View: Show Source Control | `workbench.view.scm` | `Ctrl+Shift+G` |
 | View: Show Outline | `outline.focus` |  |
+| View: Show Bookmarks | `bookmarksExplorer.focus` |  |
 | Outline: Follow Cursor | `outline.followCursor` |  |
 | Outline: Sort By: Position | `outline.sortByPosition` |  |
 | Outline: Sort By: Name | `outline.sortByName` |  |

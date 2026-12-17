@@ -63,6 +63,7 @@ impl App {
                 Activity::SourceControl => self.on_scm_key(key),
                 Activity::Explorer => self.on_explorer_key(key),
                 Activity::Outline => self.on_outline_key(key),
+                Activity::Bookmarks => self.on_bookmarks_key(key),
             },
             Focus::Editor => {
                 if self.on_popup_key(key) || self.on_snippet_key(key) || self.on_language_key(key) {

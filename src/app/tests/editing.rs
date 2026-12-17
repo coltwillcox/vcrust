@@ -1373,3 +1373,116 @@ fn bookmarks_mark_lines_and_lead_from_file_to_file() {
     assert!(!fx.app.bookmarks.contains_key(&fx.path("a.txt")));
     assert!(fx.app.bookmarks.contains_key(&fx.path("b.txt")));
 }
+
+#[test]
+fn the_bookmarks_view_lists_them_by_file_and_the_status_bar_counts_them() {
+    let mut fx = Fixture::new(
+        "bookmark_view",
+        &[("a.txt", "a0\na1\na2\n"), ("sub/b.txt", "b0\n  b1\nb2\n")],
+    );
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    fx.draw();
+    assert!(
+        !fx.app
+            .view
+            .status_items
+            .iter()
+            .any(|(_, i)| *i == StatusItem::Bookmarks)
+    );
+    // b.txt's is from the session: closed, its text comes from disk.
+    let mut session = fx.app.session();
+    session.bookmarks.insert(fx.path("sub/b.txt"), vec![1]);
+    fx.app.apply_session(session);
+    fx.open("a.txt");
+    for line in [0, 2] {
+        fx.app.workspace.active_mut().unwrap().go_to(line, 0);
+        fx.key(KeyCode::Char('b'), ctrl_alt);
+    }
+
+    // The status bar: here of all; clicking opens the view on the cursor's.
+    fx.draw();
+    let (rect, _) = *fx
+        .app
+        .view
+        .status_items
+        .iter()
+        .find(|(_, i)| *i == StatusItem::Bookmarks)
+        .unwrap();
+    let line = fx
+        .screen()
+        .lines()
+        .nth(rect.y as usize)
+        .unwrap()
+        .to_string();
+    let label: String = line
+        .chars()
+        .skip(rect.x as usize)
+        .take(rect.width as usize)
+        .collect();
+    assert_eq!(label, format!("{} 2/3", fx.app.icons.bookmark()));
+    fx.click(Position::new(rect.x, rect.y));
+    assert_eq!(fx.app.sidebar_view, Activity::Bookmarks);
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    assert_eq!(fx.app.bookmark_list.selected, 2, "a.txt:3 at the cursor");
+
+    let screen = fx.screen();
+    let at = |text: &str| {
+        screen
+            .lines()
+            .position(|l| l.contains(text))
+            .unwrap_or_else(|| panic!("{text}\n{screen}"))
+    };
+    let top = at("BOOKMARKS");
+    let rows: Vec<usize> = (top..top + 6).collect();
+    for (row, (text, count)) in rows[1..].iter().zip([
+        ("a.txt ", Some("2")),
+        ("1 a0", None),
+        ("3 a2", None),
+        ("b.txt sub", Some("1")),
+        ("2 b1", None),
+    ]) {
+        let line = screen.lines().nth(*row).unwrap();
+        let view = line.split('│').nth(2).unwrap().trim_end();
+        assert!(view.contains(text), "{text}\n{screen}");
+        assert!(view.ends_with(count.unwrap_or(&text[2..])), "{view}");
+    }
+
+    // The activity bar's badge: how many in all.
+    let icon = screen
+        .lines()
+        .position(|l| l.starts_with("││ B ││"))
+        .unwrap();
+    let badge: String = screen
+        .lines()
+        .nth(icon + 1)
+        .unwrap()
+        .chars()
+        .take(6)
+        .collect();
+    assert!(badge.contains('3'), "{badge}\n{screen}");
+
+    // Clicking a closed file's bookmark opens it there.
+    let list = fx.app.view.sidebar_list;
+    fx.click(Position::new(list.x + 4, rows[5] as u16));
+    let ed = fx.app.workspace.active().unwrap();
+    assert!(ed.buffer.path().unwrap().ends_with("sub/b.txt"));
+    assert_eq!(ed.cursor().line, 1);
+
+    // Delete: a bookmark, then a whole file's.
+    fx.app.run_command(Command::ShowBookmarks);
+    fx.app.bookmark_list.selected = 2;
+    fx.press(KeyCode::Delete);
+    assert_eq!(fx.app.bookmarks[&fx.path("a.txt")], [0]);
+    fx.app.bookmark_list.selected = 2;
+    fx.press(KeyCode::Delete);
+    assert!(!fx.app.bookmarks.contains_key(&fx.path("sub/b.txt")));
+    assert!(
+        fx.app.workspace.active().unwrap().bookmarks().is_empty(),
+        "open b.txt's too"
+    );
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    let ed = fx.app.workspace.active().unwrap();
+    assert!(ed.buffer.path().unwrap().ends_with("a.txt"));
+    assert_eq!((ed.cursor().line, fx.app.focus), (0, Focus::Editor));
+}

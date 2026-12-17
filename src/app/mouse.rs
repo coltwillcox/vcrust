@@ -503,6 +503,7 @@ impl App {
                 }
             }
             Activity::Outline => self.click_outline(row),
+            Activity::Bookmarks => self.click_bookmark(row),
             Activity::Explorer => {
                 let opened = self.explorer.click(row);
                 self.explorer_drag = self
@@ -819,6 +820,14 @@ impl App {
                     let last = self.outline_rows().len().saturating_sub(1);
                     self.outline.scroll =
                         self.outline.scroll.saturating_add_signed(delta).min(last);
+                }
+                Activity::Bookmarks => {
+                    let last = self.bookmark_rows().len().saturating_sub(1);
+                    self.bookmark_list.scroll = self
+                        .bookmark_list
+                        .scroll
+                        .saturating_add_signed(delta)
+                        .min(last);
                 }
             }
             return true;

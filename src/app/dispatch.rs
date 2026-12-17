@@ -62,6 +62,7 @@ impl App {
             Command::ShowExplorer => self.show_explorer(),
             Command::ShowSourceControl => self.show_view(Activity::SourceControl),
             Command::ShowOutline => self.show_view(Activity::Outline),
+            Command::ShowBookmarks => self.show_view(Activity::Bookmarks),
             Command::OutlineFollowCursor => self.toggle_outline_follow(),
             Command::OutlineSortByPosition => self.sort_outline(OutlineSort::Position),
             Command::OutlineSortByName => self.sort_outline(OutlineSort::Name),

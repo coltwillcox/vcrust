@@ -310,6 +310,8 @@ impl IconSet {
             (Self::Plain, Activity::Search) => "S",
             (Self::Plain, Activity::SourceControl) => "G",
             (Self::Plain, Activity::Outline) => "O",
+            (Self::Nerd, Activity::Bookmarks) => "\u{eaa5}", // cod-bookmark
+            (Self::Plain, Activity::Bookmarks) => "B",
         }
     }
 
@@ -357,14 +359,17 @@ pub enum Activity {
     SourceControl,
     /// Active file's symbols.
     Outline,
+    /// Every bookmark, by file.
+    Bookmarks,
 }
 
 impl Activity {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Explorer,
         Self::Search,
         Self::SourceControl,
         Self::Outline,
+        Self::Bookmarks,
     ];
 
     pub fn title(self) -> &'static str {
@@ -373,6 +378,7 @@ impl Activity {
             Self::Search => "Search",
             Self::SourceControl => "Source Control",
             Self::Outline => "Outline",
+            Self::Bookmarks => "Bookmarks",
         }
     }
 }

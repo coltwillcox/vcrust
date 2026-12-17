@@ -547,6 +547,14 @@ turns following the cursor off and on (`Outline: Follow Cursor`), and
 `⇅` sorts each level by position, name or category (`Outline: Sort By:
 Position`, `Name`, `Category`); both are kept with the session.
 
+The Bookmarks view (its icon in the activity bar, its badge the number of
+bookmarks, or `View: Show Bookmarks`) lists every file with bookmarks and
+how many, and under each its bookmarks' line numbers and text, the one at
+the cursor selected: `↑` `↓` choose, `Enter` goes to one (`Space`: and
+stays), `Delete` removes it, or a file's all, `Esc` goes back to the
+editor. The status bar shows `◆ 2/5` while there are any, the file's
+bookmarks of all; a click opens the view.
+
 ## 🖥️ Terminal
 
 The panel below the editors runs your shell (`$SHELL`, or `%COMSPEC%` on
@@ -588,6 +596,7 @@ panel.
 | Editor group | Click to focus it; the wheel scrolls the group under the mouse |
 | Breadcrumb | Click to find that folder or file in the explorer, a symbol to go to it; rest on a folder or file for its full path |
 | Outline | Click a symbol to go to it |
+| Bookmarks | Click a bookmark to go to it, a file for its first |
 | Gutter chevron | Fold or unfold the region starting on that line |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Definition / references peek | Click a listed target to show it, double-click it or click the code to go there; the title's `↑` `↓` pick, `×` closes, the wheel goes through them; a click elsewhere closes it |

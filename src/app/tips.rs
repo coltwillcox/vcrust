@@ -172,6 +172,17 @@ impl App {
                 "Merge conflicts in this file".into(),
                 with_key("Next Conflict", Command::MergeNext),
             ],
+            StatusItem::Bookmarks => {
+                let (total, here) = self.bookmark_counts();
+                vec![
+                    format!(
+                        "{} here, {} in all",
+                        plural(here, "bookmark", "bookmarks"),
+                        total
+                    ),
+                    with_key("Show Bookmarks", Command::ShowBookmarks),
+                ]
+            }
             StatusItem::Position => vec![with_key("Go to Line/Column", Command::GoToLine)],
             StatusItem::Indentation => vec!["Select Indentation".into()],
             StatusItem::Encoding => vec!["Select Encoding".into()],
@@ -264,6 +275,33 @@ impl App {
                             format!("{}:{}", result.relative, found.line + 1),
                         ]
                     }
+                }
+            }
+            Activity::Bookmarks => {
+                let root = self.workspace.root().to_path_buf();
+                match self
+                    .bookmark_rows()
+                    .get(self.bookmark_list.scroll + row)?
+                    .clone()
+                {
+                    crate::app::BookmarkRow::File(path, count) => vec![
+                        path.strip_prefix(&root)
+                            .unwrap_or(&path)
+                            .display()
+                            .to_string(),
+                        match count {
+                            1 => "1 bookmark".to_string(),
+                            n => format!("{n} bookmarks"),
+                        },
+                    ],
+                    crate::app::BookmarkRow::Mark(path, line) => vec![
+                        self.cached_bookmark_text(&path, line).trim().to_string(),
+                        format!(
+                            "{}:{} · Delete removes it",
+                            path.strip_prefix(&root).unwrap_or(&path).display(),
+                            line + 1
+                        ),
+                    ],
                 }
             }
             Activity::Outline => {
