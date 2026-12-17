@@ -202,6 +202,8 @@ pub struct View {
     /// Minimap and its first line.
     pub minimap: Rect,
     pub minimap_top: usize,
+    /// `vcrust.tabBorder`'s lines under the tab bars.
+    pub tab_borders: Vec<Rect>,
     /// Scrollbars drawn in editor groups.
     pub scrollbars: Vec<ScrollbarHit>,
 }

@@ -141,6 +141,8 @@ pub struct Settings {
     pub show_tabs: String,
     /// Tabs other than the active one in a darker font color.
     pub dim_inactive_tabs: bool,
+    /// `vcrust.tabBorder`: a line under the tabs, open under the active one.
+    pub tab_border: bool,
     /// The focused group's active tab underlined with the selected sidebar
     /// row's gradient.
     pub active_tab_gradient: bool,
@@ -319,6 +321,7 @@ impl Default for Settings {
             enable_preview: false,
             show_tabs: "multiple".into(),
             dim_inactive_tabs: true,
+            tab_border: true,
             active_tab_gradient: true,
             dim_unfocused_groups: false,
             startup_editor: "welcomePage".into(),

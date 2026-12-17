@@ -580,6 +580,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.dim_inactive_tabs = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "vcrust.tabBorder",
+        group: Group::Workbench,
+        title: "Tab Border",
+        description: "A line under the tabs, joined to the lines between them and open under the active tab, as a folder's front tab. Off, the tab bar is one row.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.tab_border),
+        set: |s, v| s.tab_border = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "vcrust.activeTabGradient",
         group: Group::Workbench,
         title: "Active Tab Gradient",

@@ -38,6 +38,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.groups.clear();
     app.view.markdown_pages.clear();
     app.view.split_buttons.clear();
+    app.view.tab_borders.clear();
     app.view.scrollbars.clear();
     app.view.editor_body = Rect::default();
     app.view.editor_text = Rect::default();
@@ -74,6 +75,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
             }
         }
         set_focused_hit(app, focused);
+        join_tab_borders(frame.buffer_mut(), &app.view.tab_borders);
         return;
     }
     // Groups side by side or stacked, divided by a line.
@@ -106,6 +108,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
         render_group(frame, app, group, parts[2 * group]);
     }
     set_focused_hit(app, focused);
+    join_tab_borders(frame.buffer_mut(), &app.view.tab_borders);
 }
 
 /// The focused group's editor areas, for the editor's mouse and keys.
@@ -157,9 +160,13 @@ fn dim_area(buf: &mut ratatui::buffer::Buffer, area: Rect) {
 }
 
 /// Rows of a group's tab bar: none with `workbench.editor.showTabs` `none`
-/// or in Zen mode.
+/// or in Zen mode; with `vcrust.tabBorder`, the line under the tabs too.
 fn tab_bar_height(app: &App) -> u16 {
-    u16::from(crate::settings::current().show_tabs != "none" && !app.zen)
+    let settings = crate::settings::current();
+    match settings.show_tabs != "none" && !app.zen {
+        true => 1 + u16::from(settings.tab_border),
+        false => 0,
+    }
 }
 
 fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Rect) {
@@ -173,7 +180,13 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
     ])
     .areas(area);
     if !tabs.is_empty() {
-        render_tabs(frame, app, tabs, group);
+        let [row, border] =
+            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(tabs);
+        let drawn = render_tabs(frame, app, row, group);
+        if !border.is_empty() {
+            render_tab_border(frame.buffer_mut(), border, &drawn);
+            app.view.tab_borders.push(border);
+        }
     }
     // Settings: no breadcrumbs.
     if app.workspace.group_shows_settings(group) {
@@ -514,7 +527,80 @@ fn tab_labels(app: &App, group: usize) -> Vec<(String, Option<String>)> {
 /// The tab bar: the active tab bold behind a tape marker, `▶` or `●` while
 /// unsaved as the status bar's badge, between separators in the badge
 /// gradient's colors; purple separators, a dot for unsaved tabs.
-fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
+/// Where a tab bar drew its separators (and their colors) and the active tab.
+#[derive(Default)]
+struct DrawnTabs {
+    separators: Vec<(u16, ratatui::style::Color)>,
+    active: Option<Rect>,
+}
+
+/// `vcrust.tabBorder`: a line under the tabs, the separators joined to it,
+/// open under the active tab as a folder's front tab, its corners in the
+/// colors of the separators beside it.
+fn render_tab_border(buf: &mut ratatui::buffer::Buffer, row: Rect, drawn: &DrawnTabs) {
+    let border = theme::palette().border;
+    let set = super::border_set();
+    let y = row.y;
+    for x in row.left()..row.right() {
+        buf[(x, y)].set_symbol("─").set_fg(border);
+    }
+    let gap = drawn.active.map(|tab| tab.left()..tab.right());
+    for &(x, color) in &drawn.separators {
+        let (up, left, right) = match &gap {
+            // Left of the active tab: the line comes from the left only.
+            Some(gap) if x + 1 == gap.start => (true, true, false),
+            Some(gap) if x == gap.end => (true, false, true),
+            _ => (true, true, true),
+        };
+        let cell = &mut buf[(x, y)];
+        cell.set_symbol(super::status::stroke_symbol([up, false, left, right], &set));
+        if !(left && right) {
+            cell.set_fg(color);
+        }
+    }
+    if let Some(gap) = gap {
+        for x in gap.filter(|&x| x < row.right()) {
+            buf[(x, y)].set_symbol(" ");
+        }
+    }
+}
+
+/// A tab border's ends joined to the lines it meets: the sidebar's edge and
+/// the lines between groups (the outer frame joins itself).
+fn join_tab_borders(buf: &mut ratatui::buffer::Buffer, borders: &[Rect]) {
+    let set = super::border_set();
+    let area = buf.area;
+    for row in borders {
+        // [up, down, left, right]: the line comes from the right of the cell
+        // left of it, and from the left of the cell right of it, where it
+        // isn't open (the active tab at that end).
+        let ends = [
+            row.x.checked_sub(1).map(|x| (x, 3, row.x, 2)),
+            Some((row.right(), 2, row.right().saturating_sub(1), 3))
+                .filter(|&(x, ..)| x < area.right()),
+        ];
+        for (x, stroke, line, reaching) in ends.into_iter().flatten() {
+            if !area.contains((x, row.y).into()) || row.is_empty() {
+                continue;
+            }
+            let reaches = super::status::strokes(buf[(line, row.y)].symbol())
+                .is_some_and(|strokes| strokes[reaching]);
+            if !reaches {
+                continue;
+            }
+            let cell = &mut buf[(x, row.y)];
+            if let Some(mut strokes) = super::status::strokes(cell.symbol())
+                && (strokes[0] || strokes[1])
+            {
+                strokes[stroke] = true;
+                cell.set_symbol(super::status::stroke_symbol(strokes, &set));
+            }
+        }
+    }
+}
+
+fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) -> DrawnTabs {
+    let mut drawn = DrawnTabs::default();
     // Split button at the right end.
     let area = if area.width > 12 {
         let label = app.icons.split();
@@ -705,6 +791,9 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         }
         let tab_area = Rect::new(x, area.y, width, 1);
         frame.render_widget(Line::from(spans), tab_area);
+        if active == Some(i) {
+            drawn.active = Some(tab_area);
+        }
         // `vcrust.activeTabGradient`: underlined as the sidebar's selected row.
         if focused_group && active == Some(i) && crate::settings::current().active_tab_gradient {
             super::underline_row(frame.buffer_mut(), tab_area);
@@ -729,6 +818,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
                 Span::styled("│", Style::new().fg(color)),
                 Rect::new(x, area.y, 1, 1),
             );
+            drawn.separators.push((x, color));
             x += 1;
         }
     }
@@ -745,6 +835,7 @@ fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: usize) {
         frame.render_widget(Span::styled("‹", style(first > 0)), left);
         frame.render_widget(Span::styled("›", style(more_right)), right);
     }
+    drawn
 }
 
 /// `vcrust.dimInactiveTabs`: the text color faded toward the background, or

@@ -121,6 +121,7 @@ fn every_field_has_its_setting() {
         enable_preview,
         show_tabs,
         dim_inactive_tabs,
+        tab_border,
         active_tab_gradient,
         dim_unfocused_groups,
         startup_editor,
@@ -216,6 +217,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*enable_preview, defaults.enable_preview);
     assert_ne!(*show_tabs, defaults.show_tabs);
     assert_ne!(*dim_inactive_tabs, defaults.dim_inactive_tabs);
+    assert_ne!(*tab_border, defaults.tab_border);
     assert_ne!(*active_tab_gradient, defaults.active_tab_gradient);
     assert_ne!(*dim_unfocused_groups, defaults.dim_unfocused_groups);
     assert_ne!(*startup_editor, defaults.startup_editor);

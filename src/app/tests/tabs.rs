@@ -521,7 +521,11 @@ fn show_tabs_shows_one_tab_or_none() {
     });
     fx.screen();
     assert!(fx.app.view.tab_bars.is_empty());
-    assert_eq!(fx.app.view.groups[0].text.y + 1, body.y, "a row higher");
+    assert_eq!(
+        fx.app.view.groups[0].text.y + 2,
+        body.y,
+        "two rows higher: the tabs and the line under them"
+    );
     settings::apply(settings::Settings::default());
     assert_eq!(
         crate::settings::parse(r#"{"workbench.editor.showTabs": false}"#)
@@ -863,4 +867,45 @@ fn a_markdown_tabs_menu_opens_its_preview_beside() {
     // Not on the preview itself.
     right_click_active_tab(&mut fx);
     assert!(!menu_labels(&fx).contains(&"Open Preview to the Side"));
+}
+
+#[test]
+fn a_line_under_the_tabs_opens_under_the_active_one() {
+    let mut fx = Fixture::new(
+        "tab-border",
+        &[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")],
+    );
+    fx.open("a.txt");
+    fx.open("b.txt");
+    fx.open("c.txt");
+    fx.app.run_command(crate::commands::Command::PreviousEditor);
+    let screen = fx.screen();
+    let tabs = &fx.app.view.tabs;
+    let (a, b, c) = (tabs[0].area, tabs[1].area, tabs[2].area);
+    assert_eq!(fx.app.workspace.active_index(), Some(1), "b.txt active");
+    let lines: Vec<&str> = screen.lines().collect();
+    let row: Vec<char> = lines[a.y as usize + 1].chars().collect();
+    let at = |x: u16| row[x as usize];
+    // Under a: the line; the separators join it, open under b.
+    assert_eq!(at(a.x + 1), '─');
+    assert_eq!(at(a.right()), '┘', "{}", lines[a.y as usize + 1]);
+    assert!((b.left()..b.right()).all(|x| at(x) == ' '), "open under b");
+    assert_eq!(at(b.right()), '└');
+    assert_eq!(at(c.right()), '┴', "c's separator joins it");
+    assert_eq!(at(c.right() + 1), '─', "on to the end");
+    // Its left end joins the sidebar's edge.
+    let edge = fx.app.view.areas.sidebar.unwrap().right() - 1;
+    assert_eq!(at(edge), '├');
+    // The editor starts under it.
+    assert_eq!(fx.app.view.breadcrumbs.first().unwrap().0.y, a.y + 2);
+
+    // Off: no line, a row back for the editor.
+    let text = fx.app.view.groups[0].text;
+    crate::settings::apply(crate::settings::Settings {
+        tab_border: false,
+        ..Default::default()
+    });
+    fx.draw();
+    assert_eq!(fx.app.view.groups[0].text.y + 1, text.y);
+    crate::settings::apply(crate::settings::Settings::default());
 }
