@@ -127,25 +127,14 @@ impl Editor {
             return;
         };
         for edit in edits {
-            let delta = edit.added_lines as isize - edit.removed_lines as isize;
-            if delta == 0 && edit.removed_lines == 0 {
-                continue;
-            }
-            // Lines before the edit are as they were.
-            let at_start = edit.line < self.buffer.len_lines()
-                && edit.at == self.buffer.char_idx(edit.line, 0);
+            let at_start = self.starts_line(edit.line, edit.at);
             self.code_lenses.retain_mut(|lens| {
-                if lens.line < edit.line || (lens.line == edit.line && !at_start) {
-                    true
-                } else if lens.line == edit.line && edit.removed_lines == 0 {
-                    // Lines opened above it.
-                    lens.line += edit.added_lines;
-                    true
-                } else if lens.line <= edit.line + edit.removed_lines {
-                    false
-                } else {
-                    lens.line = lens.line.saturating_add_signed(delta);
-                    true
+                match super::bookmarks::moved_line(lens.line, edit, at_start) {
+                    Some(line) => {
+                        lens.line = line;
+                        true
+                    }
+                    None => false,
                 }
             });
         }

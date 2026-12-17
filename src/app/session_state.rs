@@ -13,6 +13,7 @@ use super::{App, OutlineSort};
 impl App {
     /// The current state, for the session.
     pub fn session(&mut self) -> Session {
+        self.sync_bookmarks();
         let root = self.workspace.root().to_path_buf();
         let groups = self
             .workspace
@@ -62,6 +63,7 @@ impl App {
             sidebar_view: sidebar_view.into(),
             expanded: self.explorer.expanded(),
             recent: self.recent.clone(),
+            bookmarks: self.bookmarks.clone(),
             recent_commands: self
                 .recent_commands
                 .iter()
@@ -182,6 +184,14 @@ impl App {
         self.diff_inline = session.diff_inline;
         self.find.options = session.find_options;
         self.search.options = session.search_options;
+        // The session's bookmarks, open files' too.
+        self.bookmarks = session.bookmarks;
+        for ed in self.workspace.docs_mut() {
+            if let Some(path) = ed.buffer.path() {
+                let saved = self.bookmarks.get(path).cloned().unwrap_or_default();
+                ed.set_bookmarks(saved);
+            }
+        }
         self.recent = session.recent.into_iter().filter(|p| p.is_file()).collect();
         // Commands this build no longer has drop out.
         self.recent_commands = session

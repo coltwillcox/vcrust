@@ -230,7 +230,18 @@ impl App {
                 self.workspace.new_untitled();
                 self.focus = Focus::Editor;
             }
-            KeyCode::Char('b') if ctrl => self.toggle_sidebar(),
+            KeyCode::Char('b') if ctrl && !alt => self.toggle_sidebar(),
+            // Bookmarks, as VS Code's Bookmarks extension, Ctrl+Alt+B
+            // toggling (Ctrl+Alt+K deletes lines here).
+            KeyCode::Char('b' | 'B') if ctrl && alt && self.focus == Focus::Editor => {
+                self.toggle_bookmark()
+            }
+            KeyCode::Char('l' | 'L') if ctrl && alt && self.focus == Focus::Editor => {
+                self.jump_to_bookmark(true)
+            }
+            KeyCode::Char('j' | 'J') if ctrl && alt && self.focus == Focus::Editor => {
+                self.jump_to_bookmark(false)
+            }
             KeyCode::Left | KeyCode::Right if alt && !ctrl && !shift => {
                 self.navigate(key.code == KeyCode::Right);
             }

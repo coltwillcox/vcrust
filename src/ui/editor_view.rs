@@ -281,6 +281,7 @@ pub(super) fn render_editor(
             }
         })
         .collect();
+    let bookmarks = ed.bookmarks().to_vec();
     let markers = ed.line_markers();
     let numbers: Vec<Line> = rows
         .iter()
@@ -333,15 +334,18 @@ pub(super) fn render_editor(
                 LineNumbers::Relative if i != cursor.line => i.abs_diff(cursor.line).to_string(),
                 _ => (i + 1).to_string(),
             };
-            Line::from(vec![
-                Span::styled(
-                    format!("{number:>w$}", w = gutter_width as usize - 3),
-                    style,
-                ),
-                marker,
-                chevron,
-                Span::raw(" "),
-            ])
+            // A bookmark in the cell the number's padding always leaves.
+            let width = gutter_width as usize - 3;
+            let mut spans = match row.start == 0 && !row.lens && bookmarks.binary_search(&i).is_ok()
+            {
+                true => vec![
+                    Span::styled(icons.bookmark(), Style::new().fg(theme::palette().accent)),
+                    Span::styled(format!("{number:>w$}", w = width - 1), style),
+                ],
+                false => vec![Span::styled(format!("{number:>width$}"), style)],
+            };
+            spans.extend([marker, chevron, Span::raw(" ")]);
+            Line::from(spans)
         })
         .collect();
     let lines: Vec<Line> = rows
@@ -471,6 +475,13 @@ pub(super) fn render_editor(
         &conflicts,
         &mark,
     );
+    paint_bookmark_scrollbar(
+        frame.buffer_mut(),
+        scrollbar,
+        buffer_lines,
+        ed.bookmarks(),
+        &mark,
+    );
     let mut scrollbars = vec![(scrollbar, bar, Axis::Vertical)];
     if !hscrollbar.is_empty() {
         // As far as the wheel goes: the widest line shown, and a column past.
@@ -596,6 +607,7 @@ pub(super) fn render_editor(
         };
         marks.extend(lsp::minimap_marks(ed, diagnostics, lines.clone()));
         marks.extend(conflict_minimap_marks(&conflicts, lines.clone()));
+        marks.extend(bookmark_minimap_marks(ed.bookmarks(), lines.clone()));
         // Last, so nothing covers them.
         marks.extend(git_minimap_marks(ed.line_markers(), lines));
         marks.sort_by_key(|mark| mark.line);
@@ -621,6 +633,43 @@ pub(super) fn render_editor(
 
 /// Git changes in the minimap: a bar in its first column, in the gutter's
 /// colors, as VS Code draws them.
+/// Bookmarks at the minimap's right edge (git changes take its left).
+fn bookmark_minimap_marks(
+    bookmarks: &[usize],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    let width = usize::from(minimap::WIDTH) * minimap::COLS_PER_CELL;
+    bookmarks
+        .iter()
+        .filter(|line| lines.contains(line))
+        .map(|&line| minimap::Mark {
+            line,
+            from: width - minimap::COLS_PER_CELL,
+            to: width,
+            color: theme::palette().accent,
+        })
+        .collect()
+}
+
+/// Bookmarks in the scrollbar, in the accent color.
+fn paint_bookmark_scrollbar(
+    buf: &mut Buffer,
+    bar: Rect,
+    total: usize,
+    bookmarks: &[usize],
+    mark: &str,
+) {
+    if bar.is_empty() || total == 0 {
+        return;
+    }
+    for &line in bookmarks {
+        let row = (line * bar.height as usize / total).min(bar.height as usize - 1);
+        let cell = &mut buf[(bar.x, bar.y + row as u16)];
+        cell.set_symbol(mark);
+        cell.fg = theme::palette().accent;
+    }
+}
+
 fn git_minimap_marks(
     markers: &[Option<LineMarker>],
     lines: std::ops::Range<usize>,

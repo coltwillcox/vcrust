@@ -47,6 +47,14 @@ impl IconSet {
         }
     }
 
+    /// A bookmarked line's mark in the gutter.
+    pub fn bookmark(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{eaa5}", // cod-bookmark
+            Self::Plain => "◆",
+        }
+    }
+
     pub fn folder(self, expanded: bool) -> Option<Icon> {
         let glyph = match (self, expanded) {
             (Self::Plain, _) => return None,

@@ -94,6 +94,8 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+Shift+L` / `Ctrl+F2` | A cursor at every match of the selection, or of the word at the cursor (*kitty*; legacy terminals send it as `Ctrl+L`) |
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor on the line above the top one, or below the bottom one (`Ctrl+Shift+↑` / `↓` too, where the desktop takes `Ctrl+Alt`) |
 | `Ctrl+Shift+Alt+↑` / `↓` / `PageUp` / `PageDown` | Column (box) selection: grow a rectangle up or down from the cursor, a cursor on each line selecting its part, lines too short for it a cursor at their end; then `Ctrl+Shift+Alt+←` / `→` narrow or widen it (without a box, they select by word) |
+| `Ctrl+Alt+B` | Bookmark the cursor's line (each cursor's), or unmark it: a mark in the gutter, the minimap's edge and the scrollbar, moving with lines added above, kept in the session (VS Code's Bookmarks extension uses `Ctrl+Alt+K`, which deletes lines here) |
+| `Ctrl+Alt+L` / `Ctrl+Alt+J` | The next / previous bookmark, on through the other files' (opening them), round to the first / last; `Bookmarks: List from All Files` and `Bookmarks: Clear` in the palette |
 | `Esc` | With several cursors, back to one; else drop the selection |
 | `Ctrl+C` | Copy the selection; without one, the whole line |
 | `Ctrl+X` | Cut the selection; without one, the whole line |

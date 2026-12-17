@@ -36,6 +36,7 @@ impl App {
     pub(super) fn sync_lsp(&mut self) {
         self.lsp.sync(self.workspace.docs());
         self.refresh_symbols();
+        self.sync_bookmarks();
     }
 
     /// A server message. Returns whether to redraw.
@@ -350,7 +351,7 @@ impl App {
     }
 
     /// `path`'s line from its open document, else disk.
-    fn line_text(&self, path: &Path, line: usize) -> Option<String> {
+    pub(super) fn line_text(&self, path: &Path, line: usize) -> Option<String> {
         if let Some(index) = self.doc_index(path) {
             let ed = &self.workspace.docs()[index];
             return (line < ed.buffer.len_lines()).then(|| ed.buffer.line_chars(line).collect());

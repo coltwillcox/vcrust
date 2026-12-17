@@ -61,6 +61,7 @@ const BRACKET_SCAN_LINES: usize = 5000;
 /// Lines per wheel step.
 const WHEEL_LINES: usize = 3;
 
+mod bookmarks;
 mod brackets;
 mod carets;
 mod code_lens;
@@ -153,6 +154,9 @@ pub struct Editor {
     /// The language server's code lenses, the lines they are over, the
     /// revision asked for, and which set they are.
     code_lenses: Vec<CodeLens>,
+    /// Bookmarked lines, in order, and whether the saved ones came.
+    bookmarks: Vec<usize>,
+    bookmarks_restored: bool,
     /// The column selection the carets make, if they still do.
     column_box: Option<column_select::ColumnBox>,
     lens_lines: Vec<usize>,
@@ -212,6 +216,8 @@ impl Editor {
             snippet: None,
             code_lenses: Vec::new(),
             column_box: None,
+            bookmarks: Vec::new(),
+            bookmarks_restored: false,
             lens_lines: Vec::new(),
             code_lens_revision: None,
             code_lens_generation: 0,

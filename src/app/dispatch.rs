@@ -69,6 +69,11 @@ impl App {
             Command::GoToSymbol => self.go_to_symbol(),
             Command::GoToWorkspaceSymbol => self.open_quick("#"),
             Command::ShowCodeLensCommands => self.show_code_lens_commands(),
+            Command::ToggleBookmark => self.toggle_bookmark(),
+            Command::NextBookmark => self.jump_to_bookmark(true),
+            Command::PreviousBookmark => self.jump_to_bookmark(false),
+            Command::ListBookmarks => self.list_bookmarks(),
+            Command::ClearBookmarks => self.clear_bookmarks(),
             Command::InsertSnippet => self.pick_snippet(),
             Command::ConfigureSnippets => self.configure_snippets(),
             Command::Fold | Command::Unfold | Command::ToggleFold => {

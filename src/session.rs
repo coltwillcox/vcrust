@@ -54,6 +54,8 @@ pub struct Session {
     pub find_options: crate::find::Options,
     /// The Search view's.
     pub search_options: crate::find::Options,
+    /// Bookmarked lines by file.
+    pub bookmarks: std::collections::BTreeMap<PathBuf, Vec<usize>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

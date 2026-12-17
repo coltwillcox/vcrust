@@ -176,6 +176,11 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Shrink Selection | `editor.action.smartSelect.shrink` | `Shift+Alt+Left` |
 | Add Selection to Next Find Match | `editor.action.addSelectionToNextFindMatch` | `Ctrl+D` |
 | Select All Occurrences of Find Match | `editor.action.selectHighlights` | `Ctrl+Shift+L` |
+| Bookmarks: Toggle | `bookmarks.toggle` | `Ctrl+Alt+B` |
+| Bookmarks: Jump to Next | `bookmarks.jumpToNext` | `Ctrl+Alt+L` |
+| Bookmarks: Jump to Previous | `bookmarks.jumpToPrevious` | `Ctrl+Alt+J` |
+| Bookmarks: List from All Files | `bookmarks.listFromAllFiles` |  |
+| Bookmarks: Clear | `bookmarks.clear` |  |
 | Add Cursor Above | `editor.action.insertCursorAbove` | `Ctrl+Alt+Up` |
 | Column Select Up | `cursorColumnSelectUp` | `Ctrl+Shift+Alt+Up` |
 | Column Select Down | `cursorColumnSelectDown` | `Ctrl+Shift+Alt+Down` |

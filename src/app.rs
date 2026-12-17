@@ -39,6 +39,7 @@ use crate::{
 };
 
 mod blame;
+mod bookmarks;
 mod code_actions;
 mod code_lens;
 mod completion;
@@ -396,6 +397,8 @@ pub struct App {
     pub settings_editor: crate::settings_editor::SettingsEditor,
     /// Recent files, newest first.
     recent: Vec<PathBuf>,
+    /// Bookmarked lines by file: open files' copied from them.
+    bookmarks: std::collections::BTreeMap<PathBuf, Vec<usize>>,
     /// Recent palette commands, newest first.
     recent_commands: Vec<Command>,
     /// The prompt's purpose.
@@ -565,6 +568,7 @@ impl App {
             commit_texts: HashMap::new(),
             settings_editor: Default::default(),
             recent: Vec::new(),
+            bookmarks: Default::default(),
             recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
             branch_start: None,

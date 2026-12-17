@@ -1286,3 +1286,90 @@ fn column_selection_by_keys_shift_alt_and_the_middle_button() {
     fx.event(event(MouseEventKind::Drag(MouseButton::Left), 0, 0, none));
     assert!(!fx.app.selecting_columns);
 }
+
+#[test]
+fn bookmarks_mark_lines_and_lead_from_file_to_file() {
+    let mut fx = Fixture::new(
+        "bookmarks",
+        &[("a.txt", "a0\na1\na2\na3\n"), ("b.txt", "b0\nb1\nb2\n")],
+    );
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    fx.open("b.txt");
+    fx.app.workspace.active_mut().unwrap().go_to(1, 0);
+    fx.key(KeyCode::Char('b'), ctrl_alt);
+    // Closed, b.txt's bookmark stays with the app.
+    fx.app.run_command(Command::CloseEditor);
+    fx.open("a.txt");
+    fx.app.workspace.active_mut().unwrap().go_to(2, 0);
+    fx.key(KeyCode::Char('b'), ctrl_alt);
+    assert_eq!(fx.app.workspace.active().unwrap().bookmarks(), [2]);
+    assert!(
+        fx.app.layout.sidebar_visible,
+        "Ctrl+Alt+B is no longer the sidebar"
+    );
+
+    // In the gutter, the minimap's edge and the scrollbar.
+    let screen = fx.screen();
+    let glyph = fx.app.icons.bookmark();
+    let row = screen.lines().find(|l| l.contains("a2")).unwrap();
+    assert!(row.contains(&format!("{glyph}3 ")), "{row}");
+    assert!(
+        !screen
+            .lines()
+            .find(|l| l.contains("a1"))
+            .unwrap()
+            .contains(glyph)
+    );
+
+    // Ctrl+Alt+L: on into b.txt, opened, then round to a.txt; J goes back.
+    let at = |fx: &Fixture| {
+        let ed = fx.app.workspace.active().unwrap();
+        let name = ed.buffer.path().unwrap().file_name().unwrap().to_owned();
+        (name.into_string().unwrap(), ed.cursor().line)
+    };
+    fx.key(KeyCode::Char('l'), ctrl_alt);
+    assert_eq!(at(&fx), ("b.txt".into(), 1));
+    assert_eq!(
+        fx.app.workspace.active().unwrap().bookmarks(),
+        [1],
+        "restored"
+    );
+    fx.key(KeyCode::Char('l'), ctrl_alt);
+    assert_eq!(at(&fx), ("a.txt".into(), 2));
+    fx.key(KeyCode::Char('j'), ctrl_alt);
+    assert_eq!(at(&fx), ("b.txt".into(), 1));
+
+    // Lines added above move it, in the app's copy too.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.press(KeyCode::Enter);
+    fx.draw();
+    fx.app.sync_lsp();
+    assert_eq!(fx.app.bookmarks[&fx.path("b.txt")], [2]);
+
+    // Kept in the session.
+    let session = fx.app.session();
+    assert_eq!(session.bookmarks.len(), 2);
+    fx.app.bookmarks.clear();
+    for ed in fx.app.workspace.docs_mut() {
+        ed.set_bookmarks(Vec::new());
+    }
+    fx.app.apply_session(session);
+    assert_eq!(fx.app.bookmarks[&fx.path("a.txt")], [2]);
+
+    // Listed from all files, with their text; Enter goes there.
+    fx.app.run_command(Command::ListBookmarks);
+    let quick = fx.app.quick.as_ref().unwrap();
+    let rows: Vec<(&str, &str)> = quick
+        .items
+        .iter()
+        .map(|i| (i.label.as_str(), i.description.as_str()))
+        .collect();
+    assert_eq!(rows, [("a2", "a.txt:3"), ("b1", "b.txt:3")]);
+    fx.press(KeyCode::Enter);
+    assert_eq!(at(&fx), ("a.txt".into(), 2));
+
+    // Cleared, the file's go.
+    fx.app.run_command(Command::ClearBookmarks);
+    assert!(!fx.app.bookmarks.contains_key(&fx.path("a.txt")));
+    assert!(fx.app.bookmarks.contains_key(&fx.path("b.txt")));
+}
