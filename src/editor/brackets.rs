@@ -67,8 +67,18 @@ impl Editor {
     }
 
     /// The bracket isn't in a string or comment.
+    /// The line's code bracket columns, as highlighting found them; `None`
+    /// if unknown, or edited since (highlighting learns of edits as it is
+    /// drawn).
+    fn code_brackets(&self, line: usize) -> Option<&[usize]> {
+        if self.buffer.changed_from().is_some_and(|from| line >= from) {
+            return None;
+        }
+        self.highlighter.code_brackets(line)
+    }
+
     pub(super) fn is_code_bracket(&self, line: usize, col: usize) -> bool {
-        match self.highlighter.code_brackets(line) {
+        match self.code_brackets(line) {
             Some(cols) => cols.binary_search(&col).is_ok(),
             None => true,
         }
@@ -78,7 +88,7 @@ impl Editor {
     /// highlighting where done, which knows strings and comments, else every
     /// bracket. Scans read these, not whole lines.
     fn line_brackets(&self, line: usize) -> Vec<(usize, char)> {
-        match self.highlighter.code_brackets(line) {
+        match self.code_brackets(line) {
             Some(cols) => {
                 let start = self.buffer.char_idx(line, 0);
                 cols.iter()

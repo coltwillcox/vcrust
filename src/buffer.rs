@@ -692,6 +692,11 @@ impl Buffer {
         self.changed.take()
     }
 
+    /// The first line changed since [`Buffer::take_changed`] last took it.
+    pub fn changed_from(&self) -> Option<usize> {
+        self.changed.map(|(from, _)| from)
+    }
+
     /// Takes edits since the last call, oldest first; `None` if too many
     /// (dependents should restart).
     pub fn take_edits(&mut self) -> Option<Vec<Edit>> {

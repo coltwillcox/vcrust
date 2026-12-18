@@ -1066,6 +1066,22 @@ fn brackets_in_strings_do_not_count() {
 }
 
 #[test]
+fn brackets_are_found_in_lines_edited_since_highlighting() {
+    // Highlighting learns of edits as the editor is drawn: before then, the
+    // edited lines' brackets it found are out of date.
+    let mut ed = Editor::new(Buffer::from_str("fn a() {\n    call(one(two), three);\n}"));
+    ed.highlighter = Highlighter::new(Some(std::path::Path::new("a.rs")), "");
+    ed.highlight(10, Instant::now() + std::time::Duration::from_secs(5));
+    ed.click(1, 0, false);
+    ed.cut();
+    assert_eq!(ed.buffer.text(), "fn a() {\n}");
+    ed.click(1, 0, false);
+    ed.go_to_bracket();
+    assert_eq!(ed.cursor(), pos(0, 7));
+    ed.fold_all();
+}
+
+#[test]
 fn reload_takes_the_disk_text_as_one_undo_step() {
     let dir = std::env::temp_dir().join(format!("vcrust-reload-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
