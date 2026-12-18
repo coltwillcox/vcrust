@@ -430,19 +430,42 @@ pub fn wants_terminal(fields: &Map<String, Value>) -> bool {
 
 /// What rust-lldb runs first: the toolchain's formatters for Rust types.
 fn rust_lldb_commands() -> Option<Vec<String>> {
+    let etc = rust_etc()?;
+    let (lookup, commands) = (etc.join("lldb_lookup.py"), etc.join("lldb_commands"));
+    if !lookup.is_file() {
+        return None;
+    }
+    // The module adds the formatters itself; older toolchains' list them in
+    // `lldb_commands`.
+    let mut list = vec![format!("command script import \"{}\"", lookup.display())];
+    if commands.is_file() {
+        list.push(format!("command source -s 0 \"{}\"", commands.display()));
+    }
+    Some(list)
+}
+
+/// What rust-gdb gives gdb, as commands: the toolchain's folder of pretty
+/// printers, which a Rust program's debug info names, trusted and searched.
+pub fn rust_gdb_commands() -> Option<Vec<String>> {
+    let etc = rust_etc()?;
+    etc.join("gdb_load_rust_pretty_printers.py")
+        .is_file()
+        .then(|| {
+            vec![
+                format!("add-auto-load-safe-path {}", etc.display()),
+                format!("directory {}", etc.display()),
+            ]
+        })
+}
+
+/// The toolchain's `lib/rustlib/etc`: its debugger scripts.
+fn rust_etc() -> Option<PathBuf> {
     let out = std::process::Command::new("rustc")
         .args(["--print", "sysroot"])
         .output()
         .ok()?;
     let sysroot = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-    let etc = sysroot.join("lib").join("rustlib").join("etc");
-    let (lookup, commands) = (etc.join("lldb_lookup.py"), etc.join("lldb_commands"));
-    (lookup.is_file() && commands.is_file()).then(|| {
-        vec![
-            format!("command script import \"{}\"", lookup.display()),
-            format!("command source -s 0 \"{}\"", commands.display()),
-        ]
-    })
+    Some(sysroot.join("lib").join("rustlib").join("etc"))
 }
 
 #[cfg(test)]

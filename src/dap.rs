@@ -1408,14 +1408,23 @@ impl Dap {
                             (Purpose::Debug(plan, arguments), true) => {
                                 let (request, arguments) =
                                     (plan.request.clone(), arguments.clone());
-                                let device = plan.device.clone();
+                                let (device, rust) = (plan.device.clone(), plan.rust);
                                 updates.push(Update::Started {
                                     label: plan.label.clone(),
-                                    adapter: name,
+                                    adapter: name.clone(),
                                 });
-                                // gdb: the program's terminal, set before it starts.
+                                // gdb, before the program loads: Rust's pretty
+                                // printers, as rust-gdb has them, and the
+                                // program's terminal.
+                                let mut commands = Vec::new();
+                                if name == "gdb" && rust {
+                                    commands
+                                        .extend(launch::rust_gdb_commands().unwrap_or_default());
+                                }
                                 if let Some(device) = device {
-                                    let command = format!("set inferior-tty {}", device.display());
+                                    commands.push(format!("set inferior-tty {}", device.display()));
+                                }
+                                for command in commands {
                                     session.request(
                                         "evaluate",
                                         json!({"expression": command, "context": "repl"}),
@@ -1734,9 +1743,11 @@ mod tests {
         }
     }
 
-    /// The installed adapter debugs a Rust program: stops at a breakpoint,
-    /// passes on its output, and runs it to its end. `cargo test --
-    /// --ignored installed_adapter`, on each platform.
+    /// Each installed adapter debugs a Rust program: stops at a breakpoint,
+    /// shows its locals (a String and a Vec as Rust has them: the
+    /// formatters loaded), passes on its output, and runs it to its end.
+    /// `cargo test -- --ignored installed_adapter --nocapture`, on each
+    /// platform.
     #[test]
     #[ignore = "needs a debug adapter and rustc installed"]
     fn installed_adapter_debugs_a_rust_program() {
@@ -1745,7 +1756,8 @@ mod tests {
         let source = dir.join("main.rs");
         std::fs::write(
             &source,
-            "fn main() {\n    let x = 41;\n    println!(\"hello {}\", x + 1);\n}\n",
+            "fn main() {\n    let x = 41;\n    let name = String::from(\"vcrust\");\n    \
+             let list = vec![1, 2, 3];\n    println!(\"hello {} {} {:?}\", x + 1, name, list);\n}\n",
         )
         .unwrap();
         let program = dir.join(if cfg!(windows) { "hello.exe" } else { "hello" });
@@ -1757,24 +1769,39 @@ mod tests {
             .unwrap();
         assert!(built.success());
         let source = std::fs::canonicalize(&source).unwrap();
+        let adapters: Vec<String> = found(&configs(&Map::new()))
+            .into_iter()
+            .map(|f| f.config.name)
+            .collect();
+        assert!(!adapters.is_empty(), "an adapter installed");
+        for adapter in adapters {
+            debug_rust_program(&dir, &program, &source, &adapter);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn debug_rust_program(dir: &Path, program: &Path, source: &Path, adapter: &str) {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut dap = Dap::new(dir.clone(), tx, configs(&Map::new()));
+        let mut dap = Dap::new(dir.to_path_buf(), tx, configs(&Map::new()));
         let mut fields = Map::new();
-        fields.insert("program".into(), Value::from(adapter_path(&program)));
-        fields.insert("cwd".into(), Value::from(adapter_path(&dir)));
+        fields.insert("program".into(), Value::from(adapter_path(program)));
+        fields.insert("cwd".into(), Value::from(adapter_path(dir)));
+        // Its output here, to be read.
+        fields.insert("console".into(), Value::from("internalConsole"));
         let plan = LaunchPlan {
             label: "hello".into(),
-            adapter: None,
+            adapter: Some(adapter.into()),
             request: "launch".into(),
             fields,
             rust: true,
             device: None,
         };
-        let breakpoints = BTreeMap::from([(source.clone(), vec![Breakpoint::at(2)])]);
+        let breakpoints = BTreeMap::from([(source.to_path_buf(), vec![Breakpoint::at(4)])]);
         let name = dap.start(plan, &breakpoints).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let mut output = String::new();
         let mut stopped = None;
+        let mut locals: Option<Vec<(String, String)>> = None;
         loop {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             let event = rx.recv_timeout(left).expect("the end in time");
@@ -1782,21 +1809,53 @@ mod tests {
                 continue;
             };
             for update in dap.on_message(generation, incoming) {
+                if std::env::var_os("DAP_TRACE").is_some() {
+                    eprintln!("{name}: {update:?}");
+                }
                 match update {
                     Update::Output { text, .. } => output.push_str(&text),
-                    Update::Stopped { frame, .. } => {
-                        stopped = frame.map(|f| (f.path, f.line));
+                    // `println!` may be more than one place on its line.
+                    Update::Stopped { .. } if locals.is_some() => {
                         assert!(dap.resume());
                     }
+                    Update::Stopped { frame, .. } => stopped = frame.map(|f| (f.path, f.line)),
                     Update::Failed { why, .. } => panic!("{name}: {why}"),
                     Update::Ended { exit_code, .. } => {
                         eprintln!("{name}: stopped at {stopped:?}, exited with {exit_code:?}");
-                        assert_eq!(stopped, Some((Some(source.clone()), 2)));
-                        assert!(output.contains("hello 42"), "{output}");
-                        let _ = std::fs::remove_dir_all(&dir);
+                        eprintln!("{name}: locals {locals:?}");
+                        assert_eq!(stopped, Some((Some(source.to_path_buf()), 4)), "{name}");
+                        assert!(
+                            output.contains("hello 42 vcrust [1, 2, 3]"),
+                            "{name}: {output}"
+                        );
+                        let locals = locals.expect("the locals");
+                        let value =
+                            |n: &str| locals.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+                        assert_eq!(value("x").as_deref(), Some("41"), "{name}");
+                        assert!(
+                            value("name").is_some_and(|v| v.contains("vcrust")),
+                            "{name}: a String as Rust has it: {locals:?}"
+                        );
                         return;
                     }
                     _ => {}
+                }
+            }
+            // Stopped: the first scope's variables, then on.
+            if locals.is_none()
+                && let Some(scope) = dap.scopes().and_then(|s| s.iter().find(|s| !s.expensive))
+            {
+                let reference = scope.reference;
+                match dap.variables(reference) {
+                    Some(vars) => {
+                        locals = Some(
+                            vars.iter()
+                                .map(|v| (v.name.clone(), v.value.clone()))
+                                .collect(),
+                        );
+                        assert!(dap.resume());
+                    }
+                    None => dap.want_variables(reference),
                 }
             }
         }
