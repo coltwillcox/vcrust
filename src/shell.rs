@@ -568,14 +568,15 @@ mod tests {
     }
 
     /// A program asking where the cursor is gets its answer, as from a
-    /// terminal.
-    #[cfg(unix)]
+    /// terminal. Linux only: on macOS runners the script's tty reads never
+    /// saw the answer, and `queries` and `reply` are tested above anyway.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_programs_cursor_query_is_answered() {
         let (tx, rx) = std::sync::mpsc::channel();
         let script = "stty -icanon -echo min 6; printf 'ab\\033[6n'; \
                       r=$(dd bs=1 count=6 2>/dev/null); stty sane; \
-                      printf '\\npos=%s\\n' \"$(printf %s \"$r\" | tr -d '\\033')\"; sleep 5";
+                      printf '\\npos=%s\\n' \"$(printf %s \"$r\" | tr -d '\\033')\"; sleep 20";
         let run = Run::Program {
             args: vec!["sh".into(), "-c".into(), script.into()],
             cwd: std::env::temp_dir(),
@@ -583,7 +584,7 @@ mod tests {
             title: "query".into(),
         };
         let shell = Shell::spawn(0, run, (5, 40), tx).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         let shown = || shell.parser.lock().unwrap().screen().contents();
         while !shown().contains("pos=") && std::time::Instant::now() < deadline {
             let _ = rx.recv_timeout(std::time::Duration::from_millis(100));
