@@ -101,13 +101,20 @@ impl App {
             return;
         };
         let results = self.search.results();
+        // A row drawn before new results came (a click in the same burst)
+        // may name none.
         let targets: Vec<Target> = match scope {
-            Scope::Match(file, m) => {
-                let file = &results[file];
-                let found = &file.matches[m];
-                vec![(file.path.clone(), Some((found.line, found.range.clone())))]
-            }
-            Scope::File(file) => vec![(results[file].path.clone(), None)],
+            Scope::Match(file, m) => results
+                .get(file)
+                .and_then(|file| Some((file, file.matches.get(m)?)))
+                .map(|(file, found)| (file.path.clone(), Some((found.line, found.range.clone()))))
+                .into_iter()
+                .collect(),
+            Scope::File(file) => results
+                .get(file)
+                .map(|file| (file.path.clone(), None))
+                .into_iter()
+                .collect(),
             Scope::All => results.iter().map(|f| (f.path.clone(), None)).collect(),
         };
         let (mut replaced, mut files, mut large) = (0, 0, 0);
