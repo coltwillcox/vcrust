@@ -292,6 +292,24 @@ impl Editor {
         self.cursor
     }
 
+    /// The first cursor or anchor (the primary's, then the other carets')
+    /// outside the text, for tests.
+    #[cfg(test)]
+    pub fn invalid_position(&self) -> Option<String> {
+        let valid = |p: Position| {
+            p.line <= self.last_line() && p.col <= self.buffer.line_len(p.line)
+        };
+        let primary = [("cursor", Some(self.cursor)), ("anchor", self.anchor)];
+        let others = self
+            .carets()
+            .iter()
+            .flat_map(|c| [("caret", Some(c.cursor)), ("caret anchor", c.anchor)]);
+        primary
+            .into_iter()
+            .chain(others)
+            .find_map(|(what, p)| p.filter(|&p| !valid(p)).map(|p| format!("{what} {p:?}")))
+    }
+
     /// Cursor visual column.
     pub fn cursor_vcol(&self) -> usize {
         text::vcol_of(self.buffer.line_chars(self.cursor.line), self.cursor.col)

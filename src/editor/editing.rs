@@ -37,6 +37,8 @@ impl Editor {
         if self.replace_selection(EditKind::Other, "") {
             return clip;
         }
+        // An empty selection's anchor would be left past the line.
+        self.anchor = None;
         let before = self.cursor;
         let line = self.cursor.line;
         let (mut from, to) = self.line_range(line);

@@ -12,6 +12,7 @@ All notable changes to VCRust will be documented in this file.
 - **Terminal cursor answer** - a program asking where the cursor is, with more output after the question in the same write, is told where the cursor was when it asked, not after that output
 - **Terminal hang** - a long paste into a program that neither read it nor had its output read, while asking where the cursor was, could hang the terminal
 - **File History quoted names** - a file whose name has a quote, a backslash or a tab, which git writes quoted, is found in each commit of File History
+- **Crash after cutting a line** - `Ctrl+X` with an empty selection (Shift+Left then Shift+Right) on the last line left it behind, and the next key typed crashed the editor
 
 ## [0.26.2] - 2026-12-18
 

@@ -648,6 +648,20 @@ fn without_a_selection_whole_lines_are_copied_and_pasted_above() {
 }
 
 #[test]
+fn a_line_cut_with_an_empty_selection_leaves_none() {
+    let mut ed = editor("one\ntwo\nthree");
+    ed.motion(false, Editor::move_doc_end);
+    // Shift+Left, Shift+Right: an anchor where the cursor is.
+    ed.motion(true, Editor::move_left);
+    ed.motion(true, Editor::move_right);
+    ed.cut();
+    assert_eq!(ed.buffer.text(), "one\ntwo");
+    assert_eq!(ed.invalid_position(), None);
+    ed.insert_char('x');
+    assert_eq!(ed.buffer.text(), "one\ntwox");
+}
+
+#[test]
 fn pasted_line_breaks_take_the_files_own() {
     let mut ed = editor("a\r\nb");
     ed.paste(&Clip {
