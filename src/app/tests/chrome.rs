@@ -235,9 +235,9 @@ fn the_terminal_background_shows_through() {
 }
 
 #[test]
-fn the_gear_leaves_a_terminal_too_short_for_it() {
+fn the_gear_leaves_a_terminal_too_short_for_it_and_a_view() {
     let mut fx = Fixture::new("gear-short", &[]);
-    fx.resize(100, 10);
+    fx.resize(100, 8);
     fx.screen();
     let bar = fx.app.view.areas.activity_bar;
     assert_eq!(crate::ui::manage_row(bar), None, "{bar:?}");
@@ -632,7 +632,7 @@ fn the_activity_bar_comes_compact_default_or_wide() {
     // A click anywhere in a slot picks its view.
     let bar = fx.app.view.areas.activity_bar;
     assert_eq!(
-        crate::ui::activity_at(bar, Position::new(bar.x + 7, bar.y + 5)),
+        crate::ui::activity_at(bar, Position::new(bar.x + 7, bar.y + 5), fx.app.open_view()),
         Some(crate::ui::ActivityHit::View(crate::icons::Activity::Search))
     );
     settings::apply(settings::Settings::default());
@@ -739,7 +739,7 @@ fn the_gear_takes_a_slot_as_high_as_a_views() {
     // Any of its rows is the gear's.
     for y in bar.bottom() - 3..bar.bottom() {
         assert_eq!(
-            crate::ui::activity_at(bar, Position::new(bar.x + 1, y)),
+            crate::ui::activity_at(bar, Position::new(bar.x + 1, y), fx.app.open_view()),
             Some(crate::ui::ActivityHit::Manage),
             "row {y}"
         );
@@ -921,22 +921,87 @@ fn a_git_operations_progress_is_no_toast() {
 }
 
 #[test]
-fn a_cut_off_open_view_is_bracketed_rather_than_unmarked() {
+fn a_cut_off_hovered_slot_is_bracketed_rather_than_unmarked() {
     let mut fx = Fixture::new("cut-slot", &[]);
     fx.resize(100, 8);
     fx.app.sidebar_view = crate::icons::Activity::Search;
-    let screen = fx.screen();
+    fx.screen();
     let bar = fx.app.view.areas.activity_bar;
-    assert_eq!(bar.height, 4, "Search's slot cut after its icon row");
-    let row: String = screen
-        .lines()
-        .nth(bar.y as usize + 3)
-        .unwrap()
-        .chars()
-        .skip(bar.x as usize)
-        .take(bar.width as usize)
-        .collect();
-    assert_eq!(row, " [S] │", "{screen}");
+    assert_eq!(bar.height, 4, "the second slot cut after its icon row");
+    let row = |fx: &mut Fixture, y: u16| -> String {
+        let screen = fx.screen();
+        screen
+            .lines()
+            .nth((bar.y + y) as usize)
+            .unwrap()
+            .chars()
+            .skip(bar.x as usize)
+            .take(bar.width as usize)
+            .collect()
+    };
+    // No room for the gear and a view: the open view first, whole, then `⋯`.
+    assert_eq!(crate::ui::manage_row(bar), None);
+    assert_eq!(row(&mut fx, 1), "│ S ││", "boxed, open");
+    assert_eq!(row(&mut fx, 3), "  ⋯  │");
+    fx.app.activity_hover = Some(crate::ui::ActivityHit::More);
+    assert_eq!(row(&mut fx, 3), " [⋯] │");
+}
+
+#[test]
+fn views_with_no_room_go_behind_a_more_slot_the_open_one_kept() {
+    use crate::icons::Activity;
+    use crate::ui::ActivityHit;
+    let mut fx = Fixture::new("more-slot", &[]);
+    fx.resize(100, 16);
+    fx.screen();
+    let bar = fx.app.view.areas.activity_bar;
+    let hits = |fx: &Fixture| -> Vec<ActivityHit> {
+        crate::ui::bar_layout(fx.app.view.areas.activity_bar, fx.app.open_view())
+            .slots
+            .into_iter()
+            .map(|s| s.1)
+            .collect()
+    };
+    // The gear keeps its place; three views and `⋯` above it.
+    assert!(crate::ui::manage_row(bar).is_some());
+    assert_eq!(
+        hits(&fx),
+        [
+            ActivityHit::View(Activity::Explorer),
+            ActivityHit::View(Activity::Search),
+            ActivityHit::View(Activity::SourceControl),
+            ActivityHit::More,
+        ]
+    );
+    // Hovering it names them; clicking it lists them, and one opens.
+    let more = Position::new(bar.x + 2, bar.y + 3 * 2 + 1);
+    assert_eq!(
+        crate::ui::activity_at(bar, more, fx.app.open_view()),
+        Some(ActivityHit::More)
+    );
+    fx.click(more);
+    let screen = fx.screen();
+    assert!(
+        screen.contains("Outline") && screen.contains("Bookmarks"),
+        "{screen}"
+    );
+    let at = find_on(&screen, "Bookmarks").unwrap();
+    fx.click(at);
+    assert_eq!(fx.app.sidebar_view, Activity::Bookmarks);
+    // Open, it takes the slot before `⋯`, boxed; Source Control goes behind.
+    assert_eq!(
+        hits(&fx),
+        [
+            ActivityHit::View(Activity::Explorer),
+            ActivityHit::View(Activity::Search),
+            ActivityHit::View(Activity::Bookmarks),
+            ActivityHit::More,
+        ]
+    );
+    assert!(fx.screen().contains("│ B │"));
+    fx.resize(100, 40);
+    fx.screen();
+    assert_eq!(hits(&fx).len(), Activity::ALL.len(), "all fit: no `⋯`");
 }
 
 #[test]

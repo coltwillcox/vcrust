@@ -23,7 +23,11 @@ impl App {
         let mut tint_moved = false;
         if mouse.kind == MouseEventKind::Moved {
             let bar = self.view.areas.activity_bar;
-            let over = bar.contains(at).then(|| ui::activity_at(bar, at)).flatten();
+            let open = self.open_view();
+            let over = bar
+                .contains(at)
+                .then(|| ui::activity_at(bar, at, open))
+                .flatten();
             tint_moved = std::mem::replace(&mut self.activity_hover, over) != over;
         }
         // So does the sidebar row's highlight; not while dragging.
@@ -288,7 +292,7 @@ impl App {
             self.resizing_graph = true;
             true
         } else if areas.activity_bar.contains(at) {
-            match ui::activity_at(areas.activity_bar, at) {
+            match ui::activity_at(areas.activity_bar, at, self.open_view()) {
                 Some(hit) => {
                     self.click_activity(hit);
                     true

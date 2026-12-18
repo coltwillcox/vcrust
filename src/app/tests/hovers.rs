@@ -440,7 +440,7 @@ fn conflict_actions_chevrons_and_the_badge_say_what_they_are() {
     let icon = (bar.y..bar.bottom())
         .map(|y| Position::new(bar.x + 1, y))
         .find(|&p| {
-            crate::ui::activity_at(bar, p)
+            crate::ui::activity_at(bar, p, fx.app.open_view())
                 == Some(crate::ui::ActivityHit::View(Activity::SourceControl))
         })
         .unwrap();

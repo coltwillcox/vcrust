@@ -60,7 +60,7 @@ impl App {
         }
         let bar = self.view.areas.activity_bar;
         if bar.contains(at)
-            && let Some(hit) = crate::ui::activity_at(bar, at)
+            && let Some(hit) = crate::ui::activity_at(bar, at, self.open_view())
         {
             return Some(HoverTarget::Activity(hit));
         }
@@ -163,6 +163,7 @@ impl App {
 
     /// Shows the hover; a marker requests its commit from git.
     pub(super) fn show_hover(&mut self) {
+        let hidden = crate::ui::bar_layout(self.view.areas.activity_bar, self.open_view()).hidden;
         let Some(hover) = &mut self.hover else {
             return;
         };
@@ -214,10 +215,15 @@ impl App {
                 let mut lines = vec![
                     match hit {
                         crate::ui::ActivityHit::View(activity) => activity.title(),
+                        crate::ui::ActivityHit::More => "More Views",
                         crate::ui::ActivityHit::Manage => "Manage",
                     }
                     .to_string(),
                 ];
+                // The views it holds.
+                if *hit == crate::ui::ActivityHit::More {
+                    lines.extend(hidden.iter().map(|a| a.title().to_string()));
+                }
                 // What the badge counts.
                 let count = self.git.snapshot.change_count();
                 if *hit == crate::ui::ActivityHit::View(Activity::SourceControl) && count > 0 {

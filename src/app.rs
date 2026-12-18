@@ -1017,10 +1017,28 @@ impl App {
         self.focus = Focus::Sidebar;
     }
 
-    /// Clicking the active view hides the sidebar; the gear toggles its menu.
+    /// The view open in the sidebar, if shown.
+    pub fn open_view(&self) -> Option<Activity> {
+        self.view
+            .areas
+            .sidebar
+            .is_some()
+            .then_some(self.sidebar_view)
+    }
+
+    /// Clicking the active view hides the sidebar; the gear toggles its menu,
+    /// `⋯` a menu of the views with no room, beside it.
     fn click_activity(&mut self, hit: crate::ui::ActivityHit) {
         let activity = match hit {
             crate::ui::ActivityHit::View(activity) => activity,
+            crate::ui::ActivityHit::More => {
+                let bar = self.view.areas.activity_bar;
+                let layout = crate::ui::bar_layout(bar, self.open_view());
+                let top = layout.slots.last().map_or(bar.y, |s| s.0);
+                let row = top + crate::layout::ActivityBarSize::current().icon_row;
+                self.menu = Some(crate::menu::Menu::views(&layout.hidden, (bar.right(), row)));
+                return;
+            }
             crate::ui::ActivityHit::Manage => {
                 self.menu = match self.menu {
                     Some(_) => None,

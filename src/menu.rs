@@ -282,6 +282,29 @@ impl Menu {
 
     /// A Bookmarks view row's menu; `file` for a file's row, whose items
     /// take its first bookmark or all of its.
+    /// The activity bar's `⋯`: the views it had no room for.
+    pub fn views(hidden: &[crate::icons::Activity], at: (u16, u16)) -> Self {
+        use crate::icons::Activity;
+        let entries = hidden
+            .iter()
+            .map(|&activity| Entry::Item {
+                label: activity.title(),
+                command: match activity {
+                    Activity::Explorer => Command::ShowExplorer,
+                    Activity::Search => Command::FindInFiles,
+                    Activity::SourceControl => Command::ShowSourceControl,
+                    Activity::Outline => Command::ShowOutline,
+                    Activity::Bookmarks => Command::ShowBookmarks,
+                },
+            })
+            .collect();
+        Self {
+            entries,
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     pub fn bookmark(at: (u16, u16), file: bool) -> Self {
         let item = |label, command| Entry::Item { label, command };
         let (go, remove) = match file {

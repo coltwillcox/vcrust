@@ -24,11 +24,21 @@ use crate::{
 
 use crate::layout::ActivityBarSize;
 
-/// An activity bar entry: a view or the gear.
+/// An activity bar entry: a view, the views that did not fit, or the gear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityHit {
     View(Activity),
+    /// `⋯`: the views with no room, in a menu.
+    More,
     Manage,
+}
+
+/// What the bar shows: each slot's first row and what is in it, the views
+/// with no room, and the gear's slot's first row.
+pub struct BarLayout {
+    pub slots: Vec<(u16, ActivityHit)>,
+    pub hidden: Vec<Activity>,
+    pub gear: Option<u16>,
 }
 
 /// A view's slot's first row.
@@ -36,37 +46,77 @@ fn view_top(area: Rect, index: usize, bar: ActivityBarSize) -> u16 {
     area.y + index as u16 * bar.pitch
 }
 
-/// The gear's slot, as high as a view's: the bar's last rows, if below the
-/// views (sharing the last one's edge, as views do). Its first row.
-fn manage_slot(area: Rect) -> Option<u16> {
+/// The bar's slots. The gear keeps the bar's last rows while a view's slot
+/// fits above it too (it is the way to Settings); the views go above it,
+/// each sharing an edge with the next. With no room for them all the last
+/// slot is `⋯`, and the open view, were it past it, takes the slot before.
+pub fn bar_layout(area: Rect, open: Option<Activity>) -> BarLayout {
+    let bar = ActivityBarSize::current();
+    let gear = manage_row(area).map(|row| row - bar.icon_row);
+    let fits = |k: usize| match gear {
+        _ if k == 0 => true,
+        // The last view's slot down to the gear's top edge, which it shares.
+        Some(gear) => view_top(area, k, bar) <= gear,
+        // No gear: as many as show their icon.
+        None => view_top(area, k - 1, bar) + bar.icon_row < area.bottom(),
+    };
+    let all = Activity::ALL;
+    let room = (0..=all.len()).rev().find(|&k| fits(k)).unwrap_or(0);
+    let mut shown: Vec<Activity> = match room >= all.len() {
+        true => all.to_vec(),
+        false => all[..room.saturating_sub(1)].to_vec(),
+    };
+    if room < all.len()
+        && room >= 2
+        && let Some(open) = open
+        && !shown.contains(&open)
+    {
+        shown.pop();
+        shown.push(open);
+    }
+    let hidden: Vec<Activity> = all.into_iter().filter(|a| !shown.contains(a)).collect();
+    let mut slots: Vec<(u16, ActivityHit)> = shown
+        .into_iter()
+        .enumerate()
+        .map(|(i, a)| (view_top(area, i, bar), ActivityHit::View(a)))
+        .collect();
+    if !hidden.is_empty() && room > 0 {
+        slots.push((view_top(area, slots.len(), bar), ActivityHit::More));
+    }
+    BarLayout {
+        slots,
+        hidden,
+        gear,
+    }
+}
+
+/// The gear's row, in the middle of its slot (the bar's last rows), if
+/// there is room for it and a view.
+pub fn manage_row(area: Rect) -> Option<u16> {
     let bar = ActivityBarSize::current();
     let top = area.bottom().checked_sub(bar.slot)?;
-    let last = view_top(area, Activity::ALL.len() - 1, bar);
-    (top >= last + bar.pitch).then_some(top)
+    (top >= view_top(area, 1, bar)).then_some(top + bar.icon_row)
 }
 
-/// The gear's row, in the middle of its slot.
-pub fn manage_row(area: Rect) -> Option<u16> {
-    manage_slot(area).map(|top| top + ActivityBarSize::current().icon_row)
-}
-
-/// Activity bar icon at `at`.
-pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
-    if let Some(top) = manage_slot(area)
+/// Activity bar entry at `at`, `open` the open view (which changes the
+/// slots when they overflow).
+pub fn activity_at(area: Rect, at: Position, open: Option<Activity>) -> Option<ActivityHit> {
+    let layout = bar_layout(area, open);
+    if let Some(top) = layout.gear
         && (top..area.bottom()).contains(&at.y)
     {
         return Some(ActivityHit::Manage);
     }
     let bar = ActivityBarSize::current();
     let offset = at.y.checked_sub(area.y)?;
-    // A shared edge goes to the view below; the last view's bottom edge to it.
-    let last = Activity::ALL.len() - 1;
+    // A shared edge goes to the slot below; the last slot's bottom edge to it.
+    let last = layout.slots.len().checked_sub(1)?;
     let index = match (offset / bar.pitch) as usize {
         i if i <= last => i,
         _ if offset < last as u16 * bar.pitch + bar.slot => last,
         _ => return None,
     };
-    Some(ActivityHit::View(Activity::ALL[index]))
+    Some(layout.slots[index].1)
 }
 
 /// Active view icon yellow and boxed in the badge gradient, the one under the
@@ -75,20 +125,19 @@ pub fn activity_at(area: Rect, at: Position) -> Option<ActivityHit> {
 pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     let bar = ActivityBarSize::current();
     frame.render_widget(purple_border(Borders::RIGHT), area);
+    let sidebar_shown = app.view.areas.sidebar.is_some();
+    let layout = bar_layout(area, app.open_view());
     // Boxes go over the icons' rows, drawn after them: the hovered one's, the
     // gear's, then the open view's, whose colors win on a shared edge.
     let hover_top = match app.activity_hover {
-        Some(ActivityHit::Manage) => manage_slot(area),
-        Some(ActivityHit::View(activity)) => Activity::ALL
-            .iter()
-            .position(|&a| a == activity)
-            .map(|i| view_top(area, i, bar)),
+        Some(ActivityHit::Manage) => layout.gear,
+        Some(hit) => layout.slots.iter().find(|s| s.1 == hit).map(|s| s.0),
         None => None,
     };
     let mut gear_top = None;
     let mut active_top = None;
     // Gear: yellow and boxed while its menu is open, as an open view.
-    if let Some(top) = manage_slot(area) {
+    if let Some(top) = layout.gear {
         let y = top + bar.icon_row;
         let open = app.menu.as_ref().is_some_and(|menu| menu.anchor.is_none());
         let style = if open {
@@ -110,17 +159,21 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
             gear_top = Some(top);
         }
     }
-    let sidebar_shown = app.view.areas.sidebar.is_some();
     // Source Control's change count and the bookmarks', drawn over the
     // boxes: their row may be the next view's top edge.
     let mut badges = Vec::new();
-    for (i, activity) in Activity::ALL.into_iter().enumerate() {
-        let y = view_top(area, i, bar) + bar.icon_row;
+    let count_of = |activity| match activity {
+        Activity::SourceControl => app.git.snapshot.change_count(),
+        Activity::Bookmarks => app.bookmark_counts().0,
+        _ => 0,
+    };
+    for (i, &(top, hit)) in layout.slots.iter().enumerate() {
+        let y = top + bar.icon_row;
         if y >= area.bottom() {
             break;
         }
-        let active = sidebar_shown && activity == app.sidebar_view;
-        let hovered = app.activity_hover == Some(ActivityHit::View(activity));
+        let active = sidebar_shown && hit == ActivityHit::View(app.sidebar_view);
+        let hovered = app.activity_hover == Some(hit);
         let style = if active {
             Style::new()
                 .fg(theme::palette().emphasis)
@@ -130,43 +183,53 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
         } else {
             Style::new().fg(theme::palette().accent)
         };
+        // `⋯` marks a hidden view's badge with a dot.
+        let (icon, label, badge) = match hit {
+            ActivityHit::View(activity) => {
+                let count = count_of(activity);
+                let text = match count {
+                    0 => None,
+                    100.. => Some("99+".to_owned()),
+                    n => Some(n.to_string()),
+                };
+                (app.icons.activity(activity), activity_label(activity), text)
+            }
+            _ => {
+                let any = layout.hidden.iter().any(|&a| count_of(a) > 0);
+                (app.icons.more(), "More", any.then(|| "●".to_owned()))
+            }
+        };
         let line = Line::from(vec![
             Span::raw(" ".repeat(bar.icon_col as usize)),
-            Span::styled(app.icons.activity(activity), style),
+            Span::styled(icon, style),
         ]);
         frame.render_widget(line, Rect::new(area.x, y, area.width.saturating_sub(1), 1));
         if bar.labels {
-            render_activity_label(frame, area, y + 1, activity_label(activity), style);
+            render_activity_label(frame, area, y + 1, label, style);
         }
         if active {
-            active_top = Some(y - bar.icon_row);
+            active_top = Some(top);
         }
 
-        let count = match activity {
-            Activity::SourceControl => app.git.snapshot.change_count(),
-            Activity::Bookmarks => app.bookmark_counts().0,
-            _ => 0,
-        };
-        if count > 0 && y + 1 < area.bottom() {
-            let text = if count > 99 {
-                "99+".to_owned()
-            } else {
-                count.to_string()
-            };
+        if let Some(text) = badge
+            && y + 1 < area.bottom()
+        {
             // At the icon's bottom-right corner, moved left as far as it
             // must (short of a box's corner, set into its edge: its own, or
             // the view's below, which shares it); with labels under the icons,
             // beside it.
             let inner = area.width.saturating_sub(1);
-            let below_open =
-                !bar.labels && sidebar_shown && Activity::ALL.get(i + 1) == Some(&app.sidebar_view);
+            let below_open = !bar.labels
+                && sidebar_shown
+                && layout.slots.get(i + 1).map(|s| s.1)
+                    == Some(ActivityHit::View(app.sidebar_view));
             let boxed = (active || below_open) && bar.slot >= 3;
             let end = if boxed {
                 inner.saturating_sub(1)
             } else {
                 inner
             };
-            let width = (text.len() as u16).min(end);
+            let width = (text.width() as u16).min(end);
             let (x, row) = if bar.labels {
                 ((bar.icon_col + 2).min(end - width), y)
             } else {

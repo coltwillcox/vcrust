@@ -18,6 +18,9 @@ All notable changes to VCRust will be documented in this file.
 - **Line stage buttons** - a `+` by each changed row of a working tree diff, at its left edge, stages that row's lines (inline, a removed line alone); a `−` in a staged diff unstages them. On a row in the selection they take the selection's lines; a tooltip says which
 - **Unstage selected lines** - `Ctrl+K Ctrl+N` (Git: Unstage Selected Ranges, `git.unstageSelectedRanges`) in a staged diff unstages the lines of the selected rows, the file untouched; rows are selected there by a click, `Shift`+click, a drag or `Shift+↑` / `↓`, tinted as a selection
 
+### 🔧 Changed
+- **Activity bar overflow** - on a terminal too short for every view the gear keeps its place and the views that do not fit go behind a `⋯` slot, a click listing them (a dot when one has a badge); the open view always shows. They used to be cut off, the gear first
+
 ### 🐛 Fixed
 - **Clicks in diffs** - a click in a working tree diff's text puts the cursor there; it did nothing
 

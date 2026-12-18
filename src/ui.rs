@@ -39,7 +39,7 @@ pub use group::UNFOCUSED_DIM;
 use group::render_editor_part;
 use panel::render_panel;
 use popups::{MenuPlace, render_about, render_hover, render_menu, render_prompt, render_quick};
-pub use sidebar::{ActivityHit, activity_at, manage_row};
+pub use sidebar::{ActivityHit, activity_at, bar_layout, manage_row};
 use sidebar::{render_activity_bar, render_sidebar};
 use status::{render_outer_frame, render_status, render_status_border};
 #[cfg(test)]
