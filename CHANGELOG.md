@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-18
+
+### 🐛 Fixed
+- **macOS build** - the test of the terminal's cursor answer, which failed on macOS runners, runs on Linux only
+
 ## [0.26.1] - 2026-12-18
 
 ### 🐛 Fixed
