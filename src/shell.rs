@@ -152,10 +152,14 @@ impl Shell {
                     Ok(n) => {
                         let mut replies = Vec::new();
                         if let Ok(mut parser) = screen.lock() {
-                            parser.process(&buf[..n]);
-                            for query in queries(&mut tail, &buf[..n]) {
+                            // Each answered as the screen was when asked.
+                            let mut done = 0;
+                            for (query, end) in queries(&mut tail, &buf[..n]) {
+                                parser.process(&buf[done..end]);
+                                done = end;
                                 replies.extend(reply(query, parser.screen()));
                             }
+                            parser.process(&buf[done..n]);
                         }
                         // As a terminal answers: ConPTY waits for where the
                         // cursor is before it shows anything.
@@ -509,8 +513,8 @@ enum Query {
 }
 
 /// The queries in `chunk`, one split from the last chunk (kept in `tail`)
-/// too.
-fn queries(tail: &mut Vec<u8>, chunk: &[u8]) -> Vec<Query> {
+/// too, each with where in `chunk` it ends.
+fn queries(tail: &mut Vec<u8>, chunk: &[u8]) -> Vec<(Query, usize)> {
     const ASKED: [(&[u8], Query); 3] = [
         (b"\x1b[6n", Query::Cursor),
         (b"\x1b[?6n", Query::Cursor),
@@ -524,7 +528,7 @@ fn queries(tail: &mut Vec<u8>, chunk: &[u8]) -> Vec<Query> {
         for (asked, query) in ASKED {
             // Ending in this chunk: one wholly in the tail was answered.
             if text[at..].starts_with(asked) && at + asked.len() > kept {
-                found.push(query);
+                found.push((query, at + asked.len() - kept));
             }
         }
     }
@@ -552,15 +556,15 @@ mod tests {
         let mut tail = Vec::new();
         assert_eq!(
             queries(&mut tail, b"a\x1b[6nb\x1b[5n"),
-            [Query::Cursor, Query::Status]
+            [(Query::Cursor, 5), (Query::Status, 10)]
         );
         assert_eq!(queries(&mut tail, b"plain"), []);
         // Split across reads.
         assert_eq!(queries(&mut tail, b"x\x1b["), []);
-        assert_eq!(queries(&mut tail, b"?6ny"), [Query::Cursor]);
+        assert_eq!(queries(&mut tail, b"?6ny"), [(Query::Cursor, 3)]);
         // Not answered twice, the tail holding all of one.
         let mut tail = Vec::new();
-        assert_eq!(queries(&mut tail, b"\x1b[6n"), [Query::Cursor]);
+        assert_eq!(queries(&mut tail, b"\x1b[6n"), [(Query::Cursor, 4)]);
         assert_eq!(queries(&mut tail, b"z"), []);
         let mut parser = vt100::Parser::new(nonzero(5), nonzero(20), 0);
         parser.process(b"ab\r\ncd");
@@ -574,7 +578,7 @@ mod tests {
     #[test]
     fn a_programs_cursor_query_is_answered() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let script = "stty -icanon -echo min 6; printf 'ab\\033[6n'; \
+        let script = "stty -icanon -echo min 6; printf 'ab\\033[6ncdef'; \
                       r=$(dd bs=1 count=6 2>/dev/null); stty sane; \
                       printf '\\npos=%s\\n' \"$(printf %s \"$r\" | tr -d '\\033')\"; sleep 20";
         let run = Run::Program {
