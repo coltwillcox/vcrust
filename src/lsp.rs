@@ -13,11 +13,11 @@ use serde_json::{Value, json};
 use crate::{editor::Editor, events::AppEvent, language};
 
 mod convert;
-pub mod rpc;
 
 pub use convert::*;
 
-pub use rpc::Incoming;
+use crate::rpc;
+pub use crate::rpc::Incoming;
 
 /// A server command and its languages (VCRust name, or `.ext`, and server
 /// id).
@@ -487,15 +487,22 @@ impl Lsp {
         }
         let config = &self.configs[index];
         let id = self.servers.len();
-        let server = match rpc::Process::spawn(
-            &config.command,
-            &config.args,
-            &config.env,
-            &self.root,
-            id,
+        let program = rpc::Program {
+            command: &config.command,
+            args: &config.args,
+            env: &config.env,
+            root: &self.root,
+        };
+        let spawned = rpc::Process::spawn(
+            program,
+            rpc::Transport::Stdio,
+            &format!("lsp-{id}"),
             self.tx.clone(),
-        ) {
+            move |incoming| AppEvent::Lsp(id, incoming),
+        );
+        let server = match spawned {
             Ok(process) => {
+                let process = process.with_farewell(json!({"jsonrpc": "2.0", "method": "exit"}));
                 let uri = path_to_uri(&self.root);
                 let name = self
                     .root

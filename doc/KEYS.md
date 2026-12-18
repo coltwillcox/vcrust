@@ -95,6 +95,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor on the line above the top one, or below the bottom one (`Ctrl+Shift+↑` / `↓` too, where the desktop takes `Ctrl+Alt`) |
 | `Ctrl+Shift+Alt+↑` / `↓` / `PageUp` / `PageDown` | Column (box) selection: grow a rectangle up or down from the cursor, a cursor on each line selecting its part, lines too short for it a cursor at their end; then `Ctrl+Shift+Alt+←` / `→` narrow or widen it (without a box, they select by word) |
 | `Ctrl+Alt+B` | Bookmark the cursor's line (each cursor's), or unmark it: a mark in the gutter, the minimap's edge and the scrollbar, moving with lines added above, kept in the session (VS Code's Bookmarks extension uses `Ctrl+Alt+K`, which deletes lines here) |
+| `F9` | Set a breakpoint on the cursor's line (each cursor's), or remove it; conditions, hit counts and logpoints from the palette's `Debug: Add Conditional Breakpoint...` / `Add Logpoint...` or a right click in the gutter |
 | `Ctrl+Alt+L` / `Ctrl+Alt+J` | The next / previous bookmark, on through the other files' (opening them), round to the first / last; `Bookmarks: List from All Files` and `Bookmarks: Clear` in the palette |
 | `Esc` | With several cursors, back to one; else drop the selection |
 | `Ctrl+C` | Copy the selection; without one, the whole line |
@@ -612,6 +613,7 @@ panel.
 | Outline | Click a symbol to go to it |
 | Bookmarks | Click a bookmark to go to it, a file for its first; right-click for its menu |
 | Gutter chevron | Fold or unfold the region starting on that line |
+| Gutter, left of the number | Click to set a breakpoint on that line (the mouse over it shows a faint one), again to remove it; right click for its menu: add a conditional breakpoint or logpoint, or on one remove, disable, or edit its condition, hit count or log message; rest on it for what is set |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Definition / references peek | Click a listed target to show it, double-click it or click the code to go there; the title's `↑` `↓` pick, `×` closes, the wheel goes through them; a click elsewhere closes it |
 | Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |

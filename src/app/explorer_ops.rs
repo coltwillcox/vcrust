@@ -143,8 +143,10 @@ impl App {
 
     /// Moves tabs with their files; updates and selects in the explorer.
     pub(super) fn follow_file_op(&mut self, done: &Done) {
-        // Bookmarks under the old paths first, before the tabs move.
+        // Bookmarks and breakpoints under the old paths first, before the
+        // tabs move.
         self.sync_bookmarks();
+        self.sync_breakpoints();
         let changed: Vec<PathBuf> = match done {
             Done::Created(path) | Done::Removed(path) => vec![path.clone()],
             Done::Moved { from, to } => {
@@ -193,6 +195,7 @@ impl App {
                 all.dedup();
             }
         }
+        self.follow_breakpoints(follow);
         self.workspace.follow_closed(follow);
         let mut paths = changed.clone();
         paths.extend(changed.iter().filter_map(|p| p.parent().map(PathBuf::from)));

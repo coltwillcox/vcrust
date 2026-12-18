@@ -188,6 +188,17 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Bookmarks: Copy Location | `bookmarksExplorer.copyLocation` | `Ctrl+C` |
 | Bookmarks: Remove | `bookmarksExplorer.remove` | `Delete` |
 | Bookmarks: Clear from All Files | `bookmarks.clearFromAllFiles` |  |
+| Debug: Toggle Breakpoint | `editor.debug.action.toggleBreakpoint` | `F9` |
+| Debug: Add Conditional Breakpoint... | `editor.debug.action.conditionalBreakpoint` |  |
+| Debug: Add Logpoint... | `editor.debug.action.addLogPoint` |  |
+| Debug: Edit Breakpoint Condition... | `editor.debug.action.editBreakpoint` |  |
+| Debug: Edit Breakpoint Hit Count... | `vcrust.debug.editBreakpointHitCount` |  |
+| Debug: Edit Log Message... | `vcrust.debug.editLogMessage` |  |
+| Debug: Enable or Disable Breakpoint | `vcrust.debug.toggleBreakpointEnabled` |  |
+| Debug: Enable All Breakpoints | `workbench.debug.viewlet.action.enableAllBreakpoints` |  |
+| Debug: Disable All Breakpoints | `workbench.debug.viewlet.action.disableAllBreakpoints` |  |
+| Debug: Remove All Breakpoints | `workbench.debug.viewlet.action.removeAllBreakpoints` |  |
+| Debug: Check Debug Adapter | `vcrust.debug.checkAdapter` |  |
 | Add Cursor Above | `editor.action.insertCursorAbove` | `Ctrl+Alt+Up` |
 | Column Select Up | `cursorColumnSelectUp` | `Ctrl+Shift+Alt+Up` |
 | Column Select Down | `cursorColumnSelectDown` | `Ctrl+Shift+Alt+Down` |

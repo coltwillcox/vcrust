@@ -237,6 +237,9 @@ impl App {
             KeyCode::Char('b' | 'B') if ctrl && alt && self.focus == Focus::Editor => {
                 self.toggle_bookmark()
             }
+            KeyCode::F(9) if !ctrl && !alt && !shift && self.focus == Focus::Editor => {
+                self.toggle_breakpoint()
+            }
             KeyCode::Char('l' | 'L') if ctrl && alt && self.focus == Focus::Editor => {
                 self.jump_to_bookmark(true)
             }

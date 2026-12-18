@@ -408,6 +408,9 @@ impl App {
             };
             return Some((rect, tip));
         }
+        if let Some(line) = self.breakpoint_cell_line(at) {
+            return Some((Rect::new(at.x, at.y, 1, 1), self.breakpoint_tip(line)));
+        }
         if let Some(&(rect, button)) = view.block_buttons.iter().find(|(r, _)| on(r)) {
             let tip = match button.action {
                 super::BlockAction::Stage => "Stage this change into the index",

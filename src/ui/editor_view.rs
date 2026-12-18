@@ -64,6 +64,8 @@ pub(super) struct EditorExtras<'a> {
     pub(super) found: Found<'a>,
     pub(super) blame: Option<&'a str>,
     pub(super) diagnostics: &'a [crate::lsp::Diagnostic],
+    /// The line whose breakpoint cell the mouse is over.
+    pub(super) breakpoint_hint: Option<usize>,
     /// TODO tags, for the minimap and the scrollbar.
     pub(super) todos: &'a [crate::lsp::Diagnostic],
     pub(super) icons: crate::icons::IconSet,
@@ -182,6 +184,7 @@ pub(super) fn render_editor(
         found,
         blame,
         diagnostics,
+        breakpoint_hint,
         todos,
         icons,
         lightbulb,
@@ -285,6 +288,7 @@ pub(super) fn render_editor(
         })
         .collect();
     let bookmarks = ed.bookmarks().to_vec();
+    let breakpoints = ed.breakpoints().to_vec();
     let markers = ed.line_markers();
     let numbers: Vec<Line> = rows
         .iter()
@@ -337,15 +341,43 @@ pub(super) fn render_editor(
                 LineNumbers::Relative if i != cursor.line => i.abs_diff(cursor.line).to_string(),
                 _ => (i + 1).to_string(),
             };
-            // A bookmark in the cell the number's padding always leaves.
+            // A breakpoint, else a bookmark, in the cell the number's
+            // padding always leaves; the mouse over it shows where one goes.
             let width = gutter_width as usize - 3;
-            let mut spans = match row.start == 0 && !row.lens && bookmarks.binary_search(&i).is_ok()
-            {
-                true => vec![
-                    Span::styled(icons.bookmark(), Style::new().fg(theme::palette().accent)),
+            let first = row.start == 0 && !row.lens;
+            let breakpoint = breakpoints
+                .binary_search_by_key(&i, |b| b.line)
+                .ok()
+                .map(|at| &breakpoints[at])
+                .filter(|_| first);
+            let mark = if let Some(b) = breakpoint {
+                let color = match b.enabled {
+                    true => theme::palette().diagnostic_error,
+                    false => theme::palette().border,
+                };
+                Some(Span::styled(icons.breakpoint(b), Style::new().fg(color)))
+            } else if first && breakpoint_hint == Some(i) {
+                let faint =
+                    theme::lerp(theme::palette().bg, theme::palette().diagnostic_error, 0.45);
+                let hint = crate::editor::Breakpoint::at(i);
+                Some(Span::styled(
+                    icons.breakpoint(&hint),
+                    Style::new().fg(faint),
+                ))
+            } else if first && bookmarks.binary_search(&i).is_ok() {
+                Some(Span::styled(
+                    icons.bookmark(),
+                    Style::new().fg(theme::palette().accent),
+                ))
+            } else {
+                None
+            };
+            let mut spans = match mark {
+                Some(mark) => vec![
+                    mark,
                     Span::styled(format!("{number:>w$}", w = width - 1), style),
                 ],
-                false => vec![Span::styled(format!("{number:>width$}"), style)],
+                None => vec![Span::styled(format!("{number:>width$}"), style)],
             };
             spans.extend([marker, chevron, Span::raw(" ")]);
             Line::from(spans)
@@ -479,6 +511,13 @@ pub(super) fn render_editor(
         &mark,
     );
     paint_todo_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, todos, &mark);
+    paint_breakpoint_scrollbar(
+        frame.buffer_mut(),
+        scrollbar,
+        buffer_lines,
+        ed.breakpoints(),
+        &mark,
+    );
     paint_bookmark_scrollbar(
         frame.buffer_mut(),
         scrollbar,
@@ -612,6 +651,7 @@ pub(super) fn render_editor(
         marks.extend(lsp::minimap_marks(ed, diagnostics, lines.clone()));
         marks.extend(conflict_minimap_marks(&conflicts, lines.clone()));
         marks.extend(todo_minimap_marks(todos, lines.clone()));
+        marks.extend(breakpoint_minimap_marks(ed.breakpoints(), lines.clone()));
         marks.extend(bookmark_minimap_marks(ed.bookmarks(), lines.clone()));
         // Last, so nothing covers them.
         marks.extend(git_minimap_marks(ed.line_markers(), lines));
@@ -638,6 +678,50 @@ pub(super) fn render_editor(
 
 /// Git changes in the minimap: a bar in its first column, in the gutter's
 /// colors, as VS Code draws them.
+/// Breakpoints at the minimap's left edge, in red (off: dim).
+fn breakpoint_minimap_marks(
+    breakpoints: &[crate::editor::Breakpoint],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    breakpoints
+        .iter()
+        .filter(|b| lines.contains(&b.line))
+        .map(|b| minimap::Mark {
+            line: b.line,
+            from: 0,
+            to: 2,
+            color: breakpoint_color(b),
+        })
+        .collect()
+}
+
+/// Breakpoints in the scrollbar.
+fn paint_breakpoint_scrollbar(
+    buf: &mut Buffer,
+    bar: Rect,
+    total: usize,
+    breakpoints: &[crate::editor::Breakpoint],
+    mark: &str,
+) {
+    if bar.is_empty() || total == 0 {
+        return;
+    }
+    for b in breakpoints {
+        let row = (b.line * bar.height as usize / total).min(bar.height as usize - 1);
+        let cell = &mut buf[(bar.x, bar.y + row as u16)];
+        cell.set_symbol(mark);
+        cell.fg = breakpoint_color(b);
+    }
+}
+
+/// Red, or dim when off.
+fn breakpoint_color(b: &crate::editor::Breakpoint) -> ratatui::style::Color {
+    match b.enabled {
+        true => theme::palette().diagnostic_error,
+        false => theme::palette().border,
+    }
+}
+
 /// TODO tags in the minimap, over their words, in the accent color.
 fn todo_minimap_marks(
     todos: &[crate::lsp::Diagnostic],

@@ -1,5 +1,6 @@
 //! Running commands, from keys, menus and the Command Palette.
 
+use crate::editor::BreakpointField;
 use crate::{
     commands::Command,
     editor::Resolution,
@@ -80,6 +81,19 @@ impl App {
             Command::BookmarksCopyLocation => self.copy_bookmark_location(),
             Command::BookmarksRemove => self.remove_selected_bookmark(),
             Command::ClearAllBookmarks => self.clear_all_bookmarks(),
+            Command::ToggleBreakpoint => self.toggle_breakpoint(),
+            Command::AddConditionalBreakpoint | Command::EditBreakpoint => {
+                self.edit_breakpoint(BreakpointField::Condition)
+            }
+            Command::EditBreakpointHitCount => self.edit_breakpoint(BreakpointField::HitCount),
+            Command::AddLogpoint | Command::EditLogpoint => {
+                self.edit_breakpoint(BreakpointField::LogMessage)
+            }
+            Command::ToggleBreakpointEnabled => self.toggle_breakpoint_enabled(),
+            Command::EnableAllBreakpoints => self.enable_all_breakpoints(true),
+            Command::DisableAllBreakpoints => self.enable_all_breakpoints(false),
+            Command::RemoveAllBreakpoints => self.remove_all_breakpoints(),
+            Command::CheckDebugAdapter => self.check_debug_adapter(),
             Command::InsertSnippet => self.pick_snippet(),
             Command::ConfigureSnippets => self.configure_snippets(),
             Command::Fold | Command::Unfold | Command::ToggleFold => {

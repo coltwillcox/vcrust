@@ -303,6 +303,44 @@ impl Menu {
         }
     }
 
+    /// The menu of a line's breakpoint cell: adds one, or edits `current`.
+    pub fn breakpoint(at: (u16, u16), current: Option<&crate::editor::Breakpoint>) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        let entries = match current {
+            None => vec![
+                item("Add Breakpoint", Command::ToggleBreakpoint),
+                item(
+                    "Add Conditional Breakpoint...",
+                    Command::AddConditionalBreakpoint,
+                ),
+                item("Add Logpoint...", Command::AddLogpoint),
+            ],
+            Some(b) => {
+                let (remove, edit) = match b.is_logpoint() {
+                    true => ("Remove Logpoint", "Edit Log Message..."),
+                    false => ("Remove Breakpoint", "Edit Log Message (Make Logpoint)..."),
+                };
+                let enable = match b.enabled {
+                    true => "Disable Breakpoint",
+                    false => "Enable Breakpoint",
+                };
+                vec![
+                    item(remove, Command::ToggleBreakpoint),
+                    item(enable, Command::ToggleBreakpointEnabled),
+                    Entry::Separator,
+                    item("Edit Condition...", Command::EditBreakpoint),
+                    item("Edit Hit Count...", Command::EditBreakpointHitCount),
+                    item(edit, Command::EditLogpoint),
+                ]
+            }
+        };
+        Self {
+            entries,
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// Source Control `⋯` menu.
     pub fn source_control(at: (u16, u16)) -> Self {
         let item = |label, command| Entry::Item { label, command };

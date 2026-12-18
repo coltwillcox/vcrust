@@ -56,6 +56,8 @@ pub struct Session {
     pub search_options: crate::find::Options,
     /// Bookmarked lines by file.
     pub bookmarks: std::collections::BTreeMap<PathBuf, Vec<usize>>,
+    /// Breakpoints by file.
+    pub breakpoints: std::collections::BTreeMap<PathBuf, Vec<crate::editor::Breakpoint>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

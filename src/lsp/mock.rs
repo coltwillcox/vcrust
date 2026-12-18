@@ -6,7 +6,8 @@ use std::io::{BufReader, Write};
 
 use serde_json::{Value, json};
 
-use super::{ServerConfig, path_to_uri, rpc, uri_to_path};
+use super::{ServerConfig, path_to_uri, uri_to_path};
+use crate::rpc;
 
 /// Runs the mock for Rust files.
 pub fn config() -> ServerConfig {

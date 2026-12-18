@@ -40,6 +40,7 @@ use crate::{
 
 mod blame;
 mod bookmarks;
+mod breakpoints;
 mod code_actions;
 mod code_lens;
 mod completion;
@@ -247,6 +248,11 @@ enum PromptAction {
     },
     /// Reopen or save with encoding.
     EncodingAction,
+    /// A breakpoint's condition, hit count or log message.
+    Breakpoint {
+        line: usize,
+        field: crate::editor::BreakpointField,
+    },
     /// Encoding to reopen in (`save`: save in).
     Encoding {
         save: bool,
@@ -387,6 +393,8 @@ pub struct App {
     mouse_at: Option<Position>,
     /// The changed block under the mouse in a diff: its group and index.
     pub diff_block_hover: Option<(usize, usize)>,
+    /// The focused file's line whose breakpoint cell the mouse is over.
+    pub breakpoint_hover: Option<usize>,
     /// TODO tags by file: the workspace scan's, open files' as edited.
     pub todos: std::collections::BTreeMap<PathBuf, Vec<crate::lsp::Diagnostic>>,
     /// Open files' revisions their tags were read at.
@@ -407,6 +415,10 @@ pub struct App {
     recent: Vec<PathBuf>,
     /// Bookmarked lines by file: open files' copied from them.
     bookmarks: std::collections::BTreeMap<PathBuf, Vec<usize>>,
+    /// Breakpoints by file: open files' copied from them.
+    breakpoints: std::collections::BTreeMap<PathBuf, Vec<crate::editor::Breakpoint>>,
+    /// Debug adapters and the session.
+    pub dap: crate::dap::Dap,
     /// The Bookmarks view.
     pub bookmark_list: bookmarks::BookmarkList,
     /// Recent palette commands, newest first.
@@ -509,6 +521,11 @@ impl App {
         auto_save: AutoSave,
         tx: Sender<AppEvent>,
     ) -> Self {
+        let dap = crate::dap::Dap::new(
+            workspace.root().to_path_buf(),
+            tx.clone(),
+            crate::dap::configs(&settings::current().debug_adapters),
+        );
         let lsp = crate::lsp::Lsp::new(
             workspace.root().to_path_buf(),
             tx.clone(),
@@ -570,6 +587,7 @@ impl App {
             link_hover: None,
             mouse_at: None,
             diff_block_hover: None,
+            breakpoint_hover: None,
             todos: Default::default(),
             todo_revisions: Default::default(),
             key_hints: shuffled_key_hints(),
@@ -582,6 +600,8 @@ impl App {
             settings_editor: Default::default(),
             recent: Vec::new(),
             bookmarks: Default::default(),
+            breakpoints: Default::default(),
+            dap,
             bookmark_list: Default::default(),
             recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
@@ -878,6 +898,10 @@ impl App {
                 true
             }
             AppEvent::Todos(found) => self.todos_scanned(found),
+            AppEvent::Dap(generation, incoming) => {
+                let updates = self.dap.on_message(generation, incoming);
+                self.on_dap_updates(updates)
+            }
             AppEvent::Blame { file, line, result } => {
                 let inline = match &result {
                     Ok(commit) => self.blamed_line(&file, line, commit.clone()),
@@ -1214,6 +1238,9 @@ impl App {
                 if self.on_rename_symbol_key(key, path, line, col) {
                     return;
                 }
+            }
+            PromptAction::Breakpoint { line, field } => {
+                return self.on_breakpoint_key(key, line, field);
             }
             PromptAction::StashMessage => {
                 if self.on_stash_message_key(key) {

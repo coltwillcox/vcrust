@@ -274,6 +274,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.language_servers = v.as_object().cloned().unwrap_or_default(),
     },
     Spec {
+        key: "vcrust.debugAdapters",
+        group: Group::TextEditor,
+        title: "Debug Adapters",
+        description: "By name, false turns an adapter off (gdb, lldb-dap, CodeLLDB; the first found is used) and an object sets its command, args (\"{port}\" for one that listens on a port) and env, with linux, osx or windows objects for one platform; a new name adds one.",
+        kind: Kind::Servers,
+        get: |s| Value::Object(s.debug_adapters.clone()),
+        set: |s, v| s.debug_adapters = v.as_object().cloned().unwrap_or_default(),
+    },
+    Spec {
         key: "editor.lineNumbers",
         group: Group::TextEditor,
         title: "Line Numbers",

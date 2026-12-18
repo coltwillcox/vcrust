@@ -14,6 +14,7 @@ impl App {
     /// The current state, for the session.
     pub fn session(&mut self) -> Session {
         self.sync_bookmarks();
+        self.sync_breakpoints();
         let root = self.workspace.root().to_path_buf();
         let groups = self
             .workspace
@@ -65,6 +66,7 @@ impl App {
             expanded: self.explorer.expanded(),
             recent: self.recent.clone(),
             bookmarks: self.bookmarks.clone(),
+            breakpoints: self.breakpoints.clone(),
             recent_commands: self
                 .recent_commands
                 .iter()
@@ -192,6 +194,14 @@ impl App {
             if let Some(path) = ed.buffer.path() {
                 let saved = self.bookmarks.get(path).cloned().unwrap_or_default();
                 ed.set_bookmarks(saved);
+            }
+        }
+        // Breakpoints, the same.
+        self.breakpoints = session.breakpoints;
+        for ed in self.workspace.docs_mut() {
+            if let Some(path) = ed.buffer.path() {
+                let saved = self.breakpoints.get(path).cloned().unwrap_or_default();
+                ed.set_breakpoints(saved);
             }
         }
         self.recent = session.recent.into_iter().filter(|p| p.is_file()).collect();

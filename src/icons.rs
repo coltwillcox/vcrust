@@ -55,6 +55,18 @@ impl IconSet {
         }
     }
 
+    /// A breakpoint's mark in the gutter: plain, conditional or a logpoint.
+    pub fn breakpoint(self, b: &crate::editor::Breakpoint) -> &'static str {
+        match (self, b.is_logpoint(), b.is_conditional()) {
+            (Self::Nerd, true, _) => "\u{eaab}", // cod-debug-breakpoint-log
+            (Self::Nerd, _, true) => "\u{eaa7}", // cod-debug-breakpoint-conditional
+            (Self::Nerd, ..) => "\u{ea71}",      // cod-circle-filled
+            (Self::Plain, true, _) => "◈",
+            (Self::Plain, _, true) => "◉",
+            (Self::Plain, ..) => "●",
+        }
+    }
+
     pub fn folder(self, expanded: bool) -> Option<Icon> {
         let glyph = match (self, expanded) {
             (Self::Plain, _) => return None,

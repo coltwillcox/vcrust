@@ -63,6 +63,7 @@ const WHEEL_LINES: usize = 3;
 
 mod bookmarks;
 mod brackets;
+mod breakpoints;
 mod carets;
 mod code_lens;
 mod column_select;
@@ -80,6 +81,7 @@ mod undo;
 mod viewport;
 mod wrap;
 
+pub use breakpoints::{Breakpoint, BreakpointField};
 pub use carets::Caret;
 pub use code_lens::CodeLens;
 pub use conflict::{Conflict, ConflictAction, Resolution};
@@ -160,6 +162,11 @@ pub struct Editor {
     /// line break), moved edit by edit.
     bookmark_spans: Vec<(usize, usize)>,
     bookmarks_restored: bool,
+    /// Breakpoints by line, their lines as chars (as bookmarks'), and
+    /// whether the saved ones came.
+    breakpoints: Vec<Breakpoint>,
+    breakpoint_spans: Vec<(usize, usize)>,
+    breakpoints_restored: bool,
     /// The column selection the carets make, if they still do.
     column_box: Option<column_select::ColumnBox>,
     lens_lines: Vec<usize>,
@@ -222,6 +229,9 @@ impl Editor {
             bookmarks: Vec::new(),
             bookmark_spans: Vec::new(),
             bookmarks_restored: false,
+            breakpoints: Vec::new(),
+            breakpoint_spans: Vec::new(),
+            breakpoints_restored: false,
             lens_lines: Vec::new(),
             code_lens_revision: None,
             code_lens_generation: 0,

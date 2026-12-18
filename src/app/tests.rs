@@ -292,6 +292,7 @@ impl Fixture {
 }
 
 mod chrome;
+mod debug;
 mod editing;
 mod hovers;
 mod language;

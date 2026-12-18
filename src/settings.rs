@@ -127,6 +127,8 @@ pub struct Settings {
     pub scrollback: usize,
     /// `vcrust.languageServers`: changes to the known servers, and new ones.
     pub language_servers: serde_json::Map<String, Value>,
+    /// `vcrust.debugAdapters`: off, changed or added, by name.
+    pub debug_adapters: serde_json::Map<String, Value>,
     /// Theme name (unknown means the first).
     pub color_theme: String,
     /// Globs hidden from explorer, Quick Open and search; settings.json's over
@@ -300,6 +302,7 @@ impl Default for Settings {
             show_history_graph: true,
             color_theme: theme::NAMES[0].into(),
             language_servers: serde_json::Map::new(),
+            debug_adapters: serde_json::Map::new(),
             shell: String::new(),
             shell_args: Vec::new(),
             scrollback: 5000,

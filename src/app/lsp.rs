@@ -37,6 +37,7 @@ impl App {
         self.lsp.sync(self.workspace.docs());
         self.refresh_symbols();
         self.sync_bookmarks();
+        self.sync_breakpoints();
         self.sync_todos();
     }
 

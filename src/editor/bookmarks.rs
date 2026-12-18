@@ -119,7 +119,7 @@ impl Editor {
 
 /// Moves a bookmarked line's `span` past `edit` in a text `len` chars long
 /// before it; true if the line went.
-fn moved_span(span: &mut (usize, usize), edit: &Edit, len: usize) -> bool {
+pub(super) fn moved_span(span: &mut (usize, usize), edit: &Edit, len: usize) -> bool {
     let (start, end) = *span;
     let (from, to) = (edit.at, edit.at + edit.removed);
     // Its text and its break, or the break before it (the last line's).

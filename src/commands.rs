@@ -110,6 +110,17 @@ pub enum Command {
     BookmarksCopyLocation,
     BookmarksRemove,
     ClearAllBookmarks,
+    ToggleBreakpoint,
+    AddConditionalBreakpoint,
+    AddLogpoint,
+    EditBreakpoint,
+    EditBreakpointHitCount,
+    EditLogpoint,
+    ToggleBreakpointEnabled,
+    EnableAllBreakpoints,
+    DisableAllBreakpoints,
+    RemoveAllBreakpoints,
+    CheckDebugAdapter,
     InsertCursorAbove,
     ColumnSelectUp,
     ColumnSelectDown,
@@ -221,7 +232,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 199] = [
+    pub const ALL: [Self; 210] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -396,6 +407,17 @@ impl Command {
         Self::BookmarksCopyLocation,
         Self::BookmarksRemove,
         Self::ClearAllBookmarks,
+        Self::ToggleBreakpoint,
+        Self::AddConditionalBreakpoint,
+        Self::AddLogpoint,
+        Self::EditBreakpoint,
+        Self::EditBreakpointHitCount,
+        Self::EditLogpoint,
+        Self::ToggleBreakpointEnabled,
+        Self::EnableAllBreakpoints,
+        Self::DisableAllBreakpoints,
+        Self::RemoveAllBreakpoints,
+        Self::CheckDebugAdapter,
         Self::InsertCursorAbove,
         Self::ColumnSelectUp,
         Self::ColumnSelectDown,
@@ -531,6 +553,17 @@ impl Command {
             Self::BookmarksCopyLocation => "Bookmarks: Copy Location",
             Self::BookmarksRemove => "Bookmarks: Remove",
             Self::ClearAllBookmarks => "Bookmarks: Clear from All Files",
+            Self::ToggleBreakpoint => "Debug: Toggle Breakpoint",
+            Self::AddConditionalBreakpoint => "Debug: Add Conditional Breakpoint...",
+            Self::AddLogpoint => "Debug: Add Logpoint...",
+            Self::EditBreakpoint => "Debug: Edit Breakpoint Condition...",
+            Self::EditBreakpointHitCount => "Debug: Edit Breakpoint Hit Count...",
+            Self::EditLogpoint => "Debug: Edit Log Message...",
+            Self::ToggleBreakpointEnabled => "Debug: Enable or Disable Breakpoint",
+            Self::EnableAllBreakpoints => "Debug: Enable All Breakpoints",
+            Self::DisableAllBreakpoints => "Debug: Disable All Breakpoints",
+            Self::RemoveAllBreakpoints => "Debug: Remove All Breakpoints",
+            Self::CheckDebugAdapter => "Debug: Check Debug Adapter",
             Self::InsertCursorAbove => "Add Cursor Above",
             Self::ColumnSelectUp => "Column Select Up",
             Self::ColumnSelectDown => "Column Select Down",
@@ -734,6 +767,17 @@ impl Command {
             Self::BookmarksCopyLocation => "Ctrl+C",
             Self::BookmarksRemove => "Delete",
             Self::ClearAllBookmarks => "",
+            Self::ToggleBreakpoint => "F9",
+            Self::AddConditionalBreakpoint => "",
+            Self::AddLogpoint => "",
+            Self::EditBreakpoint => "",
+            Self::EditBreakpointHitCount => "",
+            Self::EditLogpoint => "",
+            Self::ToggleBreakpointEnabled => "",
+            Self::EnableAllBreakpoints => "",
+            Self::DisableAllBreakpoints => "",
+            Self::RemoveAllBreakpoints => "",
+            Self::CheckDebugAdapter => "",
             Self::InsertCursorAbove => "Ctrl+Alt+Up",
             Self::ColumnSelectUp => "Ctrl+Shift+Alt+Up",
             Self::ColumnSelectDown => "Ctrl+Shift+Alt+Down",
@@ -938,6 +982,17 @@ impl Command {
             Self::BookmarksCopyLocation => "bookmarksExplorer.copyLocation",
             Self::BookmarksRemove => "bookmarksExplorer.remove",
             Self::ClearAllBookmarks => "bookmarks.clearFromAllFiles",
+            Self::ToggleBreakpoint => "editor.debug.action.toggleBreakpoint",
+            Self::AddConditionalBreakpoint => "editor.debug.action.conditionalBreakpoint",
+            Self::AddLogpoint => "editor.debug.action.addLogPoint",
+            Self::EditBreakpoint => "editor.debug.action.editBreakpoint",
+            Self::EditBreakpointHitCount => "vcrust.debug.editBreakpointHitCount",
+            Self::EditLogpoint => "vcrust.debug.editLogMessage",
+            Self::ToggleBreakpointEnabled => "vcrust.debug.toggleBreakpointEnabled",
+            Self::EnableAllBreakpoints => "workbench.debug.viewlet.action.enableAllBreakpoints",
+            Self::DisableAllBreakpoints => "workbench.debug.viewlet.action.disableAllBreakpoints",
+            Self::RemoveAllBreakpoints => "workbench.debug.viewlet.action.removeAllBreakpoints",
+            Self::CheckDebugAdapter => "vcrust.debug.checkAdapter",
             Self::InsertCursorAbove => "editor.action.insertCursorAbove",
             Self::ColumnSelectUp => "cursorColumnSelectUp",
             Self::ColumnSelectDown => "cursorColumnSelectDown",
@@ -1086,6 +1141,13 @@ impl Command {
                     | Self::ShowHover
                     | Self::NextProblem
                     | Self::PreviousProblem
+                    | Self::ToggleBreakpoint
+                    | Self::AddConditionalBreakpoint
+                    | Self::AddLogpoint
+                    | Self::EditBreakpoint
+                    | Self::EditBreakpointHitCount
+                    | Self::EditLogpoint
+                    | Self::ToggleBreakpointEnabled
                     | Self::Fold
                     | Self::Unfold
                     | Self::ToggleFold
@@ -1154,6 +1216,13 @@ impl Command {
                 | Self::ShowHover
                 | Self::NextProblem
                 | Self::PreviousProblem
+                | Self::ToggleBreakpoint
+                | Self::AddConditionalBreakpoint
+                | Self::AddLogpoint
+                | Self::EditBreakpoint
+                | Self::EditBreakpointHitCount
+                | Self::EditLogpoint
+                | Self::ToggleBreakpointEnabled
                 | Self::Fold
                 | Self::Unfold
                 | Self::ToggleFold

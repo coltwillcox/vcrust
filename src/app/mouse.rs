@@ -46,6 +46,9 @@ impl App {
             // A diff's block buttons show over the change under the mouse.
             let block = self.block_under(at);
             tint_moved |= std::mem::replace(&mut self.diff_block_hover, block) != block;
+            // A faint breakpoint shows where a click would set one.
+            let cell = self.breakpoint_cell_line(at);
+            tint_moved |= std::mem::replace(&mut self.breakpoint_hover, cell) != cell;
             let over = self
                 .link_rect_at(at)
                 .filter(|_| crate::settings::current().link_underline);
@@ -413,6 +416,9 @@ impl App {
             self.menu = Some(crate::menu::Menu::tab(menu_at, menu));
             return true;
         }
+        if self.view.groups.iter().any(|g| g.body.contains(at)) && self.right_press_breakpoint(at) {
+            return true;
+        }
         if self.view.groups.iter().any(|g| g.text.contains(at)) {
             return self.right_press_text(at, menu_at);
         }
@@ -617,6 +623,7 @@ impl App {
             || self.press_line_stage(at)
             || self.press_code_lens(at)
             || self.press_sticky(at)
+            || self.press_breakpoint(at)
             || self.press_blame(at)
             || self.press_conflict_action(at)
             || self.press_marker(at)

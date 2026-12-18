@@ -96,6 +96,7 @@ fn every_field_has_its_setting() {
         show_history_graph,
         color_theme,
         language_servers,
+        debug_adapters,
         shell,
         shell_args,
         scrollback,
@@ -196,6 +197,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*recent_folders, defaults.recent_folders);
     assert_ne!(*color_theme, defaults.color_theme);
     assert_ne!(*language_servers, defaults.language_servers);
+    assert_ne!(*debug_adapters, defaults.debug_adapters);
     assert_ne!(*shell, defaults.shell);
     assert_ne!(*shell_args, defaults.shell_args);
     assert_ne!(*scrollback, defaults.scrollback);

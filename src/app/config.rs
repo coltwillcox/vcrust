@@ -49,6 +49,10 @@ impl App {
         self.auto_save = AutoSave::from_settings(&settings);
         let excludes_changed = settings.files_exclude != settings::current().files_exclude;
         let todos_changed = settings.todo_highlights != settings::current().todo_highlights;
+        if settings.debug_adapters != settings::current().debug_adapters {
+            self.dap
+                .set_configs(crate::dap::configs(&settings.debug_adapters));
+        }
         if settings.language_servers != settings::current().language_servers {
             self.lsp
                 .set_configs(crate::lsp::configs(&settings.language_servers));
