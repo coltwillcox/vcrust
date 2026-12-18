@@ -32,6 +32,12 @@ cargo run --release -- ~/code/project
 cargo test --release perf_ -- --ignored --nocapture --test-threads=1
 ```
 
+Two more are fuzz tests. `pure_functions_on_random_input` feeds random text to the parsers (settings, markdown, snippets, keybindings, launch.json) and checks search, diffs, encodings and LSP columns. `random_input_never_panics` drives the whole app with random keys, clicks, pastes and commands, against mock language and debug servers. As random commands write settings and move files to the trash, run that one with `HOME`, `XDG_*_HOME`, `TMPDIR` and `PATH` in a scratch folder: `src/app/tests/fuzz.rs` says how. `VCRUST_FUZZ_SEED` and `VCRUST_FUZZ_STEPS` choose for both:
+
+```bash
+VCRUST_FUZZ_SEED=7 cargo test pure_functions_on_random_input -- --ignored
+```
+
 ## ⌨️ Command line
 
 ```bash
@@ -40,7 +46,7 @@ vcrust ~/code/project      # that folder, as you left it
 vcrust src/main.rs a.toml  # the current directory, with two files open
 vcrust ~/code/p ~/code/p/README.md   # a folder and a file in it
 vcrust --help              # usage
-vcrust --version           # vcrust 0.26.2 (a6881e7 2026-12-06), its commit when built from git
+vcrust --version           # vcrust 0.26.3 (a6881e7 2026-12-06), its commit when built from git
 ```
 
 `man ./doc/vcrust.1` reads the manual page from a checkout; the release archives carry `vcrust.1` beside the binary, for `/usr/local/share/man/man1`, and these documents in `doc/`, with a copy of `vcrust.1` for the README's links.
