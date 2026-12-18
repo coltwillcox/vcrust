@@ -18,6 +18,7 @@ All notable changes to VCRust will be documented in this file.
 - **Carets in CRLF line breaks** - with several carets on one line of a CRLF file, pasting whole lines could leave a caret between `\r` and `\n`, where the next edit could crash the editor
 - **Suggestions left over another file** - suggestions (or signature help) open when a new file was made or another opened by a command crashed the editor as they were drawn over it, and Enter put them in that file
 - **Markdown tables with control characters** - a narrow table whose cell held a control character (or other text whose width as a whole differs from its characters') could crash the Markdown preview and hovers
+- **Column selection after an edit** - growing a column selection again (`Ctrl+Shift+Alt+Up` / `Down`) after an edit that joined its lines, as `Ctrl+Delete` at their ends, took the old box and could crash the editor
 
 ## [0.26.2] - 2026-12-18
 

@@ -1272,3 +1272,17 @@ fn carets_pasted_at_in_a_crlf_file_stay_off_its_line_breaks() {
         }
     }
 }
+
+#[test]
+fn a_column_box_edited_since_starts_again() {
+    // Ctrl+Delete at the box's line ends joins its lines: the carets stay
+    // where they were, the box's lines are gone.
+    let mut ed = editor("ab\ncd\nef\ngh");
+    ed.click(2, 2, false);
+    ed.column_select_by(-1, 0);
+    ed.each_edit(EditKind::Delete, |ed, _| ed.delete_word_right());
+    ed.column_select_by(1, 0);
+    assert_eq!(ed.invalid_position(), None, "{:?}", ed.buffer.text());
+    ed.column_select_by(1, 0);
+    ed.insert_char('x');
+}

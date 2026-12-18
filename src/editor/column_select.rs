@@ -8,19 +8,24 @@
 use super::{Editor, Position, carets::Caret};
 use crate::text;
 
-/// The box: corners as (line, visual column), and the primary caret it made,
-/// to tell whether the carets are still its own.
+/// The box: corners as (line, visual column), and the primary caret it made
+/// and the text's revision, to tell whether the carets are still its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ColumnBox {
     anchor: (usize, usize),
     active: (usize, usize),
-    made: (Position, Option<Position>, usize),
+    made: (Position, Option<Position>, usize, u64),
 }
 
 impl Editor {
     /// The box still in place: no move, edit or caret since it was made.
     fn current_box(&self) -> Option<ColumnBox> {
-        let made = (self.cursor, self.anchor, self.carets().len());
+        let made = (
+            self.cursor,
+            self.anchor,
+            self.carets().len(),
+            self.buffer.revision(),
+        );
         self.column_box.filter(|b| b.made == made)
     }
 
@@ -121,7 +126,12 @@ impl Editor {
         self.column_box = Some(ColumnBox {
             anchor,
             active,
-            made: (self.cursor, self.anchor, self.carets().len()),
+            made: (
+                self.cursor,
+                self.anchor,
+                self.carets().len(),
+                self.buffer.revision(),
+            ),
         });
     }
 }
