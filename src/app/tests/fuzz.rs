@@ -1,0 +1,192 @@
+//! Random keys, clicks, pastes, resizes and commands, drawn after each: no
+//! panics, and every caret inside the text. Ignored, as random commands run
+//! terminals, move files to the trash and write settings: run it with
+//! `HOME`, `XDG_*_HOME`, `TMPDIR` and `PATH` in a scratch folder, as
+//!
+//! ```sh
+//! env -i HOME=$S XDG_CONFIG_HOME=$S/.config XDG_DATA_HOME=$S/.local/share \
+//!     TMPDIR=$S/tmp PATH=$S/bin VCRUST_FUZZ_SEED=7 VCRUST_FUZZ_STEPS=10000 \
+//!     target/debug/deps/vcrust-* --ignored --exact \
+//!     app::tests::fuzz::random_input_never_panics
+//! ```
+//!
+//! with `git` and `sh` linked in `$S/bin`. `VCRUST_FUZZ_DUMP=<step>` prints
+//! the active editor's text and carets before that step.
+
+use super::*;
+
+/// xorshift64*: enough to replay a seed.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+        items[self.below(items.len())]
+    }
+}
+
+const CHARS: &[char] = &[
+    'a', 'b', 'x', ' ', '(', ')', '{', '}', '"', '\'', '/', '*', '<', '>', '.', ':', '\t', 'é',
+    '漢', '😀', '\u{301}', '\u{200b}', '0', '9', '-', '_', '#', '!', '?', '`', '%', '\\', '|',
+];
+
+const KEYS: &[KeyCode] = &[
+    KeyCode::Left,
+    KeyCode::Right,
+    KeyCode::Up,
+    KeyCode::Down,
+    KeyCode::Home,
+    KeyCode::End,
+    KeyCode::PageUp,
+    KeyCode::PageDown,
+    KeyCode::Backspace,
+    KeyCode::Delete,
+    KeyCode::Enter,
+    KeyCode::Tab,
+    KeyCode::BackTab,
+    KeyCode::Esc,
+    KeyCode::Insert,
+];
+
+fn random_event(rng: &mut Rng, size: (u16, u16)) -> Event {
+    let modifiers =
+        KeyModifiers::from_bits_truncate([0, 0, 0, 1, 2, 4, 2, 2, 3, 6, 5, 7][rng.below(12)] as u8);
+    match rng.below(20) {
+        0..=7 => Event::Key(KeyEvent::new(
+            KeyCode::Char(rng.pick(CHARS)),
+            KeyModifiers::NONE,
+        )),
+        8..=10 => Event::Key(KeyEvent::new(rng.pick(KEYS), modifiers)),
+        11..=12 => {
+            let c = (b'a' + rng.below(26) as u8) as char;
+            Event::Key(KeyEvent::new(KeyCode::Char(c), modifiers))
+        }
+        13 => Event::Key(KeyEvent::new(
+            KeyCode::F(1 + rng.below(12) as u8),
+            modifiers,
+        )),
+        14..=18 => {
+            let button = rng.pick(&[MouseButton::Left, MouseButton::Left, MouseButton::Right]);
+            let kind = rng.pick(&[
+                MouseEventKind::Down(button),
+                MouseEventKind::Up(button),
+                MouseEventKind::Drag(button),
+                MouseEventKind::Moved,
+                MouseEventKind::ScrollDown,
+                MouseEventKind::ScrollUp,
+            ]);
+            Event::Mouse(MouseEvent {
+                kind,
+                column: rng.below(size.0 as usize + 2) as u16,
+                row: rng.below(size.1 as usize + 2) as u16,
+                modifiers: KeyModifiers::from_bits_truncate(rng.pick(&[0, 0, 0, 1, 2, 4])),
+            })
+        }
+        _ => Event::Paste(rng.pick(&["x", "a\nb\r\nc", "\t漢😀\n", ""]).to_string()),
+    }
+}
+
+#[test]
+#[ignore]
+fn random_input_never_panics() {
+    let seed: u64 = std::env::var("VCRUST_FUZZ_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let steps: usize = std::env::var("VCRUST_FUZZ_STEPS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3000);
+    let mut fx = Fixture::with_git(
+        &format!("fuzz-{seed}"),
+        &[
+            ("main.rs", RUST),
+            ("notes.md", "# Title\n\n- item\n\n```rust\nfn x() {}\n```\n"),
+            ("data.json", "{\"a\": [1, 2, {\"b\": null}]}\n"),
+            ("wide.txt", "漢字 😀 e\u{301}\ttab\r\nline\r\n"),
+            ("dir/inner.py", "def f():\n    return 1\n"),
+        ],
+    )
+    .expect("git")
+    .with_mock_lsp();
+    fx.open("main.rs");
+    let commands = crate::commands::Command::ALL;
+    let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let mut size = (100u16, 30u16);
+    let mut log: Vec<String> = Vec::new();
+    for step in 0..steps {
+        if rng.below(150) == 0 {
+            size = (
+                rng.pick(&[1, 5, 20, 40, 80, 100, 200]),
+                rng.pick(&[1, 3, 8, 15, 30, 60]),
+            );
+            fx.resize(size.0, size.1);
+            log.push(format!("{step}: resize {size:?}"));
+        }
+        // Every feature, not only those keys reach.
+        let command = (rng.below(25) == 0).then(|| rng.pick(&commands));
+        let event = random_event(&mut rng, size);
+        match command {
+            Some(command) => log.push(format!("{step}: command {command:?}")),
+            None => log.push(format!("{step}: {event:?}")),
+        }
+        if std::env::var("VCRUST_FUZZ_DUMP").is_ok_and(|d| d == step.to_string())
+            && let Some(ed) = fx.app.workspace.active()
+        {
+            let carets: Vec<_> = ed.carets().iter().map(|c| (c.cursor, c.anchor)).collect();
+            eprintln!(
+                "DUMP {:?} cursor {:?} anchor {:?} carets {carets:?}\n{:?}",
+                ed.buffer.name(),
+                ed.cursor(),
+                ed.selection(),
+                ed.buffer.contents()
+            );
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fx.app.track_blame();
+            fx.app.sync_lsp();
+            fx.app.track_code_actions();
+            match command {
+                Some(command) => fx.app.run_command(command),
+                None => {
+                    let _ = fx.app.handle(AppEvent::Input(event));
+                }
+            }
+            while let Ok(event) = fx.events.try_recv() {
+                let _ = fx.app.handle(event);
+            }
+            if rng.below(10) == 0 {
+                fx.app.show_hover();
+            }
+            fx.terminal
+                .draw(|frame| ui::render(frame, &mut fx.app))
+                .unwrap();
+        }));
+        let invalid = fx.app.workspace.active().and_then(|ed| {
+            let lines = ed.buffer.len_lines();
+            ed.invalid_position()
+                .map(|what| format!("{what} in {lines} lines"))
+        });
+        if let Some(what) = invalid {
+            let tail = log[log.len().saturating_sub(25)..].join("\n");
+            panic!("seed {seed}: {what} after step {step}; last events:\n{tail}");
+        }
+        if result.is_err() {
+            let tail = log[log.len().saturating_sub(25)..].join("\n");
+            panic!("seed {seed} panicked at step {step}; last events:\n{tail}");
+        }
+        if fx.app.should_quit {
+            fx.app.should_quit = false;
+        }
+    }
+}

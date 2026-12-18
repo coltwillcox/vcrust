@@ -294,6 +294,7 @@ impl Fixture {
 mod chrome;
 mod debug;
 mod editing;
+mod fuzz;
 mod hovers;
 mod language;
 mod perf;
