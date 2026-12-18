@@ -527,11 +527,12 @@ fn parse_file_history(out: &str, absolute: impl Fn(&str) -> PathBuf) -> Vec<File
             continue;
         };
         let fields: Vec<&str> = status.split('\t').collect();
+        let path_of = |field: &str| absolute(&unquote(field));
         let (path, old_path) = match fields[..] {
             [kind, old, new] if kind.starts_with('R') || kind.starts_with('C') => {
-                (absolute(new), Some(absolute(old)))
+                (path_of(new), Some(path_of(old)))
             }
-            [_, path, ..] => (absolute(path), None),
+            [_, path, ..] => (path_of(path), None),
             _ => continue,
         };
         commits.push(FileCommit {
@@ -544,6 +545,57 @@ fn parse_file_history(out: &str, absolute: impl Fn(&str) -> PathBuf) -> Vec<File
         });
     }
     commits
+}
+
+/// A path as git writes it, quoted as C's strings where it has a quote, a
+/// backslash or a control char (`core.quotePath=false` still does).
+fn unquote(field: &str) -> String {
+    let Some(inner) = field
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
+        return field.to_string();
+    };
+    let mut bytes = Vec::with_capacity(inner.len());
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            let mut utf8 = [0; 4];
+            bytes.extend_from_slice(c.encode_utf8(&mut utf8).as_bytes());
+            continue;
+        }
+        let byte = match chars.next() {
+            Some('a') => 7,
+            Some('b') => 8,
+            Some('t') => b'\t',
+            Some('n') => b'\n',
+            Some('v') => 11,
+            Some('f') => 12,
+            Some('r') => b'\r',
+            // An octal byte, as git writes those of UTF-8 under quotePath.
+            Some(d @ '0'..='7') => {
+                let mut value = d.to_digit(8).unwrap_or(0);
+                for _ in 0..2 {
+                    match chars.peek().and_then(|c| c.to_digit(8)) {
+                        Some(digit) => {
+                            value = value * 8 + digit;
+                            chars.next();
+                        }
+                        None => break,
+                    }
+                }
+                value as u8
+            }
+            Some(other) => {
+                let mut utf8 = [0; 4];
+                bytes.extend_from_slice(other.encode_utf8(&mut utf8).as_bytes());
+                continue;
+            }
+            None => b'\\',
+        };
+        bytes.push(byte);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 #[cfg(test)]
@@ -566,5 +618,17 @@ mod file_history_tests {
         assert_eq!((list[1].author.as_str(), list[1].seconds), ("Bob", 10));
         assert_eq!(list[1].path, PathBuf::from("/r/old name.rs"));
         assert_eq!(list[1].old_path, None);
+    }
+
+    #[test]
+    fn quoted_paths_are_unquoted() {
+        assert_eq!(unquote("plain name.rs"), "plain name.rs");
+        assert_eq!(unquote(r#""a\"b.txt""#), r#"a"b.txt"#);
+        assert_eq!(unquote(r#""back\\slash\ttab""#), "back\\slash\ttab");
+        assert_eq!(unquote(r#""\303\251t\303\251.rs""#), "été.rs");
+        let a = "a".repeat(40);
+        let out = format!("\u{1e}{a}\u{1f}Ann\u{1f}20\u{1f}Add\n\nA\t\"a\\\"b.txt\"\n");
+        let list = parse_file_history(&out, |p| PathBuf::from("/r").join(p));
+        assert_eq!(list[0].path, PathBuf::from("/r/a\"b.txt"));
     }
 }
