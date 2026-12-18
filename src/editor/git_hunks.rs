@@ -31,52 +31,52 @@ impl Editor {
         }
     }
 
-    /// Changes touching the selection's lines, else the one at the cursor line.
-    pub fn selected_hunks(&self) -> Vec<crate::diff::Hunk> {
-        let (first, last) = match self.selection() {
-            Some((start, end)) => (start.line, end.line),
-            None => (self.cursor.line, self.cursor.line),
-        };
-        let lines = self.buffer.len_lines();
-        self.change_hunks()
-            .into_iter()
-            .filter(|hunk| {
-                if hunk.new.is_empty() {
-                    (first..=last).contains(&hunk.new.start.min(lines - 1))
-                } else {
-                    hunk.new.start <= last && hunk.new.end > first
-                }
-            })
-            .collect()
+    /// The lines Stage / Revert Selected Ranges take: the selection's (one
+    /// ending at a line's start leaves that line out), and whether it is
+    /// only the cursor's line, whose changes go whole.
+    pub fn change_lines(&self) -> (usize, usize, bool) {
+        match self.selection() {
+            Some((start, end)) if end.col == 0 && end.line > start.line => {
+                (start.line, end.line - 1, false)
+            }
+            Some((start, end)) => (start.line, end.line, false),
+            None => (self.cursor.line, self.cursor.line, true),
+        }
     }
 
-    /// The git base with `hunks` applied: the index after staging them. `None`
-    /// without a base.
-    pub fn base_with(&self, hunks: &[crate::diff::Hunk]) -> Option<String> {
+    /// Which lines of the changes the selection takes (see
+    /// [`crate::diff::chosen_by_lines`]).
+    pub fn chosen_changes(
+        &self,
+    ) -> impl Fn(&crate::diff::Hunk, crate::diff::Which, usize) -> bool + use<> {
+        let (first, last, whole) = self.change_lines();
+        crate::diff::chosen_by_lines(first, last, whole, self.buffer.len_lines())
+    }
+
+    /// The git base with the `chosen` lines of the changes made: the index
+    /// after staging them. `None` without a base.
+    pub fn base_with_chosen(
+        &self,
+        chosen: impl Fn(&crate::diff::Hunk, crate::diff::Which, usize) -> bool,
+    ) -> Option<String> {
         let base = self.git_base.as_ref()?;
         let current = self.buffer.contents();
-        // Lines with their breaks, as the diff counts them.
-        let old: Vec<&str> = base.split_inclusive('\n').collect();
-        let new: Vec<&str> = current.split_inclusive('\n').collect();
-        let mut hunks = hunks.to_vec();
-        hunks.sort_by_key(|hunk| hunk.old.start);
-        let mut text = String::with_capacity(base.len());
-        let mut at = 0;
-        for hunk in &hunks {
-            text.extend(old[at..hunk.old.start].iter().copied());
-            text.extend(new[hunk.new.clone()].iter().copied());
-            at = hunk.old.end;
-        }
-        text.extend(old[at..].iter().copied());
-        Some(text)
+        let hunks = crate::diff::hunks(base, &current);
+        Some(crate::diff::mix(base, &current, &hunks, chosen, true))
     }
 
-    /// Reverts `hunks` to the git base as one undo step.
-    pub fn revert_hunks(&mut self, hunks: &[crate::diff::Hunk]) {
+    /// Takes the `chosen` lines of the changes back to the git base, as one
+    /// undo step. Returns whether there were any.
+    pub fn revert_chosen(
+        &mut self,
+        chosen: impl Fn(&crate::diff::Hunk, crate::diff::Which, usize) -> bool,
+    ) -> bool {
         let Some(base) = self.git_base.clone() else {
-            return;
+            return false;
         };
+        let current = self.buffer.contents();
         let old: Vec<&str> = base.split_inclusive('\n').collect();
+        let new: Vec<&str> = current.split_inclusive('\n').collect();
         let line_start = |line: usize| {
             if line < self.buffer.len_lines() {
                 self.buffer.char_idx(line, 0)
@@ -84,14 +84,30 @@ impl Editor {
                 self.buffer.len_chars()
             }
         };
-        let edits = hunks
+        let any = |hunk: &crate::diff::Hunk| {
+            hunk.old
+                .clone()
+                .any(|l| chosen(hunk, crate::diff::Which::Old, l))
+                || hunk
+                    .new
+                    .clone()
+                    .any(|l| chosen(hunk, crate::diff::Which::New, l))
+        };
+        let edits: Vec<_> = crate::diff::hunks(&base, &current)
             .iter()
+            .filter(|hunk| any(hunk))
             .map(|hunk| {
                 let range = line_start(hunk.new.start)..line_start(hunk.new.end);
-                (range, old[hunk.old.clone()].concat())
+                let mut text = String::new();
+                crate::diff::mix_hunk(&mut text, &old, &new, hunk, &chosen, false);
+                (range, text)
             })
             .collect();
+        if edits.is_empty() {
+            return false;
+        }
         self.replace_ranges(edits);
+        true
     }
 
     /// Alt+F5 (`forward: false` for previous): cursor to the next change,

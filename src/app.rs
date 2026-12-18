@@ -1007,12 +1007,15 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
-            // Stage or revert the selected changes.
+            // Stage, revert or unstage the selected changes.
             KeyCode::Char('s' | 'S') if ctrl && alt && self.focus == Focus::Editor => {
                 self.stage_hunks(None)
             }
             KeyCode::Char('r' | 'R') if ctrl && self.focus == Focus::Editor => {
                 self.revert_hunks(None)
+            }
+            KeyCode::Char('n' | 'N') if ctrl && self.focus == Focus::Editor => {
+                self.unstage_ranges()
             }
             // Toggle fold, fold all, unfold all (legacy sends Ctrl+0 as 0).
             KeyCode::Char('l' | 'L') if ctrl && self.focus == Focus::Editor => {

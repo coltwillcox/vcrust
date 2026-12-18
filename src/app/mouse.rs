@@ -1044,7 +1044,8 @@ impl App {
     /// Press in text: click places (Shift extends), double selects a word,
     /// triple the line. Line numbers go to the first visible column.
     fn press_editor(&mut self, at: Position, shift: bool) {
-        if !self.view.editor_body.contains(at) {
+        let in_diff = self.view.diff_hits.iter().any(|hit| hit.area.contains(at));
+        if !self.view.editor_body.contains(at) && !in_diff {
             return;
         }
         let now = Instant::now();
@@ -1123,12 +1124,21 @@ impl App {
     /// column).
     fn click_editor(&mut self, at: Position, extend: bool) {
         let group = self.workspace.focused_group();
-        if let Some(hit) = self.view.diff_hits.iter().find(|h| h.group == group) {
+        if let Some(hit) = self
+            .view
+            .diff_hits
+            .iter()
+            .find(|h| h.group == group)
+            .cloned()
+        {
             let text = hit.text;
             if text.is_empty() || !hit.area.contains(at) && !extend {
                 return;
             }
             let row = (at.y.clamp(text.y, text.bottom() - 1) - text.y) as usize;
+            if self.click_read_only_diff(row, extend) {
+                return;
+            }
             let cell = at.x.saturating_sub(text.x).min(text.width - 1) as usize;
             let line = hit.lines.get(row).copied().flatten();
             if let (Some(line), Some(ed)) = (line, self.workspace.active_mut()) {

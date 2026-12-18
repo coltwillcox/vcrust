@@ -1597,3 +1597,91 @@ fn source_control_sections_fold_and_unfold() {
     fx.app.apply_session(session);
     assert!(!fx.screen().contains("a.txt"));
 }
+
+#[test]
+fn selected_lines_stage_and_unstage_alone() {
+    let head = "one\ntwo\nthree\nfour\n";
+    let Some(mut fx) = Fixture::with_git("line_stage", &[("a.txt", head)]) else {
+        return;
+    };
+    // One change: two and three rewritten, x added after them.
+    fs::write(fx.path("a.txt"), "one\nTWO\nTHREE\nx\nfour\n").unwrap();
+    fx.open("a.txt");
+    fx.wait_until("the markers", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+    let path = fx.path("a.txt");
+    let index = |app: &App| app.git.snapshot.bases.get(&path).cloned().flatten();
+
+    // THREE selected: Ctrl+K Ctrl+Alt+S stages it alone, in three's place.
+    let ed = fx.app.workspace.active_mut().unwrap();
+    ed.go_to(2, 0);
+    ed.motion(true, crate::editor::Editor::move_end);
+    fx.ctrl('k');
+    fx.key(
+        KeyCode::Char('s'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    );
+    fx.wait_until("THREE staged", |app| {
+        index(app).as_deref() == Some("one\ntwo\nTHREE\nfour\n")
+    });
+
+    // The peek's Stage, the selection in its change: TWO alone, not x.
+    let ed = fx.app.workspace.active_mut().unwrap();
+    ed.clear_selection();
+    ed.go_to(1, 0);
+    ed.motion(true, crate::editor::Editor::move_end);
+    let screen = fx.screen();
+    let marker = find_on(&screen, "▎  TWO").expect(&screen);
+    fx.click(marker);
+    assert!(fx.app.peek.is_some(), "{screen}");
+    fx.draw();
+    let stage = fx
+        .app
+        .view
+        .peek_buttons
+        .iter()
+        .find(|(_, b)| *b == PeekButton::Stage);
+    fx.click(stage.unwrap().0.as_position());
+    fx.wait_until("TWO staged", |app| {
+        index(app).as_deref() == Some("one\nTWO\nTHREE\nfour\n")
+    });
+
+    // Unstage works in a staged diff.
+    fx.ctrl('k');
+    fx.ctrl('n');
+    assert!(fx.app.message.as_deref().unwrap().contains("staged diff"));
+
+    // There, rows selected by a click and Shift+Down: THREE's row and
+    // four's, so THREE alone goes back to three.
+    fx.app.peek = None;
+    fx.app.diff_inline = false;
+    fx.resize(160, 30);
+    fx.app.open_diff(path.clone(), DiffKind::Staged, true);
+    let screen = fx.screen();
+    let three = find_on(&screen, "THREE").expect(&screen);
+    fx.click(three);
+    fx.key(KeyCode::Down, KeyModifiers::SHIFT);
+    let key = (path.clone(), DiffKind::Staged);
+    assert_eq!(fx.app.diffs[&key].selected_rows(), Some(2..=3));
+    fx.ctrl('k');
+    fx.ctrl('n');
+    fx.wait_until("THREE unstaged", |app| {
+        index(app).as_deref() == Some("one\nTWO\nthree\nfour\n")
+    });
+    assert_eq!(fx.app.diffs[&key].selected_rows(), None, "cleared");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "one\nTWO\nTHREE\nx\nfour\n",
+        "the file kept"
+    );
+
+    // One row: its whole change.
+    fx.draw();
+    let screen = fx.screen();
+    let two = find_on(&screen, "TWO").expect(&screen);
+    fx.click(two);
+    fx.ctrl('k');
+    fx.ctrl('n');
+    fx.wait_until("all unstaged", |app| index(app).as_deref() == Some(head));
+}

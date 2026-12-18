@@ -319,22 +319,33 @@ fn changes_stage_and_revert_one_at_a_time() {
     assert_eq!(ed.change_hunks().len(), 2);
 
     ed.go_to(1, 0);
-    let first = ed.selected_hunks();
-    assert_eq!(first.len(), 1, "only the change at the cursor");
-    assert_eq!(ed.base_with(&first).unwrap(), "a\r\nB\r\nc\r\ne");
+    assert_eq!(
+        ed.base_with_chosen(ed.chosen_changes()).unwrap(),
+        "a\r\nB\r\nc\r\ne",
+        "only the change at the cursor"
+    );
     ed.go_to(3, 0);
-    let second = ed.selected_hunks();
-    assert_eq!(ed.base_with(&second).unwrap(), "a\r\nb\r\nc\r\nd\r\ne");
+    assert_eq!(
+        ed.base_with_chosen(ed.chosen_changes()).unwrap(),
+        "a\r\nb\r\nc\r\nd\r\ne"
+    );
 
     // A selection over both takes both.
     ed.go_to(0, 0);
     ed.motion(true, Editor::move_doc_end);
-    assert_eq!(ed.selected_hunks().len(), 2);
+    assert_eq!(
+        ed.base_with_chosen(ed.chosen_changes()).unwrap(),
+        "a\r\nB\r\nc\r\nd\r\ne"
+    );
 
     ed.clear_selection();
-    ed.revert_hunks(&second);
+    ed.go_to(3, 0);
+    assert!(ed.revert_chosen(ed.chosen_changes()));
     assert_eq!(ed.buffer.contents(), "a\r\nB\r\nc\r\ne");
-    ed.revert_hunks(&ed.change_hunks());
+    ed.go_to(0, 0);
+    ed.motion(true, Editor::move_doc_end);
+    assert!(ed.revert_chosen(ed.chosen_changes()));
+    ed.clear_selection();
     assert_eq!(ed.buffer.contents(), base);
     assert!(ed.change_hunks().is_empty());
     ed.undo();
@@ -343,6 +354,59 @@ fn changes_stage_and_revert_one_at_a_time() {
         "a\r\nB\r\nc\r\ne",
         "one step of undo each"
     );
+}
+
+#[test]
+fn selected_lines_of_a_change_stage_and_revert_alone() {
+    // One change: b and c rewritten, x and y added after them.
+    let base = "a\nb\nc\nd\n";
+    let mut ed = editor("a\nB\nC\nx\ny\nd\n");
+    ed.set_git_base(Some(base.into()));
+    assert_eq!(ed.change_hunks().len(), 1);
+    // C alone: it takes c's place, B stays b.
+    ed.go_to(2, 0);
+    ed.motion(true, Editor::move_end);
+    assert_eq!(
+        ed.base_with_chosen(ed.chosen_changes()).unwrap(),
+        "a\nb\nC\nd\n"
+    );
+    // x and y, chosen as whole lines (ending at d's start leaves d out).
+    ed.clear_selection();
+    ed.go_to(3, 0);
+    ed.motion(true, Editor::move_down);
+    ed.motion(true, Editor::move_down);
+    assert_eq!(
+        ed.base_with_chosen(ed.chosen_changes()).unwrap(),
+        "a\nb\nc\nx\ny\nd\n"
+    );
+    // Reverting B alone: b back, the rest as edited.
+    ed.clear_selection();
+    ed.go_to(1, 0);
+    ed.motion(true, Editor::move_end);
+    assert!(ed.revert_chosen(ed.chosen_changes()));
+    assert_eq!(ed.buffer.contents(), "a\nb\nC\nx\ny\nd\n");
+
+    // Removed lines past a change's new ones go with its last; a removal
+    // alone, with the line it is at.
+    let mut ed = editor("a\nB\nd\n");
+    ed.set_git_base(Some("a\nb\nc\nd\n".into()));
+    ed.go_to(1, 0);
+    ed.motion(true, Editor::move_end);
+    assert_eq!(
+        ed.base_with_chosen(ed.chosen_changes()).unwrap(),
+        "a\nB\nd\n"
+    );
+    let mut ed = editor("a\nd\n");
+    ed.set_git_base(Some("a\nb\nc\nd\n".into()));
+    ed.go_to(1, 0);
+    ed.motion(true, Editor::move_end);
+    assert_eq!(ed.base_with_chosen(ed.chosen_changes()).unwrap(), "a\nd\n");
+    // Lines added after a last line without a break: it gets one.
+    let mut ed = editor("a\nb\n");
+    ed.set_git_base(Some("a".into()));
+    ed.go_to(1, 0);
+    ed.motion(true, Editor::move_end);
+    assert_eq!(ed.base_with_chosen(ed.chosen_changes()).unwrap(), "a\nb\n");
 }
 
 #[test]

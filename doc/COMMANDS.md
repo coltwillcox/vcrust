@@ -47,6 +47,7 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Git: Unstage All Changes | `git.unstageAll` |  |
 | Git: Discard All Changes | `git.cleanAll` |  |
 | Git: Stage Selected Ranges | `git.stageSelectedRanges` | `Ctrl+K Ctrl+Alt+S` |
+| Git: Unstage Selected Ranges | `git.unstageSelectedRanges` | `Ctrl+K Ctrl+N` |
 | Git: Revert Selected Ranges | `git.revertSelectedRanges` | `Ctrl+K Ctrl+R` |
 | Git: Checkout to... | `git.checkout` |  |
 | Git: Create Branch... | `git.branch` |  |

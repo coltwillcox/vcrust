@@ -211,6 +211,7 @@ impl App {
             Command::GitUnstageAll => self.click_scm(ScmButton::UnstageAll),
             Command::GitDiscardAll => self.click_scm(ScmButton::DiscardAll),
             Command::GitStageRanges => self.stage_hunks(None),
+            Command::GitUnstageRanges => self.unstage_ranges(),
             Command::GoToDefinition => self.go_to_definition(),
             Command::PeekDefinition => self.peek_definition(),
             Command::ExpandSelection => self.expand_selection(),

@@ -119,8 +119,9 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+H` / `Ctrl+Alt+F` | Replace in the file (`Ctrl+H`: *kitty* and Windows) |
 | `Ctrl+Z` | Undo: a run of typing, of `Backspace` or of `Delete` is one step; moving the cursor, `Enter` or a pause of a second starts the next |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | Redo (`Ctrl+Shift+Z`: *kitty*) |
-| `Ctrl+K Ctrl+Alt+S` | Stage the changes the selection touches, or the one at the cursor: only they go into the index, saved or not |
-| `Ctrl+K Ctrl+R` | Revert the changes the selection touches, or the one at the cursor: the indexed lines back in their place, one step of undo |
+| `Ctrl+K Ctrl+Alt+S` | Stage the selected lines of the changes, or the whole change at the cursor: only they go into the index, saved or not. A line removed goes with the new line beside it (as side by side shows them), or past a change's last new line, with that one; a selection ending at a line's start leaves that line out |
+| `Ctrl+K Ctrl+R` | Revert the selected lines of the changes, or the whole change at the cursor: the indexed lines back in their place, one step of undo |
+| `Ctrl+K Ctrl+N` | In `name (Index)`: unstage the selected rows' lines (`HEAD`'s back in the index, the file kept), or with one row, its change |
 | `PageUp` / `PageDown` | A screen up / down |
 
 With several cursors, typing, `Enter`, `Tab`, `Backspace`, `Delete`, the
@@ -484,7 +485,11 @@ kept with the session); `Git: Open
 Changes` diffs the active file. In `name (Working Tree)` the right side is
 the file: keys edit it as anywhere. `name (Index)` shows staged changes and
 is read-only: arrows and pages scroll it, as in `name (2776ab5)`, what a
-commit of the graph did to the file.
+commit of the graph did to the file. A click selects a row there,
+`Shift`+click, a drag or `Shift+↑` / `↓` / `PageUp` / `PageDown` more
+(`Esc` lets go); `Ctrl+K Ctrl+N` (`Git: Unstage Selected Ranges`) unstages
+their lines. The gutter peek's Stage and Revert take only the selected
+lines when the selection is in its change.
 
 ## 🧠 Language servers
 

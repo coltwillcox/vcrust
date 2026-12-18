@@ -7,7 +7,10 @@ use ratatui::{
     layout::Position,
 };
 
-use crate::{diff::DiffKind, git::ChangeKind};
+use crate::{
+    diff::{DiffKind, Which},
+    git::ChangeKind,
+};
 
 use super::{App, DIFF_READ_ONLY, Focus, Peek, key_changes_text, read_only_message};
 
@@ -228,6 +231,77 @@ impl App {
         true
     }
 
+    /// Click in a read-only diff: selects the row (Shift, or a drag: on to
+    /// it). Returns whether it was one.
+    pub(super) fn click_read_only_diff(&mut self, row: usize, extend: bool) -> bool {
+        let group = self.workspace.focused_group();
+        if !self
+            .workspace
+            .active_diff()
+            .is_some_and(DiffKind::read_only)
+        {
+            return false;
+        }
+        if let Some(doc) = self
+            .diff_key(group)
+            .and_then(|key| self.diffs.get_mut(&key))
+        {
+            doc.select_row(doc.scroll + row, extend);
+        }
+        true
+    }
+
+    /// Git: Unstage Selected Ranges (Ctrl+K Ctrl+N), in a staged diff: the
+    /// selected rows' lines back as `HEAD` has them in the index, or with
+    /// one row (or none: the change last gone to), its change.
+    pub(super) fn unstage_ranges(&mut self) {
+        let group = self.workspace.focused_group();
+        let Some(key) = self
+            .diff_key(group)
+            .filter(|(_, kind)| *kind == DiffKind::Staged)
+        else {
+            self.message = Some(
+                "Git: Unstage Selected Ranges works in a staged diff (Index vs. HEAD): open the file's staged change from Source Control".into(),
+            );
+            return;
+        };
+        let Some(doc) = self.diffs.get_mut(&key) else {
+            return;
+        };
+        if doc.cursor.is_none() {
+            let Some(row) = doc.current.or_else(|| doc.hunk_rows().first().copied()) else {
+                self.message = Some("There are no staged changes".into());
+                return;
+            };
+            doc.select_row(row, false);
+        }
+        let (Some(chosen), Some(old), Some(new)) = (doc.chosen_rows(), &doc.old, &doc.new) else {
+            return;
+        };
+        let (head, index) = (old.text(), new.text());
+        let any = doc.hunks.iter().any(|hunk| {
+            hunk.old.clone().any(|l| chosen(hunk, Which::Old, l))
+                || hunk.new.clone().any(|l| chosen(hunk, Which::New, l))
+        });
+        if !any {
+            self.message = Some("There are no changes there".into());
+            return;
+        }
+        let text = crate::diff::mix(head, index, &doc.hunks, chosen, false);
+        (doc.anchor, doc.cursor) = (None, None);
+        let encoding = self
+            .doc_index(&key.0)
+            .map(|i| self.workspace.docs()[i].buffer.encoding())
+            .unwrap_or(crate::buffer::Encoding::Utf8);
+        match encoding.encode(&text) {
+            Ok(content) => self.run_git(crate::git::Op::StageContent {
+                path: key.0,
+                content,
+            }),
+            Err(err) => self.message = Some(format!("Cannot unstage: {err}")),
+        }
+    }
+
     /// Staged diffs are read-only: keys scroll or move between changes.
     pub(super) fn on_staged_diff_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -239,7 +313,19 @@ impl App {
             return;
         };
         let page = doc.height.max(2) as isize - 1;
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        // Shift+arrows select rows, for Unstage Selected Ranges; from the
+        // change last gone to, else the top row.
+        let from = doc.cursor.or(doc.current).unwrap_or(doc.scroll);
         match key.code {
+            KeyCode::Up if shift => doc.select_row(from.saturating_sub(1), doc.cursor.is_some()),
+            KeyCode::Down if shift => doc.select_row(
+                from + usize::from(doc.cursor.is_some()),
+                doc.cursor.is_some(),
+            ),
+            KeyCode::PageUp if shift => doc.select_row(from.saturating_sub(page as usize), true),
+            KeyCode::PageDown if shift => doc.select_row(from + page as usize, true),
+            KeyCode::Esc if doc.cursor.is_some() => (doc.anchor, doc.cursor) = (None, None),
             KeyCode::Up => doc.scroll_by(-1),
             KeyCode::Down => doc.scroll_by(1),
             KeyCode::PageUp => doc.scroll_by(-page),

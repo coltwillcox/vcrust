@@ -163,6 +163,7 @@ pub enum Command {
     GitUnstageAll,
     GitDiscardAll,
     GitStageRanges,
+    GitUnstageRanges,
     GitRevertRanges,
     GitCheckout,
     GitCreateBranch,
@@ -220,7 +221,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 198] = [
+    pub const ALL: [Self; 199] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -254,6 +255,7 @@ impl Command {
         Self::GitUnstageAll,
         Self::GitDiscardAll,
         Self::GitStageRanges,
+        Self::GitUnstageRanges,
         Self::GitRevertRanges,
         Self::GitCheckout,
         Self::GitCreateBranch,
@@ -576,6 +578,7 @@ impl Command {
             Self::GitUnstageAll => "Git: Unstage All Changes",
             Self::GitDiscardAll => "Git: Discard All Changes",
             Self::GitStageRanges => "Git: Stage Selected Ranges",
+            Self::GitUnstageRanges => "Git: Unstage Selected Ranges",
             Self::GitRevertRanges => "Git: Revert Selected Ranges",
             Self::GitCheckout => "Git: Checkout to...",
             Self::GitCreateBranch => "Git: Create Branch...",
@@ -779,6 +782,7 @@ impl Command {
             Self::ToggleTerminal => "Ctrl+`",
             Self::NewTerminal => "Ctrl+Shift+`",
             Self::GitStageRanges => "Ctrl+K Ctrl+Alt+S",
+            Self::GitUnstageRanges => "Ctrl+K Ctrl+N",
             Self::GitRevertRanges => "Ctrl+K Ctrl+R",
             Self::GitStage
             | Self::GitUnstage
@@ -981,6 +985,7 @@ impl Command {
             Self::GitUnstageAll => "git.unstageAll",
             Self::GitDiscardAll => "git.cleanAll",
             Self::GitStageRanges => "git.stageSelectedRanges",
+            Self::GitUnstageRanges => "git.unstageSelectedRanges",
             Self::GitRevertRanges => "git.revertSelectedRanges",
             Self::GitCheckout => "git.checkout",
             Self::GitCreateBranch => "git.branch",
@@ -1073,6 +1078,7 @@ impl Command {
                     | Self::NextChange
                     | Self::PreviousChange
                     | Self::GitStageRanges
+                    | Self::GitUnstageRanges
                     | Self::GoToDefinition
                     | Self::PeekDefinition
                     | Self::FindReferences
@@ -1135,6 +1141,7 @@ impl Command {
                 | Self::NextChange
                 | Self::PreviousChange
                 | Self::GitStageRanges
+                | Self::GitUnstageRanges
                 | Self::GitRevertRanges
                 | Self::GoToDefinition
                 | Self::PeekDefinition

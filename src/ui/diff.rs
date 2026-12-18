@@ -121,6 +121,9 @@ pub(super) fn render_diff(
             cursor_line: editable.then_some(cursor.line),
             selection: ed.selection().filter(|_| editable),
         };
+        // A read-only diff's selected rows (Unstage Selected Ranges).
+        let selected_rows = doc.selected_rows().filter(|_| !editable);
+        let first_row = doc.scroll;
         let buf = frame.buffer_mut();
         for (i, row) in shown.iter().enumerate() {
             let y = body.y + i as u16;
@@ -134,6 +137,12 @@ pub(super) fn render_diff(
                 hit_line(&mut hit, i, row.new);
             }
             painter.selection_row(buf, y, row);
+            if selected_rows
+                .as_ref()
+                .is_some_and(|rows| rows.contains(&(first_row + i)))
+            {
+                tint_selected(buf, Rect::new(body.x, y, body.width, 1));
+            }
         }
 
         let bar = Bar::new(doc.rows.len(), height, doc.scroll);
@@ -417,6 +426,22 @@ impl RowPainter<'_> {
                 theme::SELECTION_ALPHA,
             ));
         }
+    }
+}
+
+/// Selection's tint over `row`, its colors kept.
+fn tint_selected(buf: &mut Buffer, row: Rect) {
+    for x in row.left()..row.right() {
+        let cell = &mut buf[(x, row.y)];
+        let background = match cell.bg {
+            Color::Rgb(..) => cell.bg,
+            _ => theme::palette().bg,
+        };
+        cell.set_bg(theme::lerp(
+            background,
+            theme::palette().selection,
+            theme::SELECTION_ALPHA,
+        ));
     }
 }
 

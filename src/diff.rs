@@ -123,6 +123,102 @@ pub fn rows(hunks: &[Hunk], old_lines: usize, new_lines: usize, inline: bool) ->
     rows
 }
 
+/// Which side of a hunk a line is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Old,
+    New,
+}
+
+/// `old` with some of the changes to `new` made (`to_new`), or `new` with
+/// some taken back (not `to_new`): line by line, as side by side pairs them
+/// (old line i of a hunk beside new line i). A line `chosen` changes; the
+/// rest stay as they were.
+pub fn mix(
+    old: &str,
+    new: &str,
+    hunks: &[Hunk],
+    chosen: impl Fn(&Hunk, Which, usize) -> bool,
+    to_new: bool,
+) -> String {
+    let old_lines: Vec<&str> = old.split_inclusive('\n').collect();
+    let new_lines: Vec<&str> = new.split_inclusive('\n').collect();
+    let mut hunks = hunks.to_vec();
+    hunks.sort_by_key(|hunk| hunk.old.start);
+    let mut text = String::with_capacity(old.len().max(new.len()));
+    let mut at = 0;
+    for hunk in &hunks {
+        for line in &old_lines[at..hunk.old.start] {
+            push_line(&mut text, line);
+        }
+        mix_hunk(&mut text, &old_lines, &new_lines, hunk, &chosen, to_new);
+        at = hunk.old.end;
+    }
+    for line in &old_lines[at.min(old_lines.len())..] {
+        push_line(&mut text, line);
+    }
+    text
+}
+
+/// One hunk's lines as [`mix`] makes them, on the end of `text`.
+pub fn mix_hunk(
+    text: &mut String,
+    old: &[&str],
+    new: &[&str],
+    hunk: &Hunk,
+    chosen: &impl Fn(&Hunk, Which, usize) -> bool,
+    to_new: bool,
+) {
+    for i in 0..hunk.old.len().max(hunk.new.len()) {
+        let line = hunk.old.start + i;
+        if i < hunk.old.len() && chosen(hunk, Which::Old, line) != to_new {
+            push_line(text, old[line]);
+        }
+        let line = hunk.new.start + i;
+        if i < hunk.new.len() && chosen(hunk, Which::New, line) == to_new {
+            push_line(text, new[line]);
+        }
+    }
+}
+
+/// Appends a line, breaking the one before if it was a text's last,
+/// unbroken line.
+fn push_line(text: &mut String, line: &str) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(line);
+}
+
+/// The lines of changes a selection of new lines `first..=last` takes
+/// (`whole`: every line of each change it touches, as with only a cursor).
+/// A removed line goes with the new line beside it, or past a change's last
+/// new line, with that; a removal alone, with the line it is at.
+pub fn chosen_by_lines(
+    first: usize,
+    last: usize,
+    whole: bool,
+    line_count: usize,
+) -> impl Fn(&Hunk, Which, usize) -> bool {
+    let picked = move |line: usize| (first..=last).contains(&line);
+    move |hunk: &Hunk, which: Which, line: usize| {
+        let touched = match hunk.new.is_empty() {
+            true => picked(hunk.new.start.min(line_count.saturating_sub(1))),
+            false => hunk.new.start <= last && hunk.new.end > first,
+        };
+        if !touched || whole || hunk.new.is_empty() {
+            return touched;
+        }
+        match which {
+            Which::New => picked(line),
+            Which::Old => {
+                let i = line - hunk.old.start;
+                picked((hunk.new.start + i).min(hunk.new.end - 1))
+            }
+        }
+    }
+}
+
 /// A side's text and highlighting.
 pub struct Side {
     pub buffer: Buffer,
@@ -139,6 +235,11 @@ impl Side {
             buffer,
             text: text.to_string(),
         }
+    }
+
+    /// Its whole text.
+    pub fn text(&self) -> &str {
+        &self.text
     }
 
     /// Highlights up to `end`. Returns whether done by `deadline`.
@@ -170,6 +271,10 @@ pub struct DiffDoc {
     pub width: usize,
     /// First row of the last change visited (Alt+F5).
     pub current: Option<usize>,
+    /// A read-only diff's selected rows: where it started, and the row
+    /// Shift+arrows or a click moved to.
+    pub anchor: Option<usize>,
+    pub cursor: Option<usize>,
 }
 
 impl DiffDoc {
@@ -212,6 +317,54 @@ impl DiffDoc {
             self.rows = rows(&self.hunks, old_lines, new_lines, inline);
         }
         self.scroll = self.scroll.min(self.rows.len().saturating_sub(1));
+    }
+
+    /// The selected rows, first to last.
+    pub fn selected_rows(&self) -> Option<std::ops::RangeInclusive<usize>> {
+        let cursor = self.cursor?;
+        let anchor = self.anchor.unwrap_or(cursor);
+        let last = self.rows.len().checked_sub(1)?;
+        Some(anchor.min(cursor).min(last)..=anchor.max(cursor).min(last))
+    }
+
+    /// Moves the row cursor to `row`, keeping the anchor (`extend`) or
+    /// starting there, and scrolls to it.
+    pub fn select_row(&mut self, row: usize, extend: bool) {
+        let row = row.min(self.rows.len().saturating_sub(1));
+        match (extend, self.cursor) {
+            (true, Some(cursor)) => {
+                self.anchor.get_or_insert(cursor);
+            }
+            _ => self.anchor = Some(row),
+        }
+        self.cursor = Some(row);
+        if row < self.scroll {
+            self.scroll = row;
+        } else if self.height > 0 && row >= self.scroll + self.height {
+            self.scroll = row + 1 - self.height;
+        }
+    }
+
+    /// Which lines of the changes the selected rows take: those on them, or
+    /// with one row, its whole change. `None` without a selection.
+    pub fn chosen_rows(&self) -> Option<impl Fn(&Hunk, Which, usize) -> bool + use<>> {
+        let rows = self.selected_rows()?;
+        let picked: Vec<Row> = self.rows[rows.clone()].to_vec();
+        let whole = rows.start() == rows.end();
+        Some(move |hunk: &Hunk, which: Which, line: usize| {
+            picked.iter().any(|row| match whole {
+                // The row's change: one of its lines on the row.
+                true => {
+                    row.old.is_some_and(|l| hunk.old.contains(&l))
+                        || row.new.is_some_and(|l| hunk.new.contains(&l))
+                        || (row.changed && hunk.old.is_empty() && row.new.is_none())
+                }
+                false => match which {
+                    Which::Old => row.old == Some(line),
+                    Which::New => row.new == Some(line),
+                },
+            })
+        })
     }
 
     /// Row showing new `line`.

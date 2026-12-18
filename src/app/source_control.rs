@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Focus, PromptAction, edit_field};
 use crate::{
-    diff::Hunk,
+    diff::{Hunk, Which},
     git::{Change, ChangeKind, Op, OpDone, OpKind, StashAction},
     icons::Activity,
     prompt::Prompt,
@@ -875,9 +875,11 @@ impl App {
         }
     }
 
-    /// Changes to stage or revert: `index` (the peek's), else those the
-    /// selection touches.
-    fn hunks_for(&mut self, index: Option<usize>) -> Option<Vec<Hunk>> {
+    /// The lines of the active file's changes to stage or revert: those the
+    /// selection takes (with only a cursor, its line's changes whole); with
+    /// `index` (the peek's), of that change only, all of it unless the
+    /// selection is in it. `None`, said why, if there are none.
+    fn chosen_for(&mut self, index: Option<usize>) -> Option<Chooser> {
         let ed = self.workspace.active()?;
         if ed.git_base().is_none() {
             self.message = Some(format!(
@@ -886,26 +888,35 @@ impl App {
             ));
             return None;
         }
-        let hunks = match index {
-            Some(index) => ed.change_hunks().into_iter().skip(index).take(1).collect(),
-            None => ed.selected_hunks(),
+        let hunks = ed.change_hunks();
+        let selected = ed.chosen_changes();
+        let chosen: Chooser = match index.and_then(|i| hunks.get(i).cloned()) {
+            Some(peeked) => {
+                let in_it = ed.selection().is_some() && chooses_any(&selected, &peeked);
+                Box::new(move |hunk: &Hunk, which, line| {
+                    *hunk == peeked && (!in_it || selected(hunk, which, line))
+                })
+            }
+            None if index.is_some() => Box::new(|_: &Hunk, _, _| false),
+            None => Box::new(selected),
         };
-        if hunks.is_empty() {
+        if !hunks.iter().any(|hunk| chooses_any(&chosen, hunk)) {
             self.message = Some("There are no changes there".into());
             return None;
         }
-        Some(hunks)
+        Some(chosen)
     }
 
-    /// Stages changes of the active file, leaving the rest of the index as is.
+    /// Stages the chosen lines of the active file's changes, leaving the
+    /// rest of the index as is.
     pub(super) fn stage_hunks(&mut self, index: Option<usize>) {
-        let Some(hunks) = self.hunks_for(index) else {
+        let Some(chosen) = self.chosen_for(index) else {
             return;
         };
         let Some(ed) = self.workspace.active() else {
             return;
         };
-        let (Some(path), Some(text)) = (ed.buffer.path(), ed.base_with(&hunks)) else {
+        let (Some(path), Some(text)) = (ed.buffer.path(), ed.base_with_chosen(chosen)) else {
             return;
         };
         match ed.buffer.encoding().encode(&text) {
@@ -917,16 +928,25 @@ impl App {
         }
     }
 
-    /// Reverts changes of the active file to the index.
+    /// Reverts the chosen lines of the active file's changes to the index.
     pub(super) fn revert_hunks(&mut self, index: Option<usize>) {
         if self.refuse_read_only() {
             return;
         }
-        let Some(hunks) = self.hunks_for(index) else {
+        let Some(chosen) = self.chosen_for(index) else {
             return;
         };
         if let Some(ed) = self.workspace.active_mut() {
-            ed.revert_hunks(&hunks);
+            ed.revert_chosen(chosen);
         }
     }
+}
+
+/// Which lines of which changes an action takes.
+type Chooser = Box<dyn Fn(&Hunk, Which, usize) -> bool>;
+
+/// Whether `chosen` takes any line of `hunk`.
+fn chooses_any(chosen: &impl Fn(&Hunk, Which, usize) -> bool, hunk: &Hunk) -> bool {
+    hunk.old.clone().any(|line| chosen(hunk, Which::Old, line))
+        || hunk.new.clone().any(|line| chosen(hunk, Which::New, line))
 }
