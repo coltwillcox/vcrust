@@ -142,7 +142,19 @@ impl Shell {
         let unseen = Arc::new(AtomicBool::new(false));
 
         let (screen, flag, output_tx) = (Arc::clone(&parser), Arc::clone(&unseen), tx.clone());
+        // Answers written by a thread of their own: the reader waiting on
+        // the writer, held by a paste the program is not reading while its
+        // output goes unread, would wait for ever.
+        let (answer_tx, answer_rx) = std::sync::mpsc::channel::<Vec<u8>>();
         let answer = Arc::clone(&writer);
+        thread::spawn(move || {
+            for replies in answer_rx {
+                if let Ok(mut writer) = answer.lock() {
+                    let _ = writer.write_all(&replies);
+                    let _ = writer.flush();
+                }
+            }
+        });
         thread::spawn(move || {
             let mut buf = [0; 16 * 1024];
             let mut tail = Vec::new();
@@ -163,11 +175,8 @@ impl Shell {
                         }
                         // As a terminal answers: ConPTY waits for where the
                         // cursor is before it shows anything.
-                        if !replies.is_empty()
-                            && let Ok(mut writer) = answer.lock()
-                        {
-                            let _ = writer.write_all(&replies);
-                            let _ = writer.flush();
+                        if !replies.is_empty() {
+                            let _ = answer_tx.send(replies);
                         }
                         if !flag.swap(true, Ordering::AcqRel)
                             && output_tx.send(AppEvent::ShellOutput).is_err()
