@@ -282,15 +282,18 @@ pub fn runnable_command(runnable: &Value) -> Option<(PathBuf, String)> {
     Some((dir, quoted.join(" ")))
 }
 
-/// `word` as one shell word: bare if plain, else in single quotes.
+/// `word` as one shell word: bare if plain, else quoted, in single quotes
+/// for a POSIX shell, in double quotes on Windows (cmd.exe passes single
+/// quotes on to the program).
 fn shell_quote(word: &str) -> String {
     let plain = !word.is_empty()
         && word
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_./:=@+,%".contains(c));
-    match plain {
-        true => word.to_string(),
-        false => format!("'{}'", word.replace('\'', r"'\''")),
+    match (plain, cfg!(windows)) {
+        (true, _) => word.to_string(),
+        (false, true) => format!("\"{}\"", word.replace('"', "\\\"")),
+        (false, false) => format!("'{}'", word.replace('\'', r"'\''")),
     }
 }
 
@@ -316,10 +319,11 @@ mod tests {
             "workspaceRoot": "/w", "overrideCargo": "my cargo",
             "cargoArgs": ["run", "--bin", "it's"], "executableArgs": [],
         }});
-        assert_eq!(
-            runnable_command(&run).unwrap().1,
-            r"'my cargo' run --bin 'it'\''s'"
-        );
+        let quoted = match cfg!(windows) {
+            true => r#""my cargo" run --bin "it's""#,
+            false => r"'my cargo' run --bin 'it'\''s'",
+        };
+        assert_eq!(runnable_command(&run).unwrap().1, quoted);
         let shell =
             json!({"kind": "shell", "args": {"cwd": "/w", "program": "make", "args": ["all"]}});
         assert_eq!(runnable_command(&shell).unwrap().1, "make all");

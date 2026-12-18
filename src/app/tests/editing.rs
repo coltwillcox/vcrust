@@ -1520,7 +1520,9 @@ fn a_bookmark_rows_menu_goes_copies_and_removes() {
     let copy = find_on(&screen, "Copy Location").unwrap();
     fx.click(Position::new(copy.x + 1, copy.y));
     assert!(fx.app.menu.is_none());
-    assert_eq!(fx.app.clipboard.paste().unwrap().text, "sub/b.txt:2");
+    // Relative, with the platform's separator, as Copy Relative Path.
+    let location = format!("{}:2", std::path::Path::new("sub").join("b.txt").display());
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, location);
 
     // A file's: goes to its first, removes all of its.
     fx.mouse(MouseEventKind::Down(MouseButton::Right), row(0));

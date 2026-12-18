@@ -1222,7 +1222,8 @@ fn code_lenses_sit_above_their_lines_and_run() {
     assert!(fx.app.panel.visible);
     assert_eq!(fx.app.focus, Focus::Editor);
     fx.wait_until("it ran", |app| {
-        app.panel.shells[0].with_screen(|s| s.contents().contains("ran main\n"))
+        // Its output, not the line typed.
+        app.panel.shells[0].with_screen(|s| s.contents().lines().any(|l| l.trim() == "ran main"))
     });
 
     // From the palette: the cursor line's lenses.

@@ -416,7 +416,7 @@ fn mock_language_server() {
                             "title": "\u{25b6}\u{fe0e} Run ",
                             "command": "rust-analyzer.runSingle",
                             "arguments": [{"label": format!("run {name}"), "kind": "shell", "args": {
-                                "cwd": root, "program": "echo", "args": [format!("ran {name}")],
+                                "cwd": root, "program": "echo", "args": ["ran", name],
                             }}],
                         }}));
                     } else if content.starts_with("struct ") {
