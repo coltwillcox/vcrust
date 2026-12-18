@@ -408,6 +408,16 @@ impl App {
             };
             return Some((rect, tip));
         }
+        if let Some(&(rect, button)) = view.block_buttons.iter().find(|(r, _)| on(r)) {
+            let tip = match button.action {
+                super::BlockAction::Stage => "Stage this change into the index",
+                super::BlockAction::Revert => "Revert this change to the index",
+                super::BlockAction::Unstage => {
+                    "Unstage this change: HEAD's lines back in the index"
+                }
+            };
+            return Some((rect, tip.into()));
+        }
         if let Some(&(rect, stage)) = view.line_stage_buttons.iter().find(|(r, _)| on(r)) {
             let tip = match stage.unstage {
                 true => "Unstage Line (Selected Rows: Unstage Them)",

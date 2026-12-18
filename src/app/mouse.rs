@@ -43,6 +43,9 @@ impl App {
         // on one, Ctrl alone is reported, to show it without moving.
         if mouse.kind == MouseEventKind::Moved {
             self.mouse_at = Some(at);
+            // A diff's block buttons show over the change under the mouse.
+            let block = self.block_under(at);
+            tint_moved |= std::mem::replace(&mut self.diff_block_hover, block) != block;
             let over = self
                 .link_rect_at(at)
                 .filter(|_| crate::settings::current().link_underline);
@@ -610,6 +613,7 @@ impl App {
             return true;
         }
         if self.press_lightbulb(at)
+            || self.press_block_button(at)
             || self.press_line_stage(at)
             || self.press_code_lens(at)
             || self.press_sticky(at)

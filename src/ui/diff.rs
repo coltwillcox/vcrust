@@ -17,7 +17,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{HIGHLIGHT_BUDGET, paint_background_glow, purple_border, underline_row};
 use crate::{
-    app::{App, DiffHit, LineStage, PeekButton, ScrollbarHit},
+    app::{App, BlockAction, BlockButton, DiffHit, LineStage, PeekButton, ScrollbarHit},
     diff::{DiffDoc, DiffKind, Row as DiffRow},
     editor::{Editor, Position},
     find::Button,
@@ -69,6 +69,13 @@ pub(super) fn render_diff(
         DiffKind::Commit(_) | DiffKind::Conflicts => None,
     };
     let mut buttons = Vec::new();
+    // The block under the mouse gets Stage / Revert (or Unstage) Block.
+    let hovered_block = app
+        .diff_block_hover
+        .filter(|&(g, _)| g == group)
+        .map(|(_, block)| block);
+    let icons = app.icons;
+    let mut blocks = Vec::new();
     let mut draw = |ed: &mut Editor| {
         match kind {
             DiffKind::WorkingTree => {
@@ -175,6 +182,49 @@ pub(super) fn render_diff(
                 buttons.push((button, stage));
             }
         }
+        if let (Some(block), Some(unstage)) = (hovered_block, unstage)
+            && let Some(rows) = doc.block_rows(block)
+        {
+            // On its first row in view.
+            let top = (*rows.start()).max(doc.scroll);
+            if top <= *rows.end() && top < doc.scroll + height {
+                let y = body.y + (top - doc.scroll) as u16;
+                let actions = match unstage {
+                    true => &[BlockAction::Unstage][..],
+                    false => &[BlockAction::Stage, BlockAction::Revert],
+                };
+                let style = Style::new().fg(theme::palette().emphasis).bg(theme::lerp(
+                    theme::palette().bg,
+                    theme::palette().border,
+                    0.6,
+                ));
+                let mut right = body.right();
+                for &action in actions.iter().rev() {
+                    let icon = match action {
+                        BlockAction::Stage => icons.git(GitAction::Stage),
+                        BlockAction::Revert => icons.git(GitAction::Discard),
+                        BlockAction::Unstage => icons.git(GitAction::Unstage),
+                    };
+                    let text = format!(" {icon} {} ", action.label());
+                    let width = text.width() as u16;
+                    if right < body.x + width + 1 {
+                        break;
+                    }
+                    right -= width;
+                    buf.set_string(right, y, &text, style);
+                    let rect = Rect::new(right, y, width, 1);
+                    blocks.push((
+                        rect,
+                        BlockButton {
+                            group,
+                            block,
+                            action,
+                        },
+                    ));
+                    right -= 1;
+                }
+            }
+        }
 
         let bar = Bar::new(doc.rows.len(), height, doc.scroll);
         scrollbar::render(frame.buffer_mut(), scrollbar, bar, look);
@@ -204,6 +254,7 @@ pub(super) fn render_diff(
     app.view.highlight_pending |= pending;
     app.view.diff_hits.push(hit);
     app.view.line_stage_buttons.extend(buttons);
+    app.view.block_buttons.extend(blocks);
     if let Some((area, bar)) = drawn_bar {
         app.view.scrollbars.push(ScrollbarHit {
             group,

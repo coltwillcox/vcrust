@@ -492,7 +492,9 @@ their lines. The gutter peek's Stage and Revert take only the selected
 lines when the selection is in its change. By each changed row a diff has
 a button at its left edge: `+` in `name (Working Tree)` stages that row's
 lines (inline, a removed line alone), `−` in `name (Index)` unstages them;
-on a row in the selection, the selection's.
+on a row in the selection, the selection's. With the mouse on a change, its
+first row shows Stage Block and Revert Block (in `name (Index)`, Unstage
+Block), as VS Code's diff editor: they take the whole change.
 
 ## 🧠 Language servers
 

@@ -376,6 +376,27 @@ impl DiffDoc {
         self.rows.iter().position(|row| row.new == Some(line))
     }
 
+    /// The changed block (a run of changed rows, one per hunk) at `row`:
+    /// its index and rows.
+    pub fn block_at(&self, row: usize) -> Option<(usize, std::ops::RangeInclusive<usize>)> {
+        if !self.rows.get(row)?.changed {
+            return None;
+        }
+        let starts = self.hunk_rows();
+        let index = starts.iter().rposition(|&start| start <= row)?;
+        Some((index, self.block_rows(index)?))
+    }
+
+    /// Rows of changed block `index`.
+    pub fn block_rows(&self, index: usize) -> Option<std::ops::RangeInclusive<usize>> {
+        let start = *self.hunk_rows().get(index)?;
+        let len = self.rows[start..]
+            .iter()
+            .take_while(|row| row.changed)
+            .count();
+        Some(start..=start + len - 1)
+    }
+
     /// First row of each change.
     pub fn hunk_rows(&self) -> Vec<usize> {
         (0..self.rows.len())

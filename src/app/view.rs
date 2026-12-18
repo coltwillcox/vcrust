@@ -52,6 +52,32 @@ pub struct DiffHit {
     pub lines: Vec<Option<usize>>,
 }
 
+/// A changed block's button in a diff, shown while the mouse is on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockButton {
+    pub group: usize,
+    /// The block (change) index.
+    pub block: usize,
+    pub action: BlockAction,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockAction {
+    Stage,
+    Revert,
+    Unstage,
+}
+
+impl BlockAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Stage => "Stage Block",
+            Self::Revert => "Revert Block",
+            Self::Unstage => "Unstage Block",
+        }
+    }
+}
+
 /// A diff row's stage (working tree) or unstage (staged) button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LineStage {
@@ -193,6 +219,8 @@ pub struct View {
     pub code_lenses: Vec<(Rect, usize, usize)>,
     /// A diff's `+` / `−` by each changed row: stage or unstage its lines.
     pub line_stage_buttons: Vec<(Rect, LineStage)>,
+    /// Stage / Revert / Unstage Block over the changed block under the mouse.
+    pub block_buttons: Vec<(Rect, BlockButton)>,
     /// The cassette is animating: redraw for its next frame.
     pub welcome_animating: bool,
     /// An editor glides to a new scroll: redraw for its next frame.

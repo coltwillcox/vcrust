@@ -384,6 +384,8 @@ pub struct App {
     pub link_hover: Option<Rect>,
     /// Where the mouse last moved, for Ctrl pressed without moving it.
     mouse_at: Option<Position>,
+    /// The changed block under the mouse in a diff: its group and index.
+    pub diff_block_hover: Option<(usize, usize)>,
     /// The status bar's idle key hints, shuffled for this run.
     pub key_hints: Vec<(Command, &'static str)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
@@ -562,6 +564,7 @@ impl App {
             sidebar_hover: None,
             link_hover: None,
             mouse_at: None,
+            diff_block_hover: None,
             key_hints: shuffled_key_hints(),
             welcome_hidden: false,
             welcome_recent: Vec::new(),

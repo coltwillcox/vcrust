@@ -1748,3 +1748,67 @@ fn a_diff_rows_plus_stages_it_and_minus_unstages_it() {
         "the file kept"
     );
 }
+
+#[test]
+fn a_blocks_buttons_stage_revert_and_unstage_it_whole() {
+    let head = "one\ntwo\nthree\nfour\nfive\n";
+    let Some(mut fx) = Fixture::with_git("block_buttons", &[("a.txt", head)]) else {
+        return;
+    };
+    // Two changes: two, and four with an added line.
+    fs::write(fx.path("a.txt"), "one\nTWO\nthree\nFOUR\nmore\nfive\n").unwrap();
+    let path = fx.path("a.txt");
+    let index = |app: &App| app.git.snapshot.bases.get(&path).cloned().flatten();
+    fx.resize(160, 30);
+    fx.app.diff_inline = false;
+    fx.app.open_diff(path.clone(), DiffKind::WorkingTree, true);
+    fx.wait_until("the base", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+    // Nothing until the mouse is on a change.
+    let screen = fx.screen();
+    assert!(!screen.contains("Stage Block"), "{screen}");
+    let button = |fx: &mut Fixture, over: &str, label: &str| {
+        let screen = fx.screen();
+        let at = find_on(&screen, over).expect(&screen);
+        fx.mouse(MouseEventKind::Moved, at);
+        let screen = fx.screen();
+        let button = find_on(&screen, label).unwrap_or_else(|| panic!("{label}\n{screen}"));
+        assert_eq!(
+            button.y,
+            find_on(&screen, over).unwrap().y,
+            "on the block's first row"
+        );
+        button
+    };
+    // On more (the second block's second row): its buttons, on FOUR's row.
+    let screen = fx.screen();
+    let more = find_on(&screen, "more").unwrap();
+    fx.mouse(MouseEventKind::Moved, more);
+    let screen = fx.screen();
+    let revert = find_on(&screen, "Revert Block").expect(&screen);
+    assert_eq!(revert.y, find_on(&screen, "FOUR").unwrap().y);
+    let tip = fx.app.button_tip(revert).unwrap().1;
+    assert!(tip.starts_with("Revert this change"), "{tip}");
+    fx.click(revert);
+    assert_eq!(
+        fx.text(),
+        "one\nTWO\nthree\nfour\nfive\n",
+        "that block alone"
+    );
+
+    // Stage Block on the first.
+    let stage = button(&mut fx, "TWO", "Stage Block");
+    fx.click(stage);
+    fx.wait_until("TWO staged", |app| {
+        index(app).as_deref() == Some("one\nTWO\nthree\nfour\nfive\n")
+    });
+
+    // Unstage Block in the staged diff.
+    fx.app.open_diff(path.clone(), DiffKind::Staged, true);
+    let screen = fx.screen();
+    assert!(!screen.contains("Revert Block"), "{screen}");
+    let unstage = button(&mut fx, "TWO", "Unstage Block");
+    fx.click(unstage);
+    fx.wait_until("unstaged", |app| index(app).as_deref() == Some(head));
+}

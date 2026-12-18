@@ -12,7 +12,10 @@ use crate::{
     git::ChangeKind,
 };
 
-use super::{App, DIFF_READ_ONLY, Focus, LineStage, Peek, key_changes_text, read_only_message};
+use super::{
+    App, BlockAction, BlockButton, DIFF_READ_ONLY, Focus, LineStage, Peek, key_changes_text,
+    read_only_message,
+};
 
 impl App {
     /// Runs git status, loading open files' index content for markers.
@@ -321,6 +324,64 @@ impl App {
         match encoding.encode(text) {
             Ok(content) => self.run_git(crate::git::Op::StageContent { path, content }),
             Err(err) => self.message = Some(format!("Cannot {verb}: {err}")),
+        }
+    }
+
+    /// The changed block of a working tree or staged diff at `at`: its group
+    /// and index.
+    pub(super) fn block_under(&self, at: Position) -> Option<(usize, usize)> {
+        let hit = self
+            .view
+            .diff_hits
+            .iter()
+            .find(|hit| hit.area.contains(at))?;
+        let (path, kind) = self.diff_key(hit.group)?;
+        if !matches!(kind, DiffKind::WorkingTree | DiffKind::Staged) || at.y < hit.text.y {
+            return None;
+        }
+        let doc = self.diffs.get(&(path, kind))?;
+        let (block, _) = doc.block_at(doc.scroll + (at.y - hit.text.y) as usize)?;
+        Some((hit.group, block))
+    }
+
+    /// A click on Stage / Revert / Unstage Block. Returns whether it was one.
+    pub(super) fn press_block_button(&mut self, at: Position) -> bool {
+        let Some(&(_, button)) = self.view.block_buttons.iter().find(|(r, _)| r.contains(at))
+        else {
+            return false;
+        };
+        self.block_action(button);
+        true
+    }
+
+    /// Stages, reverts or unstages a diff's whole changed block.
+    pub(super) fn block_action(&mut self, button: BlockButton) {
+        let Some(key) = self.diff_key(button.group) else {
+            return;
+        };
+        let Some(doc) = self.diffs.get(&key) else {
+            return;
+        };
+        let Some(rows) = doc.block_rows(button.block) else {
+            return;
+        };
+        let chosen = doc.chosen_in(rows.clone(), true);
+        match button.action {
+            BlockAction::Unstage => self.unstage_rows(key, rows, true),
+            BlockAction::Stage => {
+                let text = self
+                    .workspace
+                    .active()
+                    .and_then(|ed| ed.base_with_chosen(chosen));
+                if let Some(text) = text {
+                    self.write_index(key.0, &text, "stage");
+                }
+            }
+            BlockAction::Revert => {
+                if let Some(ed) = self.workspace.active_mut() {
+                    ed.revert_chosen(chosen);
+                }
+            }
         }
     }
 
