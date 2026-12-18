@@ -71,6 +71,7 @@ impl App {
             Command::RemoveWatchExpression => self.remove_watch_expression(),
             Command::RemoveAllWatchExpressions => self.remove_all_watch_expressions(),
             Command::CopyValue => self.copy_value(),
+            Command::SetValue => self.set_value(),
             Command::OutlineFollowCursor => self.toggle_outline_follow(),
             Command::OutlineSortByPosition => self.sort_outline(OutlineSort::Position),
             Command::OutlineSortByName => self.sort_outline(OutlineSort::Name),

@@ -59,6 +59,7 @@ impl App {
                 kind: None,
                 reference: scope.reference,
                 page: false,
+                parent: 0,
             });
             if open {
                 self.push_children(rows, &key, scope.reference, 0, 0, 1);
@@ -121,7 +122,7 @@ impl App {
         depth: usize,
     ) {
         match self.dap.children(reference, children) {
-            Some(list) => self.push_values(rows, parent, list, depth),
+            Some(list) => self.push_values(rows, parent, reference, list, depth),
             None => rows.push(RunRow::Loading {
                 depth,
                 reference,
@@ -130,7 +131,14 @@ impl App {
         }
     }
 
-    fn push_values(&self, rows: &mut Vec<RunRow>, parent: &str, list: &[Variable], depth: usize) {
+    fn push_values(
+        &self,
+        rows: &mut Vec<RunRow>,
+        parent: &str,
+        container: i64,
+        list: &[Variable],
+        depth: usize,
+    ) {
         for v in list {
             let key = format!("{parent}{SEP}{}", v.name);
             rows.push(RunRow::Value {
@@ -141,6 +149,7 @@ impl App {
                 kind: v.kind.clone(),
                 reference: v.reference,
                 page: false,
+                parent: container,
             });
             if v.reference != 0 && self.value_open(&key) {
                 self.push_children(rows, &key, v.reference, v.indexed, v.named, depth + 1);
@@ -164,7 +173,8 @@ impl App {
             match list {
                 Some(list) => {
                     let end = (start + count).min(list.len());
-                    self.push_values(rows, parent, &list[start.min(end)..end], depth);
+                    let page = &list[start.min(end)..end];
+                    self.push_values(rows, parent, reference, page, depth);
                 }
                 None => {
                     let children = Children::Indexed(start, count);
@@ -187,6 +197,7 @@ impl App {
                 kind: None,
                 reference,
                 page: true,
+                parent: reference,
             });
             if open {
                 let within = (from, to + 1 - from);
@@ -411,6 +422,92 @@ impl App {
                 edit_field(&mut prompt.field, key);
             }
         }
+    }
+
+    /// Debug: Set Value (F2 on a variable): a prompt with its value, set
+    /// by the adapter; a watch's set as an expression, where the adapter can.
+    pub(super) fn set_value(&mut self) {
+        if self.dap.state() != Some(State::Stopped) {
+            self.message = Some("Values are set while paused".into());
+            return;
+        }
+        let (target, name, value) = match self.selected_run_row_here() {
+            Some(RunRow::Value {
+                name,
+                value,
+                parent,
+                depth,
+                page: false,
+                ..
+            }) if depth > 0 && parent != 0 => {
+                let target = crate::dap::SetTarget::Variable {
+                    parent,
+                    name: name.clone(),
+                };
+                (target, name, value)
+            }
+            Some(RunRow::Watch(i)) => {
+                let expression = self.run_view.watches[i].clone();
+                let value = match self.dap.evaluated(&expression) {
+                    Some(Ok(v)) => v.value.clone(),
+                    _ => String::new(),
+                };
+                (
+                    crate::dap::SetTarget::Watch(expression.clone()),
+                    expression,
+                    value,
+                )
+            }
+            _ => {
+                self.message = Some("Select a variable or a watch in Run and Debug".into());
+                return;
+            }
+        };
+        if let Err(why) = self.dap.can_set(&target) {
+            self.message = Some(why);
+            return;
+        }
+        let mut prompt = Prompt::new(format!("Set Value: {name} (Enter)"), "");
+        prompt.field.set_selected(value);
+        self.prompt = Some(prompt);
+        self.prompt_action = PromptAction::SetValue(target);
+    }
+
+    /// Enter sets the value typed; Esc leaves it.
+    pub(super) fn on_set_value_key(
+        &mut self,
+        key: ratatui::crossterm::event::KeyEvent,
+        target: crate::dap::SetTarget,
+    ) {
+        use ratatui::crossterm::event::KeyCode;
+        let Some(prompt) = &mut self.prompt else {
+            return;
+        };
+        match key.code {
+            KeyCode::Esc => self.prompt = None,
+            KeyCode::Enter => {
+                let text = prompt.field.text.trim().to_string();
+                self.prompt = None;
+                self.prompt_action = PromptAction::SaveAs;
+                if !text.is_empty()
+                    && let Err(why) = self.dap.set_value(target, &text)
+                {
+                    self.message = Some(why);
+                }
+            }
+            KeyCode::Tab | KeyCode::BackTab => {}
+            _ => {
+                edit_field(&mut prompt.field, key);
+            }
+        }
+    }
+
+    /// The adapter set a value (all are fetched again), or why not.
+    pub(super) fn value_set(&mut self, name: String, result: Result<String, String>) {
+        self.message = Some(match result {
+            Ok(value) => format!("{name} = {value}"),
+            Err(why) => format!("Could not set {name}: {why}"),
+        });
     }
 
     /// Debug: Copy Value (Ctrl+C in the view): the selected variable's or

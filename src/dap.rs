@@ -292,6 +292,9 @@ pub struct Capabilities {
     pub completions: bool,
     /// Says what an exception it stopped on is (`exceptionInfo`).
     pub exception_info: bool,
+    /// Sets a variable's value (`setVariable`), or a watch's (`setExpression`).
+    pub set_variable: bool,
+    pub set_expression: bool,
     /// The exceptions it can stop on, as it names them.
     pub exception_filters: Vec<ExceptionFilter>,
 }
@@ -367,6 +370,8 @@ impl Capabilities {
             terminate: flag("supportsTerminateRequest"),
             completions: flag("supportsCompletionsRequest"),
             exception_info: flag("supportsExceptionInfoRequest"),
+            set_variable: flag("supportsSetVariable"),
+            set_expression: flag("supportsSetExpression"),
             exception_filters: body["exceptionBreakpointFilters"]
                 .as_array()
                 .into_iter()
@@ -423,6 +428,8 @@ enum Pending {
     FunctionBreakpoints,
     /// Another thread's frames, at stop `n`.
     ThreadStack(i64, u64),
+    /// A value set, by its name.
+    SetValue(String),
     /// What the exception stopped on is, at stop `n`.
     ExceptionInfo(u64),
     /// The Debug Console's text, to complete.
@@ -502,6 +509,14 @@ impl Variable {
             named: v["namedVariables"].as_u64().unwrap_or(0) as usize,
         }
     }
+}
+
+/// What Debug: Set Value sets: a variable in its container, or a watch
+/// expression.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetTarget {
+    Variable { parent: i64, name: String },
+    Watch(String),
 }
 
 /// Which of a variable's children: all, those by name, or `count` by
@@ -840,6 +855,11 @@ pub enum Update {
     /// What the exception stopped on is, said after the stop.
     Exception {
         description: Option<String>,
+    },
+    /// A value set (its new value), or why not.
+    ValueSet {
+        name: String,
+        result: Result<String, String>,
     },
     Continued,
     /// The threads' names came.
@@ -1186,6 +1206,47 @@ impl Dap {
     /// `reference`'s variables, once they come.
     pub fn variables(&self, reference: i64) -> Option<&[Variable]> {
         self.children(reference, Children::All)
+    }
+
+    /// Whether `target` can be set: paused, the adapter able to.
+    pub fn can_set(&self, target: &SetTarget) -> Result<(), String> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|s| s.state == State::Stopped && matches!(s.purpose, Purpose::Debug(..)))
+            .ok_or("Values are set while paused")?;
+        let (able, what) = match target {
+            SetTarget::Variable { .. } => (session.capabilities.set_variable, "variables"),
+            SetTarget::Watch(_) => (session.capabilities.set_expression, "watch expressions"),
+        };
+        match able {
+            true => Ok(()),
+            false => Err(format!(
+                "{} cannot set {what}' values",
+                session.found.config.name
+            )),
+        }
+    }
+
+    /// Sets `target` to `value`, as typed: `setVariable` in its container,
+    /// or `setExpression` in the chosen frame.
+    pub fn set_value(&mut self, target: SetTarget, value: &str) -> Result<(), String> {
+        self.can_set(&target)?;
+        let frame = self.selected_frame().map(|i| self.frames()[i].id);
+        let session = self.session.as_mut().ok_or("Not debugging")?;
+        match target {
+            SetTarget::Variable { parent, name } => session.request(
+                "setVariable",
+                json!({"variablesReference": parent, "name": name, "value": value}),
+                Pending::SetValue(name),
+            ),
+            SetTarget::Watch(expression) => session.request(
+                "setExpression",
+                json!({"expression": expression, "value": value, "frameId": frame}),
+                Pending::SetValue(expression),
+            ),
+        }
+        Ok(())
     }
 
     /// Asks for `reference`'s variables, if not yet.
@@ -2005,6 +2066,22 @@ impl Dap {
                         session.stacks.insert(thread, frames);
                         updates.push(Update::Threads);
                     }
+                    // Set: every value fetched again, as others may follow.
+                    Some(Pending::SetValue(name)) => {
+                        let result = match ok {
+                            true => Ok(message["body"]["value"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_string()),
+                            false => Err(why.clone()),
+                        };
+                        if ok && session.state == State::Stopped {
+                            session.forget_values();
+                            session.ask_scopes();
+                            updates.push(Update::Values);
+                        }
+                        updates.push(Update::ValueSet { name, result });
+                    }
                     Some(Pending::Threads) if ok => {
                         let threads = message["body"]["threads"].as_array().cloned();
                         session.threads = threads
@@ -2579,6 +2656,109 @@ mod tests {
                 dap.stop();
                 break;
             }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each installed adapter sets a local's value, read back after; gdb
+    /// a watch expression's too.
+    /// `cargo test -- --ignored installed_adapter --nocapture`.
+    #[test]
+    #[ignore = "needs a debug adapter and rustc installed"]
+    fn installed_adapter_sets_a_value() {
+        let dir = std::env::temp_dir().join(format!("vcrust-dap-set-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("main.rs");
+        std::fs::write(
+            &source,
+            "fn main() {\n    let mut x = 41;\n    x += 0;\n    println!(\"x is {x}\");\n}\n",
+        )
+        .unwrap();
+        let program = dir.join(if cfg!(windows) { "set.exe" } else { "set" });
+        let built = std::process::Command::new("rustc")
+            .args(["-g", "--edition", "2021", "-o"])
+            .arg(&program)
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let source = std::fs::canonicalize(&source).unwrap();
+        for adapter in found(&configs(&Map::new())) {
+            let adapter = adapter.config.name;
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut dap = Dap::new(dir.clone(), tx, configs(&Map::new()));
+            let mut fields = Map::new();
+            fields.insert("program".into(), Value::from(adapter_path(&program)));
+            fields.insert("cwd".into(), Value::from(adapter_path(&dir)));
+            fields.insert("console".into(), Value::from("internalConsole"));
+            let plan = LaunchPlan {
+                label: "set".into(),
+                adapter: Some(adapter.clone()),
+                request: "launch".into(),
+                fields,
+                rust: true,
+                device: None,
+            };
+            let breakpoints = BTreeMap::from([(source.clone(), vec![Breakpoint::at(2)])]);
+            let name = dap.start(plan, &breakpoints).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            let (mut sent, mut output, mut set) = (false, String::new(), None);
+            loop {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                let AppEvent::Dap(generation, incoming) =
+                    rx.recv_timeout(left).expect("an answer in time")
+                else {
+                    continue;
+                };
+                let mut ended = false;
+                for update in dap.on_message(generation, incoming) {
+                    match update {
+                        Update::Failed { why, .. } => panic!("{name}: {why}"),
+                        Update::ValueSet { result, .. } => {
+                            set = Some(result.clone());
+                            result.unwrap_or_else(|why| panic!("{name}: {why}"));
+                        }
+                        Update::Output { text, .. } => output.push_str(&text),
+                        Update::Ended { .. } => ended = true,
+                        _ => {}
+                    }
+                }
+                if ended {
+                    break;
+                }
+                let Some(scope) = dap.scopes().and_then(|s| s.iter().find(|s| !s.expensive)) else {
+                    continue;
+                };
+                let reference = scope.reference;
+                let Some(vars) = dap.variables(reference) else {
+                    dap.want_variables(reference);
+                    continue;
+                };
+                let x = vars.iter().find(|v| v.name == "x").map(|v| v.value.clone());
+                if !sent {
+                    let target = SetTarget::Variable {
+                        parent: reference,
+                        name: "x".into(),
+                    };
+                    dap.set_value(target, "99").unwrap();
+                    sent = true;
+                } else if set.is_some() && x.is_some() {
+                    eprintln!("{name}: x read back as {x:?}");
+                    assert_eq!(x.as_deref(), Some("99"), "{name}");
+                    let watch = SetTarget::Watch("x".into());
+                    match dap.can_set(&watch) {
+                        Ok(()) if set != Some(Ok("7".into())) => {
+                            dap.set_value(watch, "7").unwrap();
+                            set = None;
+                            continue;
+                        }
+                        Ok(()) => {}
+                        Err(why) => eprintln!("{name}: {why}"),
+                    }
+                    assert!(dap.resume());
+                }
+            }
+            eprintln!("{name}: {}", output.trim());
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

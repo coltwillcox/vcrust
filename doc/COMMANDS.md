@@ -134,6 +134,7 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Debug: Remove Expression | `debug.removeWatchExpression` |  |
 | Debug: Remove All Expressions | `workbench.debug.viewlet.action.removeAllWatchExpressions` |  |
 | Debug: Copy Value | `workbench.debug.viewlet.action.copyValue` |  |
+| Debug: Set Value | `debug.setVariable` |  |
 | Outline: Follow Cursor | `outline.followCursor` |  |
 | Outline: Sort By: Position | `outline.sortByPosition` |  |
 | Outline: Sort By: Name | `outline.sortByName` |  |

@@ -59,6 +59,9 @@ pub enum RunRow {
         reference: i64,
         /// A page of an array's elements (`[100..199]`), not a value.
         page: bool,
+        /// Its container's reference (its scope's, its struct's): where its
+        /// value is set.
+        parent: i64,
     },
     /// Children being fetched: `reference`'s, those `children`.
     Loading {
@@ -330,8 +333,12 @@ impl App {
                 self.add_watch_expression();
                 selected
             }
+            // A variable's value, a watch's expression.
             KeyCode::F(2) => {
-                self.edit_watch_expression();
+                match row {
+                    Some(RunRow::Value { .. }) => self.set_value(),
+                    _ => self.edit_watch_expression(),
+                }
                 selected
             }
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {

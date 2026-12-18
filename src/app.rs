@@ -255,6 +255,8 @@ enum PromptAction {
     EncodingAction,
     /// A watch expression to add, or the `n`th to change.
     Watch(Option<usize>),
+    /// A new value for a variable or a watch expression.
+    SetValue(crate::dap::SetTarget),
     /// A breakpoint's condition, hit count or log message.
     Breakpoint {
         line: usize,
@@ -1292,6 +1294,7 @@ impl App {
                 return self.on_breakpoint_key(key, line, field);
             }
             PromptAction::Watch(index) => return self.on_watch_key(key, index),
+            PromptAction::SetValue(target) => return self.on_set_value_key(key, target),
             PromptAction::StashMessage => {
                 if self.on_stash_message_key(key) {
                     return;

@@ -1397,3 +1397,88 @@ fn long_arrays_open_in_pages_fetched_as_they_open() {
     fx.app.run_command(Command::StopDebugging);
     fx.wait_until("the end", |app| app.dap.state().is_none());
 }
+
+#[test]
+fn f2_sets_a_variables_value_through_the_adapter() {
+    let source = "fn main() {\n    let a = 1;\n    let b = 2;\n}\n";
+    let mut fx = debug_fixture("set_value", source);
+    set_breakpoints(&mut fx, &[1]);
+    // Not paused: nothing to set.
+    fx.app.run_command(Command::SetValue);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Values are set while paused")
+    );
+
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    fx.app.show_view(Activity::Run);
+    fx.app.focus = Focus::Sidebar;
+    fx.app.run_view.folded = vec![RunSection::CallStack, RunSection::Breakpoints];
+    settle(&mut fx, "the locals", |app| row_named_opt(app, "line"));
+
+    // F2 on a variable: its value, selected, to type over.
+    fx.app.run_view.selected = row_named(&fx.app, "line");
+    fx.press(KeyCode::F(2));
+    let prompt = fx.app.prompt.as_ref().expect("a prompt");
+    assert_eq!(prompt.title, "Set Value: line (Enter)");
+    assert_eq!(prompt.field.text, "2");
+    fx.type_text("40");
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.prompt.is_none());
+    settle(&mut fx, "the new value", |app| {
+        value_rows(app).contains(&(1, "line".into(), "40".into()))
+    });
+    assert_eq!(fx.app.message.as_deref(), Some("line = 40"));
+
+    // A struct's field, set in the struct; the menu has it too.
+    fx.app.run_view.selected = row_named(&fx.app, "point");
+    fx.press(KeyCode::Right);
+    settle(&mut fx, "point's fields", |app| row_named_opt(app, "y"));
+    let y = row_named(&fx.app, "y");
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), run_row(&fx, y));
+    let screen = fx.screen();
+    let set = find_on(&screen, "Set Value").expect("in the menu");
+    fx.click(Position::new(set.x + 1, set.y));
+    fx.type_text("9");
+    fx.press(KeyCode::Enter);
+    settle(&mut fx, "y set", |app| {
+        value_rows(app).contains(&(2, "y".into(), "9".into()))
+    });
+    assert!(value_rows(&fx.app).contains(&(1, "line".into(), "40".into())));
+
+    // One the adapter refuses says why; the value stays.
+    fx.app.run_view.selected = row_named(&fx.app, "line");
+    fx.press(KeyCode::F(2));
+    fx.type_text("oops");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the refusal", |app| {
+        app.message
+            .as_deref()
+            .is_some_and(|m| m.starts_with("Could not"))
+    });
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Could not set line: cannot parse \"oops\"")
+    );
+    fx.draw();
+    assert!(value_rows(&fx.app).contains(&(1, "line".into(), "40".into())));
+
+    // A watch: this adapter cannot set expressions.
+    fx.app.run_view.watches = vec!["line".into()];
+    fx.draw();
+    fx.app.run_view.selected = fx
+        .app
+        .run_rows()
+        .iter()
+        .position(|r| *r == RunRow::Watch(0))
+        .unwrap();
+    fx.app.run_command(Command::SetValue);
+    assert!(fx.app.prompt.is_none());
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("mock cannot set watch expressions' values")
+    );
+    fx.app.run_command(Command::StopDebugging);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+}

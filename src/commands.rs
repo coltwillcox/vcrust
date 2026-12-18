@@ -58,6 +58,7 @@ pub enum Command {
     RemoveWatchExpression,
     RemoveAllWatchExpressions,
     CopyValue,
+    SetValue,
     GoToSymbol,
     GoToWorkspaceSymbol,
     ShowCodeLensCommands,
@@ -249,7 +250,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 227] = [
+    pub const ALL: [Self; 228] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -370,6 +371,7 @@ impl Command {
         Self::RemoveWatchExpression,
         Self::RemoveAllWatchExpressions,
         Self::CopyValue,
+        Self::SetValue,
         Self::OutlineFollowCursor,
         Self::OutlineSortByPosition,
         Self::OutlineSortByName,
@@ -534,6 +536,7 @@ impl Command {
             Self::RemoveWatchExpression => "Debug: Remove Expression",
             Self::RemoveAllWatchExpressions => "Debug: Remove All Expressions",
             Self::CopyValue => "Debug: Copy Value",
+            Self::SetValue => "Debug: Set Value",
             Self::OutlineFollowCursor => "Outline: Follow Cursor",
             Self::OutlineSortByPosition => "Outline: Sort By: Position",
             Self::OutlineSortByName => "Outline: Sort By: Name",
@@ -867,6 +870,7 @@ impl Command {
             | Self::RemoveWatchExpression
             | Self::RemoveAllWatchExpressions
             | Self::CopyValue
+            | Self::SetValue
             | Self::OutlineFollowCursor
             | Self::OutlineSortByPosition
             | Self::OutlineSortByName
@@ -1001,6 +1005,7 @@ impl Command {
                 "workbench.debug.viewlet.action.removeAllWatchExpressions"
             }
             Self::CopyValue => "workbench.debug.viewlet.action.copyValue",
+            Self::SetValue => "debug.setVariable",
             Self::OutlineFollowCursor => "outline.followCursor",
             Self::OutlineSortByPosition => "outline.sortByPosition",
             Self::OutlineSortByName => "outline.sortByName",

@@ -287,6 +287,7 @@ impl Menu {
         let item = |label, command| Entry::Item { label, command };
         let entries = match watch {
             true => vec![
+                item("Set Value", Command::SetValue),
                 item("Copy Value", Command::CopyValue),
                 item("Edit Expression", Command::EditWatchExpression),
                 item("Remove Expression", Command::RemoveWatchExpression),
@@ -295,6 +296,7 @@ impl Menu {
                 item("Remove All Expressions", Command::RemoveAllWatchExpressions),
             ],
             false => vec![
+                item("Set Value", Command::SetValue),
                 item("Copy Value", Command::CopyValue),
                 item("Add to Watch", Command::AddToWatch),
             ],

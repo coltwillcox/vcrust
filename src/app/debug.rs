@@ -574,6 +574,7 @@ impl App {
                 } => self.run_in_terminal(seq, args, cwd, env, title),
                 Update::Output { category, text } => self.debug_console.push(&category, &text),
                 Update::Values => self.refresh_debug_hover(),
+                Update::ValueSet { name, result } => self.value_set(name, result),
                 Update::Evaluated { value, .. } => self.console_evaluated(value),
                 Update::Completions { text, items } => self.console_completions(text, items),
                 Update::Hovered { expression, value } => self.debug_hovered(expression, value),

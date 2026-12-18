@@ -64,6 +64,8 @@ struct Program {
     on_panic: bool,
     /// The exception filters turned on.
     filters: Vec<String>,
+    /// Values set, by container and name.
+    set: BTreeMap<(i64, String), String>,
 }
 
 impl Program {
@@ -225,6 +227,7 @@ fn mock_debug_adapter() {
                         "supportsCompletionsRequest": true,
                         "supportsFunctionBreakpoints": true,
                         "supportsExceptionInfoRequest": true,
+                        "supportsSetVariable": true,
                         "exceptionBreakpointFilters": [
                             {"filter": "cpp_throw", "label": "C++: on throw", "default": true},
                             {"filter": "cpp_catch", "label": "C++: on catch"},
@@ -326,6 +329,22 @@ fn mock_debug_adapter() {
                     .map(|_| json!({"id": 7, "verified": true}))
                     .collect();
                 program.respond(&message, true, json!({"breakpoints": answers}));
+            }
+            "setVariable" => {
+                let reference = arguments["variablesReference"].as_i64().unwrap_or(0);
+                let name = arguments["name"].as_str().unwrap_or_default().to_string();
+                let value = arguments["value"].as_str().unwrap_or_default().to_string();
+                if value == "oops" {
+                    let seq = program.next();
+                    send(
+                        json!({"seq": seq, "type": "response", "request_seq": message["seq"],
+                        "success": false, "command": "setVariable",
+                        "message": "cannot parse \"oops\""}),
+                    );
+                    continue;
+                }
+                program.set.insert((reference, name), value.clone());
+                program.respond(&message, true, json!({"value": value}));
             }
             "exceptionInfo" => {
                 let body = json!({"exceptionId": "std::runtime_error",
@@ -445,6 +464,16 @@ fn mock_debug_adapter() {
                     }
                     _ => program.variables(reference),
                 };
+                let variables: Vec<Value> = variables
+                    .into_iter()
+                    .map(|mut v| {
+                        let name = v["name"].as_str().unwrap_or_default().to_string();
+                        if let Some(value) = program.set.get(&(reference, name)) {
+                            v["value"] = Value::from(value.clone());
+                        }
+                        v
+                    })
+                    .collect();
                 program.respond(&message, true, json!({"variables": variables}));
             }
             "evaluate"
