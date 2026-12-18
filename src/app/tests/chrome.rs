@@ -1253,3 +1253,56 @@ fn popups_join_the_lines_they_lie_on() {
     assert_eq!(row.matches('┬').count(), 2, "both corners joined: {row}");
     assert!(row.contains('┴'), "a separator meets its edge: {row}");
 }
+
+#[test]
+fn popups_open_at_the_top_center_or_bottom() {
+    let mut fx = Fixture::new("popup-position", &[]);
+    // (the palette's list's top, its list's height, a prompt's top) where `position`.
+    let place = |fx: &mut Fixture, position: &str, typed: &str| {
+        settings::apply(settings::Settings {
+            popup_position: position.into(),
+            ..Default::default()
+        });
+        fx.app
+            .run_command(crate::commands::Command::ShowAllCommands);
+        for c in typed.chars() {
+            fx.press(KeyCode::Char(c));
+        }
+        fx.draw();
+        let list = fx.app.view.quick_list;
+        fx.press(KeyCode::Esc);
+        fx.app
+            .run_command(crate::commands::Command::AddWatchExpression);
+        fx.draw();
+        let prompt = fx.app.view.prompt;
+        fx.press(KeyCode::Esc);
+        (list.y, list.height, prompt.y, prompt.height)
+    };
+    let (top, full, prompt_top, prompt_height) = place(&mut fx, "top", "");
+    let editor = fx.app.view.areas.editor;
+    // At the top, a row under the editors' edge: the list `offset` rows
+    // into the box.
+    let offset = top - (editor.y + 1);
+    let box_height = offset + full + 1;
+    assert_eq!(prompt_top, editor.y + 1);
+
+    // Centered: the box's middle at the editors'; the input stays put as
+    // the list narrows.
+    let (center, _, prompt_center, _) = place(&mut fx, "center", "");
+    assert_eq!(center - offset, editor.y + (editor.height - box_height) / 2);
+    let (narrowed, rows, _, _) = place(&mut fx, "center", "watch");
+    assert_eq!(narrowed, center);
+    assert!(rows < full, "{rows} < {full}");
+    assert_eq!(
+        prompt_center,
+        editor.y + (editor.height - prompt_height) / 2
+    );
+
+    // At the bottom: a row above the editors' foot.
+    let (bottom, _, prompt_bottom, _) = place(&mut fx, "bottom", "");
+    assert_eq!(bottom - offset + box_height, editor.bottom() - 1);
+    assert_eq!(prompt_bottom + prompt_height, editor.bottom() - 1);
+    let (narrowed, _, _, _) = place(&mut fx, "bottom", "watch");
+    assert_eq!(narrowed, bottom);
+    settings::apply(settings::Settings::default());
+}

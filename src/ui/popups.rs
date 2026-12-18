@@ -248,6 +248,19 @@ pub(super) fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
 
 /// Quick Open: input at the top of the editor, results with icons, names and
 /// folders, matches cyan, selection highlighted.
+/// The row a popup `height` high starts at in `area`, by
+/// `vcrust.popupPosition`: placed as if `full` high (its most rows), so its
+/// input stays put as its list narrows, and kept inside `area`.
+pub(super) fn popup_y(area: Rect, full: u16, height: u16) -> u16 {
+    let full = full.max(height).min(area.height);
+    let y = match crate::settings::current().popup_position.as_str() {
+        "center" => area.y + (area.height - full) / 2,
+        "bottom" => area.bottom().saturating_sub(full + 1).max(area.y),
+        _ => area.y + 1,
+    };
+    y.min(area.bottom().saturating_sub(height)).max(area.y)
+}
+
 pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     let icons = app.icons;
     let Some(quick) = &mut app.quick else {
@@ -265,7 +278,12 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     if width < 12 || height < 4 {
         return;
     }
-    let rect = Rect::new(area.x + (area.width - width) / 2, area.y + 1, width, height);
+    let full = match line_mode {
+        true => height,
+        false => (3 + quick::SHOWN as u16).min(area.height.saturating_sub(1)),
+    };
+    let y = popup_y(area, full, height);
+    let rect = Rect::new(area.x + (area.width - width) / 2, y, width, height);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)
@@ -416,7 +434,12 @@ pub(super) fn render_prompt(
         return (Rect::default(), rows);
     }
     let x = area.x + (area.width - width) / 2;
-    let rect = Rect::new(x, area.y + 1, width, height);
+    // A text prompt's Tab matches open below it, where it is.
+    let full = match prompt.input {
+        true => 2 + input_rows,
+        false => height,
+    };
+    let rect = Rect::new(x, popup_y(area, full, height), width, height);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)

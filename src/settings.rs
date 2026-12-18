@@ -188,6 +188,9 @@ pub struct Settings {
     pub key_hints: bool,
     /// `default`, `compact` or `wide` (labels under the icons).
     pub activity_bar_size: String,
+    /// Where Quick Open, the palette and prompts open: `top`, `center` or
+    /// `bottom`.
+    pub popup_position: String,
     /// `on` or `off`: text hovers (Ctrl+K Ctrl+I still works).
     pub editor_hover: bool,
     /// Tooltips everywhere else.
@@ -323,6 +326,7 @@ impl Default for Settings {
             toasts: true,
             key_hints: true,
             activity_bar_size: "default".into(),
+            popup_position: "top".into(),
             files_exclude: crate::exclude::defaults(),
             search_exclude: crate::exclude::on(crate::exclude::SEARCH_DEFAULTS),
             enable_preview: false,

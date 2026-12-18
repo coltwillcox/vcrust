@@ -117,6 +117,7 @@ fn every_field_has_its_setting() {
         toasts,
         key_hints,
         activity_bar_size,
+        popup_position,
         files_exclude,
         search_exclude,
         enable_preview,
@@ -218,6 +219,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*toasts, defaults.toasts);
     assert_ne!(*key_hints, defaults.key_hints);
     assert_ne!(*activity_bar_size, defaults.activity_bar_size);
+    assert_ne!(*popup_position, defaults.popup_position);
     assert_ne!(*files_exclude, defaults.files_exclude);
     assert_ne!(*search_exclude, defaults.search_exclude);
     assert_ne!(*enable_preview, defaults.enable_preview);

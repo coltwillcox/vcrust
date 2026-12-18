@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Popup position** - `vcrust.popupPosition`: Quick Open, the command palette, pickers and prompts open at the `top` of the editors (as before, and VS Code), in the `center` or at the `bottom`; placed by their full height, so the line typed in stays put as the list narrows
+
 ## [0.24.0] - 2026-12-18
 
 ### ✨ Added

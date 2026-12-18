@@ -814,6 +814,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.activity_bar_size = v.as_str().unwrap_or("default").to_string(),
     },
     Spec {
+        key: "vcrust.popupPosition",
+        group: Group::Workbench,
+        title: "Popup Position",
+        description: "Where Quick Open, the command palette, pickers and prompts open over the editors: top (as VS Code), center or bottom. Placed by their full height, so the line typed in stays put as the list narrows.",
+        kind: Kind::Choice(&["top", "center", "bottom"]),
+        get: |s| Value::from(s.popup_position.clone()),
+        set: |s, v| s.popup_position = v.as_str().unwrap_or("top").to_string(),
+    },
+    Spec {
         key: "vcrust.workbenchHovers",
         group: Group::Workbench,
         title: "Workbench Hovers",
