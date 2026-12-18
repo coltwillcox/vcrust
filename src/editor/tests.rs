@@ -1286,3 +1286,21 @@ fn a_column_box_edited_since_starts_again() {
     ed.column_select_by(1, 0);
     ed.insert_char('x');
 }
+
+#[test]
+fn the_wheel_scrolls_from_lines_deleted_since_drawing() {
+    // The view's top is put back in the text as it is drawn: a wheel before
+    // then starts from where the text now ends.
+    let text: String = (0..20).map(|i| format!("line {i}\n")).collect();
+    let mut ed = editor(&text);
+    ed.set_wrap(Some(40));
+    ed.prepare_view(10, 40);
+    ed.scroll_wheel(5);
+    ed.prepare_view(10, 40);
+    assert!(ed.scroll_line() > 5, "{}", ed.scroll_line());
+    ed.select_all();
+    ed.insert_char('x');
+    ed.scroll_wheel(-1);
+    ed.scroll_wheel(1);
+    assert_eq!(ed.scroll_line(), 0);
+}

@@ -182,6 +182,8 @@ impl Editor {
 
     /// `(line, row)` moved `delta` rows, skipping folds, clamped.
     pub(super) fn step_rows(&self, (line, row): (usize, usize), delta: isize) -> (usize, usize) {
+        // From a top past the text's end: lines deleted since the last draw.
+        let line = line.min(self.last_line());
         let (mut line, mut row) = (self.shown_line(line), row);
         let mut count = self.pieces(line).len();
         row = row.min(count - 1);

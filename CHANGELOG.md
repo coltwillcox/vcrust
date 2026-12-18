@@ -21,6 +21,7 @@ All notable changes to VCRust will be documented in this file.
 - **Column selection after an edit** - growing a column selection again (`Ctrl+Shift+Alt+Up` / `Down`) after an edit that joined its lines, as `Ctrl+Delete` at their ends, took the old box and could crash the editor
 - **Renaming onto a broken link** - the Explorer took a link to nothing for a free name: renaming or moving a file onto it replaced the link, and New Folder or a copy could go through it
 - **Replace in a stale row** - a row's replace button clicked as new search results came could crash; it says to search again
+- **Wheel after deleting lines** - in a wrapped file, a wheel turn before the view was drawn again after lines were deleted below its top (as in one burst of keys) scrolled from lines no longer there, and crashed the editor
 
 ## [0.26.2] - 2026-12-18
 
