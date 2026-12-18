@@ -196,6 +196,10 @@ impl App {
             KeyCode::Char('z' | 'Z') if alt && !ctrl => {
                 self.run_command(crate::commands::Command::ToggleWordWrap)
             }
+            // Restart, as VS Code's (Ctrl+K F5 where kitty keeps it).
+            KeyCode::F(5) if ctrl && shift && !alt && self.debug_key_ok() => {
+                self.restart_debugging()
+            }
             // Next / previous change.
             KeyCode::F(5) if alt && self.focus == Focus::Editor => self.go_to_change(!shift),
             // The debugger's, as VS Code's; in a shell only while debugging

@@ -1132,3 +1132,44 @@ fn exception_breakpoints_stop_on_panics_and_throws_and_are_kept() {
     fx.app.run_command(Command::StopDebugging);
     fx.wait_until("the end", |app| app.dap.state().is_none());
 }
+
+#[test]
+fn ctrl_shift_f5_and_ctrl_k_f5_restart_debugging() {
+    let source = "fn main() {\n    let x = 1;\n    let y = 2;\n}\n";
+    let mut fx = debug_fixture("restart", source);
+    set_breakpoints(&mut fx, &[1]);
+    let ctrl_shift = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
+
+    // Nothing launched yet: it says so.
+    fx.key(KeyCode::F(5), ctrl_shift);
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Nothing to restart: F5 starts")
+    );
+
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    // Stepped on, then restarted: back at the first breakpoint.
+    fx.key(KeyCode::F(10), KeyModifiers::NONE);
+    fx.wait_until("the step", |app| {
+        stopped_at(app) == Some(("main".into(), 2))
+    });
+    fx.key(KeyCode::F(5), ctrl_shift);
+    assert_eq!(fx.app.message.as_deref(), Some("Starting mock…"));
+    fx.wait_until("the restart", |app| {
+        stopped_at(app) == Some(("main".into(), 1))
+    });
+
+    // Ctrl+K F5, where kitty keeps Ctrl+Shift+F5.
+    fx.key(KeyCode::F(10), KeyModifiers::NONE);
+    fx.wait_until("the step", |app| {
+        stopped_at(app) == Some(("main".into(), 2))
+    });
+    fx.key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the restart", |app| {
+        stopped_at(app) == Some(("main".into(), 1))
+    });
+    fx.app.run_command(Command::StopDebugging);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+}

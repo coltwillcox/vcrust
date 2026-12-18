@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Restart key** - `Ctrl+Shift+F5` restarts debugging, as VS Code's; `Ctrl+K F5` where kitty keeps it
+
 ## [0.25.0] - 2026-12-18
 
 ### ✨ Added

@@ -370,8 +370,12 @@ whichever is found first for the platform
 .RB ( vcrust.debugAdapters );
 Debug: Check Debug Adapter says which, and what it supports.
 .TP
-.BR F5 ", " Shift+F5 ", " F6 ", " F10 ", " F11 ", " Shift+F11
-Start debugging (or continue), stop, pause, step over, into and out of.
+.BR F5 ", " Shift+F5 ", " Ctrl+Shift+F5 ", " F6 ", " F10 ", " F11 ", " Shift+F11
+Start debugging (or continue), stop, restart
+.RB ( "Ctrl+K F5"
+too, where kitty keeps
+.BR Ctrl+Shift+F5 ),
+pause, step over, into and out of.
 F5 launches the configuration from
 .I .vscode/launch.json
 (variables filled in; its type picks the adapter) or, in a Cargo project,

@@ -210,7 +210,7 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Debug: Continue | `workbench.action.debug.continue` | `F5` |
 | Debug: Select and Start Debugging | `workbench.action.debug.selectandstart` |  |
 | Debug: Stop | `workbench.action.debug.stop` | `Shift+F5` |
-| Debug: Restart | `workbench.action.debug.restart` |  |
+| Debug: Restart | `workbench.action.debug.restart` | `Ctrl+Shift+F5` |
 | Debug: Pause | `workbench.action.debug.pause` | `F6` |
 | Debug: Step Over | `workbench.action.debug.stepOver` | `F10` |
 | Debug: Step Into | `workbench.action.debug.stepInto` | `F11` |

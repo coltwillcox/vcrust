@@ -1117,6 +1117,8 @@ impl App {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
+            // Restart debugging, where kitty keeps Ctrl+Shift+F5.
+            KeyCode::F(5) if !alt => self.run_command(Command::RestartDebugging),
             KeyCode::Char('v' | 'V') if !ctrl => self.run_command(Command::MarkdownPreviewToSide),
             KeyCode::Char('z' | 'Z') if plain => self.run_command(Command::ToggleZenMode),
             // Stash; with Shift (kitty), pop; Alt+Z pops where kitty keeps

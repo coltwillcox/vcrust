@@ -98,6 +98,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+Alt+B` | Bookmark the cursor's line (each cursor's), or unmark it: a mark in the gutter, the minimap's edge and the scrollbar, moving with lines added above, kept in the session (VS Code's Bookmarks extension uses `Ctrl+Alt+K`, which deletes lines here) |
 | `F5` | Start debugging: launch.json's configuration (the last chosen, else the first) or the Cargo project's binary, built first; when stopped, continue (`Debug: Select and Start Debugging` picks one) |
 | `Shift+F5` | Stop debugging, the program with it (again: kill the adapter) |
+| `Ctrl+Shift+F5` / `Ctrl+K F5` | Restart debugging: stop and launch the same configuration again (kitty itself reloads its config on `Ctrl+Shift+F5`) |
 | `F6` | Pause the running program |
 | `F10` / `F11` / `Shift+F11` | Step over / into / out of, when stopped (Windows Terminal takes `F11` for full screen and macOS needs `Fn` for F-keys: bind them elsewhere in keybindings.json, by the command ids in COMMANDS.md). In a shell, F5, F6, F10 and F11 stay the shell's unless debugging |
 | `F9` | Set a breakpoint on the cursor's line (each cursor's), or remove it; conditions, hit counts and logpoints from the palette's `Debug: Add Conditional Breakpoint...` / `Add Logpoint...` or a right click in the gutter |

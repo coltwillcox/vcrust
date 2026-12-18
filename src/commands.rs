@@ -834,7 +834,7 @@ impl Command {
             Self::ContinueDebugging => "F5",
             Self::SelectAndStartDebugging => "",
             Self::StopDebugging => "Shift+F5",
-            Self::RestartDebugging => "",
+            Self::RestartDebugging => "Ctrl+Shift+F5",
             Self::PauseDebugging => "F6",
             Self::StepOver => "F10",
             Self::StepInto => "F11",
