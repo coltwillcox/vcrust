@@ -8,11 +8,14 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-18
+
 ### ✨ Added
 - **Popup position** - `vcrust.popupPosition`: Quick Open, the command palette, pickers and prompts open at the `top` of the editors (as before, and VS Code), in the `center` or at the `bottom`; placed by their full height, so the line typed in stays put as the list narrows
 
 ### 🐛 Fixed
 - **Code lenses on Windows** - `▶ Run` quotes its arguments in double quotes for cmd.exe; single quotes reached the program as part of its arguments
+- **Tests on Windows** - the bookmark Copy Location test expects the system's separator (`sub\b.txt:2`), as Copy Relative Path gives
 
 ## [0.24.0] - 2026-12-18
 
