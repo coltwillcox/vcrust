@@ -19,6 +19,8 @@ All notable changes to VCRust will be documented in this file.
 - **Suggestions left over another file** - suggestions (or signature help) open when a new file was made or another opened by a command crashed the editor as they were drawn over it, and Enter put them in that file
 - **Markdown tables with control characters** - a narrow table whose cell held a control character (or other text whose width as a whole differs from its characters') could crash the Markdown preview and hovers
 - **Column selection after an edit** - growing a column selection again (`Ctrl+Shift+Alt+Up` / `Down`) after an edit that joined its lines, as `Ctrl+Delete` at their ends, took the old box and could crash the editor
+- **Renaming onto a broken link** - the Explorer took a link to nothing for a free name: renaming or moving a file onto it replaced the link, and New Folder or a copy could go through it
+- **Replace in a stale row** - a row's replace button clicked as new search results came could crash; it says to search again
 
 ## [0.26.2] - 2026-12-18
 

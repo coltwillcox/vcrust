@@ -54,7 +54,7 @@ impl FileOps {
     }
 
     pub fn new_folder(&mut self, path: &Path) -> io::Result<Done> {
-        if path.exists() {
+        if present(path) {
             return Err(already_exists(path));
         }
         fs::create_dir_all(path)?;
@@ -173,7 +173,7 @@ fn same_name_ignoring_case(a: &Path, b: &Path) -> bool {
 /// Whether `path` is a file other than `own`. On case-insensitive systems a
 /// case-only difference is the same file (the folder lists only `own`).
 fn is_taken(path: &Path, own: &Path) -> bool {
-    if !path.exists() {
+    if !present(path) {
         return false;
     }
     if !same_name_ignoring_case(path, own) {
@@ -188,10 +188,16 @@ fn is_taken(path: &Path, own: &Path) -> bool {
     }
 }
 
+/// Whether anything is at `path`, a link to nothing too (`exists` follows
+/// links: renaming onto a dangling one would replace it).
+fn present(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
 /// A free name in `dir`: `name`, `stem copy.ext`, `stem copy 2.ext`...
 fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     let candidate = dir.join(name);
-    if !candidate.exists() {
+    if !present(&candidate) {
         return candidate;
     }
     let (stem, ext) = match name.rfind('.') {
@@ -203,7 +209,7 @@ fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
             1 => dir.join(format!("{stem} copy{ext}")),
             n => dir.join(format!("{stem} copy {n}{ext}")),
         })
-        .find(|path| !path.exists())
+        .find(|path| !present(path))
         .unwrap_or(candidate)
 }
 
@@ -314,6 +320,31 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// A link to nothing is there: not renamed over, nor copied onto.
+    #[cfg(unix)]
+    #[test]
+    fn dangling_links_take_their_names() {
+        let dir = scratch("dangling");
+        let mut ops = FileOps::default();
+        let file = dir.join("a.txt");
+        fs::write(&file, "a").unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(dir.join("nowhere"), &link).unwrap();
+        assert!(ops.rename(&file, &link).is_err());
+        assert!(file.is_file() && fs::symlink_metadata(&link).is_ok());
+        assert!(ops.new_folder(&link).is_err());
+        let other = dir.join("other");
+        fs::create_dir(&other).unwrap();
+        std::os::unix::fs::symlink(dir.join("nowhere"), other.join("a.txt")).unwrap();
+        ops.copy_into(&file, &other).unwrap();
+        assert!(other.join("a copy.txt").is_file());
+        assert!(
+            !dir.join("nowhere").exists(),
+            "not written through the link"
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
