@@ -155,6 +155,22 @@ impl App {
     /// Popup keys, before the editor's: Up / Down / PageUp / PageDown select,
     /// Enter or Tab accept, Esc closes. Returns whether handled.
     pub(super) fn on_popup_key(&mut self, key: KeyEvent) -> bool {
+        // Another file's popups (left by a command or a click) take no keys.
+        let here = self.workspace.active().and_then(|ed| ed.buffer.path());
+        if self
+            .completion
+            .as_ref()
+            .is_some_and(|c| here != Some(c.path.as_path()))
+        {
+            self.completion = None;
+        }
+        if self
+            .signature
+            .as_ref()
+            .is_some_and(|s| here != Some(s.path.as_path()))
+        {
+            self.signature = None;
+        }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let plain = key.modifiers.difference(KeyModifiers::SHIFT).is_empty();
         if let Some(completion) = &mut self.completion {
@@ -212,7 +228,10 @@ impl App {
             self.signature = None;
             return;
         };
+        // An untitled file: no server, and no popup of another file's.
         let Some(path) = ed.buffer.path().map(Path::to_path_buf) else {
+            self.completion = None;
+            self.signature = None;
             return;
         };
         let cursor = ed.cursor();

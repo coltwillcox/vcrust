@@ -1247,3 +1247,25 @@ fn code_lenses_sit_above_their_lines_and_run() {
     );
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+#[test]
+fn suggestions_close_when_a_new_file_opens() {
+    // Line 3 of a.rs is past the end of the untitled file shown instead.
+    let text = "fn main() {\n\n\n\n}\n";
+    let mut fx = Fixture::new("lsp-untitled", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the server", |app| {
+        app.lsp.diagnostics(&path).is_empty() && app.lsp.active()
+    });
+    fx.app.workspace.active_mut().unwrap().go_to(3, 0);
+    fx.type_text("p");
+    fx.wait_until("the suggestions", |app| app.completion.is_some());
+    fx.ctrl('n');
+    fx.draw();
+    // Not drawn there, nor taking its keys: Enter is a new line.
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.completion.is_none());
+    assert_eq!(fx.text(), "\n");
+}

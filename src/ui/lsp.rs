@@ -156,6 +156,14 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
     let (Some(completion), Some(cursor)) = (&app.completion, app.view.cursor_cell) else {
         return;
     };
+    // Over its own file alone, as one the cursor left by a click or a
+    // command is closed at the next key.
+    if !app.workspace.active().is_some_and(|ed| {
+        ed.buffer.path() == Some(completion.path.as_path())
+            && completion.line < ed.buffer.len_lines()
+    }) {
+        return;
+    }
     let screen = frame.area();
     let rows = completion.shown.len().min(COMPLETION_ROWS) as u16;
     let widest = (0..completion.shown.len())
@@ -258,6 +266,13 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
     let (Some(signature), Some(cursor)) = (&app.signature, app.view.cursor_cell) else {
         return;
     };
+    if !app
+        .workspace
+        .active()
+        .is_some_and(|ed| ed.buffer.path() == Some(signature.path.as_path()))
+    {
+        return;
+    }
     let screen = frame.area();
     let mut lines = vec![signature.label.clone()];
     if !signature.documentation.is_empty() {
