@@ -67,6 +67,7 @@ mod problems;
 mod quick_open;
 mod recent;
 mod replace_in_files;
+mod run_values;
 mod run_view;
 mod search_view;
 mod session_state;
@@ -252,6 +253,8 @@ enum PromptAction {
     },
     /// Reopen or save with encoding.
     EncodingAction,
+    /// A watch expression to add, or the `n`th to change.
+    Watch(Option<usize>),
     /// A breakpoint's condition, hit count or log message.
     Breakpoint {
         line: usize,
@@ -1278,6 +1281,7 @@ impl App {
             PromptAction::Breakpoint { line, field } => {
                 return self.on_breakpoint_key(key, line, field);
             }
+            PromptAction::Watch(index) => return self.on_watch_key(key, index),
             PromptAction::StashMessage => {
                 if self.on_stash_message_key(key) {
                     return;

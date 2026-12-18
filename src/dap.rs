@@ -10,7 +10,7 @@
 //! told.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     ffi::OsString,
     path::{Path, PathBuf},
     sync::mpsc::Sender,
@@ -330,6 +330,12 @@ enum Pending {
     ConfigurationDone,
     StackTrace,
     Threads,
+    /// A frame's scopes, by frame id, at stop `n`.
+    Scopes(i64, u64),
+    /// A reference's variables, at stop `n`.
+    Variables(i64, u64),
+    /// A watch expression in a frame, at stop `n`.
+    Evaluate(String, i64, u64),
     /// Continue, a step or pause: answered by events.
     Control,
     Disconnect,
@@ -363,6 +369,39 @@ pub struct Frame {
     /// 0-based.
     pub line: usize,
     pub column: usize,
+}
+
+/// A frame's scope: Locals, Registers...
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scope {
+    pub name: String,
+    pub reference: i64,
+    /// Slow to fetch: left folded.
+    pub expensive: bool,
+}
+
+/// A variable, or a watch expression's value: `reference` non-zero when it
+/// has children to fetch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Variable {
+    pub name: String,
+    pub value: String,
+    pub kind: Option<String>,
+    pub reference: i64,
+}
+
+impl Variable {
+    fn of(v: &Value, name: &str, value: &str) -> Self {
+        Self {
+            name: v[name].as_str().unwrap_or_default().to_string(),
+            value: v[value].as_str().unwrap_or_default().to_string(),
+            kind: v["type"]
+                .as_str()
+                .filter(|t| !t.is_empty())
+                .map(String::from),
+            reference: v["variablesReference"].as_i64().unwrap_or(0),
+        }
+    }
 }
 
 /// A thread of the debugged program.
@@ -434,6 +473,16 @@ struct Session {
     reason: Option<String>,
     /// Why it is stopped, while it is.
     paused_on: Option<String>,
+    /// Counts stops and runs: answers from before are dropped.
+    stops: u64,
+    /// The chosen frame's scopes, once they come.
+    scopes: Option<Vec<Scope>>,
+    /// Variables by reference, and those asked for.
+    variables: HashMap<i64, Vec<Variable>>,
+    asked: HashSet<i64>,
+    /// Watch expressions' values (or why not) in the chosen frame.
+    evaluated: HashMap<String, Result<Variable, String>>,
+    evaluating: HashSet<String>,
     exit_code: Option<i64>,
     /// Ended was said.
     ended: bool,
@@ -520,6 +569,25 @@ impl Session {
         })
     }
 
+    /// Values fetched go stale: the program ran, or another frame was chosen.
+    fn forget_values(&mut self) {
+        self.stops += 1;
+        self.scopes = None;
+        self.variables.clear();
+        self.asked.clear();
+        self.evaluated.clear();
+        self.evaluating.clear();
+    }
+
+    /// The chosen frame's scopes, asked for.
+    fn ask_scopes(&mut self) {
+        if let Some(frame) = self.frames.get(self.selected) {
+            let id = frame.id;
+            let stop = self.stops;
+            self.request("scopes", json!({"frameId": id}), Pending::Scopes(id, stop));
+        }
+    }
+
     fn thread(&self) -> i64 {
         self.thread.unwrap_or(1)
     }
@@ -588,6 +656,8 @@ pub enum Update {
     Continued,
     /// The threads' names came.
     Threads,
+    /// Scopes, variables or a watch's value came.
+    Values,
     /// The session ended.
     Ended {
         label: String,
@@ -737,6 +807,12 @@ impl Dap {
             selected: 0,
             threads: Vec::new(),
             paused_on: None,
+            stops: 0,
+            scopes: None,
+            variables: HashMap::new(),
+            asked: HashSet::new(),
+            evaluated: HashMap::new(),
+            evaluating: HashSet::new(),
             reason: None,
             exit_code: None,
             ended: false,
@@ -797,10 +873,72 @@ impl Dap {
         if index >= self.frames().len() {
             return false;
         }
-        if let Some(session) = self.session.as_mut() {
+        if let Some(session) = self.session.as_mut()
+            && session.selected != index
+        {
             session.selected = index;
+            session.forget_values();
+            session.ask_scopes();
         }
         true
+    }
+
+    /// The chosen frame's scopes, once they come.
+    pub fn scopes(&self) -> Option<&[Scope]> {
+        self.frames().first()?;
+        self.session.as_ref()?.scopes.as_deref()
+    }
+
+    /// `reference`'s variables, once they come.
+    pub fn variables(&self, reference: i64) -> Option<&[Variable]> {
+        self.frames().first()?;
+        self.session
+            .as_ref()?
+            .variables
+            .get(&reference)
+            .map(Vec::as_slice)
+    }
+
+    /// Asks for `reference`'s variables, if not yet.
+    pub fn want_variables(&mut self, reference: i64) {
+        if reference == 0 || self.frames().is_empty() {
+            return;
+        }
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if session.asked.insert(reference) {
+            let stop = session.stops;
+            session.request(
+                "variables",
+                json!({"variablesReference": reference}),
+                Pending::Variables(reference, stop),
+            );
+        }
+    }
+
+    /// A watch expression's value in the chosen frame, or why there is none.
+    pub fn evaluated(&self, expression: &str) -> Option<&Result<Variable, String>> {
+        self.frames().first()?;
+        self.session.as_ref()?.evaluated.get(expression)
+    }
+
+    /// Asks for `expression`'s value in the chosen frame, if not yet.
+    pub fn want_evaluation(&mut self, expression: &str) {
+        let Some(frame) = self.selected_frame().map(|i| self.frames()[i].id) else {
+            return;
+        };
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if session.evaluating.insert(expression.to_string()) {
+            let stop = session.stops;
+            session.request(
+                "evaluate",
+                json!({"expression": expression, "frameId": frame, "context": "watch"}),
+                Pending::Evaluate(expression.to_string(), frame, stop),
+            );
+        }
     }
 
     /// The chosen frame, when it is not the one stopped on.
@@ -914,6 +1052,7 @@ impl Dap {
             session.state = State::Running;
             session.frames.clear();
             session.paused_on = None;
+            session.forget_values();
         }
         true
     }
@@ -1024,6 +1163,7 @@ impl Dap {
                         let reason = body["reason"].as_str().unwrap_or("pause").to_string();
                         let thread = session.thread();
                         session.frames.clear();
+                        session.forget_values();
                         session.request(
                             "stackTrace",
                             json!({"threadId": thread, "startFrame": 0, "levels": 20}),
@@ -1038,6 +1178,7 @@ impl Dap {
                         session.state = State::Running;
                         session.frames.clear();
                         session.paused_on = None;
+                        session.forget_values();
                         updates.push(Update::Continued);
                     }
                     "exited" => session.exit_code = body["exitCode"].as_i64(),
@@ -1153,12 +1294,53 @@ impl Dap {
                             .iter()
                             .position(|f| f.path.is_some())
                             .unwrap_or(0);
+                        session.ask_scopes();
                         if session.state == State::Stopped {
                             updates.push(Update::Stopped {
                                 reason,
                                 frame: session.frames.iter().find(|f| f.path.is_some()).cloned(),
                             });
                         }
+                    }
+                    Some(Pending::Scopes(frame, stop)) if stop == session.stops => {
+                        let chosen = session.frames.get(session.selected).map(|f| f.id);
+                        if chosen == Some(frame) {
+                            let scopes = message["body"]["scopes"].as_array().cloned();
+                            session.scopes = Some(
+                                scopes
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .map(|s| Scope {
+                                        name: s["name"].as_str().unwrap_or_default().to_string(),
+                                        reference: s["variablesReference"].as_i64().unwrap_or(0),
+                                        expensive: s["expensive"] == true,
+                                    })
+                                    .collect(),
+                            );
+                            updates.push(Update::Values);
+                        }
+                    }
+                    Some(Pending::Variables(reference, stop)) if stop == session.stops => {
+                        let list = message["body"]["variables"].as_array().cloned();
+                        let list = list
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|v| Variable::of(v, "name", "value"))
+                            .collect();
+                        session.variables.insert(reference, list);
+                        updates.push(Update::Values);
+                    }
+                    Some(Pending::Evaluate(expression, _, stop)) if stop == session.stops => {
+                        let value = match ok {
+                            true => {
+                                let mut v = Variable::of(&message["body"], "", "result");
+                                v.name = expression.clone();
+                                Ok(v)
+                            }
+                            false => Err(why.clone()),
+                        };
+                        session.evaluated.insert(expression, value);
+                        updates.push(Update::Values);
                     }
                     Some(Pending::Threads) if ok => {
                         let threads = message["body"]["threads"].as_array().cloned();

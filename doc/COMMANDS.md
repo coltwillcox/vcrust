@@ -128,6 +128,12 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | View: Show Outline | `outline.focus` |  |
 | View: Show Bookmarks | `bookmarksExplorer.focus` |  |
 | View: Show Run and Debug | `workbench.view.debug` | `Ctrl+Shift+D` |
+| Debug: Add Watch Expression | `workbench.debug.viewlet.action.addWatchExpression` |  |
+| Debug: Add to Watch | `editor.debug.action.selectionToWatch` |  |
+| Debug: Edit Watch Expression | `debug.renameWatchExpression` |  |
+| Debug: Remove Expression | `debug.removeWatchExpression` |  |
+| Debug: Remove All Expressions | `workbench.debug.viewlet.action.removeAllWatchExpressions` |  |
+| Debug: Copy Value | `workbench.debug.viewlet.action.copyValue` |  |
 | Outline: Follow Cursor | `outline.followCursor` |  |
 | Outline: Sort By: Position | `outline.sortByPosition` |  |
 | Outline: Sort By: Name | `outline.sortByName` |  |

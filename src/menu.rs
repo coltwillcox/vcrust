@@ -282,6 +282,30 @@ impl Menu {
 
     /// A Bookmarks view row's menu; `file` for a file's row, whose items
     /// take its first bookmark or all of its.
+    /// A watch expression's (or the Watch header's) menu, or a variable's.
+    pub fn watch(at: (u16, u16), watch: bool) -> Self {
+        let item = |label, command| Entry::Item { label, command };
+        let entries = match watch {
+            true => vec![
+                item("Copy Value", Command::CopyValue),
+                item("Edit Expression", Command::EditWatchExpression),
+                item("Remove Expression", Command::RemoveWatchExpression),
+                Entry::Separator,
+                item("Add Expression", Command::AddWatchExpression),
+                item("Remove All Expressions", Command::RemoveAllWatchExpressions),
+            ],
+            false => vec![
+                item("Copy Value", Command::CopyValue),
+                item("Add to Watch", Command::AddToWatch),
+            ],
+        };
+        Self {
+            entries,
+            selected: None,
+            anchor: Some(at),
+        }
+    }
+
     /// The activity bar's `⋯`: the views it had no room for.
     pub fn views(hidden: &[crate::icons::Activity], at: (u16, u16)) -> Self {
         use crate::icons::Activity;

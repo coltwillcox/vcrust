@@ -102,11 +102,70 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
                         },
                         Style::new().fg(palette.accent),
                     )),
-                    RunSection::Launch => None,
+                    RunSection::Watch => {
+                        let count = app.run_view.watches.len();
+                        (count > 0).then(|| {
+                            Span::styled(count.to_string(), Style::new().fg(palette.accent))
+                        })
+                    }
+                    RunSection::Launch | RunSection::Variables => None,
                 };
                 (spans, decoration)
             }
             RunRow::Note(text) => (vec![Span::styled(format!("   {text}"), dim)], None),
+            RunRow::Value {
+                key,
+                depth,
+                name,
+                value,
+                reference,
+                ..
+            } => {
+                let indent = " ".repeat(3 + 2 * depth);
+                let fold = match *reference != 0 {
+                    true => format!("{} ", app.icons.chevron(app.value_open(key))),
+                    false => "  ".into(),
+                };
+                let mut spans = vec![Span::raw(indent), Span::styled(fold, dim)];
+                if *depth == 0 {
+                    // A scope.
+                    spans.push(Span::styled(
+                        name.clone(),
+                        label(palette.fg).add_modifier(Modifier::BOLD),
+                    ));
+                } else {
+                    spans.push(Span::styled(name.clone(), label(palette.accent)));
+                    spans.push(Span::styled(": ", dim));
+                    spans.push(value_span(value, app.value_changed(key, value)));
+                }
+                (spans, None)
+            }
+            &RunRow::Watch(index) => {
+                let expression = &app.run_view.watches[index];
+                let key = app.watch_key(index).unwrap_or_default();
+                let evaluated = app.dap.evaluated(expression);
+                let fold = match evaluated {
+                    Some(Ok(v)) if v.reference != 0 => {
+                        format!("{} ", app.icons.chevron(app.value_open(&key)))
+                    }
+                    _ => "  ".into(),
+                };
+                let mut spans = vec![
+                    Span::raw("   "),
+                    Span::styled(fold, dim),
+                    Span::styled(expression.clone(), label(palette.accent)),
+                    Span::styled(": ", dim),
+                ];
+                spans.push(match evaluated {
+                    Some(Ok(v)) => value_span(&v.value, app.value_changed(&key, &v.value)),
+                    Some(Err(why)) => {
+                        Span::styled(why.clone(), Style::new().fg(palette.diagnostic_error))
+                    }
+                    None if stopped => Span::styled("…", dim),
+                    None => Span::styled("not available", dim),
+                });
+                (spans, None)
+            }
             &RunRow::Launch(index) => {
                 let Some(choice) = app.launch_label(index) else {
                     continue;
@@ -213,6 +272,18 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
             underline_row(frame.buffer_mut(), area);
         }
     }
+}
+
+/// A value: changed since the last stop in the warning color, bold.
+fn value_span(value: &str, changed: bool) -> Span<'static> {
+    let palette = theme::palette();
+    let style = match changed {
+        true => Style::new()
+            .fg(palette.diagnostic_warning)
+            .add_modifier(Modifier::BOLD),
+        false => Style::new().fg(palette.fg),
+    };
+    Span::styled(value.to_string(), style)
 }
 
 /// `spans` from the left, cut short of `decoration`, which ends a column

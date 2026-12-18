@@ -58,6 +58,8 @@ pub struct Session {
     pub bookmarks: std::collections::BTreeMap<PathBuf, Vec<usize>>,
     /// Breakpoints by file.
     pub breakpoints: std::collections::BTreeMap<PathBuf, Vec<crate::editor::Breakpoint>>,
+    /// Run and Debug's watch expressions.
+    pub watches: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

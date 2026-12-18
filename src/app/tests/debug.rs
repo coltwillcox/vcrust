@@ -412,6 +412,8 @@ fn the_run_view_lists_configurations_and_every_breakpoint() {
         .breakpoints
         .insert(other.clone(), vec![crate::editor::Breakpoint::at(4)]);
     let a = fx.path("a.rs");
+    // Watch has its own test.
+    fx.app.run_view.folded = vec![RunSection::Watch];
 
     // Ctrl+Shift+D: launch.json's configurations, F5's marked, then the
     // breakpoints by file.
@@ -427,6 +429,7 @@ fn the_run_view_lists_configurations_and_every_breakpoint() {
             RunRow::Header(RunSection::Launch),
             RunRow::Launch(0),
             RunRow::Launch(1),
+            RunRow::Header(RunSection::Watch),
             RunRow::Header(RunSection::Breakpoints),
             RunRow::Breakpoint(a.clone(), 0),
             RunRow::Breakpoint(a.clone(), 1),
@@ -447,11 +450,11 @@ fn the_run_view_lists_configurations_and_every_breakpoint() {
 
     // Space on a breakpoint turns it off, in its editor too; Delete removes
     // it; Enter goes to a closed file's, opening it.
-    fx.app.run_view.selected = 5;
+    fx.app.run_view.selected = 6;
     fx.press(KeyCode::Char(' '));
     assert!(!fx.app.workspace.active().unwrap().breakpoints()[1].enabled);
     fx.draw();
-    let icon = Position::new(fx.app.view.sidebar_list.x + 3, run_row(&fx, 5).y);
+    let icon = Position::new(fx.app.view.sidebar_list.x + 3, run_row(&fx, 6).y);
     fx.click(icon);
     assert!(
         fx.app.workspace.active().unwrap().breakpoints()[1].enabled,
@@ -460,7 +463,7 @@ fn the_run_view_lists_configurations_and_every_breakpoint() {
     fx.press(KeyCode::Delete);
     assert_eq!(lines(&fx), [1]);
     std::fs::write(&other, "a\nb\nc\nd\ne\n").unwrap();
-    fx.app.run_view.selected = 5;
+    fx.app.run_view.selected = 6;
     fx.press(KeyCode::Enter);
     assert_eq!(
         fx.app.workspace.active().unwrap().buffer.path(),
@@ -477,12 +480,12 @@ fn the_run_view_lists_configurations_and_every_breakpoint() {
         run_rows_now(&mut fx)[..2],
         [
             RunRow::Header(RunSection::Launch),
-            RunRow::Header(RunSection::Breakpoints),
+            RunRow::Header(RunSection::Watch),
         ]
     );
     fx.app.run_view.selected = 0;
     fx.press(KeyCode::Right);
-    assert_eq!(run_rows_now(&mut fx).len(), 6);
+    assert_eq!(run_rows_now(&mut fx).len(), 7);
 
     // The toolbar's one button starts debugging.
     fx.draw();
@@ -505,10 +508,13 @@ fn the_call_stack_shows_threads_and_frames_to_choose() {
     fx.wait_until("the stop", |app| stopped_at(app).is_some());
     fx.wait_until("the threads", |app| app.dap.threads().0.len() == 2);
     fx.app.show_view(Activity::Run);
+    fx.app.run_view.folded = vec![RunSection::Variables, RunSection::Watch];
     let a = fx.path("a.rs");
     assert_eq!(
         run_rows_now(&mut fx),
         [
+            RunRow::Header(RunSection::Variables),
+            RunRow::Header(RunSection::Watch),
             RunRow::Header(RunSection::CallStack),
             RunRow::Thread {
                 id: 1,
@@ -556,7 +562,7 @@ fn the_call_stack_shows_threads_and_frames_to_choose() {
     // A click on the caller: it opens at its line, tinted green.
     fx.app.show_view(Activity::Run);
     fx.draw();
-    fx.click(run_row(&fx, 3));
+    fx.click(run_row(&fx, 5));
     assert_eq!(fx.app.dap.selected_frame(), Some(1));
     assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
     fx.draw();
@@ -572,7 +578,7 @@ fn the_call_stack_shows_threads_and_frames_to_choose() {
         green
     );
     // One with no source says so.
-    fx.click(run_row(&fx, 4));
+    fx.click(run_row(&fx, 6));
     assert_eq!(fx.app.message.as_deref(), Some("No source for this frame"));
 
     // Running, the steps are off; the toolbar's Stop ends it.
@@ -588,4 +594,186 @@ fn the_call_stack_shows_threads_and_frames_to_choose() {
     fx.click(stop);
     fx.wait_until("the end", |app| app.dap.state().is_none());
     assert_eq!(run_rows_now(&mut fx)[0], RunRow::Header(RunSection::Launch));
+}
+
+/// Draws (values are fetched as they are drawn) and handles events until
+/// `done`.
+fn settle(fx: &mut Fixture, what: &str, done: impl Fn(&App) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        fx.draw();
+        if done(&fx.app) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        if let Ok(event) = fx.events.recv_timeout(Duration::from_millis(50)) {
+            fx.app.handle(event).unwrap();
+        }
+    }
+}
+
+/// The view's values as (depth, name, value), watches as (0, `=expr`, "").
+fn value_rows(app: &App) -> Vec<(usize, String, String)> {
+    app.run_rows()
+        .into_iter()
+        .filter_map(|row| match row {
+            RunRow::Value {
+                depth, name, value, ..
+            } => Some((depth, name, value)),
+            RunRow::Watch(i) => Some((0, format!("={}", app.run_view.watches[i]), String::new())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn row_named(app: &App, name: &str) -> usize {
+    app.run_rows()
+        .iter()
+        .position(|row| match row {
+            RunRow::Value { name: n, .. } => n == name,
+            RunRow::Watch(i) => app.run_view.watches[*i] == name,
+            _ => false,
+        })
+        .unwrap()
+}
+
+#[test]
+fn variables_open_as_a_tree_and_watches_follow_each_stop() {
+    let source = "fn main() {\n    let a = 1;\n    inner();\n    done();\n    end();\n}\n";
+    let mut fx = debug_fixture("variables", source);
+    set_breakpoints(&mut fx, &[1]);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| {
+        stopped_at(app) == Some(("main".into(), 1))
+    });
+    fx.app.show_view(Activity::Run);
+    fx.app.run_view.folded = vec![RunSection::CallStack, RunSection::Breakpoints];
+
+    // The first scope opens by itself; Registers, slow, stays folded.
+    settle(&mut fx, "the locals", |app| row_named_opt(app, "line"));
+    let s = |d: usize, n: &str, v: &str| (d, n.to_string(), v.to_string());
+    assert_eq!(
+        value_rows(&fx.app),
+        [
+            s(0, "Locals", ""),
+            s(1, "line", "2"),
+            s(1, "point", "Point"),
+            s(1, "name", "\"main\""),
+            s(0, "Registers", ""),
+        ]
+    );
+    let screen = fx.screen();
+    assert!(
+        screen.contains("VARIABLES") && screen.contains("line: 2"),
+        "{screen}"
+    );
+
+    // → opens a struct, fetching its fields.
+    fx.app.run_view.selected = row_named(&fx.app, "point");
+    fx.press(KeyCode::Right);
+    settle(&mut fx, "point's fields", |app| row_named_opt(app, "y"));
+    assert_eq!(value_rows(&fx.app)[3..5], [s(2, "x", "1"), s(2, "y", "4")]);
+
+    // Insert adds a watch; one that cannot be evaluated says why, in red.
+    fx.press(KeyCode::Insert);
+    fx.type_text("line");
+    fx.press(KeyCode::Enter);
+    fx.app.run_command(Command::AddWatchExpression);
+    fx.type_text("nope");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.run_view.watches, ["line", "nope"]);
+    settle(&mut fx, "the watches", |app| {
+        app.dap.evaluated("nope").is_some()
+    });
+    let screen = fx.screen();
+    // Cut short at the sidebar's edge; resting on it says it all.
+    let why = "no symbol";
+    assert!(screen.contains("nope: no symbol"), "{screen}");
+    assert_eq!(
+        fx.cell_at(find_on(&screen, why).unwrap()).fg,
+        crate::theme::palette().diagnostic_error
+    );
+
+    // A step: what changed is marked; point stays open.
+    fx.key(KeyCode::F(10), KeyModifiers::NONE);
+    fx.wait_until("the step", |app| {
+        stopped_at(app) == Some(("main".into(), 2))
+    });
+    fx.app.show_view(Activity::Run);
+    settle(&mut fx, "the new values", |app| {
+        value_rows(app).contains(&(1, "line".into(), "3".into()))
+            && value_rows(app).contains(&(2, "y".into(), "6".into()))
+            && matches!(app.dap.evaluated("line"), Some(Ok(v)) if v.value == "3")
+    });
+    let warning = crate::theme::palette().diagnostic_warning;
+    let screen = fx.screen();
+    let at = find_on(&screen, "line: 3").unwrap();
+    assert_eq!(fx.cell_at(Position::new(at.x + 6, at.y)).fg, warning);
+    assert_ne!(
+        fx.cell_at(find_on(&screen, "\"main\"").unwrap()).fg,
+        warning,
+        "the same"
+    );
+
+    // Ctrl+C copies a value.
+    fx.app.run_view.selected = row_named(&fx.app, "line");
+    fx.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "3");
+
+    // F2 edits a watch, here into one with fields; → opens it.
+    fx.app.run_view.selected = row_named(&fx.app, "nope");
+    fx.press(KeyCode::F(2));
+    for _ in 0..4 {
+        fx.press(KeyCode::Backspace);
+    }
+    fx.type_text("point");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.run_view.watches, ["line", "point"]);
+    settle(&mut fx, "point's value", |app| {
+        matches!(app.dap.evaluated("point"), Some(Ok(_)))
+    });
+    fx.app.run_view.selected = row_named(&fx.app, "point");
+    // The watch, not the local of the same name: the last.
+    fx.app.run_view.selected = fx
+        .app
+        .run_rows()
+        .iter()
+        .position(|r| *r == RunRow::Watch(1))
+        .unwrap();
+    fx.press(KeyCode::Right);
+    settle(&mut fx, "the watch's fields", |app| {
+        value_rows(app).ends_with(&[
+            (0, "=point".into(), String::new()),
+            (1, "x".into(), "1".into()),
+            (1, "y".into(), "6".into()),
+        ])
+    });
+
+    // Delete removes one; the rest is kept in the session, for this folder.
+    fx.app.run_view.selected = fx
+        .app
+        .run_rows()
+        .iter()
+        .position(|r| *r == RunRow::Watch(0))
+        .unwrap();
+    fx.press(KeyCode::Delete);
+    assert_eq!(fx.app.run_view.watches, ["point"]);
+    assert_eq!(fx.app.session().watches, ["point"]);
+
+    // Not debugging, a watch has no value.
+    fx.key(KeyCode::F(5), KeyModifiers::SHIFT);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    assert!(fx.screen().contains("point: not available"));
+
+    // Add to Watch, in the editor: the word at the cursor.
+    fx.app.focus = Focus::Editor;
+    fx.app.workspace.active_mut().unwrap().go_to(2, 6);
+    fx.app.run_command(Command::AddToWatch);
+    assert_eq!(fx.app.run_view.watches, ["point", "inner"]);
+}
+
+fn row_named_opt(app: &App, name: &str) -> bool {
+    app.run_rows()
+        .iter()
+        .any(|row| matches!(row, RunRow::Value { name: n, .. } if n == name))
 }

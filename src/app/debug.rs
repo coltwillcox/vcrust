@@ -452,8 +452,9 @@ impl App {
                     self.panel.console = true;
                 }
                 Update::Output { category, text } => self.debug_console.push(&category, &text),
-                Update::Breakpoints | Update::Continued | Update::Threads => {}
+                Update::Breakpoints | Update::Continued | Update::Threads | Update::Values => {}
                 Update::Stopped { reason, frame } => {
+                    self.values_stopped();
                     let Some(frame) = frame else {
                         self.message = Some(format!("Paused ({reason}), with no source to show"));
                         continue;

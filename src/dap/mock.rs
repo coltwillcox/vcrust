@@ -85,6 +85,33 @@ impl Program {
         );
     }
 
+    /// A frame's line: 0 the current, 1 its caller's a line up.
+    fn line_of(&self, frame: i64) -> u64 {
+        self.at.as_ref().map_or(0, |(_, line)| line - frame as u64)
+    }
+
+    fn variables(&self, reference: i64) -> Vec<Value> {
+        match reference {
+            2000 => vec![json!({"name": "rip", "value": "0x1000", "variablesReference": 0})],
+            1000.. if reference % 100 == 0 => {
+                let line = self.line_of((reference - 1000) / 100);
+                vec![
+                    json!({"name": "line", "value": line.to_string(), "type": "u64", "variablesReference": 0}),
+                    json!({"name": "point", "value": "Point", "type": "Point", "variablesReference": reference + 1}),
+                    json!({"name": "name", "value": format!("\"{}\"", self.function), "type": "&str", "variablesReference": 0}),
+                ]
+            }
+            1000.. => {
+                let line = self.line_of((reference - 1001) / 100);
+                vec![
+                    json!({"name": "x", "value": "1", "type": "i32", "variablesReference": 0}),
+                    json!({"name": "y", "value": (line * 2).to_string(), "type": "i32", "variablesReference": 0}),
+                ]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// On to the next breakpoint after where it is, or the end.
     fn run(&mut self) {
         let after = self.at.clone();
@@ -227,6 +254,43 @@ fn mock_debug_adapter() {
                     _ => "main",
                 };
                 program.stop("step");
+            }
+            // Frame `f`'s Locals are reference 1000 + 100f: `line` (its
+            // line), `point` (+1: x 1, y twice the line) and `name`; its
+            // Registers, expensive, 2000.
+            "scopes" => {
+                let frame = arguments["frameId"].as_i64().unwrap_or(0);
+                let scopes = json!([
+                    {"name": "Locals", "variablesReference": 1000 + 100 * frame},
+                    {"name": "Registers", "variablesReference": 2000, "expensive": true},
+                ]);
+                program.respond(&message, true, json!({"scopes": scopes}));
+            }
+            "variables" => {
+                let reference = arguments["variablesReference"].as_i64().unwrap_or(0);
+                let variables = program.variables(reference);
+                program.respond(&message, true, json!({"variables": variables}));
+            }
+            "evaluate" => {
+                let frame = arguments["frameId"].as_i64().unwrap_or(0);
+                let expression = arguments["expression"].as_str().unwrap_or_default();
+                let locals = program.variables(1000 + 100 * frame);
+                match locals.iter().find(|v| v["name"] == expression) {
+                    Some(v) => program.respond(
+                        &message,
+                        true,
+                        json!({"result": v["value"], "type": v["type"],
+                            "variablesReference": v["variablesReference"]}),
+                    ),
+                    None => {
+                        let seq = program.next();
+                        send(
+                            json!({"seq": seq, "type": "response", "request_seq": message["seq"],
+                            "success": false, "command": "evaluate",
+                            "message": format!("no symbol \"{expression}\" in current context")}),
+                        );
+                    }
+                }
             }
             "threads" => {
                 let threads = json!([{"id": 1, "name": "main"}, {"id": 2, "name": "worker"}]);

@@ -52,6 +52,12 @@ pub enum Command {
     ShowOutline,
     ShowBookmarks,
     ShowRunAndDebug,
+    AddWatchExpression,
+    AddToWatch,
+    EditWatchExpression,
+    RemoveWatchExpression,
+    RemoveAllWatchExpressions,
+    CopyValue,
     GoToSymbol,
     GoToWorkspaceSymbol,
     ShowCodeLensCommands,
@@ -243,7 +249,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 221] = [
+    pub const ALL: [Self; 227] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -358,6 +364,12 @@ impl Command {
         Self::ShowOutline,
         Self::ShowBookmarks,
         Self::ShowRunAndDebug,
+        Self::AddWatchExpression,
+        Self::AddToWatch,
+        Self::EditWatchExpression,
+        Self::RemoveWatchExpression,
+        Self::RemoveAllWatchExpressions,
+        Self::CopyValue,
         Self::OutlineFollowCursor,
         Self::OutlineSortByPosition,
         Self::OutlineSortByName,
@@ -516,6 +528,12 @@ impl Command {
             Self::ShowOutline => "View: Show Outline",
             Self::ShowBookmarks => "View: Show Bookmarks",
             Self::ShowRunAndDebug => "View: Show Run and Debug",
+            Self::AddWatchExpression => "Debug: Add Watch Expression",
+            Self::AddToWatch => "Debug: Add to Watch",
+            Self::EditWatchExpression => "Debug: Edit Watch Expression",
+            Self::RemoveWatchExpression => "Debug: Remove Expression",
+            Self::RemoveAllWatchExpressions => "Debug: Remove All Expressions",
+            Self::CopyValue => "Debug: Copy Value",
             Self::OutlineFollowCursor => "Outline: Follow Cursor",
             Self::OutlineSortByPosition => "Outline: Sort By: Position",
             Self::OutlineSortByName => "Outline: Sort By: Name",
@@ -843,6 +861,12 @@ impl Command {
             | Self::ChangeEncoding
             | Self::ShowOutline
             | Self::ShowBookmarks
+            | Self::AddWatchExpression
+            | Self::AddToWatch
+            | Self::EditWatchExpression
+            | Self::RemoveWatchExpression
+            | Self::RemoveAllWatchExpressions
+            | Self::CopyValue
             | Self::OutlineFollowCursor
             | Self::OutlineSortByPosition
             | Self::OutlineSortByName
@@ -969,6 +993,14 @@ impl Command {
             Self::ShowOutline => "outline.focus",
             Self::ShowBookmarks => "bookmarksExplorer.focus",
             Self::ShowRunAndDebug => "workbench.view.debug",
+            Self::AddWatchExpression => "workbench.debug.viewlet.action.addWatchExpression",
+            Self::AddToWatch => "editor.debug.action.selectionToWatch",
+            Self::EditWatchExpression => "debug.renameWatchExpression",
+            Self::RemoveWatchExpression => "debug.removeWatchExpression",
+            Self::RemoveAllWatchExpressions => {
+                "workbench.debug.viewlet.action.removeAllWatchExpressions"
+            }
+            Self::CopyValue => "workbench.debug.viewlet.action.copyValue",
             Self::OutlineFollowCursor => "outline.followCursor",
             Self::OutlineSortByPosition => "outline.sortByPosition",
             Self::OutlineSortByName => "outline.sortByName",

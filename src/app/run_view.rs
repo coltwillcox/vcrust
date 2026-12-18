@@ -1,5 +1,6 @@
 //! The Run and Debug view: a toolbar, the launch configurations (or, while
-//! debugging, the call stack) and every breakpoint, each section folding.
+//! debugging, the variables and the call stack), watch expressions and every
+//! breakpoint, each section folding. The values' rows are in `run_values`.
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +15,8 @@ use crate::{commands::Command, dap::State, editor::Breakpoint};
 pub enum RunSection {
     /// What F5 can launch, while not debugging.
     Launch,
+    Variables,
+    Watch,
     CallStack,
     Breakpoints,
 }
@@ -22,6 +25,8 @@ impl RunSection {
     pub fn title(self) -> &'static str {
         match self {
             Self::Launch => "CONFIGURATIONS",
+            Self::Variables => "VARIABLES",
+            Self::Watch => "WATCH",
             Self::CallStack => "CALL STACK",
             Self::Breakpoints => "BREAKPOINTS",
         }
@@ -43,6 +48,18 @@ pub enum RunRow {
     Frame(usize),
     /// `path`'s `n`th breakpoint.
     Breakpoint(PathBuf, usize),
+    /// A scope or a variable (`value` empty for a scope), `depth` in, folded
+    /// or not by `key`; `reference` non-zero when it has children.
+    Value {
+        key: String,
+        depth: usize,
+        name: String,
+        value: String,
+        kind: Option<String>,
+        reference: i64,
+    },
+    /// The `n`th watch expression.
+    Watch(usize),
     /// Said where a section has nothing.
     Note(String),
 }
@@ -96,6 +113,13 @@ pub struct RunView {
     pub scroll: usize,
     pub folded: Vec<RunSection>,
     pub error: Option<String>,
+    /// Watch expressions, kept per folder in the session.
+    pub watches: Vec<String>,
+    /// Values whose open state differs from their default, by key.
+    pub toggled: std::collections::HashSet<String>,
+    /// Values shown this stop, and at the last, by key.
+    pub seen: std::collections::HashMap<String, String>,
+    pub before: std::collections::HashMap<String, String>,
 }
 
 impl App {
@@ -104,6 +128,7 @@ impl App {
     pub(crate) fn refresh_run_view(&mut self) {
         self.sync_breakpoints();
         if self.debugging() {
+            self.fetch_values();
             return;
         }
         match self.launch_choices() {
@@ -122,6 +147,14 @@ impl App {
         let folded = |s| self.run_view.folded.contains(&s);
         let mut rows = Vec::new();
         if self.debugging() {
+            rows.push(RunRow::Header(RunSection::Variables));
+            if !folded(RunSection::Variables) {
+                self.variable_rows(&mut rows);
+            }
+            rows.push(RunRow::Header(RunSection::Watch));
+            if !folded(RunSection::Watch) {
+                self.watch_rows(&mut rows);
+            }
             rows.push(RunRow::Header(RunSection::CallStack));
             if !folded(RunSection::CallStack) {
                 let (threads, stopped, _) = self.dap.threads();
@@ -150,6 +183,10 @@ impl App {
                     )),
                     None => rows.extend((0..self.launch_choices.len()).map(RunRow::Launch)),
                 }
+            }
+            rows.push(RunRow::Header(RunSection::Watch));
+            if !folded(RunSection::Watch) {
+                self.watch_rows(&mut rows);
             }
         }
         rows.push(RunRow::Header(RunSection::Breakpoints));
@@ -239,9 +276,35 @@ impl App {
             KeyCode::Home => 0,
             KeyCode::End => last,
             KeyCode::Left | KeyCode::Right => {
-                if let Some(RunRow::Header(section)) = row {
-                    self.fold_run_section(section, key.code == KeyCode::Left);
+                let open = key.code == KeyCode::Right;
+                match row {
+                    Some(RunRow::Header(section)) => self.fold_run_section(section, !open),
+                    Some(RunRow::Value { key, reference, .. })
+                        if reference != 0 && self.value_open(&key) != open =>
+                    {
+                        self.toggle_value(&key);
+                    }
+                    Some(RunRow::Watch(i)) => {
+                        if let Some(key) = self.watch_key(i)
+                            && self.value_open(&key) != open
+                        {
+                            self.toggle_value(&key);
+                        }
+                    }
+                    _ => {}
                 }
+                selected
+            }
+            KeyCode::Insert => {
+                self.add_watch_expression();
+                selected
+            }
+            KeyCode::F(2) => {
+                self.edit_watch_expression();
+                selected
+            }
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.copy_value();
                 selected
             }
             KeyCode::Enter => {
@@ -264,10 +327,14 @@ impl App {
                 return;
             }
             KeyCode::Delete | KeyCode::Backspace => {
-                if let Some(RunRow::Breakpoint(path, index)) = row {
-                    self.edit_listed_breakpoints(&path, |list| {
-                        list.remove(index);
-                    });
+                match row {
+                    Some(RunRow::Breakpoint(path, index)) => {
+                        self.edit_listed_breakpoints(&path, |list| {
+                            list.remove(index);
+                        });
+                    }
+                    Some(RunRow::Watch(_)) => self.remove_watch_expression(),
+                    _ => {}
                 }
                 selected
             }
@@ -323,7 +390,17 @@ impl App {
                     self.focus = Focus::Editor;
                 }
             }
-            RunRow::Thread { .. } | RunRow::Note(_) => {}
+            RunRow::Value { key, reference, .. } if *reference != 0 => self.toggle_value(key),
+            &RunRow::Watch(index) => match self.dap.evaluated(&self.run_view.watches[index]) {
+                Some(Ok(v)) if v.reference != 0 => {
+                    if let Some(key) = self.watch_key(index) {
+                        self.toggle_value(&key);
+                    }
+                }
+                _ if leave => self.edit_watch_expression(),
+                _ => {}
+            },
+            RunRow::Thread { .. } | RunRow::Note(_) | RunRow::Value { .. } => {}
         }
     }
 
@@ -398,7 +475,26 @@ impl App {
     /// menu, the cursor taken to it.
     pub(super) fn right_press_run(&mut self, row: usize, menu_at: (u16, u16)) {
         let index = self.run_view.scroll + row;
-        let Some(RunRow::Breakpoint(path, i)) = self.run_rows().get(index).cloned() else {
+        let row = self.run_rows().get(index).cloned();
+        match row {
+            Some(RunRow::Watch(_)) => {
+                self.run_view.selected = index;
+                self.menu = Some(crate::menu::Menu::watch(menu_at, true));
+                return;
+            }
+            Some(RunRow::Value { depth, .. }) if depth > 0 => {
+                self.run_view.selected = index;
+                self.menu = Some(crate::menu::Menu::watch(menu_at, false));
+                return;
+            }
+            Some(RunRow::Header(RunSection::Watch)) => {
+                self.run_view.selected = index;
+                self.menu = Some(crate::menu::Menu::watch(menu_at, true));
+                return;
+            }
+            _ => {}
+        }
+        let Some(RunRow::Breakpoint(path, i)) = row else {
             return;
         };
         self.run_view.selected = index;
@@ -425,7 +521,8 @@ impl App {
         };
         Some(match rows.get(self.run_view.scroll + row)? {
             RunRow::Header(_) => return None,
-            RunRow::Note(text) => vec![text.clone()],
+            RunRow::Note(text) => vec![text.trim().to_string()],
+            row @ (RunRow::Value { .. } | RunRow::Watch(_)) => return self.value_tip(row),
             &RunRow::Launch(index) => {
                 let mut tip = vec![
                     self.launch_choices.get(index)?.label(),

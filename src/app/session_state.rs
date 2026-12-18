@@ -68,6 +68,7 @@ impl App {
             recent: self.recent.clone(),
             bookmarks: self.bookmarks.clone(),
             breakpoints: self.breakpoints.clone(),
+            watches: self.run_view.watches.clone(),
             recent_commands: self
                 .recent_commands
                 .iter()
@@ -200,6 +201,7 @@ impl App {
         }
         // Breakpoints, the same.
         self.breakpoints = session.breakpoints;
+        self.run_view.watches = session.watches;
         for ed in self.workspace.docs_mut() {
             if let Some(path) = ed.buffer.path() {
                 let saved = self.breakpoints.get(path).cloned().unwrap_or_default();

@@ -582,8 +582,11 @@ bookmarks of all; a click opens the view.
 | `↑` / `↓` / `PageUp` / `PageDown` / `Home` / `End` | Move through the rows |
 | `Enter` | Launch the configuration, choose the frame (opening it), go to the breakpoint, or fold the section |
 | `Space` | Turn the breakpoint off or on; elsewhere as `Enter`, staying in the view |
-| `←` / `→` | Fold / unfold the section on its header |
-| `Delete` | Remove the breakpoint |
+| `←` / `→` | Fold / unfold the section on its header, or a variable's (or watch's) fields |
+| `Insert` | Add a watch expression (`Debug: Add to Watch` takes the editor's selection or word) |
+| `F2` | Edit the watch expression |
+| `Ctrl+C` | Copy the variable's or watch's value |
+| `Delete` | Remove the breakpoint or the watch expression |
 | `Shift+F10` | The breakpoint's menu |
 | `Esc` | Back to the editor |
 
