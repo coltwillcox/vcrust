@@ -12,7 +12,9 @@
 //!
 //! with `git` and `sh` linked in `$S/bin`. `VCRUST_FUZZ_DUMP=<step>` prints
 //! the active editor's text and carets before that step; `VCRUST_FUZZ_UNDO`
-//! undoes every open file all the way at the end, to the text it opened with.
+//! undoes every open file all the way at the end, to the text it opened with;
+//! `VCRUST_FUZZ_VARIANT=1` or `2` wraps and splits with a big CRLF file open
+//! (other settings each); `VCRUST_FUZZ_PROGRESS` prints every 250th step.
 
 use super::*;
 
