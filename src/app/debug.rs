@@ -217,6 +217,7 @@ impl App {
                     request: config.request.clone(),
                     fields: config.fields.clone(),
                     rust: config.cargo.is_some(),
+                    device: None,
                 };
                 match config.cargo {
                     Some(cargo) => self.build_then_debug(cargo, plan),
@@ -232,6 +233,7 @@ impl App {
                     request: "launch".into(),
                     fields,
                     rust: true,
+                    device: None,
                 };
                 let cargo = CargoBuild {
                     args: launch::build_args(&[]),
@@ -259,6 +261,7 @@ impl App {
             request: "launch".into(),
             fields,
             rust: true,
+            device: None,
         };
         self.build_then_debug(cargo, plan);
     }
@@ -356,8 +359,17 @@ impl App {
         self.start_plan(plan);
     }
 
-    fn start_plan(&mut self, plan: LaunchPlan) {
+    fn start_plan(&mut self, mut plan: LaunchPlan) {
         self.sync_breakpoints();
+        // gdb, on Unix: the program gets a terminal tab of its own, its input
+        // and output there (an open one is used again).
+        plan.device = None;
+        if cfg!(unix)
+            && self.dap.adapter_for(&plan).as_deref() == Ok("gdb")
+            && launch::wants_terminal(&plan.fields)
+        {
+            plan.device = self.debug_device(&plan.label);
+        }
         self.message = Some(match self.dap.start(plan, &self.breakpoints) {
             Ok(adapter) => format!("Starting {adapter}…"),
             Err(why) => why,
@@ -377,12 +389,62 @@ impl App {
 
     /// Debug: Restart.
     pub(super) fn restart_debugging(&mut self) {
-        self.sync_breakpoints();
+        let Some(plan) = self.dap.last_plan().cloned() else {
+            self.message = Some("Nothing to restart: F5 starts".into());
+            return;
+        };
         let _ = self.dap.stop();
-        self.message = Some(match self.dap.restart(&self.breakpoints) {
-            Ok(adapter) => format!("Restarting with {adapter}…"),
-            Err(why) => why,
-        });
+        self.start_plan(plan);
+    }
+
+    /// A terminal tab for gdb's program, its device: the last one if still
+    /// open, else a new one.
+    fn debug_device(&mut self, label: &str) -> Option<std::path::PathBuf> {
+        if let Some(device) = &self.debug_tty
+            && self.panel.with_device(device).is_some()
+        {
+            return Some(device.clone());
+        }
+        let size = self.terminal_size();
+        let run = crate::shell::Run::Device {
+            title: format!("Debug: {label}"),
+        };
+        match self.panel.run(run, size) {
+            Ok(shell) => {
+                self.debug_tty = shell.device.clone();
+                self.debug_tty.clone()
+            }
+            Err(err) => {
+                self.message = Some(format!("Cannot open a terminal for the program: {err}"));
+                None
+            }
+        }
+    }
+
+    /// The adapter asked for its program to run in a terminal: a tab of its
+    /// own (ended ones closed first).
+    fn run_in_terminal(
+        &mut self,
+        seq: i64,
+        args: Vec<String>,
+        cwd: Option<std::path::PathBuf>,
+        env: Vec<(String, Option<String>)>,
+        title: Option<String>,
+    ) {
+        self.panel.close_ended();
+        let size = self.terminal_size();
+        let run = crate::shell::Run::Program {
+            args,
+            cwd: cwd.unwrap_or_else(|| self.workspace.root().to_path_buf()),
+            env,
+            title: title.unwrap_or_else(|| "Debug".into()),
+        };
+        let result = self.panel.run(run, size).map(|shell| shell.pid());
+        if let Err(err) = &result {
+            self.message = Some(format!("Cannot run the program in a terminal: {err}"));
+        }
+        self.dap
+            .ran_in_terminal(seq, result.map_err(|err| err.to_string()));
     }
 
     /// F10 / F11 / Shift+F11.
@@ -460,11 +522,26 @@ impl App {
                 Update::Started { label, adapter } => {
                     self.debug_console.clear();
                     self.message = Some(format!("Debugging {label} with {adapter}"));
-                    // The console shows, the editor keeps the keys.
+                    // The console shows (or the program's terminal), the
+                    // editor keeps the keys.
                     self.panel.visible = true;
                     self.panel.problems = false;
-                    self.panel.console = true;
+                    let device = self.dap.last_plan().and_then(|p| p.device.clone());
+                    match device.and_then(|d| self.panel.with_device(&d)) {
+                        Some(tab) => {
+                            self.panel.active = tab;
+                            self.panel.console = false;
+                        }
+                        None => self.panel.console = true,
+                    }
                 }
+                Update::RunInTerminal {
+                    seq,
+                    args,
+                    cwd,
+                    env,
+                    title,
+                } => self.run_in_terminal(seq, args, cwd, env, title),
                 Update::Output { category, text } => self.debug_console.push(&category, &text),
                 Update::Values => self.refresh_debug_hover(),
                 Update::Evaluated { value, .. } => self.console_evaluated(value),

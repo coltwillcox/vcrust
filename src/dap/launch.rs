@@ -385,8 +385,13 @@ pub fn runnable_build(runnable: &Value) -> Option<(CargoBuild, Vec<String>, Path
 /// printers; CodeLLDB is told the language.
 pub fn launch_arguments(adapter: &str, fields: &Map<String, Value>, rust: bool) -> Value {
     let mut fields = fields.clone();
+    // VS Code's `console`: the program in a terminal unless `internalConsole`.
+    let terminal = wants_terminal(&fields);
     match adapter {
         "lldb-dap" => {
+            fields
+                .entry("runInTerminal")
+                .or_insert_with(|| terminal.into());
             if let Some(Value::Object(env)) = fields.get("env") {
                 let list: Vec<Value> = env
                     .iter()
@@ -401,14 +406,26 @@ pub fn launch_arguments(adapter: &str, fields: &Map<String, Value>, rust: bool) 
                 fields.insert("initCommands".into(), json!(commands));
             }
         }
-        "CodeLLDB" if rust => {
-            fields
-                .entry("sourceLanguages")
-                .or_insert_with(|| json!(["rust"]));
+        "CodeLLDB" => {
+            fields.entry("terminal").or_insert_with(|| match terminal {
+                true => "integrated".into(),
+                false => "console".into(),
+            });
+            if rust {
+                fields
+                    .entry("sourceLanguages")
+                    .or_insert_with(|| json!(["rust"]));
+            }
         }
         _ => {}
     }
     Value::Object(fields)
+}
+
+/// Whether the program is to have a terminal (its input, and its output
+/// there): unless launch.json's `console` is `internalConsole`.
+pub fn wants_terminal(fields: &Map<String, Value>) -> bool {
+    fields.get("console").and_then(Value::as_str) != Some("internalConsole")
 }
 
 /// What rust-lldb runs first: the toolchain's formatters for Rust types.

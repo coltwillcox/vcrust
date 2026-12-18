@@ -897,3 +897,97 @@ fn the_debug_console_evaluates_what_is_typed() {
     assert_eq!(fx.app.message.as_deref(), Some("Not debugging: F5 starts"));
     assert_eq!(input(&fx), "line", "kept");
 }
+
+/// The mock as gdb (or not), a launch.json of one configuration.
+#[cfg(unix)]
+fn terminal_fixture(name: &str, adapter: &str, config: &str) -> Fixture {
+    let launch = format!(r#"{{"configurations": [{config}]}}"#);
+    let mut fx = Fixture::new(
+        name,
+        &[("a.rs", "fn main() {}\n"), (".vscode/launch.json", &launch)],
+    );
+    let mut mock = crate::dap::mock::config();
+    mock.name = adapter.into();
+    fx.app.dap.set_configs(vec![mock]);
+    fx.open("a.rs");
+    fx
+}
+
+#[cfg(unix)]
+fn tab_shows(app: &App, name: &str, text: &str) -> bool {
+    app.panel
+        .shells
+        .iter()
+        .find(|s| s.name.starts_with(name))
+        .is_some_and(|s| s.with_screen(|screen| screen.contents().contains(text)))
+}
+
+#[test]
+#[cfg(unix)]
+fn a_program_asked_to_run_in_a_terminal_gets_a_tab_and_its_input() {
+    let config = r#"{"name": "Term", "type": "mock", "request": "launch",
+        "program": "${workspaceFolder}/prog", "runInTerminal": true}"#;
+    let mut fx = terminal_fixture("run_in_terminal", "mock", config);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the program's output", |app| {
+        tab_shows(app, "mock program", "hello from the terminal")
+    });
+    let index = fx.app.panel.active;
+    assert_eq!(fx.app.panel.shells[index].name, "mock program");
+    assert!(!fx.app.panel.console, "its tab shown");
+    // The adapter is told its process.
+    let pid = fx.app.panel.shells[index].pid().unwrap();
+    fx.wait_until("the answer", |app| {
+        app.debug_console
+            .lines
+            .iter()
+            .any(|(_, t)| *t == format!("ran in terminal: {pid}"))
+    });
+    // Typed there, read by the program; ended, its tab stays.
+    fx.app.panel.shells[index].write(b"typed\r");
+    fx.wait_until("the read", |app| {
+        tab_shows(app, "mock program", "got typed")
+    });
+    fx.wait_until("the end of it", |app| {
+        app.panel
+            .shells
+            .iter()
+            .any(|s| s.name == "mock program (ended)")
+    });
+    fx.key(KeyCode::F(5), KeyModifiers::SHIFT);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+}
+
+#[test]
+#[cfg(unix)]
+fn gdb_gives_the_program_a_terminal_tab_unless_told_not_to() {
+    let config = r#"{"name": "Tty", "type": "gdb", "request": "launch",
+        "program": "${workspaceFolder}/prog"}"#;
+    let mut fx = terminal_fixture("gdb_tty", "gdb", config);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the output on its terminal", |app| {
+        tab_shows(app, "Debug: Tty", "output on the tty")
+    });
+    let device = fx.app.panel.shells[fx.app.panel.active].device.clone();
+    assert!(device.is_some());
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    // Again: the same tab.
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    assert_eq!(fx.app.panel.shells.len(), 1);
+
+    // `"console": "internalConsole"`: none.
+    let config = r#"{"name": "Plain", "type": "gdb", "request": "launch",
+        "program": "${workspaceFolder}/prog", "console": "internalConsole"}"#;
+    let mut fx = terminal_fixture("gdb_console", "gdb", config);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    assert!(fx.app.panel.shells.is_empty());
+    assert!(
+        fx.app
+            .debug_console
+            .lines
+            .iter()
+            .any(|(_, t)| t == "hello from mock")
+    );
+}

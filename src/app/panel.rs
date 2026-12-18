@@ -85,16 +85,21 @@ impl App {
         }
     }
 
-    /// A shell in `dir`, shown in the panel. Returns whether it started.
-    pub(super) fn start_shell(&mut self, dir: &Path) -> bool {
+    /// A terminal's rows and columns, as the panel shows them.
+    pub(super) fn terminal_size(&self) -> (u16, u16) {
         let screen = self.view.panel_screen;
-        let size = if screen.is_empty() {
+        if screen.is_empty() {
             // Not drawn yet: compute its size.
             let (_, panel) = crate::layout::split_panel(self.view.areas.editor, self.panel.height);
             panel.map_or((10, 80), |p| (p.height.saturating_sub(1), p.width))
         } else {
             (screen.height, screen.width)
-        };
+        }
+    }
+
+    /// A shell in `dir`, shown in the panel. Returns whether it started.
+    pub(super) fn start_shell(&mut self, dir: &Path) -> bool {
+        let size = self.terminal_size();
         match self.panel.create(dir, size) {
             Ok(()) => true,
             Err(err) => {

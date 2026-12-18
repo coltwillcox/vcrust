@@ -4,7 +4,7 @@
 use std::{
     io::{self, Read, Write},
     num::NonZeroU16,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -13,12 +13,28 @@ use std::{
     thread,
 };
 
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, SlavePty, native_pty_system};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::events::AppEvent;
 
-/// A shell and its screen.
+/// What a terminal tab runs.
+pub enum Run {
+    /// The shell, in this folder.
+    Shell(PathBuf),
+    /// A program a debug adapter asked for (`runInTerminal`).
+    Program {
+        args: Vec<String>,
+        cwd: PathBuf,
+        /// `None` unsets it.
+        env: Vec<(String, Option<String>)>,
+        title: String,
+    },
+    /// Nothing yet: a terminal for gdb to give the program it debugs.
+    Device { title: String },
+}
+
+/// A shell (or a debugged program) and its screen.
 pub struct Shell {
     pub id: usize,
     /// Tab name: `bash`, `pwsh`.
@@ -26,7 +42,14 @@ pub struct Shell {
     parser: Arc<Mutex<vt100::Parser>>,
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
+    /// None for a [`Run::Device`], which holds its terminal open instead.
+    killer: Option<Box<dyn ChildKiller + Send + Sync>>,
+    _slave: Option<Box<dyn SlavePty + Send>>,
+    /// The terminal's device (Unix), for gdb.
+    pub device: Option<PathBuf>,
+    /// A debugged program's: kept when it ends, its output to read.
+    pub keep: bool,
+    pub ended: bool,
     /// Set when the reader signals output, cleared when drawn, so a burst is
     /// one event.
     unseen: Arc<AtomicBool>,
@@ -36,8 +59,8 @@ pub struct Shell {
 }
 
 impl Shell {
-    /// Starts `$SHELL` / `%COMSPEC%` in `dir`.
-    fn spawn(id: usize, dir: &Path, size: (u16, u16), tx: Sender<AppEvent>) -> io::Result<Self> {
+    /// Starts `$SHELL` / `%COMSPEC%` in a folder, or a program, or nothing.
+    fn spawn(id: usize, run: Run, size: (u16, u16), tx: Sender<AppEvent>) -> io::Result<Self> {
         let (rows, cols) = (size.0.max(1), size.1.max(1));
         let pair = native_pty_system()
             .openpty(PtySize {
@@ -48,26 +71,64 @@ impl Shell {
             })
             .map_err(io::Error::other)?;
         let settings = crate::settings::current();
-        let mut command = if settings.shell.is_empty() {
-            CommandBuilder::new_default_prog()
-        } else {
-            let mut command = CommandBuilder::new(&settings.shell);
-            command.args(&settings.shell_args);
-            command
+        let (command, name) = match &run {
+            Run::Shell(dir) => {
+                let mut command = if settings.shell.is_empty() {
+                    CommandBuilder::new_default_prog()
+                } else {
+                    let mut command = CommandBuilder::new(&settings.shell);
+                    command.args(&settings.shell_args);
+                    command
+                };
+                command.cwd(dir);
+                (Some(command), shell_name(&settings.shell))
+            }
+            Run::Program {
+                args,
+                cwd,
+                env,
+                title,
+            } => {
+                let program = args
+                    .first()
+                    .ok_or_else(|| io::Error::other("nothing to run"))?;
+                let mut command = CommandBuilder::new(program);
+                command.args(&args[1..]);
+                command.cwd(cwd);
+                for (key, value) in env {
+                    match value {
+                        Some(value) => command.env(key, value),
+                        None => command.env_remove(key),
+                    }
+                }
+                (Some(command), title.clone())
+            }
+            Run::Device { title } => (None, title.clone()),
         };
-        command.cwd(dir);
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
-        command.env("TERM_PROGRAM", "vcrust");
-        let mut child = pair
-            .slave
-            .spawn_command(command)
-            .map_err(io::Error::other)?;
-        // So reading ends when the shell does.
-        drop(pair.slave);
-        let name = shell_name(&settings.shell);
-        let killer = child.clone_killer();
-        let pid = child.process_id();
+        let (killer, pid, slave, child) = match command {
+            Some(mut command) => {
+                command.env("TERM", "xterm-256color");
+                command.env("COLORTERM", "truecolor");
+                command.env("TERM_PROGRAM", "vcrust");
+                let child = pair
+                    .slave
+                    .spawn_command(command)
+                    .map_err(io::Error::other)?;
+                // So reading ends when the program does.
+                drop(pair.slave);
+                (
+                    Some(child.clone_killer()),
+                    child.process_id(),
+                    None,
+                    Some(child),
+                )
+            }
+            None => (None, None, Some(pair.slave), None),
+        };
+        #[cfg(unix)]
+        let device = pair.master.tty_name();
+        #[cfg(not(unix))]
+        let device = None;
         let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
         let writer = pair.master.take_writer().map_err(io::Error::other)?;
         let parser = Arc::new(Mutex::new(vt100::Parser::new(
@@ -96,10 +157,13 @@ impl Shell {
                 }
             }
         });
-        thread::spawn(move || {
-            let _ = child.wait();
-            let _ = tx.send(AppEvent::ShellExited(id));
-        });
+        if let Some(mut child) = child {
+            thread::spawn(move || {
+                let _ = child.wait();
+                let _ = tx.send(AppEvent::ShellExited(id));
+            });
+        }
+        let keep = !matches!(run, Run::Shell(_));
 
         Ok(Self {
             id,
@@ -108,10 +172,19 @@ impl Shell {
             writer,
             master: pair.master,
             killer,
+            _slave: slave,
+            device,
+            keep,
+            ended: false,
             unseen,
             size: (rows, cols),
             pid,
         })
+    }
+
+    /// Its process, if it runs one.
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
     }
 
     /// The shell's working folder, where the system tells (Linux's `/proc`).
@@ -184,7 +257,9 @@ impl Shell {
 
 impl Drop for Shell {
     fn drop(&mut self) {
-        let _ = self.killer.kill();
+        if let Some(killer) = &mut self.killer {
+            let _ = killer.kill();
+        }
     }
 }
 
@@ -257,12 +332,33 @@ impl Panel {
 
     /// Starts a shell in `dir` and shows it.
     pub fn create(&mut self, dir: &Path, size: (u16, u16)) -> io::Result<()> {
-        let shell = Shell::spawn(self.next_id, dir, size, self.tx.clone())?;
+        self.run(Run::Shell(dir.to_path_buf()), size).map(|_| ())
+    }
+
+    /// Starts `run` in a new tab, shown: the tab.
+    pub fn run(&mut self, run: Run, size: (u16, u16)) -> io::Result<&Shell> {
+        let shell = Shell::spawn(self.next_id, run, size, self.tx.clone())?;
         self.next_id += 1;
         self.shells.push(shell);
         self.active = self.shells.len() - 1;
         self.visible = true;
-        Ok(())
+        self.problems = false;
+        self.console = false;
+        Ok(&self.shells[self.active])
+    }
+
+    /// Closes debugged programs' tabs that ended.
+    pub fn close_ended(&mut self) {
+        while let Some(index) = self.shells.iter().position(|s| s.keep && s.ended) {
+            self.remove(index);
+        }
+    }
+
+    /// The tab whose terminal is `device`, if open.
+    pub fn with_device(&self, device: &Path) -> Option<usize> {
+        self.shells
+            .iter()
+            .position(|s| s.device.as_deref() == Some(device))
     }
 
     pub fn active_mut(&mut self) -> Option<&mut Shell> {
@@ -279,6 +375,13 @@ impl Panel {
     /// A shell ended: close its tab, and the panel with the last.
     pub fn exited(&mut self, id: usize) {
         if let Some(index) = self.shells.iter().position(|shell| shell.id == id) {
+            // A debugged program's stays, its output to read.
+            let shell = &mut self.shells[index];
+            if shell.keep {
+                shell.ended = true;
+                shell.name.push_str(" (ended)");
+                return;
+            }
             self.remove(index);
         }
     }
@@ -400,7 +503,7 @@ mod tests {
             ..Default::default()
         });
         let (tx, rx) = std::sync::mpsc::channel();
-        let shell = Shell::spawn(0, &std::env::temp_dir(), (5, 40), tx).unwrap();
+        let shell = Shell::spawn(0, Run::Shell(std::env::temp_dir()), (5, 40), tx).unwrap();
         crate::settings::apply(crate::settings::Settings::default());
         assert_eq!(shell.name, "sh");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);

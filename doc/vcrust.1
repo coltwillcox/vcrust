@@ -378,7 +378,10 @@ F5 launches the configuration from
 the binary, built first; Debug: Select and Start Debugging picks one, and a
 code lens's Debug builds and debugs that test. Where the program stops, the
 file opens at the line, tinted; its output goes to the Debug Console in the
-panel; resting the mouse on a variable shows its value. In a shell these
+panel (the program itself runs in a terminal tab, to be typed to, unless
+launch.json says
+.BR "\(dqconsole\(dq: \(dqinternalConsole\(dq" );
+resting the mouse on a variable shows its value. In a shell these
 keys stay the shell's unless debugging.
 .TP
 .BR Alt+Up ", " Alt+Down

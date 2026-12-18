@@ -430,6 +430,8 @@ pub struct App {
     pub debug_console: debug::DebugConsole,
     pub run_view: run_view::RunView,
     debug_hover: Option<run_values::DebugHover>,
+    /// The terminal tab gdb's program was last given.
+    debug_tty: Option<PathBuf>,
     /// What F5 last launched, by label; the choices last listed; a build's
     /// executables to pick from.
     last_launch: Option<String>,
@@ -621,6 +623,7 @@ impl App {
             debug_console: Default::default(),
             run_view: Default::default(),
             debug_hover: None,
+            debug_tty: None,
             last_launch: None,
             launch_choices: Vec::new(),
             built: None,

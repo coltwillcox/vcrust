@@ -363,6 +363,8 @@ pub struct LaunchPlan {
     pub fields: Map<String, Value>,
     /// Rust: the adapter is told, or given its formatters.
     pub rust: bool,
+    /// gdb: the terminal to give the program (`set inferior-tty`).
+    pub device: Option<PathBuf>,
 }
 
 /// A frame of the stopped thread's stack.
@@ -506,6 +508,8 @@ struct Session {
     exit_code: Option<i64>,
     /// Ended was said.
     ended: bool,
+    /// The launch (or attach) request was sent.
+    launched: bool,
 }
 
 impl Session {
@@ -678,6 +682,15 @@ pub enum Update {
     Threads,
     /// Scopes, variables or a watch's value came.
     Values,
+    /// The adapter asks for its program (`args`) to be run in a terminal:
+    /// [`Dap::ran_in_terminal`] answers request `seq`.
+    RunInTerminal {
+        seq: i64,
+        args: Vec<String>,
+        cwd: Option<PathBuf>,
+        env: Vec<(String, Option<String>)>,
+        title: Option<String>,
+    },
     /// What was typed in the Debug Console gave this, or failed.
     Evaluated {
         expression: String,
@@ -752,40 +765,12 @@ impl Dap {
         plan: LaunchPlan,
         breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>,
     ) -> Result<String, String> {
-        let all = self.found();
-        let found = match &plan.adapter {
-            Some(wanted) => all
-                .into_iter()
-                .find(|f| f.config.name.eq_ignore_ascii_case(wanted))
-                .ok_or_else(|| {
-                    format!(
-                        "{} needs {wanted}, not found: {}",
-                        plan.label,
-                        install_hint()
-                    )
-                })?,
-            None => all
-                .into_iter()
-                .next()
-                .ok_or_else(|| format!("No debug adapter found: {}", install_hint()))?,
-        };
+        let found = self.pick(&plan)?;
         let name = found.config.name.clone();
         let arguments = launch::launch_arguments(&name, &plan.fields, plan.rust);
         self.last_plan = Some(plan.clone());
         self.spawn(found, Purpose::Debug(plan, arguments), enabled(breakpoints))?;
         Ok(name)
-    }
-
-    /// Starts the last plan again.
-    pub fn restart(
-        &mut self,
-        breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>,
-    ) -> Result<String, String> {
-        let plan = self
-            .last_plan
-            .clone()
-            .ok_or_else(|| "Nothing to restart: F5 starts debugging".to_string())?;
-        self.start(plan, breakpoints)
     }
 
     fn spawn(
@@ -842,6 +827,7 @@ impl Dap {
             selected: 0,
             threads: Vec::new(),
             paused_on: None,
+            launched: false,
             stops: 0,
             scopes: None,
             variables: HashMap::new(),
@@ -863,7 +849,7 @@ impl Dap {
                 "linesStartAt1": true,
                 "columnsStartAt1": true,
                 "supportsVariableType": true,
-                "supportsRunInTerminalRequest": false,
+                "supportsRunInTerminalRequest": true,
             }),
             Pending::Initialize,
         );
@@ -885,6 +871,58 @@ impl Dap {
         (session.state == State::Stopped)
             .then(|| session.frames.iter().find(|f| f.path.is_some()))
             .flatten()
+    }
+
+    /// Answers the adapter's `runInTerminal` request `seq`: the program's
+    /// process, or why it did not start.
+    pub fn ran_in_terminal(&mut self, seq: i64, result: Result<Option<u32>, String>) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let next = session.next_seq;
+        session.next_seq += 1;
+        let mut response = json!({
+            "seq": next,
+            "type": "response",
+            "request_seq": seq,
+            "command": "runInTerminal",
+            "success": result.is_ok(),
+        });
+        match result {
+            Ok(pid) => response["body"] = json!({"processId": pid}),
+            Err(why) => response["message"] = why.into(),
+        }
+        session.process.send(response);
+    }
+
+    /// The adapter `plan` would use, or why none.
+    pub fn adapter_for(&self, plan: &LaunchPlan) -> Result<String, String> {
+        self.pick(plan).map(|f| f.config.name)
+    }
+
+    fn pick(&self, plan: &LaunchPlan) -> Result<Found, String> {
+        let all = self.found();
+        match &plan.adapter {
+            Some(wanted) => all
+                .into_iter()
+                .find(|f| f.config.name.eq_ignore_ascii_case(wanted))
+                .ok_or_else(|| {
+                    format!(
+                        "{} needs {wanted}, not found: {}",
+                        plan.label,
+                        install_hint()
+                    )
+                }),
+            None => all
+                .into_iter()
+                .next()
+                .ok_or_else(|| format!("No debug adapter found: {}", install_hint())),
+        }
+    }
+
+    /// The plan last started, to start again.
+    pub fn last_plan(&self) -> Option<&LaunchPlan> {
+        self.last_plan.as_ref()
     }
 
     /// The debugging session's adapter: `gdb`, `lldb-dap`...
@@ -1303,6 +1341,32 @@ impl Dap {
                     _ => {}
                 }
             }
+            // A program to run in a terminal, once launching: the app's to do.
+            Some("request")
+                if message["command"] == "runInTerminal"
+                    && session.launched
+                    && matches!(session.purpose, Purpose::Debug(..)) =>
+            {
+                let arguments = &message["arguments"];
+                let env = arguments["env"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(k, v)| (k.clone(), v.as_str().map(String::from)))
+                    .collect();
+                updates.push(Update::RunInTerminal {
+                    seq: message["seq"].as_i64().unwrap_or(0),
+                    args: arguments["args"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|a| a.as_str().map(String::from))
+                        .collect(),
+                    cwd: arguments["cwd"].as_str().map(PathBuf::from),
+                    env,
+                    title: arguments["title"].as_str().map(String::from),
+                });
+            }
             Some("request") => session.decline(&message),
             Some("response") => {
                 let pending = message["request_seq"]
@@ -1344,11 +1408,22 @@ impl Dap {
                             (Purpose::Debug(plan, arguments), true) => {
                                 let (request, arguments) =
                                     (plan.request.clone(), arguments.clone());
+                                let device = plan.device.clone();
                                 updates.push(Update::Started {
                                     label: plan.label.clone(),
                                     adapter: name,
                                 });
+                                // gdb: the program's terminal, set before it starts.
+                                if let Some(device) = device {
+                                    let command = format!("set inferior-tty {}", device.display());
+                                    session.request(
+                                        "evaluate",
+                                        json!({"expression": command, "context": "repl"}),
+                                        Pending::Control,
+                                    );
+                                }
                                 session.request(&request, arguments, Pending::Launch);
+                                session.launched = true;
                             }
                         }
                     }
@@ -1693,6 +1768,7 @@ mod tests {
             request: "launch".into(),
             fields,
             rust: true,
+            device: None,
         };
         let breakpoints = BTreeMap::from([(source.clone(), vec![Breakpoint::at(2)])]);
         let name = dap.start(plan, &breakpoints).unwrap();

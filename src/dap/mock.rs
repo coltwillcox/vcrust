@@ -52,6 +52,8 @@ struct Program {
     at: Option<(String, u64)>,
     function: &'static str,
     seq: i64,
+    /// gdb's `set inferior-tty`: the program's terminal.
+    device: Option<String>,
 }
 
 impl Program {
@@ -146,6 +148,15 @@ fn mock_debug_adapter() {
     let mut initialize = None;
     while let Some(message) = rpc::read_message(&mut reader) {
         if message["type"] == "response" {
+            // Its program, run in a terminal (or not): said.
+            if message["command"] == "runInTerminal" && initialize.is_none() {
+                let said = match message["success"] == true {
+                    true => format!("ran in terminal: {}\n", message["body"]["processId"]),
+                    false => format!("terminal refused: {}\n", message["message"]),
+                };
+                program.event("output", json!({"category": "console", "output": said}));
+                continue;
+            }
             if message["command"] == "runInTerminal"
                 && message["success"] == false
                 && let Some(request) = initialize.take()
@@ -188,6 +199,17 @@ fn mock_debug_adapter() {
                     json!({"category": "console", "output": format!("launch {path} {args}\n")}),
                 );
                 program.respond(&message, ok, Value::Null);
+                // Asked for a terminal: a program reading a line there.
+                if arguments["runInTerminal"] == true {
+                    let seq = program.next();
+                    let script = "echo hello from the terminal; read x; echo got $x";
+                    send(
+                        json!({"seq": seq, "type": "request", "command": "runInTerminal",
+                        "arguments": {"kind": "integrated", "title": "mock program",
+                            "cwd": arguments["cwd"], "args": ["sh", "-c", script],
+                            "env": {"MOCK_ENV": "set"}}}),
+                    );
+                }
             }
             "setBreakpoints" => {
                 let path = arguments["source"]["path"]
@@ -218,6 +240,13 @@ fn mock_debug_adapter() {
             }
             "configurationDone" => {
                 program.respond(&message, true, Value::Null);
+                // Given a terminal: the program's output goes there.
+                if let Some(device) = &program.device {
+                    let _ = std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(device)
+                        .and_then(|mut tty| tty.write_all(b"output on the tty\r\n"));
+                }
                 program.event(
                     "output",
                     json!({"category": "stdout", "output": "hello from "}),
@@ -271,6 +300,15 @@ fn mock_debug_adapter() {
                 let reference = arguments["variablesReference"].as_i64().unwrap_or(0);
                 let variables = program.variables(reference);
                 program.respond(&message, true, json!({"variables": variables}));
+            }
+            "evaluate"
+                if let Some(device) = arguments["expression"]
+                    .as_str()
+                    .and_then(|e| e.strip_prefix("set inferior-tty "))
+                    && arguments["context"] == "repl" =>
+            {
+                program.device = Some(device.to_string());
+                program.respond(&message, true, json!({"result": ""}));
             }
             "evaluate" => {
                 let frame = arguments["frameId"].as_i64().unwrap_or(0);
