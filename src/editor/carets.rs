@@ -194,10 +194,7 @@ impl Editor {
             .collect();
         for i in (0..marks.len()).rev() {
             let len = self.buffer.len_chars();
-            let at = |idx: usize| {
-                let (line, col) = self.buffer.line_col(idx.min(len));
-                Position { line, col }
-            };
+            let at = |idx: usize| self.position_of(idx.min(len));
             let caret = Caret {
                 cursor: at(marks[i].cursor),
                 anchor: marks[i].anchor.map(at),

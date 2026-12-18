@@ -1250,3 +1250,25 @@ fn blank_lines_are_enclosed_by_the_blocks_around_them() {
     assert_eq!(ed.enclosing(2), [0, 1], "as before for text");
     assert_eq!(ed.enclosing(6), [0], "past a closed block, still in the fn");
 }
+
+#[test]
+fn carets_pasted_at_in_a_crlf_file_stay_off_its_line_breaks() {
+    // Whole lines pasted above a line with two carets: the first caret's
+    // place is moved by the second's paste.
+    for (clip, linewise) in [
+        ("a\nb\r\nc\n", true),
+        ("p\nq\n", true),
+        ("a\nb\r\nc", false),
+    ] {
+        for second in [0, 3, 5, 8] {
+            let mut ed = editor("abcdefgh\r\nij\r\nkl");
+            ed.click(0, 8, false);
+            ed.toggle_caret_at(0, second);
+            ed.paste_carets(&Clip {
+                text: clip.into(),
+                linewise,
+            });
+            assert_eq!(ed.invalid_position(), None, "{clip:?} at {second}");
+        }
+    }
+}

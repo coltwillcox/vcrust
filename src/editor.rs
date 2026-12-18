@@ -392,9 +392,14 @@ impl Editor {
         self.buffer.char_idx(p.line, p.col)
     }
 
+    /// The position of char `idx`: one inside a `\r\n` is at the line's
+    /// end.
     fn position_of(&self, idx: usize) -> Position {
         let (line, col) = self.buffer.line_col(idx);
-        Position { line, col }
+        Position {
+            line,
+            col: col.min(self.buffer.line_len(line)),
+        }
     }
 
     /// Selection as char indexes.

@@ -15,6 +15,7 @@ All notable changes to VCRust will be documented in this file.
 - **Crash after cutting a line** - `Ctrl+X` with an empty selection (Shift+Left then Shift+Right) on the last line left it behind, and the next key typed crashed the editor
 - **Crash matching brackets after an edit** - bracket matching, Go to Bracket or Fold All on lines edited since the editor was last drawn (as in a terminal too small to show it) read brackets from before the edit, and could crash
 - **Crash moving lines to the end** - `Alt+Down` on lines selected to the start of an empty last line left the cursor past the text, and the next key crashed the editor
+- **Carets in CRLF line breaks** - with several carets on one line of a CRLF file, pasting whole lines could leave a caret between `\r` and `\n`, where the next edit could crash the editor
 
 ## [0.26.2] - 2026-12-18
 
