@@ -1,0 +1,565 @@
+//! Running and debugging: F5 launches (launch.json's configuration, or the
+//! Cargo binary, built first) and continues; F10 / F11 / Shift+F11 step,
+//! F6 pauses, Shift+F5 stops. Where it stops, the file opens at the line,
+//! tinted; the program's output goes to the Debug Console in the panel.
+
+use std::path::Path;
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use serde_json::{Value, json};
+
+use super::{App, Focus};
+use crate::{
+    dap::{
+        LaunchPlan, State, Step, Update,
+        launch::{self, Artifact, CargoBuild, Config, Context},
+    },
+    events::AppEvent,
+    quick::{Item, QuickOpen, Target},
+};
+
+/// Lines kept in the Debug Console.
+const CONSOLE_LINES: usize = 10_000;
+
+/// Something F5 can launch.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LaunchChoice {
+    /// A launch.json configuration.
+    Config(Config),
+    /// The Cargo project's binary, built first.
+    Cargo,
+}
+
+impl LaunchChoice {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Config(config) => config.name.clone(),
+            Self::Cargo => "Cargo: build and debug".into(),
+        }
+    }
+}
+
+/// A plan waiting for its program to be built: its fields but `program`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AfterBuild {
+    pub plan: LaunchPlan,
+    pub filter: launch::Filter,
+}
+
+/// A Cargo build's end.
+#[derive(Debug)]
+pub struct Built {
+    pub after: AfterBuild,
+    pub result: Result<Vec<Artifact>, String>,
+}
+
+/// What the Debug Console shows: output lines by category.
+#[derive(Default)]
+pub struct DebugConsole {
+    pub lines: Vec<(String, String)>,
+    /// The last line goes on with the next output.
+    open: bool,
+    /// Rows scrolled up from the end.
+    pub scroll: usize,
+}
+
+impl DebugConsole {
+    /// Output, in pieces as it comes: a line goes on until its break.
+    pub fn push(&mut self, category: &str, text: &str) {
+        let parts: Vec<&str> = text.split('\n').collect();
+        let last = parts.len() - 1;
+        for (i, piece) in parts.iter().enumerate() {
+            let piece = piece.trim_end_matches('\r');
+            if i == last && piece.is_empty() {
+                if i > 0 {
+                    self.open = false;
+                }
+                break;
+            }
+            match self.lines.last_mut() {
+                Some((_, line)) if i == 0 && self.open => line.push_str(piece),
+                _ => self.lines.push((category.to_string(), piece.to_string())),
+            }
+            self.open = true;
+        }
+        if self.lines.len() > CONSOLE_LINES {
+            self.lines.drain(..self.lines.len() - CONSOLE_LINES);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+impl App {
+    /// F5: continues if stopped, else launches the last configuration chosen
+    /// (or the first).
+    pub(super) fn start_debugging(&mut self) {
+        match self.dap.state() {
+            Some(State::Stopped) => {
+                self.dap.resume();
+                return;
+            }
+            Some(_) => {
+                self.message = Some("Already debugging: Shift+F5 stops".into());
+                return;
+            }
+            None => {}
+        }
+        let choices = match self.launch_choices() {
+            Ok(choices) => choices,
+            Err(why) => {
+                self.message = Some(why);
+                return;
+            }
+        };
+        let choice = choices
+            .iter()
+            .find(|c| Some(c.label()) == self.last_launch)
+            .or(choices.first())
+            .cloned();
+        match choice {
+            Some(choice) => self.launch(choice),
+            None => {
+                self.message = Some(
+                    "Nothing to debug: add .vscode/launch.json, or open a Cargo project".into(),
+                )
+            }
+        }
+    }
+
+    /// Debug: Select and Start Debugging.
+    pub(super) fn select_and_start_debugging(&mut self) {
+        let choices = match self.launch_choices() {
+            Ok(choices) if !choices.is_empty() => choices,
+            Ok(_) => {
+                self.message = Some(
+                    "Nothing to debug: add .vscode/launch.json, or open a Cargo project".into(),
+                );
+                return;
+            }
+            Err(why) => {
+                self.message = Some(why);
+                return;
+            }
+        };
+        let items = choices
+            .iter()
+            .enumerate()
+            .map(|(index, choice)| {
+                let description = match choice {
+                    LaunchChoice::Config(config) => format!("launch.json, {}", config.kind),
+                    LaunchChoice::Cargo => "Cargo.toml".into(),
+                };
+                plain_item(choice.label(), description, Target::Launch(index))
+            })
+            .collect();
+        self.launch_choices = choices;
+        let root = self.workspace.root().to_path_buf();
+        self.quick = Some(QuickOpen::list(
+            &root,
+            "Select a launch configuration",
+            items,
+        ));
+    }
+
+    /// Picked from the list.
+    pub(super) fn launch_chosen(&mut self, index: usize) {
+        if let Some(choice) = self.launch_choices.get(index).cloned() {
+            self.launch(choice);
+        }
+    }
+
+    /// launch.json's configurations, then the Cargo project's binary.
+    fn launch_choices(&self) -> Result<Vec<LaunchChoice>, String> {
+        let root = self.workspace.root();
+        let ed = self.workspace.active();
+        let context = Context {
+            root,
+            file: ed.and_then(|ed| ed.buffer.path()),
+            line: ed.map(|ed| ed.cursor().line),
+        };
+        let mut choices: Vec<LaunchChoice> = launch::read_launch_json(&context)?
+            .into_iter()
+            .filter(|c| c.request == "launch" || c.request == "attach")
+            .map(LaunchChoice::Config)
+            .collect();
+        if root.join("Cargo.toml").is_file() {
+            choices.push(LaunchChoice::Cargo);
+        }
+        Ok(choices)
+    }
+
+    /// Launches `choice`, building it first if it needs it.
+    fn launch(&mut self, choice: LaunchChoice) {
+        self.last_launch = Some(choice.label());
+        let root = self.workspace.root().to_path_buf();
+        match choice {
+            LaunchChoice::Config(config) => {
+                let plan = LaunchPlan {
+                    label: config.name.clone(),
+                    adapter: launch::adapter_for(&config.kind).map(String::from),
+                    request: config.request.clone(),
+                    fields: config.fields.clone(),
+                    rust: config.cargo.is_some(),
+                };
+                match config.cargo {
+                    Some(cargo) => self.build_then_debug(cargo, plan),
+                    None => self.start_plan(plan),
+                }
+            }
+            LaunchChoice::Cargo => {
+                let mut fields = serde_json::Map::new();
+                fields.insert("cwd".into(), Value::from(crate::dap::adapter_path(&root)));
+                let plan = LaunchPlan {
+                    label: "Cargo".into(),
+                    adapter: None,
+                    request: "launch".into(),
+                    fields,
+                    rust: true,
+                };
+                let cargo = CargoBuild {
+                    args: launch::build_args(&[]),
+                    filter: launch::filter_for(&[]),
+                };
+                self.build_then_debug(cargo, plan);
+            }
+        }
+    }
+
+    /// A lens's Debug (rust-analyzer.debugSingle): builds its test or binary,
+    /// then debugs it with its arguments.
+    pub(super) fn debug_runnable(&mut self, runnable: &Value) {
+        let Some((cargo, args, cwd)) = launch::runnable_build(runnable) else {
+            self.message = Some("Debug: nothing to build".into());
+            return;
+        };
+        let label = runnable["label"].as_str().unwrap_or("Debug").to_string();
+        let mut fields = serde_json::Map::new();
+        fields.insert("args".into(), json!(args));
+        fields.insert("cwd".into(), Value::from(crate::dap::adapter_path(&cwd)));
+        let plan = LaunchPlan {
+            label,
+            adapter: None,
+            request: "launch".into(),
+            fields,
+            rust: true,
+        };
+        self.build_then_debug(cargo, plan);
+    }
+
+    /// Runs `cargo` on a thread; the executable it builds is debugged.
+    fn build_then_debug(&mut self, cargo: CargoBuild, plan: LaunchPlan) {
+        if let Some(why) = self.dap_missing(&plan) {
+            self.message = Some(why);
+            return;
+        }
+        let mut args = cargo.args.clone();
+        if !args.iter().any(|a| a.starts_with("--message-format")) {
+            args = launch::build_args(&args);
+        }
+        self.message = Some(format!(
+            "Building {}: cargo {}…",
+            plan.label,
+            args.join(" ")
+        ));
+        let root = self.workspace.root().to_path_buf();
+        let tx = self.tx.clone();
+        let after = AfterBuild {
+            plan,
+            filter: cargo.filter,
+        };
+        std::thread::spawn(move || {
+            let result = run_cargo(&root, &args);
+            let _ = tx.send(AppEvent::CargoBuilt(Box::new(Built { after, result })));
+        });
+    }
+
+    /// No adapter to debug with: why, before building for nothing.
+    fn dap_missing(&self, plan: &LaunchPlan) -> Option<String> {
+        let found = self.dap.found();
+        let ok = match &plan.adapter {
+            Some(wanted) => found
+                .iter()
+                .any(|f| f.config.name.eq_ignore_ascii_case(wanted)),
+            None => !found.is_empty(),
+        };
+        (!ok).then(|| match &plan.adapter {
+            Some(wanted) => format!(
+                "{} needs {wanted}, not found: {}",
+                plan.label,
+                crate::dap::install_hint()
+            ),
+            None => format!("No debug adapter found: {}", crate::dap::install_hint()),
+        })
+    }
+
+    /// The build ended: debugs its executable, or asks which.
+    pub(super) fn cargo_built(&mut self, built: Built) -> bool {
+        let artifacts = match built.result {
+            Ok(artifacts) => launch::filtered(artifacts, &built.after.filter),
+            Err(why) => {
+                self.message = Some(format!("Build failed: {why}"));
+                return true;
+            }
+        };
+        match artifacts.len() {
+            0 => self.message = Some("The build made nothing to debug".into()),
+            1 => self.debug_artifact(built.after.plan, &artifacts[0]),
+            _ => {
+                let items = artifacts
+                    .iter()
+                    .enumerate()
+                    .map(|(index, a)| {
+                        let path = a.executable.display().to_string();
+                        plain_item(a.label(), path, Target::Artifact(index))
+                    })
+                    .collect();
+                let root = self.workspace.root().to_path_buf();
+                self.quick = Some(QuickOpen::list(&root, "Select what to debug", items));
+                self.built = Some((built.after.plan, artifacts));
+            }
+        }
+        true
+    }
+
+    /// Picked from the build's executables.
+    pub(super) fn artifact_chosen(&mut self, index: usize) {
+        if let Some((plan, artifacts)) = self.built.take()
+            && let Some(artifact) = artifacts.get(index)
+        {
+            self.debug_artifact(plan, artifact);
+        }
+    }
+
+    fn debug_artifact(&mut self, mut plan: LaunchPlan, artifact: &Artifact) {
+        let program = crate::dap::adapter_path(&artifact.executable);
+        plan.fields.insert("program".into(), Value::from(program));
+        if plan.label == "Cargo" {
+            plan.label = artifact.label();
+        }
+        self.start_plan(plan);
+    }
+
+    fn start_plan(&mut self, plan: LaunchPlan) {
+        self.sync_breakpoints();
+        self.message = Some(match self.dap.start(plan, &self.breakpoints) {
+            Ok(adapter) => format!("Starting {adapter}…"),
+            Err(why) => why,
+        });
+    }
+
+    /// Shift+F5.
+    pub(super) fn stop_debugging(&mut self) {
+        if self.dap.state().is_none() {
+            self.message = Some("Not debugging".into());
+            return;
+        }
+        if let Some(update) = self.dap.stop() {
+            self.on_dap_updates(vec![update]);
+        }
+    }
+
+    /// Debug: Restart.
+    pub(super) fn restart_debugging(&mut self) {
+        self.sync_breakpoints();
+        let _ = self.dap.stop();
+        self.message = Some(match self.dap.restart(&self.breakpoints) {
+            Ok(adapter) => format!("Restarting with {adapter}…"),
+            Err(why) => why,
+        });
+    }
+
+    /// F10 / F11 / Shift+F11.
+    pub(super) fn debug_step(&mut self, step: Step) {
+        if !self.dap.step(step) {
+            self.message = Some(self.not_stopped());
+        }
+    }
+
+    /// F6.
+    pub(super) fn pause_debugging(&mut self) {
+        if !self.dap.pause() {
+            self.message = Some(match self.dap.state() {
+                Some(State::Stopped) => "Already paused".into(),
+                _ => "Not debugging: F5 starts".into(),
+            });
+        }
+    }
+
+    fn not_stopped(&self) -> String {
+        match self.dap.state() {
+            None => "Not debugging: F5 starts".into(),
+            Some(_) => "The program is running: F6 pauses it".into(),
+        }
+    }
+
+    /// Whether a debugging session is on, so F-keys are the debugger's even in
+    /// the terminal.
+    pub fn debugging(&self) -> bool {
+        self.dap.state().is_some()
+    }
+
+    /// Whether F5, F6, F10 and F11 are the debugger's: not in a shell unless
+    /// debugging.
+    pub(super) fn debug_key_ok(&self) -> bool {
+        let shell = self.focus == Focus::Terminal && !self.panel.problems && !self.panel.console;
+        !shell || self.debugging()
+    }
+
+    /// Debug: Check Debug Adapter.
+    pub(super) fn check_debug_adapter(&mut self) {
+        self.message = Some(match self.dap.check() {
+            Ok(name) => format!("Starting {name}…"),
+            Err(why) => why,
+        });
+    }
+
+    /// What came from the adapter. Returns whether to redraw.
+    pub(super) fn on_dap_updates(&mut self, updates: Vec<Update>) -> bool {
+        let redraw = !updates.is_empty();
+        for update in updates {
+            match update {
+                Update::Checked {
+                    name,
+                    path,
+                    banner,
+                    capabilities,
+                } => {
+                    let others: Vec<String> = self
+                        .dap
+                        .found()
+                        .into_iter()
+                        .map(|f| f.config.name)
+                        .filter(|other| *other != name)
+                        .collect();
+                    let what = banner.unwrap_or_else(|| path.display().to_string());
+                    let mut text =
+                        format!("{name} ({what}) is ready: {}", capabilities.breakpoints());
+                    if !others.is_empty() {
+                        text.push_str(&format!("; also found {}", others.join(", ")));
+                    }
+                    self.message = Some(text);
+                }
+                Update::Failed { why, .. } => self.message = Some(why),
+                Update::Started { label, adapter } => {
+                    self.debug_console.clear();
+                    self.message = Some(format!("Debugging {label} with {adapter}"));
+                    // The console shows, the editor keeps the keys.
+                    self.panel.visible = true;
+                    self.panel.problems = false;
+                    self.panel.console = true;
+                }
+                Update::Output { category, text } => self.debug_console.push(&category, &text),
+                Update::Breakpoints | Update::Continued => {}
+                Update::Stopped { reason, frame } => {
+                    let Some(frame) = frame else {
+                        self.message = Some(format!("Paused ({reason}), with no source to show"));
+                        continue;
+                    };
+                    if let Some(path) = &frame.path {
+                        self.open_file(path.clone(), true);
+                        if let Some(ed) = self.workspace.active_mut() {
+                            ed.go_to(frame.line, frame.column);
+                        }
+                    }
+                    self.focus = Focus::Editor;
+                    let file = frame
+                        .path
+                        .as_ref()
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.message = Some(format!(
+                        "Paused on {reason} in {} ({file}:{})",
+                        frame.name,
+                        frame.line + 1
+                    ));
+                }
+                Update::Ended { label, exit_code } => {
+                    self.message = Some(match exit_code {
+                        Some(code) => format!("{label} exited with code {code}"),
+                        None => format!("Debugging {label} ended"),
+                    });
+                }
+            }
+        }
+        redraw
+    }
+
+    /// View: Toggle Debug Console.
+    pub(super) fn toggle_debug_console(&mut self) {
+        if self.panel.visible && self.panel.console && self.focus == Focus::Terminal {
+            self.panel.visible = false;
+            self.focus = Focus::Editor;
+            return;
+        }
+        self.show_debug_console();
+    }
+
+    pub(super) fn show_debug_console(&mut self) {
+        self.panel.visible = true;
+        self.panel.problems = false;
+        self.panel.console = true;
+        self.focus = Focus::Terminal;
+    }
+
+    /// Keys in the Debug Console: scroll; Esc back to the editor.
+    pub(super) fn on_console_key(&mut self, key: KeyEvent) {
+        let page = self.view.panel_screen.height.max(1) as usize;
+        let console = &mut self.debug_console;
+        let most = console.lines.len().saturating_sub(page);
+        console.scroll = match key.code {
+            KeyCode::Up => console.scroll + 1,
+            KeyCode::Down => console.scroll.saturating_sub(1),
+            KeyCode::PageUp => console.scroll + page,
+            KeyCode::PageDown => console.scroll.saturating_sub(page),
+            KeyCode::Home => most,
+            KeyCode::End => 0,
+            KeyCode::Esc => {
+                self.focus = Focus::Editor;
+                return;
+            }
+            _ => return,
+        }
+        .min(most);
+    }
+}
+
+/// A Quick Open row.
+fn plain_item(label: String, description: String, target: Target) -> Item {
+    Item {
+        label,
+        label_hits: Vec::new(),
+        description,
+        description_hits: Vec::new(),
+        key: String::new(),
+        target,
+    }
+}
+
+/// `cargo args` in `root`: the executables built, or why not.
+fn run_cargo(root: &Path, args: &[String]) -> Result<Vec<Artifact>, String> {
+    let out = std::process::Command::new("cargo")
+        .args(args)
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|err| format!("cannot run cargo: {err}"))?;
+    let (artifacts, errors) = launch::parse_cargo_messages(&String::from_utf8_lossy(&out.stdout));
+    if out.status.success() {
+        return Ok(artifacts);
+    }
+    let first = errors.into_iter().next().unwrap_or_else(|| {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        stderr
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("cargo failed")
+            .trim()
+            .to_string()
+    });
+    Err(first)
+}

@@ -35,6 +35,8 @@ pub enum AppEvent {
     ShellExited(usize),
     /// A message from the server at this index.
     Lsp(usize, crate::lsp::Incoming),
+    /// A build to debug ended.
+    CargoBuilt(Box<crate::app::Built>),
     /// A message from the debug adapter of this session.
     Dap(u64, crate::rpc::Incoming),
     /// A line's commit, for a tooltip.

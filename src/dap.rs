@@ -3,12 +3,14 @@
 //! listens on (CodeLLDB). Found by platform: gdb first on Linux, lldb-dap on
 //! macOS (Xcode's or Homebrew's) and Windows (the LLVM installer's), with
 //! CodeLLDB from a VS Code extensions folder after; `vcrust.debugAdapters`
-//! turns them off, changes them, or adds others. For now a session checks an
-//! adapter: it starts, answers `initialize` with what it supports, and is let
-//! go.
+//! turns them off, changes them, or adds others. A session checks an
+//! adapter (it starts, answers `initialize` with what it supports, and is let
+//! go) or debugs: launches the program, sends the breakpoints, and reports
+//! where it stops, its frames and its output, continuing and stepping when
+//! told.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::OsString,
     path::{Path, PathBuf},
     sync::mpsc::Sender,
@@ -17,10 +19,12 @@ use std::{
 use serde_json::{Map, Value, json};
 
 use crate::{
+    editor::Breakpoint,
     events::AppEvent,
     rpc::{self, Incoming, Transport},
 };
 
+pub mod launch;
 #[cfg(test)]
 pub mod mock;
 
@@ -318,10 +322,76 @@ impl Capabilities {
 }
 
 /// What a request was for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Pending {
     Initialize,
+    Launch,
+    SetBreakpoints(PathBuf),
+    ConfigurationDone,
+    StackTrace,
+    /// Continue, a step or pause: answered by events.
+    Control,
     Disconnect,
+}
+
+/// What to debug and how: the adapter's `launch` (or `attach`) request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaunchPlan {
+    /// Its name, as launch.json's or `app (bin)`.
+    pub label: String,
+    /// The adapter it asks for (by `type`), else the first found.
+    pub adapter: Option<String>,
+    /// `launch` or `attach`.
+    pub request: String,
+    /// `program`, `args`, `cwd`, `env`... as launch.json has them.
+    pub fields: Map<String, Value>,
+    /// Rust: the adapter is told, or given its formatters.
+    pub rust: bool,
+}
+
+/// A frame of the stopped thread's stack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub name: String,
+    pub path: Option<PathBuf>,
+    /// 0-based.
+    pub line: usize,
+    pub column: usize,
+}
+
+/// Where a session is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Started, not yet configured.
+    Starting,
+    Running,
+    Stopped,
+    /// Told to end.
+    Ending,
+}
+
+/// A breakpoint as sent: its line, and what the adapter made of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placed {
+    pub line: usize,
+    pub id: Option<i64>,
+    pub verified: bool,
+}
+
+/// A step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Over,
+    Into,
+    Out,
+}
+
+/// What the session is for.
+enum Purpose {
+    /// Ask what the adapter supports, and let it go.
+    Check,
+    /// Debug this, with these launch arguments.
+    Debug(LaunchPlan, Value),
 }
 
 /// A running adapter.
@@ -334,6 +404,21 @@ struct Session {
     /// Its first line of output, as gdb's `GNU gdb (GDB) 18.1`.
     banner: Option<String>,
     answered: bool,
+    purpose: Purpose,
+    capabilities: Capabilities,
+    state: State,
+    /// The `initialized` event came: breakpoints go as they change.
+    configured: bool,
+    /// Enabled breakpoints by file, as last sent (or to send).
+    sent: BTreeMap<PathBuf, Vec<Breakpoint>>,
+    placed: BTreeMap<PathBuf, Vec<Placed>>,
+    /// The thread last stopped (or started), its stack and why.
+    thread: Option<i64>,
+    frames: Vec<Frame>,
+    reason: Option<String>,
+    exit_code: Option<i64>,
+    /// Ended was said.
+    ended: bool,
 }
 
 impl Session {
@@ -362,20 +447,132 @@ impl Session {
             "message": "not supported",
         }));
     }
+
+    fn label(&self) -> String {
+        match &self.purpose {
+            Purpose::Debug(plan, _) => plan.label.clone(),
+            Purpose::Check => self.found.config.name.clone(),
+        }
+    }
+
+    /// `path`'s enabled breakpoints, sent.
+    fn send_breakpoints(&mut self, path: &Path) {
+        let list = self.sent.get(path).cloned().unwrap_or_default();
+        let breakpoints: Vec<Value> = list
+            .iter()
+            .map(|b| {
+                let mut entry = json!({"line": b.line + 1});
+                for (key, text) in [
+                    ("condition", &b.condition),
+                    ("hitCondition", &b.hit_condition),
+                    ("logMessage", &b.log_message),
+                ] {
+                    if !text.is_empty() {
+                        entry[key] = Value::from(text.as_str());
+                    }
+                }
+                entry
+            })
+            .collect();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.request(
+            "setBreakpoints",
+            json!({
+                "source": {"name": name, "path": adapter_path(path)},
+                "breakpoints": breakpoints,
+                "lines": list.iter().map(|b| b.line + 1).collect::<Vec<_>>(),
+                "sourceModified": false,
+            }),
+            Pending::SetBreakpoints(path.to_path_buf()),
+        );
+    }
+
+    /// Says the session ended, once.
+    fn end(&mut self) -> Option<Update> {
+        if self.ended || matches!(self.purpose, Purpose::Check) {
+            return None;
+        }
+        self.ended = true;
+        Some(Update::Ended {
+            label: self.label(),
+            exit_code: self.exit_code,
+        })
+    }
+
+    fn thread(&self) -> i64 {
+        self.thread.unwrap_or(1)
+    }
+}
+
+/// The enabled breakpoints of each file.
+fn enabled(breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) -> BTreeMap<PathBuf, Vec<Breakpoint>> {
+    breakpoints
+        .iter()
+        .map(|(path, list)| {
+            let on: Vec<Breakpoint> = list.iter().filter(|b| b.enabled).cloned().collect();
+            (path.clone(), on)
+        })
+        .filter(|(_, list)| !list.is_empty())
+        .collect()
+}
+
+/// A path as adapters take it: on Windows without the `\\?\` that
+/// canonicalizing adds.
+pub fn adapter_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
+}
+
+/// A path an adapter gave, as the app keeps its files' (canonical).
+fn local_path(text: &str) -> PathBuf {
+    let path = PathBuf::from(text);
+    match std::fs::canonicalize(&path) {
+        Ok(full) => full,
+        Err(_) => path,
+    }
 }
 
 /// What came of a message, for the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
-    /// The adapter answered `initialize`.
+    /// The adapter answered `initialize` (a check).
     Checked {
         name: String,
         path: PathBuf,
         banner: Option<String>,
         capabilities: Capabilities,
     },
-    /// It failed or exited first.
-    Failed { name: String, why: String },
+    /// It failed, or exited first.
+    Failed {
+        name: String,
+        why: String,
+    },
+    /// Debugging began.
+    Started {
+        label: String,
+        adapter: String,
+    },
+    /// The program's (or the adapter's) output.
+    Output {
+        category: String,
+        text: String,
+    },
+    /// Breakpoints were verified or not.
+    Breakpoints,
+    /// Stopped, at this frame if it has a source.
+    Stopped {
+        reason: String,
+        frame: Option<Frame>,
+    },
+    Continued,
+    /// The session ended.
+    Ended {
+        label: String,
+        exit_code: Option<i64>,
+    },
 }
 
 /// The debug adapters and the session, if any.
@@ -385,6 +582,8 @@ pub struct Dap {
     configs: Vec<AdapterConfig>,
     generation: u64,
     session: Option<Session>,
+    /// The last plan started, for Restart.
+    last_plan: Option<LaunchPlan>,
 }
 
 impl Dap {
@@ -395,6 +594,7 @@ impl Dap {
             configs,
             generation: 0,
             session: None,
+            last_plan: None,
         }
     }
 
@@ -410,10 +610,66 @@ impl Dap {
     /// Starts the first adapter found and asks what it supports; the answer
     /// comes as an [`Update`]. Returns its name, or why not.
     pub fn check(&mut self) -> Result<String, String> {
-        let Some(found) = self.found().into_iter().next() else {
-            return Err(format!("No debug adapter found: {}", install_hint()));
+        let found = self
+            .found()
+            .into_iter()
+            .next()
+            .ok_or_else(|| format!("No debug adapter found: {}", install_hint()))?;
+        let name = found.config.name.clone();
+        self.spawn(found, Purpose::Check, BTreeMap::new())?;
+        Ok(name)
+    }
+
+    /// Starts debugging `plan` with `breakpoints`. Returns the adapter's
+    /// name, or why not.
+    pub fn start(
+        &mut self,
+        plan: LaunchPlan,
+        breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>,
+    ) -> Result<String, String> {
+        let all = self.found();
+        let found = match &plan.adapter {
+            Some(wanted) => all
+                .into_iter()
+                .find(|f| f.config.name.eq_ignore_ascii_case(wanted))
+                .ok_or_else(|| {
+                    format!(
+                        "{} needs {wanted}, not found: {}",
+                        plan.label,
+                        install_hint()
+                    )
+                })?,
+            None => all
+                .into_iter()
+                .next()
+                .ok_or_else(|| format!("No debug adapter found: {}", install_hint()))?,
         };
-        self.stop();
+        let name = found.config.name.clone();
+        let arguments = launch::launch_arguments(&name, &plan.fields, plan.rust);
+        self.last_plan = Some(plan.clone());
+        self.spawn(found, Purpose::Debug(plan, arguments), enabled(breakpoints))?;
+        Ok(name)
+    }
+
+    /// Starts the last plan again.
+    pub fn restart(
+        &mut self,
+        breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>,
+    ) -> Result<String, String> {
+        let plan = self
+            .last_plan
+            .clone()
+            .ok_or_else(|| "Nothing to restart: F5 starts debugging".to_string())?;
+        self.start(plan, breakpoints)
+    }
+
+    fn spawn(
+        &mut self,
+        found: Found,
+        purpose: Purpose,
+        sent: BTreeMap<PathBuf, Vec<Breakpoint>>,
+    ) -> Result<(), String> {
+        self.session = None;
         self.generation += 1;
         let generation = self.generation;
         let mut args = found.config.args.clone();
@@ -450,6 +706,17 @@ impl Dap {
             pending: HashMap::new(),
             banner: None,
             answered: false,
+            purpose,
+            capabilities: Capabilities::default(),
+            state: State::Starting,
+            configured: false,
+            sent,
+            placed: BTreeMap::new(),
+            thread: None,
+            frames: Vec::new(),
+            reason: None,
+            exit_code: None,
+            ended: false,
         };
         session.request(
             "initialize",
@@ -467,12 +734,124 @@ impl Dap {
             Pending::Initialize,
         );
         self.session = Some(session);
-        Ok(name)
+        Ok(())
     }
 
-    /// Ends the session, if any.
-    pub fn stop(&mut self) {
-        self.session = None;
+    /// A debugging session's state.
+    pub fn state(&self) -> Option<State> {
+        self.session
+            .as_ref()
+            .filter(|s| matches!(s.purpose, Purpose::Debug(..)))
+            .map(|s| s.state)
+    }
+
+    /// The stopped thread's top frame with a source.
+    pub fn frame(&self) -> Option<&Frame> {
+        let session = self.session.as_ref()?;
+        (session.state == State::Stopped)
+            .then(|| session.frames.iter().find(|f| f.path.is_some()))
+            .flatten()
+    }
+
+    /// What the adapter made of `path`'s breakpoints, while debugging.
+    pub fn placed(&self, path: &Path) -> Option<&[Placed]> {
+        self.state()?;
+        let session = self.session.as_ref()?;
+        Some(session.placed.get(path).map_or(&[], Vec::as_slice))
+    }
+
+    /// Sends the files' breakpoints that changed since last sent.
+    pub fn set_breakpoints(&mut self, breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if !matches!(session.purpose, Purpose::Debug(..)) || session.state == State::Ending {
+            return;
+        }
+        let want = enabled(breakpoints);
+        let mut changed: Vec<PathBuf> = want
+            .iter()
+            .filter(|(path, list)| session.sent.get(*path) != Some(list))
+            .map(|(path, _)| path.clone())
+            .collect();
+        changed.extend(
+            session
+                .sent
+                .keys()
+                .filter(|p| !want.contains_key(*p))
+                .cloned(),
+        );
+        if changed.is_empty() {
+            return;
+        }
+        for path in &changed {
+            match want.get(path) {
+                Some(list) => session.sent.insert(path.clone(), list.clone()),
+                None => session.sent.remove(path),
+            };
+            if session.configured {
+                session.send_breakpoints(path);
+                if !want.contains_key(path) {
+                    session.placed.remove(path);
+                }
+            }
+        }
+    }
+
+    /// Continues the stopped program.
+    pub fn resume(&mut self) -> bool {
+        self.control("continue", State::Stopped)
+    }
+
+    /// Steps the stopped thread.
+    pub fn step(&mut self, step: Step) -> bool {
+        let command = match step {
+            Step::Over => "next",
+            Step::Into => "stepIn",
+            Step::Out => "stepOut",
+        };
+        self.control(command, State::Stopped)
+    }
+
+    /// Pauses the running program.
+    pub fn pause(&mut self) -> bool {
+        self.control("pause", State::Running)
+    }
+
+    /// Sends `command` for the thread if in `from`; it runs (or stops) then.
+    fn control(&mut self, command: &str, from: State) -> bool {
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        if session.state != from {
+            return false;
+        }
+        let thread = session.thread();
+        session.request(command, json!({"threadId": thread}), Pending::Control);
+        if command != "pause" {
+            session.state = State::Running;
+            session.frames.clear();
+        }
+        true
+    }
+
+    /// Ends the session: the adapter is asked to (ending the program), and
+    /// if already asked, killed. Returns an update if it ended here.
+    pub fn stop(&mut self) -> Option<Update> {
+        let session = self.session.as_mut()?;
+        if session.state == State::Ending || !session.answered {
+            let update = session.end();
+            self.session = None;
+            return update;
+        }
+        session.state = State::Ending;
+        session.frames.clear();
+        session.request(
+            "disconnect",
+            json!({"terminateDebuggee": true}),
+            Pending::Disconnect,
+        );
+        None
     }
 
     /// A message from session `generation`'s adapter; stale ones are dropped.
@@ -485,9 +864,10 @@ impl Dap {
             Incoming::Exited => {
                 let answered = session.answered;
                 let name = session.found.config.name.clone();
+                let ended = session.end();
                 self.session = None;
                 if answered {
-                    return Vec::new();
+                    return ended.into_iter().collect();
                 }
                 let needs = match name.as_str() {
                     "gdb" => " (debugging needs gdb 14 or newer)",
@@ -500,14 +880,93 @@ impl Dap {
             }
         };
         let mut updates = Vec::new();
+        let mut drop_session = false;
         match message["type"].as_str() {
-            Some("event") if message["event"] == "output" && session.banner.is_none() => {
+            Some("event") => {
                 let body = &message["body"];
-                if body["category"] != "stderr" {
-                    session.banner = body["output"]
-                        .as_str()
-                        .and_then(|text| text.lines().map(str::trim).find(|l| !l.is_empty()))
-                        .map(String::from);
+                match message["event"].as_str().unwrap_or_default() {
+                    "output" => {
+                        let text = body["output"].as_str().unwrap_or_default();
+                        let category = body["category"].as_str().unwrap_or("console");
+                        if session.banner.is_none() && category != "stderr" {
+                            session.banner = text
+                                .lines()
+                                .map(str::trim)
+                                .find(|l| !l.is_empty())
+                                .map(String::from);
+                        }
+                        if matches!(session.purpose, Purpose::Debug(..)) && category != "telemetry"
+                        {
+                            updates.push(Update::Output {
+                                category: category.to_string(),
+                                text: text.to_string(),
+                            });
+                        }
+                    }
+                    "initialized" if matches!(session.purpose, Purpose::Debug(..)) => {
+                        session.configured = true;
+                        let paths: Vec<PathBuf> = session.sent.keys().cloned().collect();
+                        for path in paths {
+                            session.send_breakpoints(&path);
+                        }
+                        if session.capabilities.configuration_done {
+                            session.request(
+                                "configurationDone",
+                                json!({}),
+                                Pending::ConfigurationDone,
+                            );
+                        }
+                        if session.state == State::Starting {
+                            session.state = State::Running;
+                        }
+                    }
+                    "breakpoint" => {
+                        let changed = &body["breakpoint"];
+                        let id = changed["id"].as_i64();
+                        for placed in session.placed.values_mut().flatten() {
+                            if id.is_some() && placed.id == id {
+                                placed.verified = changed["verified"] == true;
+                                updates.push(Update::Breakpoints);
+                            }
+                        }
+                    }
+                    "thread" if body["reason"] == "started" && session.thread.is_none() => {
+                        session.thread = body["threadId"].as_i64();
+                    }
+                    "stopped" => {
+                        session.state = State::Stopped;
+                        if let Some(thread) = body["threadId"].as_i64() {
+                            session.thread = Some(thread);
+                        }
+                        let reason = body["reason"].as_str().unwrap_or("pause").to_string();
+                        let thread = session.thread();
+                        session.frames.clear();
+                        session.request(
+                            "stackTrace",
+                            json!({"threadId": thread, "startFrame": 0, "levels": 20}),
+                            Pending::StackTrace,
+                        );
+                        // Said with the frames, when they come.
+                        session.reason = Some(reason);
+                    }
+                    "continued" => {
+                        session.state = State::Running;
+                        session.frames.clear();
+                        updates.push(Update::Continued);
+                    }
+                    "exited" => session.exit_code = body["exitCode"].as_i64(),
+                    "terminated" => {
+                        updates.extend(session.end());
+                        if session.state != State::Ending {
+                            session.state = State::Ending;
+                            session.request(
+                                "disconnect",
+                                json!({"terminateDebuggee": true}),
+                                Pending::Disconnect,
+                            );
+                        }
+                    }
+                    _ => {}
                 }
             }
             Some("request") => session.decline(&message),
@@ -516,37 +975,106 @@ impl Dap {
                     .as_i64()
                     .and_then(|seq| session.pending.remove(&seq));
                 let ok = message["success"] == true;
+                let why = message["message"]
+                    .as_str()
+                    .unwrap_or("no reason given")
+                    .to_string();
                 match pending {
                     Some(Pending::Initialize) => {
                         session.answered = true;
                         let name = session.found.config.name.clone();
-                        updates.push(match ok {
-                            true => Update::Checked {
-                                name,
-                                path: session.found.path.clone(),
-                                banner: session.banner.clone(),
-                                capabilities: Capabilities::of(&message["body"]),
-                            },
-                            false => Update::Failed {
-                                why: format!(
-                                    "{name} refused to start: {}",
-                                    message["message"].as_str().unwrap_or("no reason given")
-                                ),
-                                name,
-                            },
-                        });
-                        // A check: let it go.
-                        session.request(
-                            "disconnect",
-                            json!({"terminateDebuggee": true}),
-                            Pending::Disconnect,
-                        );
+                        session.capabilities = Capabilities::of(&message["body"]);
+                        match (&session.purpose, ok) {
+                            (_, false) => {
+                                updates.push(Update::Failed {
+                                    why: format!("{name} refused to start: {why}"),
+                                    name,
+                                });
+                                drop_session = true;
+                            }
+                            (Purpose::Check, true) => {
+                                updates.push(Update::Checked {
+                                    name,
+                                    path: session.found.path.clone(),
+                                    banner: session.banner.clone(),
+                                    capabilities: session.capabilities.clone(),
+                                });
+                                // A check: let it go.
+                                session.state = State::Ending;
+                                session.request(
+                                    "disconnect",
+                                    json!({"terminateDebuggee": true}),
+                                    Pending::Disconnect,
+                                );
+                            }
+                            (Purpose::Debug(plan, arguments), true) => {
+                                let (request, arguments) =
+                                    (plan.request.clone(), arguments.clone());
+                                updates.push(Update::Started {
+                                    label: plan.label.clone(),
+                                    adapter: name,
+                                });
+                                session.request(&request, arguments, Pending::Launch);
+                            }
+                        }
                     }
-                    Some(Pending::Disconnect) => self.session = None,
-                    None => {}
+                    Some(Pending::Launch) if !ok => {
+                        updates.push(Update::Failed {
+                            name: session.found.config.name.clone(),
+                            why: format!("Cannot debug {}: {why}", session.label()),
+                        });
+                        session.ended = true;
+                        drop_session = true;
+                    }
+                    Some(Pending::SetBreakpoints(path)) => {
+                        let sent = session.sent.get(&path).cloned().unwrap_or_default();
+                        let answers = message["body"]["breakpoints"].as_array().cloned();
+                        let answers = answers.unwrap_or_default();
+                        let placed = sent
+                            .iter()
+                            .enumerate()
+                            .map(|(i, b)| Placed {
+                                line: b.line,
+                                id: answers.get(i).and_then(|a| a["id"].as_i64()),
+                                verified: ok
+                                    && answers.get(i).is_some_and(|a| a["verified"] == true),
+                            })
+                            .collect();
+                        session.placed.insert(path, placed);
+                        updates.push(Update::Breakpoints);
+                    }
+                    Some(Pending::StackTrace) => {
+                        let frames = message["body"]["stackFrames"].as_array().cloned();
+                        session.frames = frames
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|f| Frame {
+                                name: f["name"].as_str().unwrap_or_default().to_string(),
+                                path: f["source"]["path"].as_str().map(local_path),
+                                line: (f["line"].as_u64().unwrap_or(1) as usize).saturating_sub(1),
+                                column: (f["column"].as_u64().unwrap_or(1) as usize)
+                                    .saturating_sub(1),
+                            })
+                            .collect();
+                        let reason = session.reason.take().unwrap_or_else(|| "pause".into());
+                        if session.state == State::Stopped {
+                            updates.push(Update::Stopped {
+                                reason,
+                                frame: session.frames.iter().find(|f| f.path.is_some()).cloned(),
+                            });
+                        }
+                    }
+                    Some(Pending::Disconnect) => {
+                        updates.extend(session.end());
+                        drop_session = true;
+                    }
+                    _ => {}
                 }
             }
             _ => {}
+        }
+        if drop_session {
+            self.session = None;
         }
         updates
     }
@@ -680,6 +1208,73 @@ mod tests {
                 eprintln!("{name}: {update:?}");
                 assert!(matches!(update, Update::Checked { .. }), "{update:?}");
                 return;
+            }
+        }
+    }
+
+    /// The installed adapter debugs a Rust program: stops at a breakpoint,
+    /// passes on its output, and runs it to its end. `cargo test --
+    /// --ignored installed_adapter`, on each platform.
+    #[test]
+    #[ignore = "needs a debug adapter and rustc installed"]
+    fn installed_adapter_debugs_a_rust_program() {
+        let dir = std::env::temp_dir().join(format!("vcrust-dap-debug-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("main.rs");
+        std::fs::write(
+            &source,
+            "fn main() {\n    let x = 41;\n    println!(\"hello {}\", x + 1);\n}\n",
+        )
+        .unwrap();
+        let program = dir.join(if cfg!(windows) { "hello.exe" } else { "hello" });
+        let built = std::process::Command::new("rustc")
+            .args(["-g", "-o"])
+            .arg(&program)
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let source = std::fs::canonicalize(&source).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut dap = Dap::new(dir.clone(), tx, configs(&Map::new()));
+        let mut fields = Map::new();
+        fields.insert("program".into(), Value::from(adapter_path(&program)));
+        fields.insert("cwd".into(), Value::from(adapter_path(&dir)));
+        let plan = LaunchPlan {
+            label: "hello".into(),
+            adapter: None,
+            request: "launch".into(),
+            fields,
+            rust: true,
+        };
+        let breakpoints = BTreeMap::from([(source.clone(), vec![Breakpoint::at(2)])]);
+        let name = dap.start(plan, &breakpoints).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut output = String::new();
+        let mut stopped = None;
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = rx.recv_timeout(left).expect("the end in time");
+            let AppEvent::Dap(generation, incoming) = event else {
+                continue;
+            };
+            for update in dap.on_message(generation, incoming) {
+                match update {
+                    Update::Output { text, .. } => output.push_str(&text),
+                    Update::Stopped { frame, .. } => {
+                        stopped = frame.map(|f| (f.path, f.line));
+                        assert!(dap.resume());
+                    }
+                    Update::Failed { why, .. } => panic!("{name}: {why}"),
+                    Update::Ended { exit_code, .. } => {
+                        eprintln!("{name}: stopped at {stopped:?}, exited with {exit_code:?}");
+                        assert_eq!(stopped, Some((Some(source.clone()), 2)));
+                        assert!(output.contains("hello 42"), "{output}");
+                        let _ = std::fs::remove_dir_all(&dir);
+                        return;
+                    }
+                    _ => {}
+                }
             }
         }
     }

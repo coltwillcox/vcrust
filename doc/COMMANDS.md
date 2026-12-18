@@ -199,6 +199,16 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Debug: Disable All Breakpoints | `workbench.debug.viewlet.action.disableAllBreakpoints` |  |
 | Debug: Remove All Breakpoints | `workbench.debug.viewlet.action.removeAllBreakpoints` |  |
 | Debug: Check Debug Adapter | `vcrust.debug.checkAdapter` |  |
+| Debug: Start Debugging | `workbench.action.debug.start` | `F5` |
+| Debug: Continue | `workbench.action.debug.continue` | `F5` |
+| Debug: Select and Start Debugging | `workbench.action.debug.selectandstart` |  |
+| Debug: Stop | `workbench.action.debug.stop` | `Shift+F5` |
+| Debug: Restart | `workbench.action.debug.restart` |  |
+| Debug: Pause | `workbench.action.debug.pause` | `F6` |
+| Debug: Step Over | `workbench.action.debug.stepOver` | `F10` |
+| Debug: Step Into | `workbench.action.debug.stepInto` | `F11` |
+| Debug: Step Out | `workbench.action.debug.stepOut` | `Shift+F11` |
+| View: Toggle Debug Console | `workbench.debug.action.toggleRepl` |  |
 | Add Cursor Above | `editor.action.insertCursorAbove` | `Ctrl+Alt+Up` |
 | Column Select Up | `cursorColumnSelectUp` | `Ctrl+Shift+Alt+Up` |
 | Column Select Down | `cursorColumnSelectDown` | `Ctrl+Shift+Alt+Down` |

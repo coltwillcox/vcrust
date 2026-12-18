@@ -152,6 +152,10 @@ impl App {
                 Some((dir, line)) => self.run_in_new_terminal(&dir, &line),
                 None => self.message = Some(format!("{title}: nothing to run")),
             },
+            "rust-analyzer.debugSingle" => match arguments.first() {
+                Some(runnable) => self.debug_runnable(&runnable.clone()),
+                None => self.message = Some(format!("{title}: nothing to debug")),
+            },
             "rust-analyzer.showReferences" => {
                 let places = arguments.get(2).cloned().unwrap_or(json!([]));
                 let encoding = self.lsp.encoding(path);
@@ -192,6 +196,7 @@ impl App {
             shell.write(format!("{line}\r").as_bytes());
         }
         self.panel.problems = false;
+        self.panel.console = false;
     }
 
     /// Show CodeLens Commands for Current Line: the cursor line's lenses to

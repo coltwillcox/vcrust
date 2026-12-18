@@ -95,6 +95,10 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor on the line above the top one, or below the bottom one (`Ctrl+Shift+↑` / `↓` too, where the desktop takes `Ctrl+Alt`) |
 | `Ctrl+Shift+Alt+↑` / `↓` / `PageUp` / `PageDown` | Column (box) selection: grow a rectangle up or down from the cursor, a cursor on each line selecting its part, lines too short for it a cursor at their end; then `Ctrl+Shift+Alt+←` / `→` narrow or widen it (without a box, they select by word) |
 | `Ctrl+Alt+B` | Bookmark the cursor's line (each cursor's), or unmark it: a mark in the gutter, the minimap's edge and the scrollbar, moving with lines added above, kept in the session (VS Code's Bookmarks extension uses `Ctrl+Alt+K`, which deletes lines here) |
+| `F5` | Start debugging: launch.json's configuration (the last chosen, else the first) or the Cargo project's binary, built first; when stopped, continue (`Debug: Select and Start Debugging` picks one) |
+| `Shift+F5` | Stop debugging, the program with it (again: kill the adapter) |
+| `F6` | Pause the running program |
+| `F10` / `F11` / `Shift+F11` | Step over / into / out of, when stopped (Windows Terminal takes `F11` for full screen and macOS needs `Fn` for F-keys: bind them elsewhere in keybindings.json, by the command ids in COMMANDS.md). In a shell, F5, F6, F10 and F11 stay the shell's unless debugging |
 | `F9` | Set a breakpoint on the cursor's line (each cursor's), or remove it; conditions, hit counts and logpoints from the palette's `Debug: Add Conditional Breakpoint...` / `Add Logpoint...` or a right click in the gutter |
 | `Ctrl+Alt+L` / `Ctrl+Alt+J` | The next / previous bookmark, on through the other files' (opening them), round to the first / last; `Bookmarks: List from All Files` and `Bookmarks: Clear` in the palette |
 | `Esc` | With several cursors, back to one; else drop the selection |
@@ -569,6 +573,14 @@ Side, Copy Location, Remove Bookmark (on a file, Remove Bookmarks in
 File) and Clear Bookmarks from All Files, `Esc` goes back to the
 editor. The status bar shows `◆ 2/5` while there are any, the file's
 bookmarks of all; a click opens the view.
+
+## 🐞 Debug Console
+
+| Key | Action |
+|-----|--------|
+| `↑` / `↓` / `PageUp` / `PageDown` | Scroll the program's output (the wheel too) |
+| `Home` / `End` | To the first / the last lines |
+| `Esc` | Back to the editor |
 
 ## 🖥️ Terminal
 

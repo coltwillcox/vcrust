@@ -192,6 +192,8 @@ impl App {
                 return self.insert_snippet(&body);
             }
             &Target::Theme(index) => return self.keep_theme(index),
+            &Target::Launch(index) => return self.launch_chosen(index),
+            &Target::Artifact(index) => return self.artifact_chosen(index),
             &Target::Language(language) => {
                 self.focus = Focus::Editor;
                 if let Some(ed) = self.workspace.active_mut() {

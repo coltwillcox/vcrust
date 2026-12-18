@@ -57,6 +57,7 @@ impl App {
         }
         match self.focus {
             Focus::Terminal if self.panel.problems => self.on_problems_key(key),
+            Focus::Terminal if self.panel.console => self.on_console_key(key),
             Focus::Terminal => {}
             Focus::Sidebar => match self.sidebar_view {
                 Activity::Search => self.on_search_key(key),
@@ -196,6 +197,24 @@ impl App {
             }
             // Next / previous change.
             KeyCode::F(5) if alt && self.focus == Focus::Editor => self.go_to_change(!shift),
+            // The debugger's, as VS Code's; in a shell only while debugging
+            // (htop and mc want them).
+            KeyCode::F(5 | 11) | KeyCode::F(6 | 10)
+                if !ctrl
+                    && !alt
+                    && (!shift || matches!(key.code, KeyCode::F(5 | 11)))
+                    && self.debug_key_ok() =>
+            {
+                match (key.code, shift) {
+                    (KeyCode::F(5), false) => self.start_debugging(),
+                    (KeyCode::F(5), true) => self.stop_debugging(),
+                    (KeyCode::F(6), false) => self.pause_debugging(),
+                    (KeyCode::F(10), false) => self.debug_step(crate::dap::Step::Over),
+                    (KeyCode::F(11), false) => self.debug_step(crate::dap::Step::Into),
+                    (KeyCode::F(11), true) => self.debug_step(crate::dap::Step::Out),
+                    _ => return false,
+                }
+            }
             // Shift+F10 / Menu: editor menu at the cursor.
             KeyCode::F(10) | KeyCode::Menu
                 if self.focus == Focus::Editor

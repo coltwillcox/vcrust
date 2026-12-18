@@ -99,7 +99,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 ### ✍️ Editor
 
 - **221 languages** highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap
-- **Breakpoints** - `F9` or a gutter click, with conditions, hit counts and logpoints from a right click; gdb, lldb-dap or CodeLLDB found per platform (the debugger itself is on its way)
+- **Debugging** - `F5` launches launch.json's configuration or the Cargo binary (built first) under gdb, lldb-dap or CodeLLDB, found per platform; breakpoints from `F9` or a gutter click (conditions, hit counts, logpoints), `F10` / `F11` / `Shift+F11` to step, the output in a Debug Console
 - **Bookmarks** - `Ctrl+Alt+B` marks a line, `Ctrl+Alt+L` / `J` go between them across files; a sidebar view lists them all, and the status bar counts them
 - **Multiple cursors** - `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑` / `↓`, `Alt`+click; column selection with `Ctrl+Shift+Alt+↑` / `↓` or `Shift+Alt` / middle-button drag
 - **Markdown preview** - `Ctrl+Alt+V`, or `Ctrl+K V` and the tab bar's button beside the file, following its edits

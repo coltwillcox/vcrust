@@ -94,6 +94,20 @@ impl App {
             Command::DisableAllBreakpoints => self.enable_all_breakpoints(false),
             Command::RemoveAllBreakpoints => self.remove_all_breakpoints(),
             Command::CheckDebugAdapter => self.check_debug_adapter(),
+            Command::StartDebugging => self.start_debugging(),
+            Command::ContinueDebugging => {
+                if !self.dap.resume() {
+                    self.message = Some("Not paused".into());
+                }
+            }
+            Command::SelectAndStartDebugging => self.select_and_start_debugging(),
+            Command::StopDebugging => self.stop_debugging(),
+            Command::RestartDebugging => self.restart_debugging(),
+            Command::PauseDebugging => self.pause_debugging(),
+            Command::StepOver => self.debug_step(crate::dap::Step::Over),
+            Command::StepInto => self.debug_step(crate::dap::Step::Into),
+            Command::StepOut => self.debug_step(crate::dap::Step::Out),
+            Command::ToggleDebugConsole => self.toggle_debug_console(),
             Command::InsertSnippet => self.pick_snippet(),
             Command::ConfigureSnippets => self.configure_snippets(),
             Command::Fold | Command::Unfold | Command::ToggleFold => {

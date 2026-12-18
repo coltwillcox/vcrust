@@ -9,13 +9,13 @@ use crate::shell::{self};
 
 use std::path::Path;
 
-use super::{App, Focus, PanelButton};
+use super::{App, Focus, PanelButton, PanelView};
 
 impl App {
     /// Sends keys to the shell except workbench ones (panel, quit, Quick Open,
     /// palette, sidebar, groups). Returns whether the shell took it.
     pub(super) fn on_terminal_key(&mut self, key: KeyEvent) -> bool {
-        if self.panel.problems {
+        if self.panel.problems || self.panel.console {
             return false;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -40,8 +40,8 @@ impl App {
     /// Shows and focuses the panel (starting a shell if needed); focused, hides
     /// it.
     pub(super) fn toggle_terminal(&mut self) {
-        if std::mem::take(&mut self.panel.problems) {
-            // From Problems to the terminal.
+        if std::mem::take(&mut self.panel.problems) | std::mem::take(&mut self.panel.console) {
+            // From Problems or the Debug Console to the terminal.
             if self.panel.shells.is_empty() {
                 self.new_terminal();
             } else {
@@ -69,7 +69,7 @@ impl App {
         // Hidden or unfocused: bring it up maximized.
         self.zoomed = None;
         self.panel.maximized = true;
-        if self.panel.problems || !self.panel.shells.is_empty() {
+        if self.panel.problems || self.panel.console || !self.panel.shells.is_empty() {
             self.panel.visible = true;
             self.focus = Focus::Terminal;
         } else {
@@ -118,13 +118,16 @@ impl App {
         }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                if let Some(&(_, problems)) =
-                    self.view.panel_views.iter().find(|(r, _)| r.contains(at))
+                if let Some(&(_, view)) = self.view.panel_views.iter().find(|(r, _)| r.contains(at))
                 {
-                    if problems && !self.panel.problems {
-                        self.toggle_problems();
-                    } else if !problems && self.panel.problems {
-                        self.toggle_terminal();
+                    let console = self.panel.console && !self.panel.problems;
+                    match view {
+                        PanelView::Problems if !self.panel.problems => self.toggle_problems(),
+                        PanelView::Console if !console => self.show_debug_console(),
+                        PanelView::Terminal if self.panel.problems || console => {
+                            self.toggle_terminal()
+                        }
+                        _ => self.focus = Focus::Terminal,
                     }
                     return Some(true);
                 }
@@ -172,7 +175,11 @@ impl App {
                 } else {
                     -3
                 };
-                if self.panel.problems {
+                if !self.panel.problems && self.panel.console {
+                    let console = &mut self.debug_console;
+                    let most = console.lines.len();
+                    console.scroll = console.scroll.saturating_add_signed(lines).min(most);
+                } else if self.panel.problems {
                     // The view follows the selection again on the next key.
                     let panel = &mut self.panel;
                     panel.problem_follow = false;

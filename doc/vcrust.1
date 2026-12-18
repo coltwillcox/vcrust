@@ -370,6 +370,16 @@ whichever is found first for the platform
 .RB ( vcrust.debugAdapters );
 Debug: Check Debug Adapter says which, and what it supports.
 .TP
+.BR F5 ", " Shift+F5 ", " F6 ", " F10 ", " F11 ", " Shift+F11
+Start debugging (or continue), stop, pause, step over, into and out of.
+F5 launches the configuration from
+.I .vscode/launch.json
+(variables filled in; its type picks the adapter) or, in a Cargo project,
+the binary, built first; Debug: Select and Start Debugging picks one, and a
+code lens's Debug builds and debugs that test. Where the program stops, the
+file opens at the line, tinted; its output goes to the Debug Console in the
+panel. In a shell these keys stay the shell's unless debugging.
+.TP
 .BR Alt+Up ", " Alt+Down
 Move the selected lines, or the cursor's, up or down; with Shift, copy them.
 .TP

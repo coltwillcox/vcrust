@@ -87,7 +87,15 @@ pub struct LineStage {
     pub unstage: bool,
 }
 
-/// Terminal panel header buttons.
+/// The panel's views, by their header labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelView {
+    Problems,
+    Console,
+    Terminal,
+}
+
+/// A panel header button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelButton {
     New,
@@ -190,7 +198,7 @@ pub struct View {
     /// Active cursor cell, for popups.
     pub cursor_cell: Option<Position>,
     /// PROBLEMS and TERMINAL titles (`true`: Problems).
-    pub panel_views: Vec<(Rect, bool)>,
+    pub panel_views: Vec<(Rect, PanelView)>,
     /// Problems rows.
     pub problem_rows: Vec<(Rect, usize)>,
     /// Editor groups, in order.

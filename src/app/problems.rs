@@ -118,6 +118,7 @@ impl App {
             return;
         }
         self.panel.problems = true;
+        self.panel.console = false;
         self.panel.visible = true;
         self.focus = Focus::Terminal;
         let last = self.problems().len().saturating_sub(1);

@@ -68,6 +68,10 @@ pub enum Target {
         index: usize,
         action: crate::git::StashAction,
     },
+    /// A launch configuration, by index in the list shown.
+    Launch(usize),
+    /// A built executable to debug, by index.
+    Artifact(usize),
     /// A language mode.
     Language(&'static str),
     /// An `editor.tabSize`.

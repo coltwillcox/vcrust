@@ -1058,6 +1058,7 @@ fn client_capabilities() -> Value {
         // runnable (▶ Run, Run Tests) and a list of places (implementations).
         "experimental": {"commands": {"commands": [
             "rust-analyzer.runSingle",
+            "rust-analyzer.debugSingle",
             "rust-analyzer.showReferences",
         ]}},
     })

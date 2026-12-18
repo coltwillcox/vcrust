@@ -239,6 +239,7 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
         let inlay_hints = &app.inlay_hints;
         let document_colors = &app.document_colors;
         let todos = &app.todos;
+        let dap = &app.dap;
         let drawn = app.workspace.with_group(group, |ed| {
             let diagnostics = ed.buffer.path().map_or(&[][..], |p| lsp.diagnostics(p));
             let todos = ed
@@ -251,6 +252,11 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
                 blame: None,
                 diagnostics,
                 breakpoint_hint: None,
+                stopped: dap
+                    .frame()
+                    .filter(|f| f.path.is_some() && f.path.as_deref() == ed.buffer.path())
+                    .map(|f| f.line),
+                placed: ed.buffer.path().and_then(|p| dap.placed(p)),
                 todos,
                 icons,
                 lightbulb: false,
@@ -335,6 +341,12 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
             blame: blame.as_deref(),
             diagnostics,
             breakpoint_hint: app.breakpoint_hover,
+            stopped: app
+                .dap
+                .frame()
+                .filter(|f| f.path.is_some() && f.path.as_deref() == ed.buffer.path())
+                .map(|f| f.line),
+            placed: ed.buffer.path().and_then(|p| app.dap.placed(p)),
             todos,
             icons: app.icons,
             lightbulb,

@@ -218,6 +218,8 @@ pub struct Panel {
     pub height: u16,
     /// Show the Problems view instead.
     pub problems: bool,
+    /// Show the Debug Console instead (when not Problems).
+    pub console: bool,
     /// Selected problem, and first visible row.
     pub problem_selected: usize,
     pub problem_scroll: usize,
@@ -241,6 +243,7 @@ impl Panel {
             maximized: false,
             height: 0,
             problems: false,
+            console: false,
             problem_selected: 0,
             problem_scroll: 0,
             problem_follow: true,

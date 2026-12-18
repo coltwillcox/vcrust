@@ -46,6 +46,7 @@ mod code_lens;
 mod completion;
 mod config;
 mod conflicts;
+mod debug;
 mod diffs;
 mod dispatch;
 mod explorer_ops;
@@ -81,6 +82,7 @@ mod view;
 
 pub use bookmarks::BookmarkRow;
 pub use completion::COMPLETION_ROWS;
+pub use debug::Built;
 pub use hover::{Hover, HoverTarget, commit_lines};
 pub use inlay_hints::{colors_for, hints_for};
 pub use location_peek::{LocationPeek, PeekHit, PeekKind};
@@ -419,6 +421,13 @@ pub struct App {
     breakpoints: std::collections::BTreeMap<PathBuf, Vec<crate::editor::Breakpoint>>,
     /// Debug adapters and the session.
     pub dap: crate::dap::Dap,
+    /// The program's output.
+    pub debug_console: debug::DebugConsole,
+    /// What F5 last launched, by label; the choices last listed; a build's
+    /// executables to pick from.
+    last_launch: Option<String>,
+    launch_choices: Vec<debug::LaunchChoice>,
+    built: Option<(crate::dap::LaunchPlan, Vec<crate::dap::launch::Artifact>)>,
     /// The Bookmarks view.
     pub bookmark_list: bookmarks::BookmarkList,
     /// Recent palette commands, newest first.
@@ -602,6 +611,10 @@ impl App {
             bookmarks: Default::default(),
             breakpoints: Default::default(),
             dap,
+            debug_console: Default::default(),
+            last_launch: None,
+            launch_choices: Vec::new(),
+            built: None,
             bookmark_list: Default::default(),
             recent_commands: Vec::new(),
             prompt_action: PromptAction::SaveAs,
@@ -898,6 +911,7 @@ impl App {
                 true
             }
             AppEvent::Todos(found) => self.todos_scanned(found),
+            AppEvent::CargoBuilt(built) => self.cargo_built(*built),
             AppEvent::Dap(generation, incoming) => {
                 let updates = self.dap.on_message(generation, incoming);
                 self.on_dap_updates(updates)

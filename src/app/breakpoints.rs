@@ -1,8 +1,7 @@
 //! Breakpoints across files: set with F9 or a click left of the line
 //! numbers, edited from that cell's right-click menu (condition, hit count,
 //! log message, on or off), kept per file while it is closed and in the
-//! session. Debug: Check Debug Adapter starts the adapter they will go to and
-//! says what kinds it takes.
+//! session, and sent to the debug adapter as they change.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +12,6 @@ use ratatui::{
 
 use super::{App, PromptAction, edit_field};
 use crate::{
-    dap::Update,
     editor::{Breakpoint, BreakpointField},
     prompt::Prompt,
 };
@@ -35,6 +33,7 @@ impl App {
                 self.breakpoints.insert(path, ed.breakpoints().to_vec());
             }
         }
+        self.dap.set_breakpoints(&self.breakpoints);
     }
 
     /// F9.
@@ -208,6 +207,7 @@ impl App {
         for ed in self.workspace.docs_mut() {
             ed.set_breakpoints(Vec::new());
         }
+        self.dap.set_breakpoints(&self.breakpoints);
     }
 
     /// Breakpoints follow renamed and moved files, and go with deleted ones.
@@ -222,45 +222,5 @@ impl App {
                 self.breakpoints.insert(path, list);
             }
         }
-    }
-
-    /// Debug: Check Debug Adapter.
-    pub(super) fn check_debug_adapter(&mut self) {
-        self.message = Some(match self.dap.check() {
-            Ok(name) => format!("Starting {name}…"),
-            Err(why) => why,
-        });
-    }
-
-    /// What came of the check.
-    pub(super) fn on_dap_updates(&mut self, updates: Vec<Update>) -> bool {
-        let shown = !updates.is_empty();
-        for update in updates {
-            self.message = Some(match update {
-                Update::Checked {
-                    name,
-                    path,
-                    banner,
-                    capabilities,
-                } => {
-                    let others: Vec<String> = self
-                        .dap
-                        .found()
-                        .into_iter()
-                        .map(|f| f.config.name)
-                        .filter(|other| *other != name)
-                        .collect();
-                    let what = banner.unwrap_or_else(|| path.display().to_string());
-                    let mut text =
-                        format!("{name} ({what}) is ready: {}", capabilities.breakpoints());
-                    if !others.is_empty() {
-                        text.push_str(&format!("; also found {}", others.join(", ")));
-                    }
-                    text
-                }
-                Update::Failed { why, .. } => why,
-            });
-        }
-        shown
     }
 }

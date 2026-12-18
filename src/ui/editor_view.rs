@@ -66,6 +66,10 @@ pub(super) struct EditorExtras<'a> {
     pub(super) diagnostics: &'a [crate::lsp::Diagnostic],
     /// The line whose breakpoint cell the mouse is over.
     pub(super) breakpoint_hint: Option<usize>,
+    /// The line the debugged program is stopped on.
+    pub(super) stopped: Option<usize>,
+    /// While debugging, what the adapter made of the breakpoints.
+    pub(super) placed: Option<&'a [crate::dap::Placed]>,
     /// TODO tags, for the minimap and the scrollbar.
     pub(super) todos: &'a [crate::lsp::Diagnostic],
     pub(super) icons: crate::icons::IconSet,
@@ -185,6 +189,8 @@ pub(super) fn render_editor(
         blame,
         diagnostics,
         breakpoint_hint,
+        stopped,
+        placed,
         todos,
         icons,
         lightbulb,
@@ -350,15 +356,23 @@ pub(super) fn render_editor(
                 .ok()
                 .map(|at| &breakpoints[at])
                 .filter(|_| first);
-            let mark = if let Some(b) = breakpoint {
-                let color = match b.enabled {
-                    true => theme::palette().diagnostic_error,
-                    false => theme::palette().border,
+            let faint = theme::lerp(theme::palette().bg, theme::palette().diagnostic_error, 0.45);
+            let mark = if first && stopped == Some(i) {
+                Some(Span::styled(
+                    "▶",
+                    Style::new().fg(theme::palette().diagnostic_warning),
+                ))
+            } else if let Some(b) = breakpoint {
+                // While debugging, one the adapter could not place is faint.
+                let verified = placed
+                    .is_none_or(|placed| placed.iter().any(|p| p.line == b.line && p.verified));
+                let color = match (b.enabled, verified) {
+                    (false, _) => theme::palette().border,
+                    (true, false) => faint,
+                    (true, true) => theme::palette().diagnostic_error,
                 };
                 Some(Span::styled(icons.breakpoint(b), Style::new().fg(color)))
             } else if first && breakpoint_hint == Some(i) {
-                let faint =
-                    theme::lerp(theme::palette().bg, theme::palette().diagnostic_error, 0.45);
                 let hint = crate::editor::Breakpoint::at(i);
                 Some(Span::styled(
                     icons.breakpoint(&hint),
@@ -408,6 +422,22 @@ pub(super) fn render_editor(
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
+    // The line the program is stopped on, tinted across.
+    if let Some(stopped) = stopped {
+        let tint = theme::lerp(
+            theme::palette().bg,
+            theme::palette().diagnostic_warning,
+            0.22,
+        );
+        let buf = frame.buffer_mut();
+        for (y, row) in (text.y..text.bottom()).zip(&rows) {
+            if row.line == stopped && !row.lens {
+                for x in text.x..text.right() {
+                    buf[(x, y)].bg = tint;
+                }
+            }
+        }
+    }
     let lenses = paint_code_lenses(frame.buffer_mut(), ed, &rows, text);
     let conflicts = ed.conflicts();
     paint_conflicts(frame.buffer_mut(), ed, &conflicts, text);

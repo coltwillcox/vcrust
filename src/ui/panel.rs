@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{lsp, popups::render_field, purple_border};
 use crate::{
-    app::{App, Focus, PanelButton},
+    app::{App, Focus, PanelButton, PanelView},
     theme,
 };
 
@@ -80,15 +80,19 @@ pub(super) fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
     let unselected = Style::new()
         .fg(theme::palette().border)
         .add_modifier(Modifier::BOLD);
-    let (problems_style, terminal_style) = if app.panel.problems {
-        (title_style, unselected)
-    } else {
-        (unselected, title_style)
+    let console = app.panel.console && !app.panel.problems;
+    let style = |on: bool| if on { title_style } else { unselected };
+    let rect = put(frame, &problems, style(app.panel.problems));
+    app.view.panel_views.push((rect, PanelView::Problems));
+    // Shortened where the Problems filter needs the room.
+    let label = match header.width >= 120 {
+        true => " DEBUG CONSOLE ",
+        false => " DEBUG ",
     };
-    let rect = put(frame, &problems, problems_style);
-    app.view.panel_views.push((rect, true));
-    let rect = put(frame, " TERMINAL ", terminal_style);
-    app.view.panel_views.push((rect, false));
+    let rect = put(frame, label, style(console));
+    app.view.panel_views.push((rect, PanelView::Console));
+    let rect = put(frame, " TERMINAL ", style(!app.panel.problems && !console));
+    app.view.panel_views.push((rect, PanelView::Terminal));
     let size = if app.panel.maximized {
         PanelButton::Restore
     } else {
@@ -99,6 +103,12 @@ pub(super) fn render_panel(frame: &mut Frame, app: &mut App, area: Rect) {
         render_problem_controls(frame, app, header, x, left);
         frame.render_widget(Clear, screen);
         lsp::render_problems(frame, app, screen);
+        return;
+    }
+    if console {
+        render_buttons(frame, app, header, x, &[PanelButton::Close, size]);
+        frame.render_widget(Clear, screen);
+        render_console(frame, app, screen);
         return;
     }
     for (i, label) in app.panel.labels().iter().enumerate() {
@@ -181,6 +191,38 @@ fn terminal_color(color: vt100::Color, default: Color) -> Color {
         vt100::Color::Default => default,
         vt100::Color::Idx(n) => Color::Indexed(n),
         vt100::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    }
+}
+
+/// The Debug Console: the program's output, the last lines unless scrolled;
+/// stderr in the error color, the adapter's own dim.
+fn render_console(frame: &mut Frame, app: &mut App, area: Rect) {
+    let console = &app.debug_console;
+    if console.lines.is_empty() {
+        let text = match app.debugging() {
+            true => " The program has printed nothing yet.",
+            false => " F5 starts debugging; the program's output shows here.",
+        };
+        frame.render_widget(
+            Span::styled(text, Style::new().fg(theme::palette().border)),
+            area,
+        );
+        return;
+    }
+    let height = area.height as usize;
+    let end = console.lines.len().saturating_sub(console.scroll);
+    let start = end.saturating_sub(height);
+    for (y, (category, text)) in (area.y..).zip(&console.lines[start..end]) {
+        let color = match category.as_str() {
+            "stderr" => theme::palette().diagnostic_error,
+            "stdout" => theme::palette().fg,
+            _ => theme::palette().border,
+        };
+        let line = Rect::new(area.x, y, area.width, 1);
+        frame.render_widget(
+            Span::styled(format!(" {text}"), Style::new().fg(color)),
+            line,
+        );
     }
 }
 
