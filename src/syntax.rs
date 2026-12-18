@@ -331,6 +331,8 @@ pub struct Highlighter {
     brackets: Vec<Vec<usize>>,
     /// Palette used; a theme change restyles.
     palette: usize,
+    /// `vcrust.todoHighlights` when styled; a change restyles.
+    todos: bool,
     /// The worker highlighting further, if any.
     job: Option<Job>,
     /// Lines below the last edit, highlighted before it.
@@ -370,6 +372,7 @@ impl Highlighter {
             lines: Vec::new(),
             brackets: Vec::new(),
             palette: theme::index(),
+            todos: crate::settings::current().todo_highlights,
             job: None,
             stale: None,
             text_lines: 0,
@@ -397,6 +400,7 @@ impl Highlighter {
             lines: Vec::new(),
             brackets: Vec::new(),
             palette: theme::index(),
+            todos: crate::settings::current().todo_highlights,
             job: None,
             stale: None,
             text_lines: 0,
@@ -538,8 +542,9 @@ impl Highlighter {
     /// at once.
     pub fn highlight_until(&mut self, buffer: &Buffer, end: usize, deadline: Instant) -> bool {
         // Theme changed: restyle (parser states don't depend on it).
-        if self.palette != theme::index() {
-            self.palette = theme::index();
+        let todos = crate::settings::current().todo_highlights;
+        if self.palette != theme::index() || self.todos != todos {
+            (self.palette, self.todos) = (theme::index(), todos);
             self.invalidate_from(0);
         }
         self.text_lines = buffer.len_lines();
@@ -733,6 +738,7 @@ fn highlight_line(
     let mut brackets = Vec::new();
     let mut col = 0;
     let line_end = text.len() - 1;
+    let todo_highlights = crate::settings::current().todo_highlights;
     let mut pos = 0;
     let end_op = (line_end, ScopeStackOp::Noop);
     for (at, op) in ops.iter().chain(std::iter::once(&end_op)) {
@@ -746,7 +752,28 @@ fn highlight_line(
                 .as_slice()
                 .iter()
                 .any(|scope| SCOPES.iter().any(|prefix| prefix.is_prefix_of(*scope)));
-            if in_text {
+            let in_comment = in_text
+                && todo_highlights
+                && state
+                    .scopes
+                    .as_slice()
+                    .iter()
+                    .any(|scope| SCOPES[1].is_prefix_of(*scope));
+            if in_comment {
+                // TODO, FIXME, HACK and XXX in the accent color.
+                let len = segment.chars().count();
+                let tag = style
+                    .fg(PALETTES[palette].accent)
+                    .add_modifier(Modifier::BOLD);
+                let mut at = 0;
+                for (start, tag_len) in crate::todos::words(segment) {
+                    push(start - at, style);
+                    push(tag_len, tag);
+                    at = start + tag_len;
+                }
+                push(len - at, style);
+                col += len;
+            } else if in_text {
                 let len = segment.chars().count();
                 push(len, style);
                 col += len;

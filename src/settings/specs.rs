@@ -325,6 +325,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.code_lens = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "vcrust.todoHighlights",
+        group: Group::TextEditor,
+        title: "TODO Highlights",
+        description: "TODO, FIXME, HACK and XXX in comments in the accent color, marked in the minimap and the scrollbar, and listed in the Problems view (as information, source todo) for the whole workspace.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.todo_highlights),
+        set: |s, v| s.todo_highlights = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "editor.colorDecorators",
         group: Group::TextEditor,
         title: "Color Decorators",

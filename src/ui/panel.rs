@@ -188,7 +188,8 @@ fn terminal_color(color: vt100::Color, default: Color) -> Color {
 /// box, then a severity toggle with count each (dim when hidden).
 fn render_problem_controls(frame: &mut Frame, app: &mut App, header: Rect, left: u16, right: u16) {
     let mut counts = [0usize; 3];
-    for diagnostics in app.lsp.all_diagnostics().values() {
+    // TODO tags count as information, hidden with it.
+    for diagnostics in app.lsp.all_diagnostics().values().chain(app.todos.values()) {
         for d in diagnostics {
             counts[crate::app::severity_index(d.severity)] += 1;
         }

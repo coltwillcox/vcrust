@@ -64,6 +64,8 @@ pub(super) struct EditorExtras<'a> {
     pub(super) found: Found<'a>,
     pub(super) blame: Option<&'a str>,
     pub(super) diagnostics: &'a [crate::lsp::Diagnostic],
+    /// TODO tags, for the minimap and the scrollbar.
+    pub(super) todos: &'a [crate::lsp::Diagnostic],
     pub(super) icons: crate::icons::IconSet,
     /// The cursor line has code actions.
     pub(super) lightbulb: bool,
@@ -180,6 +182,7 @@ pub(super) fn render_editor(
         found,
         blame,
         diagnostics,
+        todos,
         icons,
         lightbulb,
         hints,
@@ -475,6 +478,7 @@ pub(super) fn render_editor(
         &conflicts,
         &mark,
     );
+    paint_todo_scrollbar(frame.buffer_mut(), scrollbar, buffer_lines, todos, &mark);
     paint_bookmark_scrollbar(
         frame.buffer_mut(),
         scrollbar,
@@ -607,6 +611,7 @@ pub(super) fn render_editor(
         };
         marks.extend(lsp::minimap_marks(ed, diagnostics, lines.clone()));
         marks.extend(conflict_minimap_marks(&conflicts, lines.clone()));
+        marks.extend(todo_minimap_marks(todos, lines.clone()));
         marks.extend(bookmark_minimap_marks(ed.bookmarks(), lines.clone()));
         // Last, so nothing covers them.
         marks.extend(git_minimap_marks(ed.line_markers(), lines));
@@ -633,6 +638,35 @@ pub(super) fn render_editor(
 
 /// Git changes in the minimap: a bar in its first column, in the gutter's
 /// colors, as VS Code draws them.
+/// TODO tags in the minimap, over their words, in the accent color.
+fn todo_minimap_marks(
+    todos: &[crate::lsp::Diagnostic],
+    lines: std::ops::Range<usize>,
+) -> Vec<minimap::Mark> {
+    todos
+        .iter()
+        .filter(|tag| lines.contains(&tag.start.0))
+        .map(|tag| minimap::Mark {
+            line: tag.start.0,
+            from: tag.start.1,
+            to: tag.end.1,
+            color: theme::palette().accent,
+        })
+        .collect()
+}
+
+/// TODO tags in the scrollbar.
+fn paint_todo_scrollbar(
+    buf: &mut Buffer,
+    bar: Rect,
+    total: usize,
+    todos: &[crate::lsp::Diagnostic],
+    mark: &str,
+) {
+    let lines: Vec<usize> = todos.iter().map(|tag| tag.start.0).collect();
+    paint_bookmark_scrollbar(buf, bar, total, &lines, mark);
+}
+
 /// Bookmarks at the minimap's right edge (git changes take its left).
 fn bookmark_minimap_marks(
     bookmarks: &[usize],

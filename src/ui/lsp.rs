@@ -381,7 +381,11 @@ pub fn render_problems(frame: &mut Frame, app: &mut App, area: Rect) {
             }
             ProblemRow::Problem { diagnostic, index } => {
                 let is_selected = *index == selected;
-                let color = severity_color(diagnostic.severity);
+                // TODO tags in the accent color, as in the text.
+                let color = match diagnostic.source == crate::todos::SOURCE {
+                    true => theme::palette().accent,
+                    false => severity_color(diagnostic.severity),
+                };
                 let icon = match (app.icons, diagnostic.severity) {
                     (crate::icons::IconSet::Nerd, Severity::Error) => "\u{ea87}",
                     (crate::icons::IconSet::Nerd, Severity::Warning) => "\u{ea6c}",

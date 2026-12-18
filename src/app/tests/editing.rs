@@ -1637,3 +1637,114 @@ fn bookmarks_follow_every_cursors_edit_and_their_files() {
         "c.txt 2, gone.txt 1, untitled 1"
     );
 }
+
+#[test]
+fn todo_tags_are_highlighted_marked_and_listed_in_problems() {
+    let mut fx = Fixture::new(
+        "todos",
+        &[
+            (
+                "a.rs",
+                "// TODO: tidy\nfn main() {} // FIXME later\nlet TODO = 1;\n",
+            ),
+            ("b.py", "x = 1  # HACK here\n"),
+        ],
+    );
+    // The workspace, closed files too.
+    let b = fx.path("b.py");
+    fx.wait_until("the scan", |app| app.todos.contains_key(&b));
+
+    // In the editor, the comment's tag in the accent color; code named
+    // TODO stays as it is.
+    fx.open("a.rs");
+    let screen = fx.screen();
+    let tag = find_on(&screen, "TODO: tidy").expect(&screen);
+    let cell = fx.cell_at(tag);
+    assert_eq!(cell.fg, crate::theme::palette().accent);
+    assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
+    let code = find_on(&screen, "TODO = 1").unwrap();
+    assert_ne!(fx.cell_at(code).fg, crate::theme::palette().accent);
+
+    // Marked in the minimap (line 1 the first row's upper half, line 2 its
+    // lower) and in the scrollbar.
+    let accent = crate::theme::palette().accent;
+    let map = fx.app.view.minimap;
+    let row: Vec<_> = (map.x..map.right())
+        .map(|x| fx.cell_at(Position::new(x, map.y)).clone())
+        .collect();
+    assert!(row.iter().any(|cell| cell.fg == accent), "{row:?}");
+    assert!(row.iter().any(|cell| cell.bg == accent), "{row:?}");
+    let bar = scrollbar(&fx).area;
+    assert_eq!(fx.cell_at(Position::new(bar.x, bar.y)).fg, accent);
+
+    // Problems lists them, as information from todo, filterable.
+    fx.app.run_command(Command::ToggleProblems);
+    let screen = fx.screen();
+    for text in [
+        "TODO: tidy",
+        "FIXME: later",
+        "HACK: here",
+        "todo [Ln 2, Col 17]",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+    let listed: Vec<String> = fx
+        .app
+        .problem_rows()
+        .iter()
+        .filter_map(|row| match row {
+            crate::app::ProblemRow::Problem { diagnostic, .. } => Some(diagnostic.message.clone()),
+            crate::app::ProblemRow::File { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        ["TODO: tidy", "FIXME: later", "HACK: here"],
+        "not code named TODO"
+    );
+    fx.ctrl('f');
+    fx.type_text("hack");
+    let screen = fx.screen();
+    assert!(
+        screen.contains("HACK: here") && screen.contains("ⓘ 3"),
+        "{screen}"
+    );
+    assert_eq!(fx.app.problem_rows().len(), 2, "b.py and its HACK");
+    fx.press(KeyCode::Esc);
+
+    // Typed in: listed as it is edited.
+    fx.app.focus = Focus::Editor;
+    fx.app.workspace.active_mut().unwrap().go_to(2, 13);
+    fx.type_text(" // XXX check");
+    fx.draw();
+    let a = fx.path("a.rs");
+    let messages = |fx: &Fixture, path: &PathBuf| -> Vec<String> {
+        let tags = fx
+            .app
+            .todos
+            .get(path)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        tags.iter().map(|tag| tag.message.clone()).collect()
+    };
+    assert_eq!(
+        messages(&fx, &a),
+        ["TODO: tidy", "FIXME: later", "XXX: check"]
+    );
+
+    // Changed on disk, not open: read again.
+    fs::write(&b, "# nothing to do\n").unwrap();
+    fx.app.todos_changed_on_disk(std::slice::from_ref(&b));
+    assert!(messages(&fx, &b).is_empty());
+
+    // Off: none, and the text as before.
+    let mut settings = crate::settings::current().as_ref().clone();
+    settings.todo_highlights = false;
+    crate::settings::apply(settings);
+    fx.app.scan_todos();
+    fx.app.sync_lsp();
+    assert!(fx.app.todos.is_empty());
+    let screen = fx.screen();
+    let tag = find_on(&screen, "TODO: tidy").expect(&screen);
+    assert_ne!(fx.cell_at(tag).fg, crate::theme::palette().accent);
+}

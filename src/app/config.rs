@@ -48,6 +48,7 @@ impl App {
     fn put_settings_in_force(&mut self, settings: settings::Settings) {
         self.auto_save = AutoSave::from_settings(&settings);
         let excludes_changed = settings.files_exclude != settings::current().files_exclude;
+        let todos_changed = settings.todo_highlights != settings::current().todo_highlights;
         if settings.language_servers != settings::current().language_servers {
             self.lsp
                 .set_configs(crate::lsp::configs(&settings.language_servers));
@@ -55,6 +56,9 @@ impl App {
         settings::apply(settings);
         if excludes_changed {
             self.explorer.reload();
+        }
+        if todos_changed || excludes_changed {
+            self.scan_todos();
         }
         // Graph toggled: reload or not.
         if self.git.snapshot.refs_stamp != 0 {

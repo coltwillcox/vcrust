@@ -39,14 +39,19 @@ impl App {
         let shown = self.panel.problem_severities;
         let root = self.workspace.root();
         let mut list = Vec::new();
-        for (path, diagnostics) in self.lsp.all_diagnostics() {
+        // The server's and the TODO tags, by file.
+        let mut by_file: std::collections::BTreeMap<&Path, Vec<&Diagnostic>> = Default::default();
+        for (path, diagnostics) in self.lsp.all_diagnostics().iter().chain(&self.todos) {
+            by_file.entry(path).or_default().extend(diagnostics);
+        }
+        for (path, diagnostics) in by_file {
             let file = path
                 .strip_prefix(root)
                 .unwrap_or(path)
                 .display()
                 .to_string();
             let mut sorted: Vec<&Diagnostic> = diagnostics
-                .iter()
+                .into_iter()
                 .filter(|d| shown[severity_index(d.severity)])
                 .filter(|d| {
                     let text =
@@ -58,14 +63,20 @@ impl App {
                 })
                 .collect();
             sorted.sort_by_key(|d| (d.severity, d.start));
-            list.extend(sorted.into_iter().map(|d| (path.as_path(), d)));
+            list.extend(sorted.into_iter().map(|d| (path, d)));
         }
         list
     }
 
     /// Whether all problems are filtered out.
     pub fn problems_filtered_out(&self) -> bool {
-        self.problems().is_empty() && self.lsp.all_diagnostics().values().any(|d| !d.is_empty())
+        self.problems().is_empty()
+            && (self
+                .lsp
+                .all_diagnostics()
+                .values()
+                .chain(self.todos.values()))
+            .any(|d| !d.is_empty())
     }
 
     /// Rows: each file with its count, then its problems.

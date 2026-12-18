@@ -37,6 +37,7 @@ impl App {
         self.lsp.sync(self.workspace.docs());
         self.refresh_symbols();
         self.sync_bookmarks();
+        self.sync_todos();
     }
 
     /// A server message. Returns whether to redraw.

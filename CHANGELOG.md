@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **TODO highlights** - `TODO`, `FIXME`, `HACK` and `XXX` in comments (whole words) in the accent color, bold, marked over their words in the minimap and in the scrollbar; listed in the Problems view as information from `todo` (`TODO: what follows`), for every file in the workspace (gitignore and `files.exclude` respected, read at start and as files change on disk, open ones as they are edited), filtered by typing and hidden with the information toggle as the rest. `vcrust.todoHighlights` turns them off
 - **Stage selected lines** - `Ctrl+K Ctrl+Alt+S` (Git: Stage Selected Ranges) and `Ctrl+K Ctrl+R` (Revert Selected Ranges) take just the selected lines of a change now, not every change they touch, as VS Code's: in the file, its working tree diff, or the gutter peek's Stage and Revert when the selection is in its change. A removed line goes with the new line beside it, as side by side pairs them; with only a cursor, its change goes whole as before
 - **Stage, Revert and Unstage Block** - as VS Code's diff editor: with the mouse on a change in a working tree diff, its first row shows Stage Block and Revert Block, in a staged diff Unstage Block; each takes the whole change
 - **Line stage buttons** - a `+` by each changed row of a working tree diff, at its left edge, stages that row's lines (inline, a removed line alone); a `−` in a staged diff unstages them. On a row in the selection they take the selection's lines; a tooltip says which

@@ -133,6 +133,7 @@ fn every_field_has_its_setting() {
         workbench_hover_delay,
         inlay_hints,
         code_lens,
+        todo_highlights,
         color_decorators,
         reduce_motion,
         recent_folders,
@@ -189,6 +190,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*workbench_hover_delay, defaults.workbench_hover_delay);
     assert_ne!(*inlay_hints, defaults.inlay_hints);
     assert_ne!(*code_lens, defaults.code_lens);
+    assert_ne!(*todo_highlights, defaults.todo_highlights);
     assert_ne!(*color_decorators, defaults.color_decorators);
     assert_ne!(*reduce_motion, defaults.reduce_motion);
     assert_ne!(*recent_folders, defaults.recent_folders);

@@ -29,6 +29,8 @@ pub enum AppEvent {
     GitOp(OpDone),
     /// A search hit, or the end.
     Search(SearchEvent),
+    /// The workspace's TODO tags, by file.
+    Todos(std::collections::BTreeMap<std::path::PathBuf, Vec<crate::lsp::Diagnostic>>),
     ShellOutput,
     ShellExited(usize),
     /// A message from the server at this index.

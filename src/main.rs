@@ -45,6 +45,7 @@ mod syntax;
 mod terminal;
 mod text;
 mod theme;
+mod todos;
 mod ui;
 mod workspace;
 

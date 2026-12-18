@@ -93,7 +93,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 </p>
 
 - **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`; any other in `vcrust.languageServers`
-- **Diagnostics, completion, navigation** - squiggles (wavy where the terminal draws them) and the Problems view, suggestions with signatures, go to definition and references, symbols across the workspace (`Ctrl+Alt+T`)
+- **Diagnostics, completion, navigation** - squiggles (wavy where the terminal draws them) and the Problems view (TODO, FIXME, HACK and XXX comments listed too, even without a server), suggestions with signatures, go to definition and references, symbols across the workspace (`Ctrl+Alt+T`)
 - **Refactoring** - rename across files, formatting, code actions, inlay hints, code lenses (`▶ Run`, references) above their lines
 
 ### ✍️ Editor

@@ -75,6 +75,7 @@ mod stash;
 mod status_bar;
 mod themes;
 mod tips;
+mod todos;
 mod view;
 
 pub use bookmarks::BookmarkRow;
@@ -386,6 +387,10 @@ pub struct App {
     mouse_at: Option<Position>,
     /// The changed block under the mouse in a diff: its group and index.
     pub diff_block_hover: Option<(usize, usize)>,
+    /// TODO tags by file: the workspace scan's, open files' as edited.
+    pub todos: std::collections::BTreeMap<PathBuf, Vec<crate::lsp::Diagnostic>>,
+    /// Open files' revisions their tags were read at.
+    todo_revisions: std::collections::HashMap<PathBuf, u64>,
     /// The status bar's idle key hints, shuffled for this run.
     pub key_hints: Vec<(Command, &'static str)>,
     /// `workbench.startupEditor` `none`: no welcome page till a tab opens.
@@ -565,6 +570,8 @@ impl App {
             link_hover: None,
             mouse_at: None,
             diff_block_hover: None,
+            todos: Default::default(),
+            todo_revisions: Default::default(),
             key_hints: shuffled_key_hints(),
             welcome_hidden: false,
             welcome_recent: Vec::new(),
@@ -624,6 +631,7 @@ impl App {
         };
         app.reveal_active();
         app.refresh_git();
+        app.scan_todos();
         app.sync_watches();
         app
     }
@@ -861,6 +869,7 @@ impl App {
             AppEvent::InputFailed(err) => return Err(err.into()),
             AppEvent::FilesChanged(paths) => {
                 self.refresh_git();
+                self.todos_changed_on_disk(&paths);
                 let docs = self.check_disk(&paths);
                 self.explorer.files_changed(&paths) | docs
             }
@@ -868,6 +877,7 @@ impl App {
                 self.search.on_event(event);
                 true
             }
+            AppEvent::Todos(found) => self.todos_scanned(found),
             AppEvent::Blame { file, line, result } => {
                 let inline = match &result {
                     Ok(commit) => self.blamed_line(&file, line, commit.clone()),

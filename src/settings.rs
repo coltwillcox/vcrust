@@ -198,6 +198,8 @@ pub struct Settings {
     pub inlay_hints: bool,
     /// `editor.codeLens`: language servers' lenses over lines.
     pub code_lens: bool,
+    /// `vcrust.todoHighlights`: TODO, FIXME, HACK and XXX in comments.
+    pub todo_highlights: bool,
     /// A swatch before color literals.
     pub color_decorators: bool,
     /// `auto`, `on` or `off`; `on` stills the cassette (terminals can't read
@@ -334,6 +336,7 @@ impl Default for Settings {
             editor_hover_delay: 500,
             inlay_hints: true,
             code_lens: true,
+            todo_highlights: true,
             color_decorators: true,
             reduce_motion: "auto".into(),
             recent_folders: 5,

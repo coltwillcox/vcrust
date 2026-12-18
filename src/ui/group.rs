@@ -238,12 +238,19 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
         let icons = app.icons;
         let inlay_hints = &app.inlay_hints;
         let document_colors = &app.document_colors;
+        let todos = &app.todos;
         let drawn = app.workspace.with_group(group, |ed| {
             let diagnostics = ed.buffer.path().map_or(&[][..], |p| lsp.diagnostics(p));
+            let todos = ed
+                .buffer
+                .path()
+                .and_then(|p| todos.get(p))
+                .map_or(&[][..], Vec::as_slice);
             let extras = EditorExtras {
                 found: None,
                 blame: None,
                 diagnostics,
+                todos,
                 icons,
                 lightbulb: false,
                 hints: crate::app::hints_for(inlay_hints, ed),
@@ -317,10 +324,16 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
             None
         };
         let diagnostics = ed.buffer.path().map_or(&[][..], |p| app.lsp.diagnostics(p));
+        let todos = ed
+            .buffer
+            .path()
+            .and_then(|p| app.todos.get(p))
+            .map_or(&[][..], Vec::as_slice);
         let extras = EditorExtras {
             found,
             blame: blame.as_deref(),
             diagnostics,
+            todos,
             icons: app.icons,
             lightbulb,
             hints: crate::app::hints_for(&app.inlay_hints, ed),
