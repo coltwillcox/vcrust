@@ -608,7 +608,7 @@ impl Renderer {
                 let mut used = 0;
                 let mut cell_spans = Vec::new();
                 for (piece, style, _) in cell {
-                    let piece = truncate(piece, width - used);
+                    let piece = truncate(piece, width.saturating_sub(used));
                     used += piece.width();
                     let style = if r < table.head {
                         style.add_modifier(Modifier::BOLD)
@@ -617,7 +617,7 @@ impl Renderer {
                     };
                     cell_spans.push(Span::styled(piece, style));
                 }
-                let pad = width - used;
+                let pad = width.saturating_sub(used);
                 let (left, right) = match table.alignments.get(i) {
                     Some(Alignment::Right) => (pad, 0),
                     Some(Alignment::Center) => (pad / 2, pad - pad / 2),
@@ -727,14 +727,18 @@ fn wrap(segments: &[Segment], width: usize) -> Vec<Vec<(Span<'static>, Link)>> {
 }
 
 /// The longest start of `text` at most `width` cells wide.
+/// `text`'s start no wider than `width`, measured as a whole (as cells are),
+/// which control chars and joined emoji make other than its chars' sum.
 fn truncate(text: &str, width: usize) -> String {
-    let mut used = 0;
-    text.chars()
-        .take_while(|c| {
-            used += unicode_width::UnicodeWidthChar::width(*c).unwrap_or(0);
-            used <= width
-        })
-        .collect()
+    let mut end = 0;
+    for (at, c) in text.char_indices() {
+        let next = at + c.len_utf8();
+        if text[..next].width() > width {
+            break;
+        }
+        end = next;
+    }
+    text[..end].to_string()
 }
 
 fn strip_comments(html: &str) -> String {
@@ -806,6 +810,18 @@ mod tests {
                 .iter()
                 .any(|s| s.content == "words" && s.style.add_modifier.contains(Modifier::ITALIC))
         );
+    }
+
+    #[test]
+    fn narrow_table_cells_with_control_chars_fit() {
+        // A NUL is no width as a char, one as text: the cell is cut to fit.
+        let text = "| a |\0 b |\n|---|---|\n| 1 | 2 |\n";
+        for width in 0..20 {
+            let lines = plain(&render(text, width));
+            assert!(!lines.is_empty(), "{width}");
+        }
+        assert_eq!(truncate("a\0b", 2), "a\0");
+        assert_eq!(truncate("漢字", 3), "漢");
     }
 
     #[test]
