@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-18
+
 ### 🐛 Fixed
 - **Terminal queries** - the terminal answers a program asking where the cursor is (`ESC[6n`) or how it is (`ESC[5n`), as terminals do; ConPTY on Windows asks before it shows a shell's output
 
