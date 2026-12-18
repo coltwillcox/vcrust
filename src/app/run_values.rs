@@ -4,11 +4,37 @@
 //! value that differs from the last stop's is marked.
 
 use super::{App, Focus, PromptAction, RunRow, RunSection, edit_field};
-use crate::{clipboard::Clip, dap::State, prompt::Prompt};
+use crate::{
+    clipboard::Clip,
+    dap::{Children, State, Variable},
+    prompt::Prompt,
+};
 
 /// Joins a key's parts: a scope's (`s`, the frame's function, the scope's
 /// name) or a watch's (`w`, its expression), then each variable's name.
 const SEP: char = '\u{1f}';
+
+/// An array's elements are shown in pages of this many, pages of pages
+/// past its square, as VS Code's.
+pub const PAGE: usize = 100;
+
+/// The children a hover shows: a long array's first few alone.
+fn hover_children(value: &Variable) -> Children {
+    match value.indexed > PAGE {
+        true => Children::Indexed(0, HOVER_FIELDS),
+        false => Children::All,
+    }
+}
+
+/// The size of the pages `count` elements go in: no more than [`PAGE`] of
+/// them.
+fn page_size(count: usize) -> usize {
+    let mut size = PAGE;
+    while count.div_ceil(size) > PAGE {
+        size *= PAGE;
+    }
+    size
+}
 
 impl App {
     /// The chosen frame's scopes, each with its variables when open.
@@ -32,9 +58,10 @@ impl App {
                 value: String::new(),
                 kind: None,
                 reference: scope.reference,
+                page: false,
             });
             if open {
-                self.push_children(rows, &key, scope.reference, 1);
+                self.push_children(rows, &key, scope.reference, 0, 0, 1);
             }
         }
     }
@@ -51,18 +78,60 @@ impl App {
                 && value.reference != 0
                 && self.value_open(&key)
             {
-                self.push_children(rows, &key, value.reference, 1);
+                self.push_children(rows, &key, value.reference, value.indexed, value.named, 1);
             }
         }
     }
 
-    fn push_children(&self, rows: &mut Vec<RunRow>, parent: &str, reference: i64, depth: usize) {
-        let Some(variables) = self.dap.variables(reference) else {
-            let indent = "  ".repeat(depth);
-            rows.push(RunRow::Note(format!("{indent}Loading…")));
+    /// `reference`'s children under `parent`: more than [`PAGE`] by index
+    /// (as the adapter counts them, `indexed`) go in pages fetched as they
+    /// open, its named ones first; more than that fetched at once (an
+    /// adapter that does not count them) go in pages too.
+    fn push_children(
+        &self,
+        rows: &mut Vec<RunRow>,
+        parent: &str,
+        reference: i64,
+        indexed: usize,
+        named: usize,
+        depth: usize,
+    ) {
+        if indexed > PAGE {
+            if named > 0 {
+                self.push_set(rows, parent, reference, Children::Named, depth);
+            }
+            self.push_pages(rows, parent, reference, (0, indexed), None, depth);
             return;
-        };
-        for v in variables {
+        }
+        match self.dap.variables(reference) {
+            Some(list) if list.len() > PAGE => {
+                self.push_pages(rows, parent, reference, (0, list.len()), Some(list), depth)
+            }
+            _ => self.push_set(rows, parent, reference, Children::All, depth),
+        }
+    }
+
+    /// Those children, each with its own when open; or Loading.
+    fn push_set(
+        &self,
+        rows: &mut Vec<RunRow>,
+        parent: &str,
+        reference: i64,
+        children: Children,
+        depth: usize,
+    ) {
+        match self.dap.children(reference, children) {
+            Some(list) => self.push_values(rows, parent, list, depth),
+            None => rows.push(RunRow::Loading {
+                depth,
+                reference,
+                children,
+            }),
+        }
+    }
+
+    fn push_values(&self, rows: &mut Vec<RunRow>, parent: &str, list: &[Variable], depth: usize) {
+        for v in list {
             let key = format!("{parent}{SEP}{}", v.name);
             rows.push(RunRow::Value {
                 key: key.clone(),
@@ -71,9 +140,57 @@ impl App {
                 value: v.value.clone(),
                 kind: v.kind.clone(),
                 reference: v.reference,
+                page: false,
             });
             if v.reference != 0 && self.value_open(&key) {
-                self.push_children(rows, &key, v.reference, depth + 1);
+                self.push_children(rows, &key, v.reference, v.indexed, v.named, depth + 1);
+            }
+        }
+    }
+
+    /// Elements `start` to `start + count` of `reference`'s: in pages while
+    /// more than [`PAGE`], each opening to its own; then the elements,
+    /// fetched (or from `list`, fetched whole).
+    fn push_pages(
+        &self,
+        rows: &mut Vec<RunRow>,
+        parent: &str,
+        reference: i64,
+        (start, count): (usize, usize),
+        list: Option<&[Variable]>,
+        depth: usize,
+    ) {
+        if count <= PAGE {
+            match list {
+                Some(list) => {
+                    let end = (start + count).min(list.len());
+                    self.push_values(rows, parent, &list[start.min(end)..end], depth);
+                }
+                None => {
+                    let children = Children::Indexed(start, count);
+                    self.push_set(rows, parent, reference, children, depth);
+                }
+            }
+            return;
+        }
+        let size = page_size(count);
+        for from in (start..start + count).step_by(size) {
+            let to = (from + size).min(start + count) - 1;
+            let name = format!("[{from}..{to}]");
+            let key = format!("{parent}{SEP}{name}");
+            let open = self.value_open(&key);
+            rows.push(RunRow::Value {
+                key: key.clone(),
+                depth,
+                name,
+                value: String::new(),
+                kind: None,
+                reference,
+                page: true,
+            });
+            if open {
+                let within = (from, to + 1 - from);
+                self.push_pages(rows, &key, reference, within, list, depth + 1);
             }
         }
     }
@@ -139,30 +256,24 @@ impl App {
                 RunRow::Value {
                     key,
                     value,
-                    reference,
                     depth,
+                    page: false,
                     ..
                 } => {
-                    if reference != 0
-                        && self.value_open(&key)
-                        && self.dap.variables(reference).is_none()
-                    {
-                        self.dap.want_variables(reference);
-                    }
                     if depth > 0 {
                         self.run_view.seen.insert(key, value);
                     }
                 }
+                // What is shown open, fetched.
+                RunRow::Loading {
+                    reference,
+                    children,
+                    ..
+                } => self.dap.want_children(reference, children),
                 RunRow::Watch(i) => {
                     let expression = &self.run_view.watches[i];
                     let key = format!("w{SEP}{expression}");
                     if let Some(Ok(value)) = self.dap.evaluated(expression).cloned() {
-                        if value.reference != 0
-                            && self.value_open(&key)
-                            && self.dap.variables(value.reference).is_none()
-                        {
-                            self.dap.want_variables(value.reference);
-                        }
                         self.run_view.seen.insert(key, value.value);
                     }
                 }
@@ -202,7 +313,12 @@ impl App {
         let from_view =
             self.focus == Focus::Sidebar && self.sidebar_view == crate::icons::Activity::Run;
         let expression = match self.selected_run_row_here() {
-            Some(RunRow::Value { name, depth, .. }) if from_view && depth > 0 => Some(name),
+            Some(RunRow::Value {
+                name,
+                depth,
+                page: false,
+                ..
+            }) if from_view && depth > 0 => Some(name),
             _ => self.workspace.active().and_then(|ed| {
                 ed.selected_text().or_else(|| {
                     ed.word_range_at_cursor()
@@ -301,7 +417,12 @@ impl App {
     /// watch's.
     pub(super) fn copy_value(&mut self) {
         let value = match self.selected_run_row_here() {
-            Some(RunRow::Value { value, depth, .. }) if depth > 0 => Some(value),
+            Some(RunRow::Value {
+                value,
+                depth,
+                page: false,
+                ..
+            }) if depth > 0 => Some(value),
             Some(RunRow::Watch(i)) => {
                 let expression = &self.run_view.watches[i];
                 match self.dap.evaluated(expression) {
@@ -325,6 +446,15 @@ impl App {
     /// What resting on a value's row says.
     pub(super) fn value_tip(&self, row: &RunRow) -> Option<Vec<String>> {
         Some(match row {
+            RunRow::Value {
+                name, page: true, ..
+            } => {
+                let (from, to) = name.trim_matches(['[', ']']).split_once("..")?;
+                vec![
+                    format!("Elements {from} to {to}"),
+                    "Fetched as they open: Enter or a click".into(),
+                ]
+            }
             RunRow::Value {
                 name,
                 value,
@@ -417,9 +547,9 @@ impl App {
         }
         match value {
             Ok(value) => {
-                let reference = value.reference;
+                let (reference, children) = (value.reference, hover_children(&value));
                 hover.value = Some(value);
-                self.dap.want_variables(reference);
+                self.dap.want_children(reference, children);
                 self.refresh_debug_hover();
             }
             // Not a value (a keyword, a type...): nothing shown.
@@ -446,14 +576,19 @@ impl App {
         }
         let mut lines = vec![format!("{}: {}", debug.expression, value.value)];
         lines.extend(value.kind.clone());
-        if let Some(fields) = self.dap.variables(value.reference) {
+        if let Some(fields) = self.dap.children(value.reference, hover_children(value)) {
             for v in fields.iter().take(HOVER_FIELDS) {
                 lines.push(format!("  {}: {}", v.name, v.value));
             }
-            if fields.len() > HOVER_FIELDS {
+            // A long array's count, as the adapter says.
+            let total = match value.indexed > PAGE {
+                true => value.indexed,
+                false => fields.len(),
+            };
+            if total > HOVER_FIELDS {
                 lines.push(format!(
                     "  … {} more in Run and Debug",
-                    fields.len() - HOVER_FIELDS
+                    total - HOVER_FIELDS
                 ));
             }
         }
@@ -502,7 +637,16 @@ fn hover_expression(chars: &[char], col: usize) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::hover_expression;
+    use super::{hover_expression, page_size};
+
+    #[test]
+    fn pages_hold_a_hundred_or_a_hundred_pages() {
+        assert_eq!(page_size(101), 100);
+        assert_eq!(page_size(10_000), 100);
+        assert_eq!(page_size(10_001), 10_000);
+        assert_eq!(page_size(1_000_000), 10_000);
+        assert_eq!(page_size(1_000_001), 1_000_000);
+    }
 
     #[test]
     fn the_hovered_expression_takes_the_fields_before_it() {

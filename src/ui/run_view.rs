@@ -128,12 +128,17 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
                 ];
                 (spans, None)
             }
+            RunRow::Loading { depth, .. } => {
+                let indent = " ".repeat(5 + 2 * depth);
+                (vec![Span::styled(format!("{indent}Loading…"), dim)], None)
+            }
             RunRow::Value {
                 key,
                 depth,
                 name,
                 value,
                 reference,
+                page,
                 ..
             } => {
                 let indent = " ".repeat(3 + 2 * depth);
@@ -142,7 +147,10 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
                     false => "  ".into(),
                 };
                 let mut spans = vec![Span::raw(indent), Span::styled(fold, dim)];
-                if *depth == 0 {
+                if *page {
+                    // A page of an array's elements.
+                    spans.push(Span::styled(name.clone(), dim));
+                } else if *depth == 0 {
                     // A scope.
                     spans.push(Span::styled(
                         name.clone(),

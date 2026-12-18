@@ -1259,3 +1259,141 @@ fn another_threads_frames_load_when_opened_and_can_be_chosen() {
     fx.app.run_command(Command::StopDebugging);
     fx.wait_until("the end", |app| app.dap.state().is_none());
 }
+
+#[test]
+fn long_arrays_open_in_pages_fetched_as_they_open() {
+    let source = "fn main() {\n    let items = vec![0; 2500];\n    println!();\n}\n";
+    let launch = r#"{"configurations": [{"name": "Arrays", "type": "mock", "request": "launch",
+        "program": "${workspaceFolder}/arrays", "console": "internalConsole"}]}"#;
+    let mut fx = Fixture::new(
+        "arrays",
+        &[("a.rs", source), (".vscode/launch.json", launch)],
+    );
+    fx.app.dap.set_configs(vec![crate::dap::mock::config()]);
+    fx.open("a.rs");
+    set_breakpoints(&mut fx, &[2]);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    fx.app.show_view(Activity::Run);
+    fx.app.focus = Focus::Sidebar;
+    fx.app.run_view.folded = vec![
+        RunSection::Watch,
+        RunSection::CallStack,
+        RunSection::Breakpoints,
+    ];
+    settle(&mut fx, "the locals", |app| row_named_opt(app, "items"));
+    let console = |app: &App| -> Vec<String> {
+        app.debug_console
+            .lines
+            .iter()
+            .map(|(_, t)| t.clone())
+            .collect()
+    };
+
+    // 2500 by index: its length by name, then 25 pages of 100; none of its
+    // elements fetched.
+    let items = row_named(&fx.app, "items");
+    fx.click(run_row(&fx, items));
+    settle(&mut fx, "its length", |app| row_named_opt(app, "len"));
+    let names: Vec<String> = value_rows(&fx.app)
+        .into_iter()
+        .filter(|(depth, ..)| *depth == 2)
+        .map(|(_, name, _)| name)
+        .collect();
+    assert_eq!(names.len(), 26, "{names:?}");
+    assert_eq!(names[..3], ["len", "[0..99]", "[100..199]"]);
+    assert_eq!(names[25], "[2400..2499]");
+    assert!(!console(&fx.app).iter().any(|l| l.contains("elements")));
+    let screen = fx.screen();
+    assert!(screen.contains("[100..199]"), "{screen}");
+    let page = row_named(&fx.app, "[100..199]");
+    let tip = fx.app.row_tip(run_row(&fx, page)).unwrap().1;
+    assert_eq!(tip[0], "Elements 100 to 199");
+
+    // A page opens to its elements, those alone fetched.
+    fx.click(run_row(&fx, page));
+    settle(&mut fx, "its elements", |app| row_named_opt(app, "[150]"));
+    assert!(console(&fx.app).contains(&"elements 100+100".to_string()));
+    assert!(!console(&fx.app).iter().any(|l| l == "all elements"));
+    let values = value_rows(&fx.app);
+    assert!(
+        values.contains(&(3, "[150]".into(), "300".into())),
+        "{values:?}"
+    );
+    assert!(
+        !values
+            .iter()
+            .any(|(_, name, _)| name == "[99]" || name == "[200]")
+    );
+    // Not a value: Copy Value and Add to Watch leave a page be.
+    fx.app.run_view.selected = row_named(&fx.app, "[100..199]");
+    fx.app.clipboard.copy(crate::clipboard::Clip {
+        text: "before".into(),
+        linewise: false,
+    });
+    fx.app.run_command(Command::CopyValue);
+    assert_eq!(fx.app.clipboard.paste().unwrap().text, "before");
+
+    // One sent whole, 150 (an adapter that does not count them): in pages
+    // all the same, nothing more asked for.
+    fx.app.run_view.toggled.remove(&{
+        let RunRow::Value { key, .. } = &fx.app.run_rows()[items] else {
+            unreachable!()
+        };
+        key.clone()
+    });
+    let flat = row_named(&fx.app, "flat");
+    fx.click(run_row(&fx, flat));
+    settle(&mut fx, "its pages", |app| row_named_opt(app, "[100..149]"));
+    let pages = row_named(&fx.app, "[100..149]");
+    fx.click(run_row(&fx, pages));
+    fx.draw();
+    let values = value_rows(&fx.app);
+    assert!(
+        values.contains(&(3, "[149]".into(), "298".into())),
+        "{values:?}"
+    );
+    assert!(
+        !values.iter().any(|(_, name, _)| name == "[0]"),
+        "{values:?}"
+    );
+
+    // One that sends them all for a page (gdb): its other pages taken from
+    // those, not asked for again.
+    // (Below the list's end: by the keys.)
+    fx.app.run_view.selected = row_named(&fx.app, "greedy");
+    fx.press(KeyCode::Enter);
+    settle(&mut fx, "its pages", |app| row_named_opt(app, "[200..299]"));
+    // Its pages: those after it.
+    let after = |app: &App, name: &str| {
+        let greedy = row_named(app, "greedy");
+        let rows = app.run_rows();
+        greedy
+            + rows[greedy..]
+                .iter()
+                .position(|r| matches!(r, RunRow::Value { name: n, .. } if n == name))
+                .unwrap()
+    };
+    let page = after(&fx.app, "[0..99]");
+    let RunRow::Value { key, .. } = &fx.app.run_rows()[page] else {
+        unreachable!()
+    };
+    let first = key.clone();
+    fx.app.run_view.selected = page;
+    fx.press(KeyCode::Enter);
+    settle(&mut fx, "its elements", |app| row_named_opt(app, "[50]"));
+    fx.app.toggle_value(&first);
+    fx.app.run_view.selected = after(&fx.app, "[200..299]");
+    fx.press(KeyCode::Enter);
+    fx.draw();
+    let values = value_rows(&fx.app);
+    assert!(
+        values.contains(&(3, "[250]".into(), "500".into())),
+        "{values:?}"
+    );
+    let asked = console(&fx.app).iter().filter(|l| *l == "greedy").count();
+    assert_eq!(asked, 1);
+
+    fx.app.run_command(Command::StopDebugging);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+}

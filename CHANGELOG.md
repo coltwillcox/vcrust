@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Long arrays in pages** - in Run and Debug's variables and watches, an array (or Vec) of more than 100 elements opens to pages, `[0..99]`, `[100..199]`... (pages of pages past 10,000), each page's elements fetched only as it opens, as VS Code's; a hover fetches just the first. Where the adapter sends them all at once (CodeLLDB, and gdb for a page), they are paged from those
 - **Other threads' frames** - in Run and Debug's Call Stack, opening another thread (Enter, a click or `→`) fetches its frames; choosing one makes that thread the one stepped, its variables and watches shown, as VS Code's. lldb-dap's thread list, which missed threads started since the last stop, is asked for again
 - **Restart key** - `Ctrl+Shift+F5` restarts debugging, as VS Code's; `Ctrl+K F5` where kitty keeps it
 

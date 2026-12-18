@@ -57,6 +57,14 @@ pub enum RunRow {
         value: String,
         kind: Option<String>,
         reference: i64,
+        /// A page of an array's elements (`[100..199]`), not a value.
+        page: bool,
+    },
+    /// Children being fetched: `reference`'s, those `children`.
+    Loading {
+        depth: usize,
+        reference: i64,
+        children: crate::dap::Children,
     },
     /// The `n`th watch expression.
     Watch(usize),
@@ -449,7 +457,7 @@ impl App {
                     }
                 }
             }
-            RunRow::Note(_) | RunRow::Value { .. } => {}
+            RunRow::Note(_) | RunRow::Value { .. } | RunRow::Loading { .. } => {}
         }
     }
 
@@ -594,7 +602,7 @@ impl App {
                 .to_string()
         };
         Some(match rows.get(self.run_view.scroll + row)? {
-            RunRow::Header(_) => return None,
+            RunRow::Header(_) | RunRow::Loading { .. } => return None,
             RunRow::Note(text) => vec![text.trim().to_string()],
             row @ (RunRow::Value { .. } | RunRow::Watch(_)) => return self.value_tip(row),
             RunRow::Exception(id) => {

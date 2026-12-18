@@ -412,7 +412,7 @@ enum Pending {
     /// A frame's scopes, by frame id, at stop `n`.
     Scopes(i64, u64),
     /// A reference's variables, at stop `n`.
-    Variables(i64, u64),
+    Variables(i64, Children, u64),
     /// A watch expression in a frame, at stop `n`.
     Evaluate(String, i64, u64),
     /// An expression under the mouse, at stop `n`.
@@ -481,6 +481,11 @@ pub struct Variable {
     pub value: String,
     pub kind: Option<String>,
     pub reference: i64,
+    /// Its children by index (an array's elements), as the adapter counts
+    /// them: fetched a page at a time when many.
+    pub indexed: usize,
+    /// Its children by name.
+    pub named: usize,
 }
 
 impl Variable {
@@ -493,8 +498,19 @@ impl Variable {
                 .filter(|t| !t.is_empty())
                 .map(String::from),
             reference: v["variablesReference"].as_i64().unwrap_or(0),
+            indexed: v["indexedVariables"].as_u64().unwrap_or(0) as usize,
+            named: v["namedVariables"].as_u64().unwrap_or(0) as usize,
         }
     }
+}
+
+/// Which of a variable's children: all, those by name, or `count` by
+/// index from `start` (a page of an array's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Children {
+    All,
+    Named,
+    Indexed(usize, usize),
 }
 
 /// A way to complete the Debug Console's text: `text` (or `label`) put in
@@ -590,8 +606,8 @@ struct Session {
     /// The chosen frame's scopes, once they come.
     scopes: Option<Vec<Scope>>,
     /// Variables by reference, and those asked for.
-    variables: HashMap<i64, Vec<Variable>>,
-    asked: HashSet<i64>,
+    variables: HashMap<(i64, Children), Vec<Variable>>,
+    asked: HashSet<(i64, Children)>,
     /// Watch expressions' values (or why not) in the chosen frame.
     evaluated: HashMap<String, Result<Variable, String>>,
     evaluating: HashSet<String>,
@@ -1169,28 +1185,56 @@ impl Dap {
 
     /// `reference`'s variables, once they come.
     pub fn variables(&self, reference: i64) -> Option<&[Variable]> {
-        self.frames().first()?;
-        self.session
-            .as_ref()?
-            .variables
-            .get(&reference)
-            .map(Vec::as_slice)
+        self.children(reference, Children::All)
     }
 
     /// Asks for `reference`'s variables, if not yet.
+    #[cfg(test)]
     pub fn want_variables(&mut self, reference: i64) {
+        self.want_children(reference, Children::All);
+    }
+
+    /// Those of `reference`'s variables, once they come.
+    pub fn children(&self, reference: i64, which: Children) -> Option<&[Variable]> {
+        self.frames().first()?;
+        let variables = &self.session.as_ref()?.variables;
+        if let Some(list) = variables.get(&(reference, which)) {
+            return Some(list);
+        }
+        // A page of those sent whole.
+        let Children::Indexed(start, count) = which else {
+            return None;
+        };
+        let all = variables.get(&(reference, Children::All))?;
+        let end = (start + count).min(all.len());
+        Some(&all[start.min(end)..end])
+    }
+
+    /// Asks for those of `reference`'s variables, if not yet.
+    pub fn want_children(&mut self, reference: i64, which: Children) {
         if reference == 0 || self.frames().is_empty() {
             return;
         }
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        if session.asked.insert(reference) {
+        if matches!(which, Children::Indexed(..))
+            && session.variables.contains_key(&(reference, Children::All))
+        {
+            return;
+        }
+        if session.asked.insert((reference, which)) {
             let stop = session.stops;
+            let arguments = match which {
+                Children::All => json!({"variablesReference": reference}),
+                Children::Named => json!({"variablesReference": reference, "filter": "named"}),
+                Children::Indexed(start, count) => json!({"variablesReference": reference,
+                    "filter": "indexed", "start": start, "count": count}),
+            };
             session.request(
                 "variables",
-                json!({"variablesReference": reference}),
-                Pending::Variables(reference, stop),
+                arguments,
+                Pending::Variables(reference, which, stop),
             );
         }
     }
@@ -1850,14 +1894,24 @@ impl Dap {
                             updates.push(Update::Values);
                         }
                     }
-                    Some(Pending::Variables(reference, stop)) if stop == session.stops => {
+                    Some(Pending::Variables(reference, which, stop)) if stop == session.stops => {
                         let list = message["body"]["variables"].as_array().cloned();
                         let list = list
                             .unwrap_or_default()
                             .iter()
                             .map(|v| Variable::of(v, "name", "value"))
                             .collect();
-                        session.variables.insert(reference, list);
+                        // gdb counts an array's elements but sends them all
+                        // for a page: kept whole, its pages taken from it.
+                        let list: Vec<Variable> = list;
+                        match which {
+                            Children::Indexed(_, count) if list.len() > count => {
+                                session.variables.insert((reference, Children::All), list);
+                            }
+                            _ => {
+                                session.variables.insert((reference, which), list);
+                            }
+                        }
                         updates.push(Update::Values);
                     }
                     Some(Pending::Evaluate(expression, _, stop)) if stop == session.stops => {
@@ -2422,6 +2476,108 @@ mod tests {
                         None => continue,
                     }
                 }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each installed adapter pages a long Vec: elements 100 to 199 asked
+    /// for, those come; one that does not count them sends them all.
+    /// `cargo test -- --ignored installed_adapter --nocapture`.
+    #[test]
+    #[ignore = "needs a debug adapter and rustc installed"]
+    fn installed_adapter_pages_a_long_vec() {
+        let dir = std::env::temp_dir().join(format!("vcrust-dap-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("main.rs");
+        std::fs::write(
+            &source,
+            "fn main() {\n    let list: Vec<u32> = (0..2500).map(|i| i * 2).collect();\n    \
+             println!(\"{}\", list.len());\n}\n",
+        )
+        .unwrap();
+        let program = dir.join(if cfg!(windows) { "pages.exe" } else { "pages" });
+        let built = std::process::Command::new("rustc")
+            .args(["-g", "-o"])
+            .arg(&program)
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let source = std::fs::canonicalize(&source).unwrap();
+        for adapter in found(&configs(&Map::new())) {
+            let adapter = adapter.config.name;
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut dap = Dap::new(dir.clone(), tx, configs(&Map::new()));
+            let mut fields = Map::new();
+            fields.insert("program".into(), Value::from(adapter_path(&program)));
+            fields.insert("cwd".into(), Value::from(adapter_path(&dir)));
+            fields.insert("console".into(), Value::from("internalConsole"));
+            let plan = LaunchPlan {
+                label: "pages".into(),
+                adapter: Some(adapter.clone()),
+                request: "launch".into(),
+                fields,
+                rust: true,
+                device: None,
+            };
+            let breakpoints = BTreeMap::from([(source.clone(), vec![Breakpoint::at(2)])]);
+            let name = dap.start(plan, &breakpoints).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            loop {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                let AppEvent::Dap(generation, incoming) =
+                    rx.recv_timeout(left).expect("an answer in time")
+                else {
+                    continue;
+                };
+                for update in dap.on_message(generation, incoming) {
+                    if let Update::Failed { why, .. } = update {
+                        panic!("{name}: {why}");
+                    }
+                }
+                let Some(scope) = dap.scopes().and_then(|s| s.iter().find(|s| !s.expensive)) else {
+                    continue;
+                };
+                let reference = scope.reference;
+                let Some(vars) = dap.variables(reference) else {
+                    dap.want_variables(reference);
+                    continue;
+                };
+                let list = vars
+                    .iter()
+                    .find(|v| v.name == "list")
+                    .expect("list")
+                    .clone();
+                let which = match list.indexed {
+                    0 => Children::All,
+                    _ => Children::Indexed(100, 100),
+                };
+                let Some(children) = dap.children(list.reference, which) else {
+                    dap.want_children(list.reference, which);
+                    continue;
+                };
+                let names: Vec<(&str, &str)> = children
+                    .iter()
+                    .map(|v| (v.name.as_str(), v.value.as_str()))
+                    .collect();
+                eprintln!(
+                    "{name}: indexed {} -> {} children, from {:?} to {:?}",
+                    list.indexed,
+                    names.len(),
+                    names.first(),
+                    names.last()
+                );
+                match which {
+                    Children::Indexed(..) => {
+                        assert_eq!(names.len(), 100, "{name}");
+                        assert_eq!(names[0], ("[100]", "200"), "{name}");
+                        assert_eq!(names[99], ("[199]", "398"), "{name}");
+                    }
+                    _ => assert!(names.len() >= 2500, "{name}"),
+                }
+                dap.stop();
+                break;
             }
         }
         let _ = std::fs::remove_dir_all(&dir);

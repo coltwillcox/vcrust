@@ -54,6 +54,8 @@ struct Program {
     seq: i64,
     /// gdb's `set inferior-tty`: the program's terminal.
     device: Option<String>,
+    /// Named so, its locals hold long arrays.
+    arrays: bool,
     /// Named so, the program panics (or throws) at its end, once.
     panics: bool,
     throws: bool,
@@ -136,6 +138,16 @@ impl Program {
             }
             1000.. if reference % 100 == 0 => {
                 let line = self.line_of((reference - 1000) / 100);
+                if self.arrays {
+                    // Paged by index, a length by name; and one sent whole.
+                    return vec![
+                        json!({"name": "items", "value": "Vec(size=2500)", "variablesReference": 3000,
+                            "indexedVariables": 2500, "namedVariables": 1}),
+                        json!({"name": "flat", "value": "[150]", "variablesReference": 4000}),
+                        json!({"name": "greedy", "value": "[300]", "variablesReference": 6000,
+                            "indexedVariables": 300}),
+                    ];
+                }
                 vec![
                     json!({"name": "line", "value": line.to_string(), "type": "u64", "variablesReference": 0}),
                     json!({"name": "point", "value": "Point", "type": "Point", "variablesReference": reference + 1}),
@@ -241,6 +253,7 @@ fn mock_debug_adapter() {
                 let path = arguments["program"].as_str().unwrap_or_default();
                 let ok = !path.contains("fail");
                 program.panics = path.contains("panic");
+                program.arrays = path.contains("arrays");
                 program.throws = path.contains("throw");
                 let args = arguments["args"].to_string();
                 program.event(
@@ -402,7 +415,36 @@ fn mock_debug_adapter() {
             }
             "variables" => {
                 let reference = arguments["variablesReference"].as_i64().unwrap_or(0);
-                let variables = program.variables(reference);
+                let element = |i: u64| json!({"name": format!("[{i}]"), "value": (i * 2).to_string(), "variablesReference": 0});
+                let variables = match (reference, arguments["filter"].as_str()) {
+                    (3000, Some("named")) => {
+                        vec![json!({"name": "len", "value": "2500", "variablesReference": 0})]
+                    }
+                    (3000, Some("indexed")) => {
+                        let start = arguments["start"].as_u64().unwrap_or(0);
+                        let count = arguments["count"].as_u64().unwrap_or(0);
+                        let said = format!("elements {start}+{count}\n");
+                        program.event("output", json!({"category": "console", "output": said}));
+                        (start..start + count).map(element).collect()
+                    }
+                    (3000, _) => {
+                        program.event(
+                            "output",
+                            json!({"category": "console", "output": "all elements\n"}),
+                        );
+                        (0..2500).map(element).collect()
+                    }
+                    (4000, _) => (0..150).map(element).collect(),
+                    // As gdb: counted, but all sent for a page.
+                    (6000, _) => {
+                        program.event(
+                            "output",
+                            json!({"category": "console", "output": "greedy\n"}),
+                        );
+                        (0..300).map(element).collect()
+                    }
+                    _ => program.variables(reference),
+                };
                 program.respond(&message, true, json!({"variables": variables}));
             }
             "evaluate"
