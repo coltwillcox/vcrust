@@ -827,3 +827,73 @@ fn resting_on_code_while_paused_shows_its_value() {
     assert!(fx.app.debug_hover.is_none());
     assert!(shown(&fx.app).is_empty());
 }
+
+#[test]
+fn the_debug_console_evaluates_what_is_typed() {
+    let source = "fn main() {\n    let s = point.y + line;\n    done();\n}\n";
+    let mut fx = debug_fixture("console_input", source);
+    set_breakpoints(&mut fx, &[1]);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    assert!(fx.app.panel.console, "shown as debugging starts");
+    fx.app.focus = Focus::Terminal;
+    let last = |app: &App| app.debug_console.lines.last().cloned().unwrap_or_default();
+    let said = |category: &str, text: &str| (category.to_string(), text.to_string());
+
+    // Enter evaluates it in the paused frame; why not, in red.
+    fx.type_text("point.y");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the value", |app| last(app) == said("result", "4"));
+    let n = fx.app.debug_console.lines.len();
+    assert_eq!(
+        fx.app.debug_console.lines[n - 2],
+        said("input", "› point.y")
+    );
+    assert!(fx.app.debug_console.input.text.is_empty());
+    fx.type_text("nope");
+    fx.press(KeyCode::Enter);
+    fx.wait_until("the refusal", |app| last(app).0 == "stderr");
+    assert_eq!(last(&fx.app).1, "no symbol \"nope\" in current context");
+    let screen = fx.screen();
+    assert!(
+        screen.contains("› point.y") && screen.contains(" › "),
+        "{screen}"
+    );
+
+    // ↑ and ↓ go through what was typed.
+    let input = |fx: &Fixture| fx.app.debug_console.input.text.clone();
+    fx.press(KeyCode::Up);
+    assert_eq!(input(&fx), "nope");
+    fx.press(KeyCode::Up);
+    assert_eq!(input(&fx), "point.y");
+    fx.press(KeyCode::Down);
+    assert_eq!(input(&fx), "nope");
+    fx.press(KeyCode::Down);
+    assert_eq!(input(&fx), "");
+
+    // Tab completes: one way is put in; several are listed.
+    fx.type_text("1 + po");
+    fx.press(KeyCode::Tab);
+    fx.wait_until("the completion", |app| {
+        app.debug_console.input.text == "1 + point"
+    });
+    assert_eq!(fx.app.debug_console.input.cursor, 9);
+    for _ in 0..9 {
+        fx.press(KeyCode::Backspace);
+    }
+    fx.press(KeyCode::Tab);
+    fx.wait_until("the list", |app| {
+        last(app) == said("console", "line  point  name")
+    });
+
+    // Ctrl+L clears the output; not debugging, nothing is evaluated.
+    fx.ctrl('l');
+    assert!(fx.app.debug_console.lines.is_empty());
+    fx.key(KeyCode::F(5), KeyModifiers::SHIFT);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    fx.app.focus = Focus::Terminal;
+    fx.type_text("line");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.message.as_deref(), Some("Not debugging: F5 starts"));
+    assert_eq!(input(&fx), "line", "kept");
+}

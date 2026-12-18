@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
 use super::{App, Focus};
@@ -61,6 +61,10 @@ pub struct DebugConsole {
     open: bool,
     /// Rows scrolled up from the end.
     pub scroll: usize,
+    /// What is typed, to evaluate; what was, and where `↑` is in it.
+    pub input: crate::field::Field,
+    pub history: Vec<String>,
+    history_at: Option<usize>,
 }
 
 impl DebugConsole {
@@ -87,8 +91,18 @@ impl DebugConsole {
         }
     }
 
+    /// The output gone; what is typed and was is kept.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        self.lines.clear();
+        self.open = false;
+        self.scroll = 0;
+    }
+
+    /// A whole line of its own: what was typed, or what it gave.
+    fn say(&mut self, category: &str, text: &str) {
+        self.open = false;
+        self.push(category, &format!("{text}\n"));
+        self.scroll = 0;
     }
 }
 
@@ -453,6 +467,8 @@ impl App {
                 }
                 Update::Output { category, text } => self.debug_console.push(&category, &text),
                 Update::Values => self.refresh_debug_hover(),
+                Update::Evaluated { value, .. } => self.console_evaluated(value),
+                Update::Completions { text, items } => self.console_completions(text, items),
                 Update::Hovered { expression, value } => self.debug_hovered(expression, value),
                 Update::Breakpoints | Update::Continued | Update::Threads => {}
                 Update::Stopped { reason, frame } => {
@@ -508,25 +524,143 @@ impl App {
         self.focus = Focus::Terminal;
     }
 
-    /// Keys in the Debug Console: scroll; Esc back to the editor.
+    /// The Debug Console: typing goes to its input line, Enter evaluates
+    /// it, `↑` `↓` go through what was typed, Tab completes; PageUp,
+    /// PageDown and Ctrl+Home / Ctrl+End scroll, Ctrl+L clears.
     pub(super) fn on_console_key(&mut self, key: KeyEvent) {
-        let page = self.view.panel_screen.height.max(1) as usize;
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // The input line's row is not the output's.
+        let page = (self.view.panel_screen.height.max(2) - 1) as usize;
         let console = &mut self.debug_console;
         let most = console.lines.len().saturating_sub(page);
-        console.scroll = match key.code {
-            KeyCode::Up => console.scroll + 1,
-            KeyCode::Down => console.scroll.saturating_sub(1),
-            KeyCode::PageUp => console.scroll + page,
-            KeyCode::PageDown => console.scroll.saturating_sub(page),
-            KeyCode::Home => most,
-            KeyCode::End => 0,
-            KeyCode::Esc => {
-                self.focus = Focus::Editor;
-                return;
-            }
-            _ => return,
+        let scroll = match key.code {
+            KeyCode::PageUp => Some(console.scroll + page),
+            KeyCode::PageDown => Some(console.scroll.saturating_sub(page)),
+            KeyCode::Home if ctrl => Some(most),
+            KeyCode::End if ctrl => Some(0),
+            _ => None,
+        };
+        if let Some(scroll) = scroll {
+            console.scroll = scroll.min(most);
+            return;
         }
-        .min(most);
+        match key.code {
+            KeyCode::Esc => self.focus = Focus::Editor,
+            KeyCode::Char('l') if ctrl => self.debug_console.clear(),
+            KeyCode::Up | KeyCode::Down => {
+                let history = &console.history;
+                if history.is_empty() {
+                    return;
+                }
+                let at = match (key.code, console.history_at) {
+                    (KeyCode::Up, None) => Some(history.len() - 1),
+                    (KeyCode::Up, Some(i)) => Some(i.saturating_sub(1)),
+                    (_, Some(i)) if i + 1 < history.len() => Some(i + 1),
+                    _ => None,
+                };
+                console.history_at = at;
+                console.input = crate::field::Field::new(match at {
+                    Some(i) => history[i].clone(),
+                    None => String::new(),
+                });
+            }
+            KeyCode::Enter => self.evaluate_console_input(),
+            KeyCode::Tab => {
+                let input = &self.debug_console.input;
+                let (text, cursor) = (input.text.clone(), input.cursor);
+                if !self.dap.complete(&text, cursor) {
+                    self.message = Some(match self.debugging() {
+                        true => "The debugger does not complete".into(),
+                        false => "Not debugging: F5 starts".into(),
+                    });
+                }
+            }
+            _ => {
+                super::edit_field(&mut self.debug_console.input, key);
+                self.debug_console.history_at = None;
+            }
+        }
+    }
+
+    /// Enter in the Debug Console: what is typed, evaluated.
+    fn evaluate_console_input(&mut self) {
+        let text = self.debug_console.input.text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        if !self.dap.evaluate_repl(&text) {
+            self.message = Some("Not debugging: F5 starts".into());
+            return;
+        }
+        let console = &mut self.debug_console;
+        console.say("input", &format!("› {text}"));
+        if console.history.last() != Some(&text) {
+            console.history.push(text);
+        }
+        console.history_at = None;
+        console.input = crate::field::Field::default();
+    }
+
+    /// The Debug Console's evaluation came: its value, or why not.
+    fn console_evaluated(&mut self, value: Result<crate::dap::Variable, String>) {
+        match value {
+            Ok(v) if v.value.is_empty() => {}
+            Ok(v) => {
+                for line in v.value.lines() {
+                    self.debug_console.say("result", line);
+                }
+            }
+            Err(why) => self.debug_console.say("stderr", &why),
+        }
+    }
+
+    /// Ways to complete the Debug Console's input came: one is put in, several
+    /// put in what they share and are listed.
+    fn console_completions(&mut self, text: String, items: Vec<crate::dap::Completion>) {
+        let input = &mut self.debug_console.input;
+        if input.text != text || items.is_empty() {
+            return;
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let cursor = input.cursor.min(chars.len());
+        // The word before the cursor, where the adapter does not say.
+        let word = chars[..cursor]
+            .iter()
+            .rposition(|c| !(c.is_alphanumeric() || *c == '_'))
+            .map_or(0, |i| i + 1);
+        let first = &items[0];
+        let start = first.start.unwrap_or(word).min(cursor);
+        let end = (start + first.length.unwrap_or(cursor - start)).min(chars.len());
+        let insert =
+            |item: &crate::dap::Completion| item.text.clone().unwrap_or(item.label.clone());
+        let fill = match items.len() {
+            1 => insert(first),
+            _ => {
+                let all: Vec<String> = items.iter().map(insert).collect();
+                let mut shared = all[0].clone();
+                for other in &all[1..] {
+                    let common = shared
+                        .chars()
+                        .zip(other.chars())
+                        .take_while(|(a, b)| a == b)
+                        .count();
+                    shared = shared.chars().take(common).collect();
+                }
+                let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+                self.debug_console.say("console", &labels.join("  "));
+                shared
+            }
+        };
+        let typed: String = chars[start..end].iter().collect();
+        if fill.chars().count() < typed.chars().count() {
+            return;
+        }
+        let before: String = chars[..start].iter().collect();
+        let after: String = chars[end..].iter().collect();
+        let input = &mut self.debug_console.input;
+        input.text = format!("{before}{fill}{after}");
+        input.cursor = before.chars().count() + fill.chars().count();
+        input.all_selected = false;
     }
 }
 

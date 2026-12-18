@@ -158,6 +158,7 @@ fn mock_debug_adapter() {
                         "supportsHitConditionalBreakpoints": true,
                         "supportsLogPoints": true,
                         "supportsConfigurationDoneRequest": true,
+                        "supportsCompletionsRequest": true,
                     }),
                 );
                 program.event("initialized", json!({}));
@@ -299,6 +300,24 @@ fn mock_debug_adapter() {
                         );
                     }
                 }
+            }
+            // The locals starting with the word before the cursor.
+            "completions" => {
+                let text = arguments["text"].as_str().unwrap_or_default();
+                let column = arguments["column"].as_u64().unwrap_or(1) as usize;
+                let before: String = text.chars().take(column - 1).collect();
+                let word = before
+                    .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or_default();
+                let targets: Vec<Value> = program
+                    .variables(1000)
+                    .iter()
+                    .filter_map(|v| v["name"].as_str())
+                    .filter(|name| name.starts_with(word))
+                    .map(|name| json!({"label": name}))
+                    .collect();
+                program.respond(&message, true, json!({"targets": targets}));
             }
             "threads" => {
                 let threads = json!([{"id": 1, "name": "main"}, {"id": 2, "name": "worker"}]);

@@ -288,6 +288,8 @@ pub struct Capabilities {
     pub function_breakpoints: bool,
     pub configuration_done: bool,
     pub terminate: bool,
+    /// Completes what is typed in the Debug Console.
+    pub completions: bool,
 }
 
 impl Capabilities {
@@ -300,6 +302,7 @@ impl Capabilities {
             function_breakpoints: flag("supportsFunctionBreakpoints"),
             configuration_done: flag("supportsConfigurationDoneRequest"),
             terminate: flag("supportsTerminateRequest"),
+            completions: flag("supportsCompletionsRequest"),
         }
     }
 
@@ -338,6 +341,10 @@ enum Pending {
     Evaluate(String, i64, u64),
     /// An expression under the mouse, at stop `n`.
     Hover(String, u64),
+    /// Typed in the Debug Console.
+    Repl(String),
+    /// The Debug Console's text, to complete.
+    Completions(String),
     /// Continue, a step or pause: answered by events.
     Control,
     Disconnect,
@@ -404,6 +411,17 @@ impl Variable {
             reference: v["variablesReference"].as_i64().unwrap_or(0),
         }
     }
+}
+
+/// A way to complete the Debug Console's text: `text` (or `label`) put in
+/// place of `length` chars from `start` (0-based), or of the word before the
+/// cursor if the adapter does not say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Completion {
+    pub label: String,
+    pub text: Option<String>,
+    pub start: Option<usize>,
+    pub length: Option<usize>,
 }
 
 /// A thread of the debugged program.
@@ -660,6 +678,16 @@ pub enum Update {
     Threads,
     /// Scopes, variables or a watch's value came.
     Values,
+    /// What was typed in the Debug Console gave this, or failed.
+    Evaluated {
+        expression: String,
+        value: Result<Variable, String>,
+    },
+    /// Ways to complete the Debug Console's `text`.
+    Completions {
+        text: String,
+        items: Vec<Completion>,
+    },
     /// The value of an expression under the mouse, or why there is none.
     Hovered {
         expression: String,
@@ -859,6 +887,12 @@ impl Dap {
             .flatten()
     }
 
+    /// The debugging session's adapter: `gdb`, `lldb-dap`...
+    pub fn adapter(&self) -> Option<&str> {
+        self.state()?;
+        Some(&self.session.as_ref()?.found.config.name)
+    }
+
     /// The stopped thread's frames, while stopped.
     pub fn frames(&self) -> &[Frame] {
         match self.session.as_ref() {
@@ -944,6 +978,54 @@ impl Dap {
             "evaluate",
             json!({"expression": expression, "frameId": frame, "context": "hover"}),
             Pending::Hover(expression.to_string(), stop),
+        );
+        true
+    }
+
+    /// Evaluates what was typed in the Debug Console, in the chosen frame
+    /// if stopped (else as the adapter takes it: gdb runs its own commands);
+    /// [`Update::Evaluated`] says it. False if not debugging.
+    pub fn evaluate_repl(&mut self, expression: &str) -> bool {
+        if !self.state().is_some_and(|s| s != State::Ending) {
+            return false;
+        }
+        let frame = self.selected_frame().map(|i| self.frames()[i].id);
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        let mut arguments = json!({"expression": expression, "context": "repl"});
+        if let Some(frame) = frame {
+            arguments["frameId"] = frame.into();
+        }
+        session.request("evaluate", arguments, Pending::Repl(expression.to_string()));
+        true
+    }
+
+    /// Asks how to complete `text` with the cursor at `cursor` (in chars);
+    /// [`Update::Completions`] says. False if the adapter cannot.
+    pub fn complete(&mut self, text: &str, cursor: usize) -> bool {
+        if self.state().is_none() {
+            return false;
+        }
+        let frame = self.selected_frame().map(|i| self.frames()[i].id);
+        let Some(session) = self.session.as_mut().filter(|s| s.capabilities.completions) else {
+            return false;
+        };
+        // 1-based, in UTF-16 units.
+        let column = text
+            .chars()
+            .take(cursor)
+            .map(char::len_utf16)
+            .sum::<usize>()
+            + 1;
+        let mut arguments = json!({"text": text, "column": column});
+        if let Some(frame) = frame {
+            arguments["frameId"] = frame.into();
+        }
+        session.request(
+            "completions",
+            arguments,
+            Pending::Completions(text.to_string()),
         );
         true
     }
@@ -1377,6 +1459,43 @@ impl Dap {
                             false => Err(why.clone()),
                         };
                         updates.push(Update::Hovered { expression, value });
+                    }
+                    Some(Pending::Repl(expression)) => {
+                        let value = match ok {
+                            true => {
+                                let mut v = Variable::of(&message["body"], "", "result");
+                                v.name = expression.clone();
+                                Ok(v)
+                            }
+                            false => Err(why.clone()),
+                        };
+                        updates.push(Update::Evaluated { expression, value });
+                    }
+                    Some(Pending::Completions(text)) if ok => {
+                        let targets = message["body"]["targets"].as_array().cloned();
+                        // Its columns start at 1, as ours.
+                        let utf16_to_chars = |units: usize| {
+                            let mut seen = 0;
+                            text.chars()
+                                .take_while(|c| {
+                                    seen += c.len_utf16();
+                                    seen <= units
+                                })
+                                .count()
+                        };
+                        let items = targets
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|t| Completion {
+                                label: t["label"].as_str().unwrap_or_default().to_string(),
+                                text: t["text"].as_str().map(String::from),
+                                start: t["start"]
+                                    .as_u64()
+                                    .map(|s| utf16_to_chars((s as usize).saturating_sub(1))),
+                                length: t["length"].as_u64().map(|l| l as usize),
+                            })
+                            .collect();
+                        updates.push(Update::Completions { text, items });
                     }
                     Some(Pending::Threads) if ok => {
                         let threads = message["body"]["threads"].as_array().cloned();

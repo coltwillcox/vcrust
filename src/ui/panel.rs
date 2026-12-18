@@ -197,6 +197,30 @@ fn terminal_color(color: vt100::Color, default: Color) -> Color {
 /// The Debug Console: the program's output, the last lines unless scrolled;
 /// stderr in the error color, the adapter's own dim.
 fn render_console(frame: &mut Frame, app: &mut App, area: Rect) {
+    // The input line, at the bottom: what is typed to evaluate.
+    if area.height >= 2 {
+        let row = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+        let focused = app.focus == crate::app::Focus::Terminal;
+        let palette = theme::palette();
+        frame.render_widget(
+            Span::styled(" › ", Style::new().fg(palette.accent)),
+            Rect::new(row.x, row.y, 3.min(row.width), 1),
+        );
+        let field = Rect::new(row.x + 3, row.y, row.width.saturating_sub(3), 1);
+        let input = &app.debug_console.input;
+        if input.text.is_empty() && !focused {
+            // gdb takes its own commands there; `print` evaluates.
+            let hint = match app.dap.adapter() {
+                Some("gdb") => "A gdb command: p x * 2 evaluates x * 2 (Enter)",
+                Some(_) => "Evaluate an expression (Enter)",
+                None => "Expressions are evaluated while debugging",
+            };
+            frame.render_widget(Span::styled(hint, Style::new().fg(palette.border)), field);
+        } else {
+            super::popups::render_field(frame, input, field, focused);
+        }
+    }
+    let area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
     let console = &app.debug_console;
     if console.lines.is_empty() {
         let text = match app.debugging() {
@@ -215,7 +239,8 @@ fn render_console(frame: &mut Frame, app: &mut App, area: Rect) {
     for (y, (category, text)) in (area.y..).zip(&console.lines[start..end]) {
         let color = match category.as_str() {
             "stderr" => theme::palette().diagnostic_error,
-            "stdout" => theme::palette().fg,
+            "stdout" | "result" => theme::palette().fg,
+            "input" => theme::palette().accent,
             _ => theme::palette().border,
         };
         let line = Rect::new(area.x, y, area.width, 1);

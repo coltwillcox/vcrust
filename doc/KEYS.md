@@ -594,8 +594,12 @@ bookmarks of all; a click opens the view.
 
 | Key | Action |
 |-----|--------|
-| `↑` / `↓` / `PageUp` / `PageDown` | Scroll the program's output (the wheel too) |
-| `Home` / `End` | To the first / the last lines |
+| `Enter` | Evaluate what is typed in the paused frame (gdb: a gdb command; `p x * 2` evaluates) |
+| `↑` / `↓` | Go through what was typed |
+| `Tab` | Complete what is typed: one way is put in, several are listed |
+| `PageUp` / `PageDown` | Scroll the output (the wheel too) |
+| `Ctrl+Home` / `Ctrl+End` | To the first / the last lines |
+| `Ctrl+L` | Clear the output |
 | `Esc` | Back to the editor |
 
 ## 🖥️ Terminal
