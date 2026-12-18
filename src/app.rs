@@ -432,6 +432,8 @@ pub struct App {
     debug_hover: Option<run_values::DebugHover>,
     /// The terminal tab gdb's program was last given.
     debug_tty: Option<PathBuf>,
+    /// What the program stopped on (a panic's message), while stopped.
+    pause_description: Option<String>,
     /// What F5 last launched, by label; the choices last listed; a build's
     /// executables to pick from.
     last_launch: Option<String>,
@@ -624,6 +626,7 @@ impl App {
             run_view: Default::default(),
             debug_hover: None,
             debug_tty: None,
+            pause_description: None,
             last_launch: None,
             launch_choices: Vec::new(),
             built: None,

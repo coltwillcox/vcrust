@@ -54,6 +54,14 @@ struct Program {
     seq: i64,
     /// gdb's `set inferior-tty`: the program's terminal.
     device: Option<String>,
+    /// Named so, the program panics (or throws) at its end, once.
+    panics: bool,
+    throws: bool,
+    ended: bool,
+    /// Stops on panics: a function breakpoint on `rust_panic`.
+    on_panic: bool,
+    /// The exception filters turned on.
+    filters: Vec<String>,
 }
 
 impl Program {
@@ -85,6 +93,34 @@ impl Program {
             "stopped",
             json!({"reason": reason, "threadId": 1, "allThreadsStopped": true}),
         );
+    }
+
+    /// Its end: a panic (std's hook printing first) or a throw stops it
+    /// there if asked to, once.
+    fn end(&mut self) -> bool {
+        if self.ended {
+            return false;
+        }
+        self.ended = true;
+        if self.panics {
+            let said = "thread 'main' panicked at src/main.rs:3:5:\nboom\n";
+            self.event("output", json!({"category": "stderr", "output": said}));
+            if self.on_panic {
+                self.function = "rust_panic";
+                self.event(
+                    "stopped",
+                    json!({"reason": "function breakpoint", "threadId": 1,
+                        "allThreadsStopped": true, "hitBreakpointIds": [7]}),
+                );
+                return true;
+            }
+        }
+        if self.throws && self.filters.iter().any(|f| f == "cpp_throw") {
+            self.function = "throw";
+            self.stop("exception");
+            return true;
+        }
+        false
     }
 
     /// A frame's line: 0 the current, 1 its caller's a line up.
@@ -128,9 +164,11 @@ impl Program {
                 self.function = "main";
                 self.stop("breakpoint");
             }
+            None if self.end() => {}
             None => {
+                let code = if self.panics { 101 } else { 0 };
                 self.event("output", json!({"category": "stdout", "output": "bye\n"}));
-                self.event("exited", json!({"exitCode": 0}));
+                self.event("exited", json!({"exitCode": code}));
                 self.event("terminated", json!({}));
             }
         }
@@ -170,6 +208,12 @@ fn mock_debug_adapter() {
                         "supportsLogPoints": true,
                         "supportsConfigurationDoneRequest": true,
                         "supportsCompletionsRequest": true,
+                        "supportsFunctionBreakpoints": true,
+                        "supportsExceptionInfoRequest": true,
+                        "exceptionBreakpointFilters": [
+                            {"filter": "cpp_throw", "label": "C++: on throw", "default": true},
+                            {"filter": "cpp_catch", "label": "C++: on catch"},
+                        ],
                     }),
                 );
                 program.event("initialized", json!({}));
@@ -193,6 +237,8 @@ fn mock_debug_adapter() {
             "launch" => {
                 let path = arguments["program"].as_str().unwrap_or_default();
                 let ok = !path.contains("fail");
+                program.panics = path.contains("panic");
+                program.throws = path.contains("throw");
                 let args = arguments["args"].to_string();
                 program.event(
                     "output",
@@ -238,6 +284,38 @@ fn mock_debug_adapter() {
                 program.breakpoints.insert(path, holding);
                 program.respond(&message, true, json!({"breakpoints": answers}));
             }
+            "setExceptionBreakpoints" => {
+                program.filters = arguments["filters"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f.as_str().map(String::from))
+                    .collect();
+                let said = format!("exception filters: {}\n", program.filters.join(","));
+                program.event("output", json!({"category": "console", "output": said}));
+                program.respond(&message, true, Value::Null);
+            }
+            "setFunctionBreakpoints" => {
+                let names: Vec<String> = arguments["breakpoints"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|b| b["name"].as_str().map(String::from))
+                    .collect();
+                program.on_panic = names.iter().any(|n| n.ends_with("rust_panic"));
+                let said = format!("function breakpoints: {}\n", names.join(","));
+                program.event("output", json!({"category": "console", "output": said}));
+                let answers: Vec<Value> = names
+                    .iter()
+                    .map(|_| json!({"id": 7, "verified": true}))
+                    .collect();
+                program.respond(&message, true, json!({"breakpoints": answers}));
+            }
+            "exceptionInfo" => {
+                let body = json!({"exceptionId": "std::runtime_error",
+                    "description": "std::runtime_error: thrown", "breakMode": "always"});
+                program.respond(&message, true, body);
+            }
             "configurationDone" => {
                 program.respond(&message, true, Value::Null);
                 // Given a terminal: the program's output goes there.
@@ -265,6 +343,14 @@ fn mock_debug_adapter() {
                 let mut frames = vec![json!(
                     {"id": 0, "name": program.function, "source": {"path": path}, "line": line, "column": 1}
                 )];
+                // A panic or throw: in std, its source not here, over `main`.
+                if matches!(program.function, "rust_panic" | "throw") {
+                    frames = vec![
+                        json!({"id": 0, "name": format!("std::{}", program.function), "line": 10,
+                            "column": 1, "source": {"path": "/rustc/0/library/std/src/panicking.rs"}}),
+                        json!({"id": 1, "name": "main", "source": {"path": path}, "line": line, "column": 1}),
+                    ];
+                }
                 if program.function == "inner" {
                     frames.push(json!(
                         {"id": 1, "name": "main", "source": {"path": path}, "line": line - 1, "column": 1}

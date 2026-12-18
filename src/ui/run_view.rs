@@ -113,6 +113,21 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
                 (spans, decoration)
             }
             RunRow::Note(text) => (vec![Span::styled(format!("   {text}"), dim)], None),
+            RunRow::Exception(id) => {
+                let Some(entry) = app.exception_entry(id) else {
+                    continue;
+                };
+                let (mark, color) = match entry.on {
+                    true => ("[x] ", palette.diagnostic_error),
+                    false => ("[ ] ", palette.border),
+                };
+                let spans = vec![
+                    Span::raw("   "),
+                    Span::styled(mark, Style::new().fg(color)),
+                    Span::styled(entry.label, label(palette.fg)),
+                ];
+                (spans, None)
+            }
             RunRow::Value {
                 key,
                 depth,
@@ -195,10 +210,17 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
                     _ if stopped => "PAUSED".into(),
                     _ => "RUNNING".into(),
                 };
-                let spans = vec![
+                let mut spans = vec![
                     Span::raw("   "),
                     Span::styled(name.clone(), label(palette.fg)),
                 ];
+                // What it stopped on: a panic's message.
+                if *here && let Some(what) = app.pause_description() {
+                    spans.push(Span::styled(
+                        format!(" {what}"),
+                        Style::new().fg(palette.diagnostic_error),
+                    ));
+                }
                 (
                     spans,
                     Some(Span::styled(state, Style::new().fg(palette.accent))),

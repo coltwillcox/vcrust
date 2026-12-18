@@ -60,6 +60,8 @@ pub enum RunRow {
     },
     /// The `n`th watch expression.
     Watch(usize),
+    /// An exception entry, by id: a filter's, or "Rust: on panic".
+    Exception(String),
     /// Said where a section has nothing.
     Note(String),
 }
@@ -120,6 +122,8 @@ pub struct RunView {
     /// Values shown this stop, and at the last, by key.
     pub seen: std::collections::HashMap<String, String>,
     pub before: std::collections::HashMap<String, String>,
+    /// Exception entries turned on or off, by id: kept per folder.
+    pub exceptions: std::collections::BTreeMap<String, bool>,
 }
 
 impl App {
@@ -191,6 +195,12 @@ impl App {
         }
         rows.push(RunRow::Header(RunSection::Breakpoints));
         if !folded(RunSection::Breakpoints) {
+            rows.extend(
+                self.dap
+                    .exception_entries()
+                    .into_iter()
+                    .map(|e| RunRow::Exception(e.id)),
+            );
             if self.breakpoints.is_empty() {
                 rows.push(RunRow::Note(
                     "None yet: F9 sets one on the cursor's line".into(),
@@ -316,6 +326,7 @@ impl App {
             // A breakpoint's checkbox; else as Enter, staying here.
             KeyCode::Char(' ') => {
                 match row {
+                    Some(RunRow::Exception(id)) => self.toggle_exception(&id),
                     Some(RunRow::Breakpoint(path, index)) => {
                         self.edit_listed_breakpoints(&path, |list| {
                             list[index].enabled = !list[index].enabled;
@@ -400,8 +411,34 @@ impl App {
                 _ if leave => self.edit_watch_expression(),
                 _ => {}
             },
+            RunRow::Exception(id) => self.toggle_exception(id),
             RunRow::Thread { .. } | RunRow::Note(_) | RunRow::Value { .. } => {}
         }
+    }
+
+    /// Turns exception entry `id` on or off, and sends it.
+    fn toggle_exception(&mut self, id: &str) {
+        let on = self
+            .dap
+            .exception_entries()
+            .iter()
+            .find(|e| e.id == id)
+            .is_some_and(|e| e.on);
+        self.run_view.exceptions.insert(id.to_string(), !on);
+        self.dap.set_exceptions(&self.run_view.exceptions);
+    }
+
+    /// The exception entry `id`, as listed.
+    pub fn exception_entry(&self, id: &str) -> Option<crate::dap::ExceptionEntry> {
+        self.dap
+            .exception_entries()
+            .into_iter()
+            .find(|e| e.id == id)
+    }
+
+    /// What the program stopped on (a panic's message), while stopped.
+    pub fn pause_description(&self) -> Option<&str> {
+        self.pause_description.as_deref()
     }
 
     /// Opens `path` at its `index`th breakpoint's line.
@@ -523,6 +560,18 @@ impl App {
             RunRow::Header(_) => return None,
             RunRow::Note(text) => vec![text.trim().to_string()],
             row @ (RunRow::Value { .. } | RunRow::Watch(_)) => return self.value_tip(row),
+            RunRow::Exception(id) => {
+                let entry = self.exception_entry(id)?;
+                let mut tip = vec![entry.label.clone()];
+                if entry.id == crate::dap::PANIC {
+                    tip.push("A function breakpoint on std's rust_panic".into());
+                }
+                tip.push(match entry.on {
+                    true => "On · Space or a click turns it off".into(),
+                    false => "Off · Space or a click turns it on".into(),
+                });
+                tip
+            }
             &RunRow::Launch(index) => {
                 let mut tip = vec![
                     self.launch_choices.get(index)?.label(),
@@ -536,7 +585,10 @@ impl App {
             RunRow::Thread { id, name, stopped } => {
                 let (_, _, reason) = self.dap.threads();
                 let state = match (stopped, reason) {
-                    (true, Some(reason)) => format!("Paused on {reason}"),
+                    (true, Some(reason)) => match self.pause_description() {
+                        Some(what) => format!("Paused on {reason}: {what}"),
+                        None => format!("Paused on {reason}"),
+                    },
                     (true, None) | (false, _) if self.dap.state() == Some(State::Stopped) => {
                         "Paused".into()
                     }

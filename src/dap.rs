@@ -290,6 +290,51 @@ pub struct Capabilities {
     pub terminate: bool,
     /// Completes what is typed in the Debug Console.
     pub completions: bool,
+    /// Says what an exception it stopped on is (`exceptionInfo`).
+    pub exception_info: bool,
+    /// The exceptions it can stop on, as it names them.
+    pub exception_filters: Vec<ExceptionFilter>,
+}
+
+/// The "Rust: on panic" entry's id: a function breakpoint on std's
+/// `rust_panic`, where an adapter has no panic filter of its own.
+pub const PANIC: &str = "rust_panic";
+
+/// An adapter's filter for panics, if it has one.
+fn panic_filter(filters: &[ExceptionFilter]) -> Option<&ExceptionFilter> {
+    filters.iter().find(|f| {
+        f.filter.to_lowercase().contains("panic") || f.label.to_lowercase().contains("panic")
+    })
+}
+
+/// An exception entry of the Breakpoints section: its id (a filter's, or
+/// [`PANIC`]), label and whether it is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExceptionEntry {
+    pub id: String,
+    pub label: String,
+    pub on: bool,
+}
+
+/// The frame shown when stopped: the first in the folder's files (a panic
+/// stops in std), else the first whose file is here, else the first with
+/// one.
+fn top_frame(frames: &[Frame], root: &Path) -> Option<usize> {
+    let here = |f: &Frame| f.path.as_ref().is_some_and(|p| p.is_file());
+    frames
+        .iter()
+        .position(|f| here(f) && f.path.as_ref().is_some_and(|p| p.starts_with(root)))
+        .or_else(|| frames.iter().position(here))
+        .or_else(|| frames.iter().position(|f| f.path.is_some()))
+}
+
+/// An exception the adapter can stop on: Rust panics, C++ throws...
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExceptionFilter {
+    pub filter: String,
+    pub label: String,
+    /// On unless turned off.
+    pub default: bool,
 }
 
 impl Capabilities {
@@ -303,6 +348,19 @@ impl Capabilities {
             configuration_done: flag("supportsConfigurationDoneRequest"),
             terminate: flag("supportsTerminateRequest"),
             completions: flag("supportsCompletionsRequest"),
+            exception_info: flag("supportsExceptionInfoRequest"),
+            exception_filters: body["exceptionBreakpointFilters"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| {
+                    Some(ExceptionFilter {
+                        filter: f["filter"].as_str()?.to_string(),
+                        label: f["label"].as_str().unwrap_or_default().to_string(),
+                        default: f["default"] == true,
+                    })
+                })
+                .collect(),
         }
     }
 
@@ -343,6 +401,10 @@ enum Pending {
     Hover(String, u64),
     /// Typed in the Debug Console.
     Repl(String),
+    /// The panic function breakpoint, set.
+    FunctionBreakpoints,
+    /// What the exception stopped on is, at stop `n`.
+    ExceptionInfo(u64),
     /// The Debug Console's text, to complete.
     Completions(String),
     /// Continue, a step or pause: answered by events.
@@ -493,8 +555,9 @@ struct Session {
     selected: usize,
     threads: Vec<Thread>,
     reason: Option<String>,
-    /// Why it is stopped, while it is.
+    /// Why it is stopped, while it is, and what the exception is.
     paused_on: Option<String>,
+    description: Option<String>,
     /// Counts stops and runs: answers from before are dropped.
     stops: u64,
     /// The chosen frame's scopes, once they come.
@@ -510,6 +573,10 @@ struct Session {
     ended: bool,
     /// The launch (or attach) request was sent.
     launched: bool,
+    /// Exception entries turned on or off, by id.
+    choices: BTreeMap<String, bool>,
+    /// The panic function breakpoint's ids, to tell its stops.
+    panic_ids: Vec<i64>,
 }
 
 impl Session {
@@ -593,6 +660,44 @@ impl Session {
         })
     }
 
+    /// The exceptions turned on, sent: the adapter's filters, and std's
+    /// `rust_panic` as a function breakpoint where it has no panic filter.
+    fn send_exceptions(&mut self) {
+        let Purpose::Debug(plan, _) = &self.purpose else {
+            return;
+        };
+        let rust = plan.rust;
+        let filters = &self.capabilities.exception_filters;
+        let on: Vec<String> = filters
+            .iter()
+            .filter(|f| self.choices.get(&f.filter).copied().unwrap_or(f.default))
+            .map(|f| f.filter.clone())
+            .collect();
+        let by_function =
+            rust && self.capabilities.function_breakpoints && panic_filter(filters).is_none();
+        let panic = self.choices.get(PANIC).copied().unwrap_or(true);
+        if !filters.is_empty() {
+            self.request(
+                "setExceptionBreakpoints",
+                json!({"filters": on}),
+                Pending::Control,
+            );
+        }
+        if by_function {
+            let breakpoints = match panic {
+                // Today's name (`__rustc::`, which gdb needs) and older
+                // toolchains': the one not there stays pending.
+                true => json!([{"name": format!("__rustc::{PANIC}")}, {"name": PANIC}]),
+                false => json!([]),
+            };
+            self.request(
+                "setFunctionBreakpoints",
+                json!({"breakpoints": breakpoints}),
+                Pending::FunctionBreakpoints,
+            );
+        }
+    }
+
     /// Values fetched go stale: the program ran, or another frame was chosen.
     fn forget_values(&mut self) {
         self.stops += 1;
@@ -672,10 +777,16 @@ pub enum Update {
     },
     /// Breakpoints were verified or not.
     Breakpoints,
-    /// Stopped, at this frame if it has a source.
+    /// Stopped, at this frame if it has a source; what the exception (or
+    /// panic) is, if the adapter said.
     Stopped {
         reason: String,
+        description: Option<String>,
         frame: Option<Frame>,
+    },
+    /// What the exception stopped on is, said after the stop.
+    Exception {
+        description: Option<String>,
     },
     Continued,
     /// The threads' names came.
@@ -722,6 +833,10 @@ pub struct Dap {
     session: Option<Session>,
     /// The last plan started, for Restart.
     last_plan: Option<LaunchPlan>,
+    /// Exception entries turned on or off, by id.
+    exceptions: BTreeMap<String, bool>,
+    /// The last adapter's exception filters, listed while not debugging.
+    known_filters: Vec<ExceptionFilter>,
 }
 
 impl Dap {
@@ -733,6 +848,47 @@ impl Dap {
             generation: 0,
             session: None,
             last_plan: None,
+            exceptions: BTreeMap::new(),
+            known_filters: Vec::new(),
+        }
+    }
+
+    /// The exception entries: the adapter's filters (the last one's, while
+    /// not debugging), and "Rust: on panic" where it has no panic filter.
+    pub fn exception_entries(&self) -> Vec<ExceptionEntry> {
+        let live = self.session.as_ref().filter(|_| self.state().is_some());
+        let (filters, rust) = match live {
+            Some(session) => (
+                &session.capabilities.exception_filters,
+                matches!(&session.purpose, Purpose::Debug(plan, _) if plan.rust)
+                    && session.capabilities.function_breakpoints,
+            ),
+            None => (&self.known_filters, self.root.join("Cargo.toml").is_file()),
+        };
+        let mut entries = Vec::new();
+        if rust && panic_filter(filters).is_none() {
+            entries.push(ExceptionEntry {
+                id: PANIC.into(),
+                label: "Rust: on panic".into(),
+                on: self.exceptions.get(PANIC).copied().unwrap_or(true),
+            });
+        }
+        entries.extend(filters.iter().map(|f| ExceptionEntry {
+            id: f.filter.clone(),
+            label: f.label.clone(),
+            on: self.exceptions.get(&f.filter).copied().unwrap_or(f.default),
+        }));
+        entries
+    }
+
+    /// Exception entries turned on or off: sent if debugging.
+    pub fn set_exceptions(&mut self, choices: &BTreeMap<String, bool>) {
+        self.exceptions = choices.clone();
+        if let Some(session) = self.session.as_mut() {
+            session.choices = choices.clone();
+            if session.configured && session.state != State::Ending {
+                session.send_exceptions();
+            }
         }
     }
 
@@ -827,7 +983,10 @@ impl Dap {
             selected: 0,
             threads: Vec::new(),
             paused_on: None,
+            description: None,
             launched: false,
+            choices: self.exceptions.clone(),
+            panic_ids: Vec::new(),
             stops: 0,
             scopes: None,
             variables: HashMap::new(),
@@ -869,7 +1028,7 @@ impl Dap {
     pub fn frame(&self) -> Option<&Frame> {
         let session = self.session.as_ref()?;
         (session.state == State::Stopped)
-            .then(|| session.frames.iter().find(|f| f.path.is_some()))
+            .then(|| top_frame(&session.frames, &self.root).map(|i| &session.frames[i]))
             .flatten()
     }
 
@@ -1089,7 +1248,7 @@ impl Dap {
     /// The chosen frame, when it is not the one stopped on.
     pub fn chosen_frame(&self) -> Option<&Frame> {
         let frames = self.frames();
-        let top = frames.iter().position(|f| f.path.is_some());
+        let top = top_frame(frames, &self.root);
         let index = self.selected_frame()?;
         (Some(index) != top).then(|| &frames[index])
     }
@@ -1197,6 +1356,7 @@ impl Dap {
             session.state = State::Running;
             session.frames.clear();
             session.paused_on = None;
+            session.description = None;
             session.forget_values();
         }
         true
@@ -1270,12 +1430,26 @@ impl Dap {
                             });
                         }
                     }
+                    // New filters (CodeLLDB's, once it knows the language).
+                    "capabilities" => {
+                        let changed = &body["capabilities"];
+                        if changed.get("exceptionBreakpointFilters").is_some() {
+                            session.capabilities.exception_filters =
+                                Capabilities::of(changed).exception_filters;
+                            self.known_filters = session.capabilities.exception_filters.clone();
+                            if session.configured {
+                                session.send_exceptions();
+                            }
+                            updates.push(Update::Breakpoints);
+                        }
+                    }
                     "initialized" if matches!(session.purpose, Purpose::Debug(..)) => {
                         session.configured = true;
                         let paths: Vec<PathBuf> = session.sent.keys().cloned().collect();
                         for path in paths {
                             session.send_breakpoints(&path);
                         }
+                        session.send_exceptions();
                         if session.capabilities.configuration_done {
                             session.request(
                                 "configurationDone",
@@ -1305,7 +1479,22 @@ impl Dap {
                         if let Some(thread) = body["threadId"].as_i64() {
                             session.thread = Some(thread);
                         }
-                        let reason = body["reason"].as_str().unwrap_or("pause").to_string();
+                        let mut reason = body["reason"].as_str().unwrap_or("pause").to_string();
+                        let hit = body["hitBreakpointIds"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                        if hit.iter().any(|id| {
+                            id.as_i64()
+                                .is_some_and(|id| session.panic_ids.contains(&id))
+                        }) {
+                            reason = "panic".into();
+                        }
+                        session.description = ["description", "text"]
+                            .iter()
+                            .find_map(|k| body[k].as_str())
+                            .filter(|d| !d.is_empty() && !d.eq_ignore_ascii_case(&reason))
+                            .map(String::from);
                         let thread = session.thread();
                         session.frames.clear();
                         session.forget_values();
@@ -1315,6 +1504,14 @@ impl Dap {
                             Pending::StackTrace,
                         );
                         session.request("threads", Value::Null, Pending::Threads);
+                        if reason == "exception" && session.capabilities.exception_info {
+                            let stop = session.stops;
+                            session.request(
+                                "exceptionInfo",
+                                json!({"threadId": thread}),
+                                Pending::ExceptionInfo(stop),
+                            );
+                        }
                         // Said with the frames, when they come.
                         session.paused_on = Some(reason.clone());
                         session.reason = Some(reason);
@@ -1323,6 +1520,7 @@ impl Dap {
                         session.state = State::Running;
                         session.frames.clear();
                         session.paused_on = None;
+                        session.description = None;
                         session.forget_values();
                         updates.push(Update::Continued);
                     }
@@ -1382,6 +1580,7 @@ impl Dap {
                         session.answered = true;
                         let name = session.found.config.name.clone();
                         session.capabilities = Capabilities::of(&message["body"]);
+                        self.known_filters = session.capabilities.exception_filters.clone();
                         match (&session.purpose, ok) {
                             (_, false) => {
                                 updates.push(Update::Failed {
@@ -1479,17 +1678,34 @@ impl Dap {
                                     .saturating_sub(1),
                             })
                             .collect();
-                        let reason = session.reason.take().unwrap_or_else(|| "pause".into());
-                        session.selected = session
-                            .frames
-                            .iter()
-                            .position(|f| f.path.is_some())
-                            .unwrap_or(0);
+                        let mut reason = session.reason.take().unwrap_or_else(|| "pause".into());
+                        // A panic hook's stop, where the adapter did not say
+                        // which breakpoint.
+                        if reason.contains("breakpoint")
+                            && session
+                                .frames
+                                .first()
+                                .is_some_and(|f| f.name.contains(PANIC))
+                        {
+                            reason = "panic".into();
+                        }
+                        // What the adapter said names its breakpoint; the
+                        // panic's message is in the output.
+                        let names_breakpoint = |d: &str| d.to_lowercase().contains("breakpoint");
+                        if reason == "panic"
+                            && session.description.as_deref().is_some_and(names_breakpoint)
+                        {
+                            session.description = None;
+                        }
+                        session.paused_on = Some(reason.clone());
+                        let top = top_frame(&session.frames, &self.root);
+                        session.selected = top.unwrap_or(0);
                         session.ask_scopes();
                         if session.state == State::Stopped {
                             updates.push(Update::Stopped {
                                 reason,
-                                frame: session.frames.iter().find(|f| f.path.is_some()).cloned(),
+                                description: session.description.clone(),
+                                frame: top.map(|i| session.frames[i].clone()),
                             });
                         }
                     }
@@ -1580,6 +1796,26 @@ impl Dap {
                             })
                             .collect();
                         updates.push(Update::Completions { text, items });
+                    }
+                    Some(Pending::FunctionBreakpoints) => {
+                        session.panic_ids = message["body"]["breakpoints"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|b| b["id"].as_i64())
+                            .collect();
+                    }
+                    Some(Pending::ExceptionInfo(stop)) if ok && stop == session.stops => {
+                        let body = &message["body"];
+                        let description = ["description", "exceptionId"]
+                            .iter()
+                            .find_map(|k| body[k].as_str())
+                            .filter(|d| !d.is_empty())
+                            .map(String::from);
+                        if description.is_some() {
+                            session.description = description.clone();
+                            updates.push(Update::Exception { description });
+                        }
                     }
                     Some(Pending::Threads) if ok => {
                         let threads = message["body"]["threads"].as_array().cloned();
@@ -1725,20 +1961,26 @@ mod tests {
     #[test]
     #[ignore = "needs a debug adapter installed"]
     fn installed_adapter_answers() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut dap = Dap::new(std::env::temp_dir(), tx, configs(&Map::new()));
-        let name = dap.check().expect("an adapter installed");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            let event = rx.recv_timeout(left).expect("an answer in time");
-            let AppEvent::Dap(generation, incoming) = event else {
-                continue;
-            };
-            if let Some(update) = dap.on_message(generation, incoming).pop() {
-                eprintln!("{name}: {update:?}");
-                assert!(matches!(update, Update::Checked { .. }), "{update:?}");
-                return;
+        let all = found(&configs(&Map::new()));
+        assert!(!all.is_empty(), "an adapter installed");
+        for adapter in all {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut config = configs(&Map::new());
+            config.retain(|c| c.name == adapter.config.name);
+            let mut dap = Dap::new(std::env::temp_dir(), tx, config);
+            let name = dap.check().expect("an adapter installed");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                let event = rx.recv_timeout(left).expect("an answer in time");
+                let AppEvent::Dap(generation, incoming) = event else {
+                    continue;
+                };
+                if let Some(update) = dap.on_message(generation, incoming).pop() {
+                    eprintln!("{name}: {update:?}");
+                    assert!(matches!(update, Update::Checked { .. }), "{update:?}");
+                    break;
+                }
             }
         }
     }
@@ -1859,6 +2101,94 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Each installed adapter stops a Rust program on its panic, at the
+    /// line that panicked: by its own panic filter, or `rust_panic`.
+    /// `cargo test -- --ignored installed_adapter --nocapture`.
+    #[test]
+    #[ignore = "needs a debug adapter and rustc installed"]
+    fn installed_adapter_stops_on_a_panic() {
+        let dir = std::env::temp_dir().join(format!("vcrust-dap-panic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("main.rs");
+        std::fs::write(
+            &source,
+            "fn main() {\n    let x = 41;\n    if x > 40 {\n        panic!(\"boom {x}\");\n    }\n}\n",
+        )
+        .unwrap();
+        let program = dir.join(if cfg!(windows) { "boom.exe" } else { "boom" });
+        let built = std::process::Command::new("rustc")
+            .args(["-g", "-o"])
+            .arg(&program)
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let source = std::fs::canonicalize(&source).unwrap();
+        for adapter in found(&configs(&Map::new())) {
+            let adapter = adapter.config.name;
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut dap = Dap::new(dir.clone(), tx, configs(&Map::new()));
+            let mut fields = Map::new();
+            fields.insert("program".into(), Value::from(adapter_path(&program)));
+            fields.insert("cwd".into(), Value::from(adapter_path(&dir)));
+            fields.insert("console".into(), Value::from("internalConsole"));
+            let plan = LaunchPlan {
+                label: "boom".into(),
+                adapter: Some(adapter.clone()),
+                request: "launch".into(),
+                fields,
+                rust: true,
+                device: None,
+            };
+            let name = dap.start(plan, &BTreeMap::new()).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            let mut stop = None;
+            loop {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                let event = rx.recv_timeout(left).expect("the end in time");
+                let AppEvent::Dap(generation, incoming) = event else {
+                    continue;
+                };
+                let mut done = false;
+                for update in dap.on_message(generation, incoming) {
+                    if std::env::var_os("DAP_TRACE").is_some() {
+                        eprintln!("{name}: {update:?}");
+                    }
+                    match update {
+                        Update::Stopped {
+                            reason,
+                            description,
+                            frame,
+                        } => {
+                            eprintln!(
+                                "{name}: {reason} {description:?} {:?} entries {:?}",
+                                frame.as_ref().map(|f| (&f.name, f.line)),
+                                dap.exception_entries()
+                            );
+                            if stop.is_none() {
+                                stop = Some((reason, frame.and_then(|f| f.path.zip(Some(f.line)))));
+                            }
+                            dap.stop();
+                        }
+                        Update::Failed { why, .. } => panic!("{name}: {why}"),
+                        Update::Ended { .. } => done = true,
+                        _ => {}
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+            let (reason, place) = stop.unwrap_or_else(|| panic!("{name}: no stop"));
+            assert!(
+                matches!(reason.as_str(), "panic" | "exception"),
+                "{name}: {reason}"
+            );
+            assert_eq!(place, Some((source.clone(), 3)), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

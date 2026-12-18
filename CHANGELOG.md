@@ -10,6 +10,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### ✨ Added
 - **Breakpoints** - `F9` or a click left of a line's number sets one, again removes it: a red dot in the gutter, the minimap and the scrollbar; a right click there edits its condition, hit count or log message (a logpoint) or turns it off. They follow edits and renamed files and are kept in the session. While debugging, one the adapter could not place is faint
+- **Exception breakpoints** - Run and Debug's Breakpoints section lists the exceptions to stop on as checkboxes, kept per folder: "Rust: on panic" (on by default in a Cargo folder; a function breakpoint on std's `rust_panic`, today's `__rustc::` name and older toolchains') and the adapter's own filters, with its defaults. A panic stops at the line that panicked in your code, not std's, its message in the status bar and by the stopped thread; an exception says what it is
 - **The debugged program's terminal** - the program runs in a terminal tab of its own, so it can be typed to: lldb-dap and CodeLLDB run it there, gdb (on Unix) is given the tab's terminal; `"console": "internalConsole"` keeps it in the Debug Console
 - **Debug Console input** - typed at its bottom, an expression is evaluated in the paused frame (gdb: a gdb command, `p` evaluating), its value or why not shown; `↑` `↓` go through what was typed, `Tab` completes, `Ctrl+L` clears
 - **Values on hover** - paused, resting the mouse on a variable (or a field: `point.y`) shows its value and type, and a struct's fields, above the language server's hover

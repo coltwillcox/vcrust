@@ -529,6 +529,8 @@ fn the_call_stack_shows_threads_and_frames_to_choose() {
                 stopped: false
             },
             RunRow::Header(RunSection::Breakpoints),
+            RunRow::Exception("cpp_throw".into()),
+            RunRow::Exception("cpp_catch".into()),
             RunRow::Breakpoint(a, 0),
         ]
     );
@@ -990,4 +992,143 @@ fn gdb_gives_the_program_a_terminal_tab_unless_told_not_to() {
             .iter()
             .any(|(_, t)| t == "hello from mock")
     );
+}
+
+fn console_has(app: &App, text: &str) -> bool {
+    app.debug_console.lines.iter().any(|(_, t)| t == text)
+}
+
+#[test]
+fn exception_breakpoints_stop_on_panics_and_throws_and_are_kept() {
+    let source = "fn main() {\n    let x = 1;\n    panic!(\"boom\");\n}\n";
+    let launch = r#"{"configurations": [
+        {"name": "Panics", "type": "mock", "request": "launch",
+         "program": "${workspaceFolder}/panics", "console": "internalConsole"},
+        {"name": "Throws", "type": "mock", "request": "launch",
+         "program": "${workspaceFolder}/throws", "console": "internalConsole"},
+    ]}"#;
+    let mut fx = Fixture::new(
+        "exceptions",
+        &[
+            ("a.rs", source),
+            ("Cargo.toml", "[package]\nname = \"a\"\n"),
+            (".vscode/launch.json", launch),
+        ],
+    );
+    fx.app.dap.set_configs(vec![crate::dap::mock::config()]);
+    fx.open("a.rs");
+    set_breakpoints(&mut fx, &[1]);
+    fx.app.show_view(Activity::Run);
+    fx.app.run_view.folded = vec![RunSection::Watch];
+    let a = fx.path("a.rs");
+
+    // Not debugging, a Rust folder: "Rust: on panic", on, above the
+    // breakpoints.
+    let rows = run_rows_now(&mut fx);
+    let at = rows
+        .iter()
+        .position(|r| *r == RunRow::Exception(crate::dap::PANIC.into()))
+        .expect("the panic entry");
+    assert_eq!(rows[at - 1], RunRow::Header(RunSection::Breakpoints));
+    assert_eq!(rows[at + 1], RunRow::Breakpoint(a.clone(), 0));
+    let screen = fx.screen();
+    assert!(screen.contains("[x] Rust: on panic"), "{screen}");
+    let tip = fx.app.row_tip(run_row(&fx, at)).unwrap().1.join("\n");
+    assert!(tip.contains("rust_panic"), "{tip}");
+
+    // F5: the adapter's filters (its defaults) and the panic function
+    // breakpoint sent; past the breakpoint, the panic stops it in std, shown
+    // at main's line, with its message.
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    assert!(console_has(&fx.app, "exception filters: cpp_throw"));
+    assert!(console_has(
+        &fx.app,
+        "function breakpoints: __rustc::rust_panic,rust_panic"
+    ));
+    fx.app.run_command(Command::ContinueDebugging);
+    fx.wait_until("the panic", |app| {
+        stopped_at(app).is_some_and(|(name, _)| name == "main")
+            && app.message.as_deref().is_some_and(|m| m.contains("panic"))
+    });
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Paused on panic: boom in main (a.rs:2)")
+    );
+    let screen = fx.screen();
+    assert!(screen.contains("PAUSED ON PANIC"), "{screen}");
+    assert!(screen.contains("main boom"), "the thread row: {screen}");
+    // The adapter's filters listed with it, C++ catch off.
+    let rows = run_rows_now(&mut fx);
+    for id in [crate::dap::PANIC, "cpp_throw", "cpp_catch"] {
+        assert!(
+            rows.contains(&RunRow::Exception(id.into())),
+            "{id}: {rows:?}"
+        );
+    }
+    assert!(screen.contains("[ ] C++: on catch"), "{screen}");
+    fx.app.run_command(Command::ContinueDebugging);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Panics exited with code 101")
+    );
+
+    // Space turns the panic entry off, a click C++ catch on: sent, and
+    // kept per folder.
+    fx.app.focus = Focus::Sidebar;
+    let rows = run_rows_now(&mut fx);
+    let panic = rows
+        .iter()
+        .position(|r| *r == RunRow::Exception(crate::dap::PANIC.into()))
+        .unwrap();
+    fx.app.run_view.selected = panic;
+    fx.press(KeyCode::Char(' '));
+    let catch = rows
+        .iter()
+        .position(|r| *r == RunRow::Exception("cpp_catch".into()))
+        .unwrap();
+    fx.draw();
+    fx.click(run_row(&fx, catch));
+    let entries = fx.app.dap.exception_entries();
+    let on = |id: &str| entries.iter().find(|e| e.id == id).unwrap().on;
+    assert!(!on(crate::dap::PANIC) && on("cpp_catch") && on("cpp_throw"));
+    let session = fx.app.session();
+    assert_eq!(session.exceptions.get(crate::dap::PANIC), Some(&false));
+    assert_eq!(session.exceptions.get("cpp_catch"), Some(&true));
+
+    // Off, a panic does not stop it.
+    fx.app.debug_console.lines.clear();
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    assert!(console_has(
+        &fx.app,
+        "exception filters: cpp_throw,cpp_catch"
+    ));
+    assert!(console_has(&fx.app, "function breakpoints: "));
+    fx.app.run_command(Command::ContinueDebugging);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Panics exited with code 101")
+    );
+
+    // A throw stops it on the exception, said by exceptionInfo.
+    fx.app.dap.set_configs(vec![crate::dap::mock::config()]);
+    fx.app.run_view.selected = 0;
+    fx.app.last_launch = Some("Throws".into());
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    fx.app.run_command(Command::ContinueDebugging);
+    fx.wait_until("the throw", |app| {
+        app.message
+            .as_deref()
+            .is_some_and(|m| m.contains("std::runtime_error: thrown"))
+    });
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("Paused on exception: std::runtime_error: thrown in main (a.rs:2)")
+    );
+    fx.app.run_command(Command::StopDebugging);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
 }

@@ -216,7 +216,7 @@ impl App {
                     adapter: launch::adapter_for(&config.kind).map(String::from),
                     request: config.request.clone(),
                     fields: config.fields.clone(),
-                    rust: config.cargo.is_some(),
+                    rust: config.cargo.is_some() || root.join("Cargo.toml").is_file(),
                     device: None,
                 };
                 match config.cargo {
@@ -421,6 +421,36 @@ impl App {
         }
     }
 
+    /// The message of the panic just stopped on, as std's hook printed it
+    /// (`thread 'main' panicked at src/main.rs:3:5:` then the message): in
+    /// the Debug Console, or the program's terminal tab.
+    fn panic_message(&self) -> Option<String> {
+        let from = |lines: &[String]| {
+            let at = lines.iter().rposition(|l| l.contains("panicked at"))?;
+            let message = lines.get(at + 1).map(|l| l.trim().to_string());
+            message.filter(|m| !m.is_empty())
+        };
+        let console: Vec<String> = self
+            .debug_console
+            .lines
+            .iter()
+            .rev()
+            .take(50)
+            .rev()
+            .map(|(_, t)| t.clone())
+            .collect();
+        from(&console).or_else(|| {
+            let shell = &self.panel.shells[self
+                .panel
+                .active
+                .min(self.panel.shells.len().checked_sub(1)?)];
+            shell.keep.then_some(())?;
+            let text = shell.with_screen(|screen| screen.contents());
+            let lines: Vec<String> = text.lines().map(String::from).collect();
+            from(&lines)
+        })
+    }
+
     /// The adapter asked for its program to run in a terminal: a tab of its
     /// own (ended ones closed first).
     fn run_in_terminal(
@@ -547,11 +577,39 @@ impl App {
                 Update::Evaluated { value, .. } => self.console_evaluated(value),
                 Update::Completions { text, items } => self.console_completions(text, items),
                 Update::Hovered { expression, value } => self.debug_hovered(expression, value),
-                Update::Breakpoints | Update::Continued | Update::Threads => {}
-                Update::Stopped { reason, frame } => {
+                Update::Continued => self.pause_description = None,
+                Update::Breakpoints | Update::Threads => {}
+                Update::Exception { description } => {
+                    if let Some(description) = description {
+                        self.pause_description = Some(description.clone());
+                        if let Some(message) = &mut self.message
+                            && message.starts_with("Paused on exception")
+                            && !message.contains(&description)
+                        {
+                            *message = message.replacen(
+                                "Paused on exception",
+                                &format!("Paused on exception: {description}"),
+                                1,
+                            );
+                        }
+                    }
+                }
+                Update::Stopped {
+                    reason,
+                    description,
+                    frame,
+                } => {
                     self.values_stopped();
+                    // A panic: its message, as the hook printed it.
+                    let description = description
+                        .or_else(|| (reason == "panic").then(|| self.panic_message()).flatten());
+                    self.pause_description = description.clone();
+                    let reason = match description {
+                        Some(description) => format!("{reason}: {description}"),
+                        None => reason,
+                    };
                     let Some(frame) = frame else {
-                        self.message = Some(format!("Paused ({reason}), with no source to show"));
+                        self.message = Some(format!("Paused on {reason}, with no source to show"));
                         continue;
                     };
                     if let Some(path) = &frame.path {
@@ -574,6 +632,7 @@ impl App {
                     ));
                 }
                 Update::Ended { label, exit_code } => {
+                    self.pause_description = None;
                     self.message = Some(match exit_code {
                         Some(code) => format!("{label} exited with code {code}"),
                         None => format!("Debugging {label} ended"),

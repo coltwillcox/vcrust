@@ -60,6 +60,8 @@ pub struct Session {
     pub breakpoints: std::collections::BTreeMap<PathBuf, Vec<crate::editor::Breakpoint>>,
     /// Run and Debug's watch expressions.
     pub watches: Vec<String>,
+    /// Exception entries turned on or off, by id.
+    pub exceptions: std::collections::BTreeMap<String, bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
