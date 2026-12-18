@@ -220,7 +220,19 @@ impl Editor {
         let inserted = texts.join(self.buffer.line_ending().as_str());
         self.buffer.remove(from..to);
         self.buffer.insert(from, &inserted);
-        let mv = |p: &mut Position| p.line = p.line.saturating_add_signed(delta);
+        // A selection ending at the start of the line after moves past the
+        // last line with the block: it ends at the end of the text instead.
+        let last_line = self.last_line();
+        let end = Position {
+            line: last_line,
+            col: self.buffer.line_len(last_line),
+        };
+        let mv = |p: &mut Position| {
+            p.line = p.line.saturating_add_signed(delta);
+            if p.line > last_line {
+                *p = end;
+            }
+        };
         mv(&mut self.cursor);
         if let Some(anchor) = &mut self.anchor {
             mv(anchor);

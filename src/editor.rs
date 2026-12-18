@@ -296,9 +296,8 @@ impl Editor {
     /// outside the text, for tests.
     #[cfg(test)]
     pub fn invalid_position(&self) -> Option<String> {
-        let valid = |p: Position| {
-            p.line <= self.last_line() && p.col <= self.buffer.line_len(p.line)
-        };
+        let valid =
+            |p: Position| p.line <= self.last_line() && p.col <= self.buffer.line_len(p.line);
         let primary = [("cursor", Some(self.cursor)), ("anchor", self.anchor)];
         let others = self
             .carets()

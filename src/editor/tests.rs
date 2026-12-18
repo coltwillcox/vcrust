@@ -1082,6 +1082,19 @@ fn brackets_are_found_in_lines_edited_since_highlighting() {
 }
 
 #[test]
+fn lines_selected_to_the_last_empty_line_move_down_within_the_text() {
+    let mut ed = editor("a\nb\n");
+    ed.motion(true, Editor::move_doc_end);
+    assert_eq!(ed.selection(), Some((pos(0, 0), pos(2, 0))));
+    ed.move_lines(false);
+    assert_eq!(ed.buffer.text(), "\na\nb");
+    assert_eq!(ed.invalid_position(), None);
+    assert_eq!(ed.selection(), Some((pos(1, 0), pos(2, 1))));
+    ed.insert_char('x');
+    assert_eq!(ed.buffer.text(), "\nx");
+}
+
+#[test]
 fn reload_takes_the_disk_text_as_one_undo_step() {
     let dir = std::env::temp_dir().join(format!("vcrust-reload-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
