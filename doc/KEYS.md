@@ -59,6 +59,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | ``Ctrl+` `` | Show the terminal panel and move there (with a shell, the first time); there, hide it. Legacy terminals send it as `Ctrl+Space`, which works too |
 | ``Ctrl+Shift+` `` / ``Ctrl+Alt+` `` | A new terminal, in a tab of its own (*kitty*; or the `+` in the panel's header) |
 | `Ctrl+Shift+E` / `Ctrl+0` / `Ctrl+Alt+E` | Show the Explorer and move there (`Ctrl+0`: *kitty*; `Ctrl+Shift+E`: *kitty*, with its own unmapped) |
+| `Ctrl+Shift+D` / `Ctrl+Alt+D` | Show Run and Debug and move there (`Ctrl+Shift+D`: *kitty*) |
 | `Ctrl+Shift+G` / `Ctrl+Alt+G` | Show Source Control and move there (`Ctrl+Shift+G`: *kitty*, with its own unmapped; or click the activity bar's icon) |
 | `Ctrl+Shift+F` / `Ctrl+K F` | Search in files: the Search view, in its input (`Ctrl+Shift+F`: *kitty*, with its own unmapped; or click its icon) |
 | `Ctrl+Alt+H` / `Ctrl+Shift+H` | Replace in files: the Search view with its replace input (or `Search: Replace in Files` in the palette, or the chevron left of the query). `Ctrl+Shift+H` needs kitty with its own `ctrl+shift+h` (the scrollback) unmapped: `map ctrl+shift+h no_op` in `kitty.conf` |
@@ -573,6 +574,18 @@ Side, Copy Location, Remove Bookmark (on a file, Remove Bookmarks in
 File) and Clear Bookmarks from All Files, `Esc` goes back to the
 editor. The status bar shows `◆ 2/5` while there are any, the file's
 bookmarks of all; a click opens the view.
+
+## 🐞 Run and Debug
+
+| Key | Action |
+|-----|--------|
+| `↑` / `↓` / `PageUp` / `PageDown` / `Home` / `End` | Move through the rows |
+| `Enter` | Launch the configuration, choose the frame (opening it), go to the breakpoint, or fold the section |
+| `Space` | Turn the breakpoint off or on; elsewhere as `Enter`, staying in the view |
+| `←` / `→` | Fold / unfold the section on its header |
+| `Delete` | Remove the breakpoint |
+| `Shift+F10` | The breakpoint's menu |
+| `Esc` | Back to the editor |
 
 ## 🐞 Debug Console
 

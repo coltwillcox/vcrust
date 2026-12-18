@@ -203,10 +203,18 @@ fn mock_debug_adapter() {
             }
             "stackTrace" => {
                 let (path, line) = program.at.clone().unwrap_or_default();
-                let frames = json!([
-                    {"id": 0, "name": program.function, "source": {"path": path}, "line": line, "column": 1},
-                    {"id": 1, "name": "start", "line": 0, "column": 0},
-                ]);
+                // In `inner`, called from `main` a line up; under them all
+                // `start`, with no source.
+                let mut frames = vec![json!(
+                    {"id": 0, "name": program.function, "source": {"path": path}, "line": line, "column": 1}
+                )];
+                if program.function == "inner" {
+                    frames.push(json!(
+                        {"id": 1, "name": "main", "source": {"path": path}, "line": line - 1, "column": 1}
+                    ));
+                }
+                frames.push(json!({"id": 9, "name": "start", "line": 0, "column": 0,
+                    "presentationHint": "subtle"}));
                 program.respond(&message, true, json!({"stackFrames": frames}));
             }
             step @ ("next" | "stepIn" | "stepOut") => {
@@ -219,6 +227,10 @@ fn mock_debug_adapter() {
                     _ => "main",
                 };
                 program.stop("step");
+            }
+            "threads" => {
+                let threads = json!([{"id": 1, "name": "main"}, {"id": 2, "name": "worker"}]);
+                program.respond(&message, true, json!({"threads": threads}));
             }
             "continue" => {
                 program.respond(&message, true, json!({"allThreadsContinued": true}));

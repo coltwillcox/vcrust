@@ -362,6 +362,8 @@ impl App {
         } else if let Some(&(_, action)) = view.explorer_hits.iter().find(|(r, _)| on(r)) {
             self.focus = Focus::Sidebar;
             self.explorer_action(action);
+        } else if let Some(&(_, button)) = view.debug_hits.iter().find(|(r, _)| on(r)) {
+            self.run_command(button.command());
         } else if let Some(&(_, follow)) = view.outline_hits.iter().find(|(r, _)| on(r)) {
             if follow {
                 self.toggle_outline_follow();
@@ -432,6 +434,11 @@ impl App {
             if self.explorer.select_row((at.y - list.y) as usize) {
                 self.open_explorer_menu(menu_at);
             }
+            return true;
+        }
+        if self.sidebar_view == Activity::Run && list.contains(at) {
+            self.focus = Focus::Sidebar;
+            self.right_press_run((at.y - list.y) as usize, menu_at);
             return true;
         }
         if self.sidebar_view == Activity::Bookmarks && list.contains(at) {
@@ -526,6 +533,7 @@ impl App {
             }
             Activity::Outline => self.click_outline(row),
             Activity::Bookmarks => self.click_bookmark(row),
+            Activity::Run => self.click_run(row, at),
             Activity::Explorer => {
                 let opened = self.explorer.click(row);
                 self.explorer_drag = self
@@ -846,6 +854,7 @@ impl App {
                     self.outline.scroll =
                         self.outline.scroll.saturating_add_signed(delta).min(last);
                 }
+                Activity::Run => self.scroll_run(delta),
                 Activity::Bookmarks => {
                     let last = self.bookmark_rows().len().saturating_sub(1);
                     self.bookmark_list.scroll = self

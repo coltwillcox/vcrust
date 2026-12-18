@@ -324,12 +324,36 @@ impl IconSet {
             (Self::Plain, Activity::Outline) => "O",
             (Self::Nerd, Activity::Bookmarks) => "\u{eaa5}", // cod-bookmark
             (Self::Plain, Activity::Bookmarks) => "B",
+            (Self::Nerd, Activity::Run) => "\u{eb91}", // cod-debug-alt
+            (Self::Plain, Activity::Run) => "D",
         }
     }
 
     /// Settings tab gear, with Nerd Font.
     pub fn settings_tab(self) -> Option<&'static str> {
         (self == Self::Nerd).then(|| self.manage())
+    }
+
+    /// The Run and Debug view's toolbar.
+    pub fn debug_button(self, button: crate::app::DebugButton) -> &'static str {
+        use crate::app::DebugButton as B;
+        match (self, button) {
+            (Self::Nerd, B::Start) => "\u{ead3}",    // cod-debug-start
+            (Self::Nerd, B::Continue) => "\u{eacf}", // cod-debug-continue
+            (Self::Nerd, B::Pause) => "\u{ead1}",    // cod-debug-pause
+            (Self::Nerd, B::StepOver) => "\u{ead6}", // cod-debug-step-over
+            (Self::Nerd, B::StepInto) => "\u{ead4}", // cod-debug-step-into
+            (Self::Nerd, B::StepOut) => "\u{ead5}",  // cod-debug-step-out
+            (Self::Nerd, B::Restart) => "\u{ead2}",  // cod-debug-restart
+            (Self::Nerd, B::Stop) => "\u{ead7}",     // cod-debug-stop
+            (Self::Plain, B::Start | B::Continue) => ">",
+            (Self::Plain, B::Pause) => "||",
+            (Self::Plain, B::StepOver) => "~",
+            (Self::Plain, B::StepInto) => "v",
+            (Self::Plain, B::StepOut) => "^",
+            (Self::Plain, B::Restart) => "@",
+            (Self::Plain, B::Stop) => "x",
+        }
     }
 
     /// Activity bar gear.
@@ -369,6 +393,8 @@ pub enum Activity {
     Explorer,
     Search,
     SourceControl,
+    /// The debugger's: call stack and breakpoints.
+    Run,
     /// Active file's symbols.
     Outline,
     /// Every bookmark, by file.
@@ -376,10 +402,11 @@ pub enum Activity {
 }
 
 impl Activity {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Explorer,
         Self::Search,
         Self::SourceControl,
+        Self::Run,
         Self::Outline,
         Self::Bookmarks,
     ];
@@ -389,6 +416,7 @@ impl Activity {
             Self::Explorer => "Explorer",
             Self::Search => "Search",
             Self::SourceControl => "Source Control",
+            Self::Run => "Run and Debug",
             Self::Outline => "Outline",
             Self::Bookmarks => "Bookmarks",
         }

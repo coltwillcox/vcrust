@@ -295,6 +295,7 @@ impl Menu {
                     Activity::SourceControl => Command::ShowSourceControl,
                     Activity::Outline => Command::ShowOutline,
                     Activity::Bookmarks => Command::ShowBookmarks,
+                    Activity::Run => Command::ShowRunAndDebug,
                 },
             })
             .collect();

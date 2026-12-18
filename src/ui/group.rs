@@ -256,6 +256,10 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
                     .frame()
                     .filter(|f| f.path.is_some() && f.path.as_deref() == ed.buffer.path())
                     .map(|f| f.line),
+                chosen: dap
+                    .chosen_frame()
+                    .filter(|f| f.path.is_some() && f.path.as_deref() == ed.buffer.path())
+                    .map(|f| f.line),
                 placed: ed.buffer.path().and_then(|p| dap.placed(p)),
                 todos,
                 icons,
@@ -344,6 +348,11 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
             stopped: app
                 .dap
                 .frame()
+                .filter(|f| f.path.is_some() && f.path.as_deref() == ed.buffer.path())
+                .map(|f| f.line),
+            chosen: app
+                .dap
+                .chosen_frame()
                 .filter(|f| f.path.is_some() && f.path.as_deref() == ed.buffer.path())
                 .map(|f| f.line),
             placed: ed.buffer.path().and_then(|p| app.dap.placed(p)),

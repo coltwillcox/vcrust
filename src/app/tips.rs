@@ -304,6 +304,7 @@ impl App {
                     ],
                 }
             }
+            Activity::Run => self.run_row_tip(row)?,
             Activity::Outline => {
                 let rows = self.outline_rows();
                 let (_, symbol) = rows.get(self.outline.scroll + row)?;
@@ -446,6 +447,9 @@ impl App {
                 ConflictAction::Compare => with_key("Compare Changes", Command::MergeCompare),
             };
             return Some((rect, tip));
+        }
+        if let Some(&(rect, button)) = view.debug_hits.iter().find(|(r, _)| on(r)) {
+            return Some((rect, with_key(button.title(), button.command())));
         }
         if let Some(&(rect, action)) = view.explorer_hits.iter().find(|(r, _)| on(r)) {
             use crate::explorer::Action;

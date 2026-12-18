@@ -51,6 +51,7 @@ pub enum Command {
     ShowSourceControl,
     ShowOutline,
     ShowBookmarks,
+    ShowRunAndDebug,
     GoToSymbol,
     GoToWorkspaceSymbol,
     ShowCodeLensCommands,
@@ -242,7 +243,7 @@ pub enum Command {
 
 impl Command {
     /// In shortcuts-list order.
-    pub const ALL: [Self; 220] = [
+    pub const ALL: [Self; 221] = [
         Self::ShowAllCommands,
         Self::KeyboardShortcuts,
         Self::OpenSettings,
@@ -356,6 +357,7 @@ impl Command {
         Self::ShowSourceControl,
         Self::ShowOutline,
         Self::ShowBookmarks,
+        Self::ShowRunAndDebug,
         Self::OutlineFollowCursor,
         Self::OutlineSortByPosition,
         Self::OutlineSortByName,
@@ -513,6 +515,7 @@ impl Command {
             Self::ShowSourceControl => "View: Show Source Control",
             Self::ShowOutline => "View: Show Outline",
             Self::ShowBookmarks => "View: Show Bookmarks",
+            Self::ShowRunAndDebug => "View: Show Run and Debug",
             Self::OutlineFollowCursor => "Outline: Follow Cursor",
             Self::OutlineSortByPosition => "Outline: Sort By: Position",
             Self::OutlineSortByName => "Outline: Sort By: Name",
@@ -739,6 +742,7 @@ impl Command {
             Self::PreviousEditor => "Ctrl+PgUp",
             Self::ToggleSidebar => "Ctrl+B",
             Self::ShowExplorer => "Ctrl+Shift+E",
+            Self::ShowRunAndDebug => "Ctrl+Shift+D",
             Self::ExplorerNewFile | Self::ExplorerNewFolder | Self::ExplorerCollapse => "",
             Self::ExplorerRename => "F2",
             Self::ExplorerDelete => "Delete",
@@ -964,6 +968,7 @@ impl Command {
             Self::ShowSourceControl => "workbench.view.scm",
             Self::ShowOutline => "outline.focus",
             Self::ShowBookmarks => "bookmarksExplorer.focus",
+            Self::ShowRunAndDebug => "workbench.view.debug",
             Self::OutlineFollowCursor => "outline.followCursor",
             Self::OutlineSortByPosition => "outline.sortByPosition",
             Self::OutlineSortByName => "outline.sortByName",

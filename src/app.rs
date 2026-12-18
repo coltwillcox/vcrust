@@ -67,6 +67,7 @@ mod problems;
 mod quick_open;
 mod recent;
 mod replace_in_files;
+mod run_view;
 mod search_view;
 mod session_state;
 pub mod settings_tab;
@@ -91,6 +92,7 @@ pub use notifications::{TOAST_FADE, TOAST_LIFE, TOAST_SLIDE, Toast};
 pub use outline::OutlineSort;
 pub use problems::{ProblemRow, severity_index};
 pub use recent::{left_ago, tilde};
+pub use run_view::{DebugButton, RunRow, RunSection};
 use source_control::CommitAction;
 pub use source_control::ScmButton;
 pub use view::*;
@@ -423,6 +425,7 @@ pub struct App {
     pub dap: crate::dap::Dap,
     /// The program's output.
     pub debug_console: debug::DebugConsole,
+    pub run_view: run_view::RunView,
     /// What F5 last launched, by label; the choices last listed; a build's
     /// executables to pick from.
     last_launch: Option<String>,
@@ -612,6 +615,7 @@ impl App {
             breakpoints: Default::default(),
             dap,
             debug_console: Default::default(),
+            run_view: Default::default(),
             last_launch: None,
             launch_choices: Vec::new(),
             built: None,

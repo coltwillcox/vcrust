@@ -165,6 +165,7 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
     let count_of = |activity| match activity {
         Activity::SourceControl => app.git.snapshot.change_count(),
         Activity::Bookmarks => app.bookmark_counts().0,
+        Activity::Run => app.debugging() as usize,
         _ => 0,
     };
     for (i, &(top, hit)) in layout.slots.iter().enumerate() {
@@ -189,6 +190,8 @@ pub(super) fn render_activity_bar(frame: &mut Frame, app: &App, area: Rect) {
                 let count = count_of(activity);
                 let text = match count {
                     0 => None,
+                    // Debugging: a dot.
+                    _ if activity == Activity::Run => Some("●".to_owned()),
                     100.. => Some("99+".to_owned()),
                     n => Some(n.to_string()),
                 };
@@ -278,6 +281,7 @@ fn activity_label(activity: Activity) -> &'static str {
         Activity::SourceControl => "Git",
         Activity::Outline => "Outline",
         Activity::Bookmarks => "Marks",
+        Activity::Run => "Debug",
     }
 }
 
@@ -503,6 +507,7 @@ pub(super) fn render_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         Activity::Search => render_search(frame, app, inner),
         Activity::Outline => lsp::render_outline(frame, app, inner),
         Activity::Bookmarks => render_bookmarks(frame, app, inner),
+        Activity::Run => super::run_view::render_run(frame, app, inner),
         Activity::Explorer => render_explorer(frame, app, inner),
     }
 }

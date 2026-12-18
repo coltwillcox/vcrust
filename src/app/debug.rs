@@ -172,7 +172,7 @@ impl App {
     }
 
     /// launch.json's configurations, then the Cargo project's binary.
-    fn launch_choices(&self) -> Result<Vec<LaunchChoice>, String> {
+    pub(super) fn launch_choices(&self) -> Result<Vec<LaunchChoice>, String> {
         let root = self.workspace.root();
         let ed = self.workspace.active();
         let context = Context {
@@ -452,7 +452,7 @@ impl App {
                     self.panel.console = true;
                 }
                 Update::Output { category, text } => self.debug_console.push(&category, &text),
-                Update::Breakpoints | Update::Continued => {}
+                Update::Breakpoints | Update::Continued | Update::Threads => {}
                 Update::Stopped { reason, frame } => {
                     let Some(frame) = frame else {
                         self.message = Some(format!("Paused ({reason}), with no source to show"));

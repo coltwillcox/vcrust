@@ -68,6 +68,9 @@ pub(super) struct EditorExtras<'a> {
     pub(super) breakpoint_hint: Option<usize>,
     /// The line the debugged program is stopped on.
     pub(super) stopped: Option<usize>,
+    /// The line of the frame chosen in the Call Stack, when not the one
+    /// stopped on.
+    pub(super) chosen: Option<usize>,
     /// While debugging, what the adapter made of the breakpoints.
     pub(super) placed: Option<&'a [crate::dap::Placed]>,
     /// TODO tags, for the minimap and the scrollbar.
@@ -190,6 +193,7 @@ pub(super) fn render_editor(
         diagnostics,
         breakpoint_hint,
         stopped,
+        chosen,
         placed,
         todos,
         icons,
@@ -422,16 +426,21 @@ pub(super) fn render_editor(
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
-    // The line the program is stopped on, tinted across.
-    if let Some(stopped) = stopped {
-        let tint = theme::lerp(
-            theme::palette().bg,
-            theme::palette().diagnostic_warning,
-            0.22,
-        );
+    // The line the program is stopped on, tinted across; a caller's chosen
+    // in the Call Stack, green.
+    let palette = theme::palette();
+    let tints = [
+        (stopped, palette.diagnostic_warning, 0.22),
+        (chosen, palette.git_added, 0.18),
+    ];
+    for (line, color, amount) in tints {
+        let Some(line) = line else {
+            continue;
+        };
+        let tint = theme::lerp(palette.bg, color, amount);
         let buf = frame.buffer_mut();
         for (y, row) in (text.y..text.bottom()).zip(&rows) {
-            if row.line == stopped && !row.lens {
+            if row.line == line && !row.lens {
                 for x in text.x..text.right() {
                     buf[(x, y)].bg = tint;
                 }

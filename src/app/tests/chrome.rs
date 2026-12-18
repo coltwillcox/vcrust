@@ -572,11 +572,11 @@ fn the_active_view_is_boxed() {
     assert_eq!(rows(&mut fx)[6], "   12│", "unboxed");
     fx.app.sidebar_view = crate::icons::Activity::SourceControl;
     assert_eq!(rows(&mut fx)[4..7], ["┌───┐│", "│ G ││", "└─12┘│"]);
-    // Below, on Outline's top edge: still over it.
-    fx.app.sidebar_view = crate::icons::Activity::Outline;
+    // Below, on Run and Debug's top edge: still over it.
+    fx.app.sidebar_view = crate::icons::Activity::Run;
     assert_eq!(
         rows(&mut fx)[5..9],
-        ["  G  │", "┌─12┐│", "│ O ││", "└───┘│"]
+        ["  G  │", "┌─12┐│", "│ D ││", "└───┘│"]
     );
     fx.app.layout.sidebar_visible = false;
     assert!(
@@ -1008,16 +1008,16 @@ fn views_with_no_room_go_behind_a_more_slot_the_open_one_kept() {
 fn neighboring_boxes_share_their_edge() {
     let mut fx = Fixture::new("shared-edge", &[]);
     // The gear's slot right under Bookmarks', the last: they share a row.
-    fx.resize(100, 17);
+    fx.resize(100, 19);
     fx.app.sidebar_view = crate::icons::Activity::Bookmarks;
     fx.app.click_activity(crate::ui::ActivityHit::Manage);
     assert!(fx.app.menu.is_some());
     let screen = fx.screen();
     let bar = fx.app.view.areas.activity_bar;
-    assert_eq!(bar.height, 13, "{screen}");
+    assert_eq!(bar.height, 15, "{screen}");
     let rows: Vec<String> = screen
         .lines()
-        .skip(bar.y as usize + 8)
+        .skip(bar.y as usize + 10)
         .take(5)
         .map(|line| {
             line.chars()

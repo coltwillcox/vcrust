@@ -42,6 +42,7 @@ impl App {
             Activity::Explorer => "explorer",
             Activity::Search => "search",
             Activity::SourceControl => "scm",
+            Activity::Run => "run",
             Activity::Outline => "outline",
             Activity::Bookmarks => "bookmarks",
         };
@@ -174,6 +175,7 @@ impl App {
         self.sidebar_view = match session.sidebar_view.as_str() {
             "search" => Activity::Search,
             "scm" => Activity::SourceControl,
+            "run" => Activity::Run,
             "outline" => Activity::Outline,
             "bookmarks" => Activity::Bookmarks,
             _ => Activity::Explorer,

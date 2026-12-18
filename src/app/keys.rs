@@ -65,6 +65,7 @@ impl App {
                 Activity::Explorer => self.on_explorer_key(key),
                 Activity::Outline => self.on_outline_key(key),
                 Activity::Bookmarks => self.on_bookmarks_key(key),
+                Activity::Run => self.on_run_key(key),
             },
             Focus::Editor => {
                 if self.on_popup_key(key) || self.on_snippet_key(key) || self.on_language_key(key) {
@@ -283,6 +284,7 @@ impl App {
             KeyCode::Char('g' | 'G') if ctrl && (shift || alt) => {
                 self.show_view(Activity::SourceControl)
             }
+            KeyCode::Char('d' | 'D') if ctrl && (shift || alt) => self.show_view(Activity::Run),
             KeyCode::Char('o' | 'O') if ctrl && (shift || alt) => self.go_to_symbol(),
             // VS Code's Ctrl+T; Ctrl+T itself reopens a closed editor here,
             // as kitty keeps Ctrl+Shift+T.

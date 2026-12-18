@@ -173,6 +173,8 @@ pub struct View {
     pub find_hits: Vec<(Rect, Button)>,
     /// Explorer header buttons.
     pub explorer_hits: Vec<(Rect, explorer::Action)>,
+    /// The Run and Debug view's toolbar.
+    pub debug_hits: Vec<(Rect, super::DebugButton)>,
     /// Outline header buttons: Follow Cursor (`true`), Sort By.
     pub outline_hits: Vec<(Rect, bool)>,
     /// Search input and toggles.

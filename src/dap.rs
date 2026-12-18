@@ -329,6 +329,7 @@ enum Pending {
     SetBreakpoints(PathBuf),
     ConfigurationDone,
     StackTrace,
+    Threads,
     /// Continue, a step or pause: answered by events.
     Control,
     Disconnect,
@@ -352,11 +353,23 @@ pub struct LaunchPlan {
 /// A frame of the stopped thread's stack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
+    /// The adapter's, for its scopes.
+    pub id: i64,
     pub name: String,
+    /// The adapter marks it `subtle` or `label` (or it has no source): shown
+    /// dim.
+    pub faint: bool,
     pub path: Option<PathBuf>,
     /// 0-based.
     pub line: usize,
     pub column: usize,
+}
+
+/// A thread of the debugged program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thread {
+    pub id: i64,
+    pub name: String,
 }
 
 /// Where a session is.
@@ -415,7 +428,12 @@ struct Session {
     /// The thread last stopped (or started), its stack and why.
     thread: Option<i64>,
     frames: Vec<Frame>,
+    /// The frame chosen in the Call Stack, by index.
+    selected: usize,
+    threads: Vec<Thread>,
     reason: Option<String>,
+    /// Why it is stopped, while it is.
+    paused_on: Option<String>,
     exit_code: Option<i64>,
     /// Ended was said.
     ended: bool,
@@ -568,6 +586,8 @@ pub enum Update {
         frame: Option<Frame>,
     },
     Continued,
+    /// The threads' names came.
+    Threads,
     /// The session ended.
     Ended {
         label: String,
@@ -714,6 +734,9 @@ impl Dap {
             placed: BTreeMap::new(),
             thread: None,
             frames: Vec::new(),
+            selected: 0,
+            threads: Vec::new(),
+            paused_on: None,
             reason: None,
             exit_code: None,
             ended: false,
@@ -751,6 +774,65 @@ impl Dap {
         (session.state == State::Stopped)
             .then(|| session.frames.iter().find(|f| f.path.is_some()))
             .flatten()
+    }
+
+    /// The stopped thread's frames, while stopped.
+    pub fn frames(&self) -> &[Frame] {
+        match self.session.as_ref() {
+            Some(s) if s.state == State::Stopped && matches!(s.purpose, Purpose::Debug(..)) => {
+                &s.frames
+            }
+            _ => &[],
+        }
+    }
+
+    /// The frame chosen in the Call Stack, by index into [`Self::frames`].
+    pub fn selected_frame(&self) -> Option<usize> {
+        let session = self.session.as_ref()?;
+        (session.selected < self.frames().len()).then_some(session.selected)
+    }
+
+    /// Chooses frame `index`; false if there is none.
+    pub fn select_frame(&mut self, index: usize) -> bool {
+        if index >= self.frames().len() {
+            return false;
+        }
+        if let Some(session) = self.session.as_mut() {
+            session.selected = index;
+        }
+        true
+    }
+
+    /// The chosen frame, when it is not the one stopped on.
+    pub fn chosen_frame(&self) -> Option<&Frame> {
+        let frames = self.frames();
+        let top = frames.iter().position(|f| f.path.is_some());
+        let index = self.selected_frame()?;
+        (Some(index) != top).then(|| &frames[index])
+    }
+
+    /// The program's threads (as the adapter last named them), the stopped
+    /// one, and why it stopped.
+    pub fn threads(&self) -> (Vec<Thread>, Option<i64>, Option<&str>) {
+        let Some(session) = self.session.as_ref().filter(|_| self.state().is_some()) else {
+            return (Vec::new(), None, None);
+        };
+        let mut threads = session.threads.clone();
+        if let Some(id) = session.thread
+            && !threads.iter().any(|t| t.id == id)
+        {
+            threads.insert(
+                0,
+                Thread {
+                    id,
+                    name: format!("Thread {id}"),
+                },
+            );
+        }
+        let stopped = (session.state == State::Stopped)
+            .then_some(session.thread)
+            .flatten();
+        (threads, stopped, session.paused_on.as_deref())
     }
 
     /// What the adapter made of `path`'s breakpoints, while debugging.
@@ -831,6 +913,7 @@ impl Dap {
         if command != "pause" {
             session.state = State::Running;
             session.frames.clear();
+            session.paused_on = None;
         }
         true
     }
@@ -946,12 +1029,15 @@ impl Dap {
                             json!({"threadId": thread, "startFrame": 0, "levels": 20}),
                             Pending::StackTrace,
                         );
+                        session.request("threads", Value::Null, Pending::Threads);
                         // Said with the frames, when they come.
+                        session.paused_on = Some(reason.clone());
                         session.reason = Some(reason);
                     }
                     "continued" => {
                         session.state = State::Running;
                         session.frames.clear();
+                        session.paused_on = None;
                         updates.push(Update::Continued);
                     }
                     "exited" => session.exit_code = body["exitCode"].as_i64(),
@@ -1049,7 +1135,12 @@ impl Dap {
                             .unwrap_or_default()
                             .iter()
                             .map(|f| Frame {
+                                id: f["id"].as_i64().unwrap_or(0),
                                 name: f["name"].as_str().unwrap_or_default().to_string(),
+                                faint: matches!(
+                                    f["presentationHint"].as_str(),
+                                    Some("subtle" | "label")
+                                ) || f["source"]["path"].as_str().is_none(),
                                 path: f["source"]["path"].as_str().map(local_path),
                                 line: (f["line"].as_u64().unwrap_or(1) as usize).saturating_sub(1),
                                 column: (f["column"].as_u64().unwrap_or(1) as usize)
@@ -1057,12 +1148,31 @@ impl Dap {
                             })
                             .collect();
                         let reason = session.reason.take().unwrap_or_else(|| "pause".into());
+                        session.selected = session
+                            .frames
+                            .iter()
+                            .position(|f| f.path.is_some())
+                            .unwrap_or(0);
                         if session.state == State::Stopped {
                             updates.push(Update::Stopped {
                                 reason,
                                 frame: session.frames.iter().find(|f| f.path.is_some()).cloned(),
                             });
                         }
+                    }
+                    Some(Pending::Threads) if ok => {
+                        let threads = message["body"]["threads"].as_array().cloned();
+                        session.threads = threads
+                            .unwrap_or_default()
+                            .iter()
+                            .filter_map(|t| {
+                                Some(Thread {
+                                    id: t["id"].as_i64()?,
+                                    name: t["name"].as_str().unwrap_or_default().to_string(),
+                                })
+                            })
+                            .collect();
+                        updates.push(Update::Threads);
                     }
                     Some(Pending::Disconnect) => {
                         updates.extend(session.end());

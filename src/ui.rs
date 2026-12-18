@@ -26,6 +26,7 @@ pub mod markdown_view;
 mod paint;
 mod panel;
 mod popups;
+mod run_view;
 mod scm_view;
 mod settings_view;
 mod sidebar;
@@ -91,6 +92,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.graph_sash = Rect::default();
     app.view.graph_split = Rect::default();
     app.view.explorer_hits.clear();
+    app.view.debug_hits.clear();
     app.view.outline_hits.clear();
     app.view.diff_hits.clear();
     app.view.diff_buttons.clear();

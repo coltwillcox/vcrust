@@ -389,3 +389,203 @@ fn shift_f5_stops_and_launches_say_what_went_wrong() {
     fx.key(KeyCode::F(5), KeyModifiers::SHIFT);
     fx.wait_until("the end", |app| app.dap.state().is_none());
 }
+
+/// Where the Run and Debug view's `index`th row is on screen.
+fn run_row(fx: &Fixture, index: usize) -> Position {
+    let list = fx.app.view.sidebar_list;
+    Position::new(list.x + 6, list.y + (index - fx.app.run_view.scroll) as u16)
+}
+
+fn run_rows_now(fx: &mut Fixture) -> Vec<RunRow> {
+    fx.screen();
+    fx.app.run_rows()
+}
+
+#[test]
+fn the_run_view_lists_configurations_and_every_breakpoint() {
+    let source = "fn main() {\n    work();\n}\n";
+    let mut fx = debug_fixture("run_view", source);
+    set_breakpoints(&mut fx, &[1, 2]);
+    // A closed file's too.
+    let other = fx.path("b.rs");
+    fx.app
+        .breakpoints
+        .insert(other.clone(), vec![crate::editor::Breakpoint::at(4)]);
+    let a = fx.path("a.rs");
+
+    // Ctrl+Shift+D: launch.json's configurations, F5's marked, then the
+    // breakpoints by file.
+    fx.key(
+        KeyCode::Char('d'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(fx.app.sidebar_view, Activity::Run);
+    assert_eq!(fx.app.focus, Focus::Sidebar);
+    assert_eq!(
+        run_rows_now(&mut fx),
+        [
+            RunRow::Header(RunSection::Launch),
+            RunRow::Launch(0),
+            RunRow::Launch(1),
+            RunRow::Header(RunSection::Breakpoints),
+            RunRow::Breakpoint(a.clone(), 0),
+            RunRow::Breakpoint(a.clone(), 1),
+            RunRow::Breakpoint(other.clone(), 0),
+        ]
+    );
+    let screen = fx.screen();
+    for text in [
+        "CONFIGURATIONS",
+        "Good",
+        "launch.json, mock",
+        "F5",
+        "BREAKPOINTS",
+    ] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
+    assert!(fx.app.button_tip(run_row(&fx, 1)).is_none());
+
+    // Space on a breakpoint turns it off, in its editor too; Delete removes
+    // it; Enter goes to a closed file's, opening it.
+    fx.app.run_view.selected = 5;
+    fx.press(KeyCode::Char(' '));
+    assert!(!fx.app.workspace.active().unwrap().breakpoints()[1].enabled);
+    fx.draw();
+    let icon = Position::new(fx.app.view.sidebar_list.x + 3, run_row(&fx, 5).y);
+    fx.click(icon);
+    assert!(
+        fx.app.workspace.active().unwrap().breakpoints()[1].enabled,
+        "a click on it"
+    );
+    fx.press(KeyCode::Delete);
+    assert_eq!(lines(&fx), [1]);
+    std::fs::write(&other, "a\nb\nc\nd\ne\n").unwrap();
+    fx.app.run_view.selected = 5;
+    fx.press(KeyCode::Enter);
+    assert_eq!(
+        fx.app.workspace.active().unwrap().buffer.path(),
+        Some(other.as_path())
+    );
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 4);
+    assert_eq!(fx.app.focus, Focus::Editor);
+
+    // A header folds its section, with a click or Left.
+    fx.app.show_view(Activity::Run);
+    fx.draw();
+    fx.click(run_row(&fx, 0));
+    assert_eq!(
+        run_rows_now(&mut fx)[..2],
+        [
+            RunRow::Header(RunSection::Launch),
+            RunRow::Header(RunSection::Breakpoints),
+        ]
+    );
+    fx.app.run_view.selected = 0;
+    fx.press(KeyCode::Right);
+    assert_eq!(run_rows_now(&mut fx).len(), 6);
+
+    // The toolbar's one button starts debugging.
+    fx.draw();
+    let &(rect, button) = fx.app.view.debug_hits.first().unwrap();
+    assert_eq!(button, DebugButton::Start);
+    let start = Position::new(rect.x + 1, rect.y);
+    assert_eq!(fx.app.button_tip(start).unwrap().1, "Start Debugging (F5)");
+    fx.click(start);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    fx.key(KeyCode::F(5), KeyModifiers::SHIFT);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+}
+
+#[test]
+fn the_call_stack_shows_threads_and_frames_to_choose() {
+    let source = "fn main() {\n    let a = 1;\n    inner();\n    done();\n}\n";
+    let mut fx = debug_fixture("call_stack", source);
+    set_breakpoints(&mut fx, &[1]);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    fx.wait_until("the threads", |app| app.dap.threads().0.len() == 2);
+    fx.app.show_view(Activity::Run);
+    let a = fx.path("a.rs");
+    assert_eq!(
+        run_rows_now(&mut fx),
+        [
+            RunRow::Header(RunSection::CallStack),
+            RunRow::Thread {
+                id: 1,
+                name: "main".into(),
+                stopped: true
+            },
+            RunRow::Frame(0),
+            RunRow::Frame(1),
+            RunRow::Thread {
+                id: 2,
+                name: "worker".into(),
+                stopped: false
+            },
+            RunRow::Header(RunSection::Breakpoints),
+            RunRow::Breakpoint(a, 0),
+        ]
+    );
+    let screen = fx.screen();
+    for text in ["CALL STACK", "PAUSED ON BREAKPOINT", "a.rs:2", "start"] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
+    // A frame with no source is dim.
+    let start = find_on(&screen, "start").unwrap();
+    assert_eq!(fx.cell_at(start).fg, crate::theme::palette().border);
+
+    // The toolbar steps: into `inner`, called from `main` a line up.
+    let button = |fx: &Fixture, which| {
+        let &(rect, _) = fx
+            .app
+            .view
+            .debug_hits
+            .iter()
+            .find(|(_, b)| *b == which)
+            .unwrap();
+        Position::new(rect.x + 1, rect.y)
+    };
+    let into = button(&fx, DebugButton::StepInto);
+    assert_eq!(fx.app.button_tip(into).unwrap().1, "Step Into (F11)");
+    fx.click(into);
+    fx.wait_until("the step", |app| {
+        stopped_at(app) == Some(("inner".into(), 2))
+    });
+    assert_eq!(fx.app.dap.selected_frame(), Some(0));
+
+    // A click on the caller: it opens at its line, tinted green.
+    fx.app.show_view(Activity::Run);
+    fx.draw();
+    fx.click(run_row(&fx, 3));
+    assert_eq!(fx.app.dap.selected_frame(), Some(1));
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
+    fx.draw();
+    let text = fx.app.view.groups[0].text;
+    let row = fx.app.workspace.active().unwrap().row_of(1).unwrap() as u16;
+    let green = crate::theme::lerp(
+        crate::theme::palette().bg,
+        crate::theme::palette().git_added,
+        0.18,
+    );
+    assert_eq!(
+        fx.cell_at(Position::new(text.x + 30, text.y + row)).bg,
+        green
+    );
+    // One with no source says so.
+    fx.click(run_row(&fx, 4));
+    assert_eq!(fx.app.message.as_deref(), Some("No source for this frame"));
+
+    // Running, the steps are off; the toolbar's Stop ends it.
+    fx.draw();
+    assert!(
+        fx.app
+            .view
+            .debug_hits
+            .iter()
+            .any(|(_, b)| *b == DebugButton::StepOver)
+    );
+    let stop = button(&fx, DebugButton::Stop);
+    fx.click(stop);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    assert_eq!(run_rows_now(&mut fx)[0], RunRow::Header(RunSection::Launch));
+}
