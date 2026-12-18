@@ -316,6 +316,24 @@ pub struct ExceptionEntry {
     pub on: bool,
 }
 
+/// A `stackTrace` answer's frames.
+fn parse_frames(body: &Value) -> Vec<Frame> {
+    body["stackFrames"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| Frame {
+            id: f["id"].as_i64().unwrap_or(0),
+            name: f["name"].as_str().unwrap_or_default().to_string(),
+            faint: matches!(f["presentationHint"].as_str(), Some("subtle" | "label"))
+                || f["source"]["path"].as_str().is_none(),
+            path: f["source"]["path"].as_str().map(local_path),
+            line: (f["line"].as_u64().unwrap_or(1) as usize).saturating_sub(1),
+            column: (f["column"].as_u64().unwrap_or(1) as usize).saturating_sub(1),
+        })
+        .collect()
+}
+
 /// The frame shown when stopped: the first in the folder's files (a panic
 /// stops in std), else the first whose file is here, else the first with
 /// one.
@@ -403,6 +421,8 @@ enum Pending {
     Repl(String),
     /// The panic function breakpoint, set.
     FunctionBreakpoints,
+    /// Another thread's frames, at stop `n`.
+    ThreadStack(i64, u64),
     /// What the exception stopped on is, at stop `n`.
     ExceptionInfo(u64),
     /// The Debug Console's text, to complete.
@@ -551,6 +571,13 @@ struct Session {
     /// The thread last stopped (or started), its stack and why.
     thread: Option<i64>,
     frames: Vec<Frame>,
+    /// Other threads' frames, fetched this stop as they are opened: or why
+    /// not.
+    stacks: BTreeMap<i64, Result<Vec<Frame>, String>>,
+    /// Other threads opened in the Call Stack, kept from stop to stop.
+    opened: std::collections::BTreeSet<i64>,
+    /// The thread the stop was on (`thread` is the one chosen since).
+    hit: Option<i64>,
     /// The frame chosen in the Call Stack, by index.
     selected: usize,
     threads: Vec<Thread>,
@@ -719,6 +746,16 @@ impl Session {
 
     fn thread(&self) -> i64 {
         self.thread.unwrap_or(1)
+    }
+
+    /// Thread `id`'s frames, asked for.
+    fn ask_stack(&mut self, id: i64) {
+        let stop = self.stops;
+        self.request(
+            "stackTrace",
+            json!({"threadId": id, "startFrame": 0, "levels": 20}),
+            Pending::ThreadStack(id, stop),
+        );
     }
 }
 
@@ -980,6 +1017,9 @@ impl Dap {
             placed: BTreeMap::new(),
             thread: None,
             frames: Vec::new(),
+            stacks: BTreeMap::new(),
+            opened: Default::default(),
+            hit: None,
             selected: 0,
             threads: Vec::new(),
             paused_on: None,
@@ -1255,6 +1295,87 @@ impl Dap {
 
     /// The program's threads (as the adapter last named them), the stopped
     /// one, and why it stopped.
+    /// The thread the program stopped on, while stopped: its reason is
+    /// its, whichever thread is chosen since.
+    pub fn stopped_thread(&self) -> Option<i64> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|s| s.state == State::Stopped)?;
+        session.hit.or(session.thread)
+    }
+
+    /// Whether another thread's frames are shown in the Call Stack.
+    pub fn thread_open(&self, id: i64) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|s| s.opened.contains(&id))
+    }
+
+    /// Thread `id`'s frames, while stopped: `None` while they are asked for.
+    pub fn thread_frames(&self, id: i64) -> Option<Result<&[Frame], &str>> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|s| s.state == State::Stopped)?;
+        session.stacks.get(&id).map(|r| match r {
+            Ok(frames) => Ok(frames.as_slice()),
+            Err(why) => Err(why.as_str()),
+        })
+    }
+
+    /// Shows or hides another thread's frames, asking for them.
+    pub fn toggle_thread(&mut self, id: i64, open: bool) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        if session.thread == Some(id) {
+            return;
+        }
+        match open {
+            true => {
+                session.opened.insert(id);
+                if session.state == State::Stopped && !session.stacks.contains_key(&id) {
+                    session.ask_stack(id);
+                }
+            }
+            false => {
+                session.opened.remove(&id);
+            }
+        }
+    }
+
+    /// Chooses frame `index` of thread `id`: that thread is the one stepped,
+    /// its frame's values shown. False if it has no such frame.
+    pub fn choose_thread_frame(&mut self, id: i64, index: usize) -> bool {
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        if session.state != State::Stopped || session.thread == Some(id) {
+            return false;
+        }
+        let Some(Ok(frames)) = session.stacks.remove(&id) else {
+            return false;
+        };
+        if index >= frames.len() {
+            session.stacks.insert(id, Ok(frames));
+            return false;
+        }
+        if let Some(old) = session.thread {
+            let before = std::mem::replace(&mut session.frames, frames);
+            session.stacks.insert(old, Ok(before));
+            session.opened.insert(old);
+        } else {
+            session.frames = frames;
+        }
+        session.opened.remove(&id);
+        session.thread = Some(id);
+        session.selected = index;
+        session.forget_values();
+        session.ask_scopes();
+        true
+    }
+
     pub fn threads(&self) -> (Vec<Thread>, Option<i64>, Option<&str>) {
         let Some(session) = self.session.as_ref().filter(|_| self.state().is_some()) else {
             return (Vec::new(), None, None);
@@ -1355,6 +1476,7 @@ impl Dap {
         if command != "pause" {
             session.state = State::Running;
             session.frames.clear();
+            session.stacks.clear();
             session.paused_on = None;
             session.description = None;
             session.forget_values();
@@ -1373,6 +1495,7 @@ impl Dap {
         }
         session.state = State::Ending;
         session.frames.clear();
+        session.stacks.clear();
         session.request(
             "disconnect",
             json!({"terminateDebuggee": true}),
@@ -1471,8 +1594,14 @@ impl Dap {
                             }
                         }
                     }
-                    "thread" if body["reason"] == "started" && session.thread.is_none() => {
-                        session.thread = body["threadId"].as_i64();
+                    "thread" => {
+                        if body["reason"] == "started" && session.thread.is_none() {
+                            session.thread = body["threadId"].as_i64();
+                        }
+                        // Started or ended while stopped: asked again.
+                        if session.state == State::Stopped {
+                            session.request("threads", Value::Null, Pending::Threads);
+                        }
                     }
                     "stopped" => {
                         session.state = State::Stopped;
@@ -1497,6 +1626,7 @@ impl Dap {
                             .map(String::from);
                         let thread = session.thread();
                         session.frames.clear();
+                        session.stacks.clear();
                         session.forget_values();
                         session.request(
                             "stackTrace",
@@ -1504,6 +1634,11 @@ impl Dap {
                             Pending::StackTrace,
                         );
                         session.request("threads", Value::Null, Pending::Threads);
+                        session.hit = Some(thread);
+                        let opened: Vec<i64> = session.opened.iter().copied().collect();
+                        for other in opened.into_iter().filter(|&t| t != thread) {
+                            session.ask_stack(other);
+                        }
                         if reason == "exception" && session.capabilities.exception_info {
                             let stop = session.stops;
                             session.request(
@@ -1519,6 +1654,7 @@ impl Dap {
                     "continued" => {
                         session.state = State::Running;
                         session.frames.clear();
+                        session.stacks.clear();
                         session.paused_on = None;
                         session.description = None;
                         session.forget_values();
@@ -1661,23 +1797,10 @@ impl Dap {
                         updates.push(Update::Breakpoints);
                     }
                     Some(Pending::StackTrace) => {
-                        let frames = message["body"]["stackFrames"].as_array().cloned();
-                        session.frames = frames
-                            .unwrap_or_default()
-                            .iter()
-                            .map(|f| Frame {
-                                id: f["id"].as_i64().unwrap_or(0),
-                                name: f["name"].as_str().unwrap_or_default().to_string(),
-                                faint: matches!(
-                                    f["presentationHint"].as_str(),
-                                    Some("subtle" | "label")
-                                ) || f["source"]["path"].as_str().is_none(),
-                                path: f["source"]["path"].as_str().map(local_path),
-                                line: (f["line"].as_u64().unwrap_or(1) as usize).saturating_sub(1),
-                                column: (f["column"].as_u64().unwrap_or(1) as usize)
-                                    .saturating_sub(1),
-                            })
-                            .collect();
+                        session.frames = parse_frames(&message["body"]);
+                        // Asked again: lldb-dap's first list after a stop
+                        // lacks the threads started since the last.
+                        session.request("threads", Value::Null, Pending::Threads);
                         let mut reason = session.reason.take().unwrap_or_else(|| "pause".into());
                         // A panic hook's stop, where the adapter did not say
                         // which breakpoint.
@@ -1816,6 +1939,17 @@ impl Dap {
                             session.description = description.clone();
                             updates.push(Update::Exception { description });
                         }
+                    }
+                    Some(Pending::ThreadStack(thread, stop)) if stop == session.stops => {
+                        let frames = match ok {
+                            true => Ok(parse_frames(&message["body"])),
+                            false => Err(message["message"]
+                                .as_str()
+                                .unwrap_or("Its frames could not be read")
+                                .to_string()),
+                        };
+                        session.stacks.insert(thread, frames);
+                        updates.push(Update::Threads);
                     }
                     Some(Pending::Threads) if ok => {
                         let threads = message["body"]["threads"].as_array().cloned();
@@ -2187,6 +2321,108 @@ mod tests {
                 "{name}: {reason}"
             );
             assert_eq!(place, Some((source.clone(), 3)), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each installed adapter lists another thread's frames, opened, and
+    /// chosen, that thread's are the ones shown.
+    /// `cargo test -- --ignored installed_adapter --nocapture`.
+    #[test]
+    #[ignore = "needs a debug adapter and rustc installed"]
+    fn installed_adapter_lists_another_threads_frames() {
+        let dir = std::env::temp_dir().join(format!("vcrust-dap-threads-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("main.rs");
+        std::fs::write(
+            &source,
+            "fn main() {\n    let worker = std::thread::Builder::new().name(\"worker\".into())\n        \
+             .spawn(|| std::thread::sleep(std::time::Duration::from_secs(30))).unwrap();\n    \
+             std::thread::sleep(std::time::Duration::from_millis(300));\n    let x = 1;\n    \
+             drop(worker);\n    println!(\"{x}\");\n}\n",
+        )
+        .unwrap();
+        let program = dir.join(if cfg!(windows) {
+            "threads.exe"
+        } else {
+            "threads"
+        });
+        let built = std::process::Command::new("rustc")
+            .args(["-g", "-o"])
+            .arg(&program)
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let source = std::fs::canonicalize(&source).unwrap();
+        for adapter in found(&configs(&Map::new())) {
+            let adapter = adapter.config.name;
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut dap = Dap::new(dir.clone(), tx, configs(&Map::new()));
+            let mut fields = Map::new();
+            fields.insert("program".into(), Value::from(adapter_path(&program)));
+            fields.insert("cwd".into(), Value::from(adapter_path(&dir)));
+            fields.insert("console".into(), Value::from("internalConsole"));
+            let plan = LaunchPlan {
+                label: "threads".into(),
+                adapter: Some(adapter.clone()),
+                request: "launch".into(),
+                fields,
+                rust: true,
+                device: None,
+            };
+            let breakpoints = BTreeMap::from([(source.clone(), vec![Breakpoint::at(5)])]);
+            let name = dap.start(plan, &breakpoints).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            let mut other = None;
+            let mut chosen = false;
+            loop {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                let event = rx.recv_timeout(left).expect("an answer in time");
+                let AppEvent::Dap(generation, incoming) = event else {
+                    continue;
+                };
+                for update in dap.on_message(generation, incoming) {
+                    if std::env::var_os("DAP_TRACE").is_some() {
+                        eprintln!("{name}: {update:?} {:?}", dap.threads());
+                    }
+                    if let Update::Failed { why, .. } = update {
+                        panic!("{name}: {why}");
+                    }
+                }
+                let (threads, focused, _) = dap.threads();
+                if other.is_none()
+                    && dap.state() == Some(State::Stopped)
+                    && let Some(t) = threads.iter().find(|t| Some(t.id) != focused)
+                {
+                    other = Some(t.id);
+                    dap.toggle_thread(t.id, true);
+                }
+                let Some(id) = other else { continue };
+                match dap.thread_frames(id) {
+                    Some(Ok(frames)) if !chosen => {
+                        let names: Vec<&str> = frames.iter().map(|f| f.name.as_str()).collect();
+                        eprintln!("{name}: thread {id}: {names:?}");
+                        assert!(!frames.is_empty(), "{name}");
+                        assert!(dap.choose_thread_frame(id, 0), "{name}");
+                        chosen = true;
+                    }
+                    Some(Err(why)) => panic!("{name}: {why}"),
+                    _ => {}
+                }
+                if chosen {
+                    match dap.scopes() {
+                        Some(scopes) => {
+                            let (_, focused, _) = dap.threads();
+                            eprintln!("{name}: chosen {focused:?}, {} scopes", scopes.len());
+                            assert_eq!(focused, Some(id), "{name}");
+                            dap.stop();
+                            break;
+                        }
+                        None => continue,
+                    }
+                }
+            }
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

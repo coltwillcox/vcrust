@@ -131,6 +131,9 @@ impl Program {
     fn variables(&self, reference: i64) -> Vec<Value> {
         match reference {
             2000 => vec![json!({"name": "rip", "value": "0x1000", "variablesReference": 0})],
+            5000 => {
+                vec![json!({"name": "job", "value": "7", "type": "u32", "variablesReference": 0})]
+            }
             1000.. if reference % 100 == 0 => {
                 let line = self.line_of((reference - 1000) / 100);
                 vec![
@@ -338,6 +341,15 @@ fn mock_debug_adapter() {
             }
             "stackTrace" => {
                 let (path, line) = program.at.clone().unwrap_or_default();
+                // The worker: waiting on line 1, over a frame with no source.
+                if arguments["threadId"] == 2 {
+                    let frames = json!([
+                        {"id": 20, "name": "worker", "source": {"path": path}, "line": 1, "column": 1},
+                        {"id": 21, "name": "thread_start", "line": 0, "column": 0},
+                    ]);
+                    program.respond(&message, true, json!({"stackFrames": frames}));
+                    continue;
+                }
                 // In `inner`, called from `main` a line up; under them all
                 // `start`, with no source.
                 let mut frames = vec![json!(
@@ -362,6 +374,8 @@ fn mock_debug_adapter() {
             }
             step @ ("next" | "stepIn" | "stepOut") => {
                 program.respond(&message, true, Value::Null);
+                let said = format!("{step} thread {}\n", arguments["threadId"]);
+                program.event("output", json!({"category": "console", "output": said}));
                 if let Some((_, line)) = &mut program.at {
                     *line += 1;
                 }
@@ -376,10 +390,14 @@ fn mock_debug_adapter() {
             // Registers, expensive, 2000.
             "scopes" => {
                 let frame = arguments["frameId"].as_i64().unwrap_or(0);
-                let scopes = json!([
+                // The worker thread's frame: a local of its own.
+                let scopes = match frame {
+                    20 => json!([{"name": "Locals", "variablesReference": 5000}]),
+                    _ => json!([
                     {"name": "Locals", "variablesReference": 1000 + 100 * frame},
                     {"name": "Registers", "variablesReference": 2000, "expensive": true},
-                ]);
+                    ]),
+                };
                 program.respond(&message, true, json!({"scopes": scopes}));
             }
             "variables" => {

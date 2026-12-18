@@ -201,21 +201,29 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
                 (spans, f5)
             }
             RunRow::Thread {
+                id,
                 name,
                 stopped: here,
-                ..
             } => {
-                let state = match (here, reason) {
+                let hit = app.dap.stopped_thread() == Some(*id);
+                let state = match (hit, reason) {
                     (true, Some(reason)) => format!("PAUSED ON {}", reason.to_uppercase()),
                     _ if stopped => "PAUSED".into(),
                     _ => "RUNNING".into(),
                 };
+                // Paused, a chevron: its frames shown or not.
+                let chevron = match (stopped, *here || app.dap.thread_open(*id)) {
+                    (false, _) => "  ",
+                    (true, true) => "▾ ",
+                    (true, false) => "▸ ",
+                };
                 let mut spans = vec![
-                    Span::raw("   "),
+                    Span::raw(" "),
+                    Span::styled(chevron, dim),
                     Span::styled(name.clone(), label(palette.fg)),
                 ];
                 // What it stopped on: a panic's message.
-                if *here && let Some(what) = app.pause_description() {
+                if hit && let Some(what) = app.pause_description() {
                     spans.push(Span::styled(
                         format!(" {what}"),
                         Style::new().fg(palette.diagnostic_error),
@@ -226,17 +234,28 @@ pub(super) fn render_run(frame: &mut Frame, app: &mut App, inner: Rect) {
                     Some(Span::styled(state, Style::new().fg(palette.accent))),
                 )
             }
-            &RunRow::Frame(index) => {
-                let Some(f) = app.dap.frames().get(index) else {
+            &RunRow::Frame(_) | &RunRow::OtherFrame(..) => {
+                let (f, index) = match *row {
+                    RunRow::Frame(index) => (app.dap.frames().get(index), Some(index)),
+                    RunRow::OtherFrame(thread, index) => (
+                        app.dap
+                            .thread_frames(thread)
+                            .and_then(|r| r.ok())
+                            .and_then(|f| f.get(index)),
+                        None,
+                    ),
+                    _ => (None, None),
+                };
+                let Some(f) = f else {
                     continue;
                 };
-                let color = match (f.faint, Some(index) == chosen) {
+                let color = match (f.faint, index.is_some() && index == chosen) {
                     (_, true) => palette.emphasis,
                     (true, false) => palette.border,
                     (false, false) => palette.fg,
                 };
                 let mut style = label(color);
-                if Some(index) == chosen {
+                if index.is_some() && index == chosen {
                     style = style.add_modifier(Modifier::BOLD);
                 }
                 let spans = vec![Span::raw("     "), Span::styled(f.name.clone(), style)];

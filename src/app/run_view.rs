@@ -60,6 +60,8 @@ pub enum RunRow {
     },
     /// The `n`th watch expression.
     Watch(usize),
+    /// Frame `n` of another thread, by its id: shown once it is opened.
+    OtherFrame(i64, usize),
     /// An exception entry, by id: a filter's, or "Rust: on panic".
     Exception(String),
     /// Said where a section has nothing.
@@ -174,6 +176,14 @@ impl App {
                     });
                     if is_stopped {
                         rows.extend((0..self.dap.frames().len()).map(RunRow::Frame));
+                    } else if stopped.is_some() && self.dap.thread_open(thread.id) {
+                        match self.dap.thread_frames(thread.id) {
+                            None => rows.push(RunRow::Note("Loading…".into())),
+                            Some(Err(why)) => rows.push(RunRow::Note(why.to_string())),
+                            Some(Ok(frames)) => rows.extend(
+                                (0..frames.len()).map(|i| RunRow::OtherFrame(thread.id, i)),
+                            ),
+                        }
                     }
                 }
             }
@@ -289,6 +299,9 @@ impl App {
                 let open = key.code == KeyCode::Right;
                 match row {
                     Some(RunRow::Header(section)) => self.fold_run_section(section, !open),
+                    Some(RunRow::Thread {
+                        id, stopped: false, ..
+                    }) => self.dap.toggle_thread(id, open),
                     Some(RunRow::Value { key, reference, .. })
                         if reference != 0 && self.value_open(&key) != open =>
                     {
@@ -412,7 +425,31 @@ impl App {
                 _ => {}
             },
             RunRow::Exception(id) => self.toggle_exception(id),
-            RunRow::Thread { .. } | RunRow::Note(_) | RunRow::Value { .. } => {}
+            &RunRow::Thread { id, stopped, .. } => {
+                if !stopped {
+                    let open = !self.dap.thread_open(id);
+                    self.dap.toggle_thread(id, open);
+                }
+            }
+            &RunRow::OtherFrame(thread, index) => {
+                if self.dap.choose_thread_frame(thread, index) {
+                    let frame = self.dap.frames().get(index).cloned();
+                    self.run_view.before.clear();
+                    match frame.and_then(|f| f.path.clone().map(|p| (p, f))) {
+                        Some((path, frame)) => {
+                            self.open_file(path, true);
+                            if let Some(ed) = self.workspace.active_mut() {
+                                ed.go_to(frame.line, frame.column);
+                            }
+                            if leave {
+                                self.focus = Focus::Editor;
+                            }
+                        }
+                        None => self.message = Some("No source for this frame".into()),
+                    }
+                }
+            }
+            RunRow::Note(_) | RunRow::Value { .. } => {}
         }
     }
 
@@ -584,7 +621,8 @@ impl App {
             }
             RunRow::Thread { id, name, stopped } => {
                 let (_, _, reason) = self.dap.threads();
-                let state = match (stopped, reason) {
+                let hit = self.dap.stopped_thread() == Some(*id);
+                let state = match (hit, reason) {
                     (true, Some(reason)) => match self.pause_description() {
                         Some(what) => format!("Paused on {reason}: {what}"),
                         None => format!("Paused on {reason}"),
@@ -594,7 +632,26 @@ impl App {
                     }
                     _ => "Running".into(),
                 };
-                vec![name.clone(), format!("Thread {id} · {state}")]
+                let mut tip = vec![name.clone(), format!("Thread {id} · {state}")];
+                if !stopped && self.dap.state() == Some(State::Stopped) {
+                    tip.push(match self.dap.thread_open(*id) {
+                        true => "Enter or a click hides its frames".into(),
+                        false => "Enter or a click shows its frames".into(),
+                    });
+                }
+                tip
+            }
+            &RunRow::OtherFrame(thread, index) => {
+                let frame = self.dap.thread_frames(thread)?.ok()?.get(index)?;
+                let place = match &frame.path {
+                    Some(path) => format!("{}:{}", relative(path), frame.line + 1),
+                    None => "No source".into(),
+                };
+                vec![
+                    frame.name.clone(),
+                    place,
+                    "Choosing it steps this thread and shows its values".into(),
+                ]
             }
             &RunRow::Frame(index) => {
                 let frame = self.dap.frames().get(index)?;

@@ -581,9 +581,9 @@ bookmarks of all; a click opens the view.
 | Key | Action |
 |-----|--------|
 | `↑` / `↓` / `PageUp` / `PageDown` / `Home` / `End` | Move through the rows |
-| `Enter` | Launch the configuration, choose the frame (opening it), go to the breakpoint, or fold the section |
+| `Enter` | Launch the configuration, choose the frame (opening it; another thread's: that thread is stepped from then), show another thread's frames, go to the breakpoint, or fold the section |
 | `Space` | Turn the breakpoint, or the exception to stop on (Rust: on panic...), off or on; elsewhere as `Enter`, staying in the view |
-| `←` / `→` | Fold / unfold the section on its header, or a variable's (or watch's) fields |
+| `←` / `→` | Fold / unfold the section on its header, a variable's (or watch's) fields, or another thread's frames |
 | `Insert` | Add a watch expression (`Debug: Add to Watch` takes the editor's selection or word) |
 | `F2` | Edit the watch expression |
 | `Ctrl+C` | Copy the variable's or watch's value |

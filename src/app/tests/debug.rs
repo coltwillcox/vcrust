@@ -1173,3 +1173,89 @@ fn ctrl_shift_f5_and_ctrl_k_f5_restart_debugging() {
     fx.app.run_command(Command::StopDebugging);
     fx.wait_until("the end", |app| app.dap.state().is_none());
 }
+
+#[test]
+fn another_threads_frames_load_when_opened_and_can_be_chosen() {
+    let source = "fn main() {\n    let a = 1;\n    let b = 2;\n}\n";
+    let mut fx = debug_fixture("threads", source);
+    set_breakpoints(&mut fx, &[2]);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    fx.wait_until("the threads", |app| app.dap.threads().0.len() == 2);
+    fx.app.show_view(Activity::Run);
+    fx.app.focus = Focus::Sidebar;
+    fx.app.run_view.folded = vec![
+        RunSection::Variables,
+        RunSection::Watch,
+        RunSection::Breakpoints,
+    ];
+    let worker = RunRow::Thread {
+        id: 2,
+        name: "worker".into(),
+        stopped: false,
+    };
+    let rows = run_rows_now(&mut fx);
+    let at = rows.iter().position(|r| *r == worker).unwrap();
+    assert_eq!(rows.len(), at + 2, "folded: {rows:?}");
+    let screen = fx.screen();
+    assert!(
+        screen.contains("▸ worker") && screen.contains("▾ main"),
+        "{screen}"
+    );
+    let tip = fx.app.row_tip(run_row(&fx, at)).unwrap().1.join("\n");
+    assert!(tip.contains("Enter or a click shows its frames"), "{tip}");
+
+    // A click: its frames, fetched; the stop's reason stays with main.
+    fx.click(run_row(&fx, at));
+    fx.wait_until("its frames", |app| app.dap.thread_frames(2).is_some());
+    let rows = run_rows_now(&mut fx);
+    assert_eq!(
+        rows[at + 1..at + 3],
+        [RunRow::OtherFrame(2, 0), RunRow::OtherFrame(2, 1)]
+    );
+    let screen = fx.screen();
+    assert!(
+        screen.contains("▾ worker") && screen.contains("a.rs:1"),
+        "{screen}"
+    );
+    // ← hides them, → shows them again.
+    fx.app.run_view.selected = at;
+    fx.press(KeyCode::Left);
+    assert!(!run_rows_now(&mut fx).contains(&RunRow::OtherFrame(2, 0)));
+    fx.press(KeyCode::Right);
+    assert!(run_rows_now(&mut fx).contains(&RunRow::OtherFrame(2, 0)));
+
+    // Choosing its frame: worker's the thread now, its values shown, main
+    // still listed with its frames, the reason with it.
+    fx.app.run_view.folded = vec![RunSection::Watch, RunSection::Breakpoints];
+    let rows = run_rows_now(&mut fx);
+    let frame = rows
+        .iter()
+        .position(|r| *r == RunRow::OtherFrame(2, 0))
+        .unwrap();
+    fx.click(run_row(&fx, frame));
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 0);
+    settle(&mut fx, "worker's locals", |app| {
+        value_rows(app)
+            .iter()
+            .any(|(_, name, value)| name == "job" && value == "7")
+    });
+    let (_, focused, _) = fx.app.dap.threads();
+    assert_eq!(focused, Some(2));
+    assert_eq!(fx.app.dap.stopped_thread(), Some(1));
+    let rows = run_rows_now(&mut fx);
+    assert!(rows.contains(&RunRow::OtherFrame(1, 0)), "main's: {rows:?}");
+    let screen = fx.screen();
+    assert!(screen.contains("PAUSED ON BREAKPOINT"), "{screen}");
+
+    // A step goes to it; the next stop is main's again.
+    fx.key(KeyCode::F(10), KeyModifiers::NONE);
+    fx.wait_until("the step", |app| {
+        app.debug_console
+            .lines
+            .iter()
+            .any(|(_, t)| t == "next thread 2")
+    });
+    fx.app.run_command(Command::StopDebugging);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+}

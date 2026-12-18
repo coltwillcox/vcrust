@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Other threads' frames** - in Run and Debug's Call Stack, opening another thread (Enter, a click or `→`) fetches its frames; choosing one makes that thread the one stepped, its variables and watches shown, as VS Code's. lldb-dap's thread list, which missed threads started since the last stop, is asked for again
 - **Restart key** - `Ctrl+Shift+F5` restarts debugging, as VS Code's; `Ctrl+K F5` where kitty keeps it
 
 ## [0.25.0] - 2026-12-18
