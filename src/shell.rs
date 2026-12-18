@@ -40,7 +40,8 @@ pub struct Shell {
     /// Tab name: `bash`, `pwsh`.
     pub name: String,
     parser: Arc<Mutex<vt100::Parser>>,
-    writer: Box<dyn Write + Send>,
+    /// Shared with the reader, which answers the program's queries.
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     master: Box<dyn MasterPty + Send>,
     /// None for a [`Run::Device`], which holds its terminal open instead.
     killer: Option<Box<dyn ChildKiller + Send + Sync>>,
@@ -130,7 +131,9 @@ impl Shell {
         #[cfg(not(unix))]
         let device = None;
         let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
-        let writer = pair.master.take_writer().map_err(io::Error::other)?;
+        let writer = Arc::new(Mutex::new(
+            pair.master.take_writer().map_err(io::Error::other)?,
+        ));
         let parser = Arc::new(Mutex::new(vt100::Parser::new(
             nonzero(rows),
             nonzero(cols),
@@ -139,14 +142,28 @@ impl Shell {
         let unseen = Arc::new(AtomicBool::new(false));
 
         let (screen, flag, output_tx) = (Arc::clone(&parser), Arc::clone(&unseen), tx.clone());
+        let answer = Arc::clone(&writer);
         thread::spawn(move || {
             let mut buf = [0; 16 * 1024];
+            let mut tail = Vec::new();
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => return,
                     Ok(n) => {
+                        let mut replies = Vec::new();
                         if let Ok(mut parser) = screen.lock() {
                             parser.process(&buf[..n]);
+                            for query in queries(&mut tail, &buf[..n]) {
+                                replies.extend(reply(query, parser.screen()));
+                            }
+                        }
+                        // As a terminal answers: ConPTY waits for where the
+                        // cursor is before it shows anything.
+                        if !replies.is_empty()
+                            && let Ok(mut writer) = answer.lock()
+                        {
+                            let _ = writer.write_all(&replies);
+                            let _ = writer.flush();
                         }
                         if !flag.swap(true, Ordering::AcqRel)
                             && output_tx.send(AppEvent::ShellOutput).is_err()
@@ -201,8 +218,10 @@ impl Shell {
         if let Ok(mut parser) = self.parser.lock() {
             parser.screen_mut().set_scrollback(0);
         }
-        let _ = self.writer.write_all(bytes);
-        let _ = self.writer.flush();
+        if let Ok(mut writer) = self.writer.lock() {
+            let _ = writer.write_all(bytes);
+            let _ = writer.flush();
+        }
     }
 
     /// Pastes, bracketed if the program asked.
@@ -480,9 +499,98 @@ pub fn key_bytes(key: KeyEvent, application_cursor: bool) -> Option<Vec<u8>> {
     }
 }
 
+/// A question a program asks its terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Query {
+    /// `ESC [ 6 n` (or DEC's `ESC [ ? 6 n`): where the cursor is.
+    Cursor,
+    /// `ESC [ 5 n`: whether the terminal is well.
+    Status,
+}
+
+/// The queries in `chunk`, one split from the last chunk (kept in `tail`)
+/// too.
+fn queries(tail: &mut Vec<u8>, chunk: &[u8]) -> Vec<Query> {
+    const ASKED: [(&[u8], Query); 3] = [
+        (b"\x1b[6n", Query::Cursor),
+        (b"\x1b[?6n", Query::Cursor),
+        (b"\x1b[5n", Query::Status),
+    ];
+    let kept = tail.len();
+    let mut text = std::mem::take(tail);
+    text.extend_from_slice(chunk);
+    let mut found = Vec::new();
+    for at in 0..text.len() {
+        for (asked, query) in ASKED {
+            // Ending in this chunk: one wholly in the tail was answered.
+            if text[at..].starts_with(asked) && at + asked.len() > kept {
+                found.push(query);
+            }
+        }
+    }
+    *tail = text[text.len().saturating_sub(4)..].to_vec();
+    found
+}
+
+/// The terminal's answer to `query`.
+fn reply(query: Query, screen: &vt100::Screen) -> Vec<u8> {
+    match query {
+        Query::Cursor => {
+            let (row, col) = screen.cursor_position();
+            format!("\x1b[{};{}R", row + 1, col + 1).into_bytes()
+        }
+        Query::Status => b"\x1b[0n".to_vec(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queries_are_found_split_or_whole_once() {
+        let mut tail = Vec::new();
+        assert_eq!(
+            queries(&mut tail, b"a\x1b[6nb\x1b[5n"),
+            [Query::Cursor, Query::Status]
+        );
+        assert_eq!(queries(&mut tail, b"plain"), []);
+        // Split across reads.
+        assert_eq!(queries(&mut tail, b"x\x1b["), []);
+        assert_eq!(queries(&mut tail, b"?6ny"), [Query::Cursor]);
+        // Not answered twice, the tail holding all of one.
+        let mut tail = Vec::new();
+        assert_eq!(queries(&mut tail, b"\x1b[6n"), [Query::Cursor]);
+        assert_eq!(queries(&mut tail, b"z"), []);
+        let mut parser = vt100::Parser::new(nonzero(5), nonzero(20), 0);
+        parser.process(b"ab\r\ncd");
+        assert_eq!(reply(Query::Cursor, parser.screen()), b"\x1b[2;3R");
+    }
+
+    /// A program asking where the cursor is gets its answer, as from a
+    /// terminal.
+    #[cfg(unix)]
+    #[test]
+    fn a_programs_cursor_query_is_answered() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let script = "stty -icanon -echo min 6; printf 'ab\\033[6n'; \
+                      r=$(dd bs=1 count=6 2>/dev/null); stty sane; \
+                      printf '\\npos=%s\\n' \"$(printf %s \"$r\" | tr -d '\\033')\"; sleep 5";
+        let run = Run::Program {
+            args: vec!["sh".into(), "-c".into(), script.into()],
+            cwd: std::env::temp_dir(),
+            env: Vec::new(),
+            title: "query".into(),
+        };
+        let shell = Shell::spawn(0, run, (5, 40), tx).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let shown = || shell.parser.lock().unwrap().screen().contents();
+        while !shown().contains("pos=") && std::time::Instant::now() < deadline {
+            let _ = rx.recv_timeout(std::time::Duration::from_millis(100));
+        }
+        assert!(shown().contains("pos=[1;3R"), "{}", shown());
+        drop(shell);
+    }
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
