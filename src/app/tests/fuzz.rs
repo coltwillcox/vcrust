@@ -128,9 +128,44 @@ fn random_input_never_panics() {
     )
     .expect("git")
     .with_mock_lsp();
+    // Other settings and a bigger, CRLF file shown, split, by variant.
+    let variant: usize = std::env::var("VCRUST_FUZZ_VARIANT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    if variant > 0 {
+        let big: String = (0..3000)
+            .map(|i| format!("    line {i} {{ (\"x\") }} 漢\t// TODO {i}\r\n"))
+            .collect();
+        std::fs::write(fx.path("big.rs"), big).unwrap();
+        settings::apply(match variant {
+            1 => settings::Settings {
+                word_wrap: "on".into(),
+                render_whitespace: "all".into(),
+                line_numbers: "relative".into(),
+                tab_size: 3,
+                insert_spaces: false,
+                ..Default::default()
+            },
+            _ => settings::Settings {
+                word_wrap: "bounded".into(),
+                word_wrap_column: 7,
+                minimap: true,
+                sticky_scroll: true,
+                smooth_scrolling: false,
+                cursor_surrounding_lines: 5,
+                ..Default::default()
+            },
+        });
+    }
     // The mock debug adapter, for any type.
     fx.app.dap.set_configs(vec![crate::dap::mock::config()]);
     fx.open("main.rs");
+    if variant > 0 {
+        fx.app.run_command(crate::commands::Command::SplitEditor);
+        fx.open("big.rs");
+        fx.open("wide.txt");
+    }
     let commands = crate::commands::Command::ALL;
     let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut size = (100u16, 30u16);
@@ -165,6 +200,9 @@ fn random_input_never_panics() {
         }
         // Every feature, not only those keys reach.
         let command = (rng.below(25) == 0).then(|| rng.pick(&commands));
+        if step % 250 == 0 && std::env::var("VCRUST_FUZZ_PROGRESS").is_ok() {
+            eprintln!("PROGRESS step {step} at {:?}", std::time::Instant::now());
+        }
         let event = random_event(&mut rng, size);
         match command {
             Some(command) => log.push(format!("{step}: command {command:?}")),
@@ -198,9 +236,13 @@ fn random_input_never_panics() {
             if rng.below(10) == 0 {
                 fx.app.show_hover();
             }
-            fx.terminal
-                .draw(|frame| ui::render(frame, &mut fx.app))
-                .unwrap();
+            // Bursts of events are handled before one draw: clicks land on
+            // what was drawn before.
+            if rng.below(10) >= 3 {
+                fx.terminal
+                    .draw(|frame| ui::render(frame, &mut fx.app))
+                    .unwrap();
+            }
         }));
         let invalid = fx.app.workspace.active().and_then(|ed| {
             let lines = ed.buffer.len_lines();
