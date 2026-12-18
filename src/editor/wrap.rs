@@ -43,9 +43,13 @@ impl Editor {
         }
     }
 
-    /// Rows as last laid out.
+    /// Rows as last laid out; none if the text changed since (a click in a
+    /// burst of keys, before the next draw, would find lines gone).
     pub fn view_rows(&self) -> &[Row] {
-        &self.view_rows
+        match self.view_rows_revision == self.buffer.revision() {
+            true => &self.view_rows,
+            false => &[],
+        }
     }
 
     /// Rows of `line`: its code lenses' first, if it has any.
@@ -244,6 +248,7 @@ impl Editor {
             line = self.next_shown(at);
         }
         self.view_rows = rows;
+        self.view_rows_revision = self.buffer.revision();
     }
 
     /// (row, column) of `line`'s visual column `vcol`, if visible.
@@ -270,7 +275,7 @@ impl Editor {
 
     /// The char at `row`, `cell`, if any.
     pub fn char_at(&self, row: usize, cell: usize) -> Option<Position> {
-        let r = self.view_rows.get(row)?;
+        let r = self.view_rows().get(row)?;
         let vcol = (r.vcol + cell + self.scroll_vcol).checked_sub(r.x)?;
         if cell < r.x || vcol >= r.end_vcol {
             return None;

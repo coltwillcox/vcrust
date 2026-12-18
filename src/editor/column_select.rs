@@ -92,7 +92,7 @@ impl Editor {
     /// The line and visual column at a view cell; below the text, the last
     /// row's; on a code lens's row, its line's.
     fn box_point(&self, row: usize, cell: usize) -> Option<(usize, usize)> {
-        let r = self.view_rows.get(row).or(self.view_rows.last())?;
+        let r = self.view_rows().get(row).or(self.view_rows().last())?;
         let vcol = (r.vcol + cell + self.scroll_vcol).saturating_sub(r.x);
         Some((r.line.min(self.last_line()), vcol))
     }

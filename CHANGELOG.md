@@ -22,6 +22,7 @@ All notable changes to VCRust will be documented in this file.
 - **Renaming onto a broken link** - the Explorer took a link to nothing for a free name: renaming or moving a file onto it replaced the link, and New Folder or a copy could go through it
 - **Replace in a stale row** - a row's replace button clicked as new search results came could crash; it says to search again
 - **Wheel after deleting lines** - in a wrapped file, a wheel turn before the view was drawn again after lines were deleted below its top (as in one burst of keys) scrolled from lines no longer there, and crashed the editor
+- **Clicks after an edit, before a draw** - a click, drag, `Alt`+click, right click, sideways scroll or hover handled in the same burst as an edit that removed lines (keys typed fast, a paste) used the rows drawn before it, and could crash the editor
 
 ## [0.26.2] - 2026-12-18
 

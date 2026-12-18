@@ -83,7 +83,7 @@ impl Editor {
             return;
         }
         let widest = widest.unwrap_or_else(|| {
-            self.view_rows
+            self.view_rows()
                 .iter()
                 .map(|r| self.line_width(r.line))
                 .max()

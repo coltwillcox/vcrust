@@ -1750,3 +1750,38 @@ fn todo_tags_are_highlighted_marked_and_listed_in_problems() {
     let tag = find_on(&screen, "TODO: tidy").expect(&screen);
     assert_ne!(fx.cell_at(tag).fg, crate::theme::palette().accent);
 }
+
+#[test]
+fn the_mouse_finds_lines_deleted_since_the_last_draw() {
+    // A burst of keys and clicks is handled before one draw: the rows drawn
+    // last may show lines since deleted.
+    let text: String = (0..40)
+        .map(|i| format!("line {i} {}\n", "x".repeat(i)))
+        .collect();
+    let mut fx = Fixture::new("burst", &[("a.txt", &text)]);
+    fx.open("a.txt");
+    fx.draw();
+    fx.ctrl('a');
+    fx.type_text("y");
+    let at = Position::new(70, 15);
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Drag(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+        MouseEventKind::Down(MouseButton::Right),
+        MouseEventKind::ScrollLeft,
+        MouseEventKind::ScrollRight,
+        MouseEventKind::Moved,
+    ] {
+        fx.mouse(kind, at);
+    }
+    fx.event(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: at.x,
+        row: at.y,
+        modifiers: KeyModifiers::ALT,
+    }));
+    fx.app.show_hover();
+    fx.draw();
+    assert_eq!(fx.app.workspace.active().unwrap().invalid_position(), None);
+}

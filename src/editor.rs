@@ -116,6 +116,8 @@ pub struct Editor {
     wrap_column: usize,
     /// Rows as last laid out.
     view_rows: Vec<Row>,
+    /// The text's revision they were laid out for.
+    view_rows_revision: u64,
     /// Wrapped vertical moves: screen column to keep, and where the cursor was
     /// placed (other positions reset it).
     desired_x: Option<(usize, Position)>,
@@ -204,6 +206,7 @@ impl Editor {
             wrap: false,
             wrap_column: usize::MAX,
             view_rows: Vec::new(),
+            view_rows_revision: 0,
             desired_x: None,
             scroll_vcol: 0,
             viewport_width: 1,

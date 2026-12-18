@@ -88,7 +88,8 @@ impl Editor {
 
     /// `line` moved `delta` visible lines, clamped.
     pub(super) fn step_shown(&self, line: usize, delta: isize) -> usize {
-        let mut line = self.shown_line(line);
+        // From the text's end if past it: lines deleted since the last draw.
+        let mut line = self.shown_line(line.min(self.last_line()));
         for _ in 0..delta.unsigned_abs() {
             let next = if delta < 0 {
                 self.prev_shown(line)
@@ -110,19 +111,22 @@ impl Editor {
 
     /// Line on view `row`, if any (not on a code lens's row).
     pub fn line_on_row(&self, row: usize) -> Option<usize> {
-        self.view_rows.get(row).filter(|r| !r.lens).map(|r| r.line)
+        self.view_rows()
+            .get(row)
+            .filter(|r| !r.lens)
+            .map(|r| r.line)
     }
 
     /// First view row of `line`'s text, if visible.
     pub fn row_of(&self, line: usize) -> Option<usize> {
-        self.view_rows
+        self.view_rows()
             .iter()
             .position(|r| r.line == line && !r.lens)
     }
 
     /// Last view row of `line`, if visible.
     pub fn last_row_of(&self, line: usize) -> Option<usize> {
-        self.view_rows.iter().rposition(|r| r.line == line)
+        self.view_rows().iter().rposition(|r| r.line == line)
     }
 
     /// Visible lines from the top, at most `rows`.

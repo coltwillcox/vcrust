@@ -223,7 +223,12 @@ impl Editor {
         }
         self.sync_folds();
         // Below the text: the last row.
-        if let Some(r) = self.view_rows.get(row).or(self.view_rows.last()).copied() {
+        if let Some(r) = self
+            .view_rows()
+            .get(row)
+            .or(self.view_rows().last())
+            .copied()
+        {
             self.cursor.line = r.line.min(self.last_line());
             let col = self.col_on_row(&r, cell);
             return self.set_col(col.min(self.current_line_len()));
