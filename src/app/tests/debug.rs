@@ -777,3 +777,53 @@ fn row_named_opt(app: &App, name: &str) -> bool {
         .iter()
         .any(|row| matches!(row, RunRow::Value { name: n, .. } if n == name))
 }
+
+#[test]
+fn resting_on_code_while_paused_shows_its_value() {
+    let source = "fn main() {\n    let s = point.y + line;\n    done();\n}\n";
+    let mut fx = debug_fixture("debug_hover", source);
+    set_breakpoints(&mut fx, &[1]);
+    fx.key(KeyCode::F(5), KeyModifiers::NONE);
+    fx.wait_until("the stop", |app| stopped_at(app).is_some());
+    fx.draw();
+    let at = |fx: &Fixture, col: u16| {
+        let text = fx.app.view.groups[0].text;
+        let row = fx.app.workspace.active().unwrap().row_of(1).unwrap() as u16;
+        Position::new(text.x + col, text.y + row)
+    };
+    let shown = |app: &App| {
+        app.hover
+            .as_ref()
+            .map(|h| h.lines.clone())
+            .unwrap_or_default()
+    };
+
+    // A struct: its value, type and fields.
+    let point = at(&fx, 12);
+    fx.hover_lines(point);
+    settle(&mut fx, "point's fields", |app| shown(app).len() >= 4);
+    assert_eq!(
+        shown(&fx.app)[..4],
+        ["point: Point", "Point", "  x: 1", "  y: 4"]
+    );
+    assert!(fx.screen().contains("point: Point"));
+
+    // A field: reached through what is before it.
+    let y = at(&fx, 18);
+    fx.hover_lines(y);
+    settle(&mut fx, "point.y", |app| !shown(app).is_empty());
+    assert_eq!(shown(&fx.app), ["point.y: 4", "i32"]);
+
+    // Not a value: nothing.
+    let s = at(&fx, 8);
+    fx.hover_lines(s);
+    settle(&mut fx, "the refusal", |app| app.debug_hover.is_none());
+    assert!(shown(&fx.app).is_empty());
+
+    // Not paused: not asked.
+    fx.key(KeyCode::F(5), KeyModifiers::SHIFT);
+    fx.wait_until("the end", |app| app.dap.state().is_none());
+    fx.hover_lines(point);
+    assert!(fx.app.debug_hover.is_none());
+    assert!(shown(&fx.app).is_empty());
+}

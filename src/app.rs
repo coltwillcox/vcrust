@@ -429,6 +429,7 @@ pub struct App {
     /// The program's output.
     pub debug_console: debug::DebugConsole,
     pub run_view: run_view::RunView,
+    debug_hover: Option<run_values::DebugHover>,
     /// What F5 last launched, by label; the choices last listed; a build's
     /// executables to pick from.
     last_launch: Option<String>,
@@ -619,6 +620,7 @@ impl App {
             dap,
             debug_console: Default::default(),
             run_view: Default::default(),
+            debug_hover: None,
             last_launch: None,
             launch_choices: Vec::new(),
             built: None,

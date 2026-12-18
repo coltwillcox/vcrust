@@ -359,3 +359,162 @@ impl App {
         })
     }
 }
+
+/// While paused, the expression under the mouse and its value, shown at the
+/// top of the hover: `shown` lines there are its.
+pub struct DebugHover {
+    target: (std::path::PathBuf, usize, usize),
+    expression: String,
+    value: Option<crate::dap::Variable>,
+    shown: usize,
+}
+
+/// The fields shown under a hovered value.
+const HOVER_FIELDS: usize = 12;
+
+impl App {
+    /// Hovering at `line`, `col` of `path` while paused: the expression
+    /// there (a name, with the fields it is reached through: `point.y`) is
+    /// evaluated, its value shown when it comes.
+    pub(super) fn request_debug_hover(&mut self, path: &std::path::Path, line: usize, col: usize) {
+        self.debug_hover = None;
+        if self.dap.state() != Some(State::Stopped) {
+            return;
+        }
+        let Some(ed) = self
+            .workspace
+            .docs()
+            .iter()
+            .find(|ed| ed.buffer.path() == Some(path))
+        else {
+            return;
+        };
+        let chars: Vec<char> = ed.buffer.line_chars(line).collect();
+        let Some(expression) = hover_expression(&chars, col) else {
+            return;
+        };
+        if self.dap.evaluate_hover(&expression) {
+            self.debug_hover = Some(DebugHover {
+                target: (path.to_path_buf(), line, col),
+                expression,
+                value: None,
+                shown: 0,
+            });
+        }
+    }
+
+    /// The hovered expression's value came: shown if the mouse stayed.
+    pub(super) fn debug_hovered(
+        &mut self,
+        expression: String,
+        value: Result<crate::dap::Variable, String>,
+    ) {
+        let Some(hover) = &mut self.debug_hover else {
+            return;
+        };
+        if hover.expression != expression {
+            return;
+        }
+        match value {
+            Ok(value) => {
+                let reference = value.reference;
+                hover.value = Some(value);
+                self.dap.want_variables(reference);
+                self.refresh_debug_hover();
+            }
+            // Not a value (a keyword, a type...): nothing shown.
+            Err(_) => self.debug_hover = None,
+        }
+    }
+
+    /// The hover's first lines, the value's, written again (its fields may
+    /// have come).
+    pub(super) fn refresh_debug_hover(&mut self) {
+        let Some(debug) = &self.debug_hover else {
+            return;
+        };
+        let Some(value) = &debug.value else {
+            return;
+        };
+        let Some(hover) = &mut self.hover else {
+            return;
+        };
+        let (path, line, col) = debug.target.clone();
+        if hover.target != (super::HoverTarget::Text { path, line, col }) {
+            self.debug_hover = None;
+            return;
+        }
+        let mut lines = vec![format!("{}: {}", debug.expression, value.value)];
+        lines.extend(value.kind.clone());
+        if let Some(fields) = self.dap.variables(value.reference) {
+            for v in fields.iter().take(HOVER_FIELDS) {
+                lines.push(format!("  {}: {}", v.name, v.value));
+            }
+            if fields.len() > HOVER_FIELDS {
+                lines.push(format!(
+                    "  … {} more in Run and Debug",
+                    fields.len() - HOVER_FIELDS
+                ));
+            }
+        }
+        let shown = debug.shown;
+        let rest: Vec<String> = hover.lines.drain(shown.min(hover.lines.len())..).collect();
+        hover.lines = lines;
+        if !rest.is_empty() {
+            hover.lines.push(String::new());
+        }
+        let count = hover.lines.len();
+        hover
+            .lines
+            .extend(rest.into_iter().skip_while(String::is_empty));
+        if let Some(debug) = &mut self.debug_hover {
+            debug.shown = count;
+        }
+    }
+}
+
+/// The expression at `col`: the word there, with the `a.` and `a::` it is
+/// reached through; none on a number or off a word.
+fn hover_expression(chars: &[char], col: usize) -> Option<String> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    if !chars.get(col).is_some_and(|&c| word(c)) {
+        return None;
+    }
+    let mut end = col;
+    while end < chars.len() && word(chars[end]) {
+        end += 1;
+    }
+    let mut start = col;
+    loop {
+        while start > 0 && word(chars[start - 1]) {
+            start -= 1;
+        }
+        match chars[..start] {
+            [.., c, '.'] if word(c) => start -= 1,
+            [.., c, ':', ':'] if word(c) => start -= 2,
+            _ => break,
+        }
+    }
+    let expression: String = chars[start..end].iter().collect();
+    let last = expression.rsplit(['.', ':']).next().unwrap_or_default();
+    (!last.chars().all(|c| c.is_ascii_digit())).then_some(expression)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hover_expression;
+
+    #[test]
+    fn the_hovered_expression_takes_the_fields_before_it() {
+        let at = |text: &str, col| hover_expression(&text.chars().collect::<Vec<_>>(), col);
+        let line = "    let d = self.point.y + 10 * std::f64::MAX;";
+        assert_eq!(at(line, 8).as_deref(), Some("d"));
+        assert_eq!(at(line, 13).as_deref(), Some("self"));
+        assert_eq!(at(line, 18).as_deref(), Some("self.point"));
+        assert_eq!(at(line, 23).as_deref(), Some("self.point.y"));
+        assert_eq!(at(line, 27), None, "a number");
+        assert_eq!(at(line, 9), None, "off a word");
+        assert_eq!(at(line, 43).as_deref(), Some("std::f64::MAX"));
+        assert_eq!(at("x.0", 2), None);
+    }
+}

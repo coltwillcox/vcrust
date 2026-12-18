@@ -544,6 +544,8 @@ impl App {
                 lines.extend(diagnostic_lines(d));
             }
         }
+        // Paused: the value there, above them, when it comes.
+        self.request_debug_hover(path, line, col);
         self.sync_lsp();
         if self.lsp.capability(path, "hoverProvider").is_some()
             && let Some(index) = self.doc_index(path)

@@ -112,9 +112,11 @@ impl App {
         if let Some((_, path)) = self.view.breadcrumbs.iter().find(|(r, _)| r.contains(at)) {
             return Some(HoverTarget::Breadcrumb(path.clone()));
         }
-        // Text with server info or diagnostics.
+        // Text with server info or diagnostics, or any while paused.
         if let Some((path, line, col)) = self.text_at(at)
-            && (self.lsp.has_server(&path) || !self.lsp.diagnostics(&path).is_empty())
+            && (self.lsp.has_server(&path)
+                || !self.lsp.diagnostics(&path).is_empty()
+                || self.dap.state() == Some(crate::dap::State::Stopped))
         {
             return Some(HoverTarget::Text { path, line, col });
         }

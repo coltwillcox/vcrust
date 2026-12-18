@@ -336,6 +336,8 @@ enum Pending {
     Variables(i64, u64),
     /// A watch expression in a frame, at stop `n`.
     Evaluate(String, i64, u64),
+    /// An expression under the mouse, at stop `n`.
+    Hover(String, u64),
     /// Continue, a step or pause: answered by events.
     Control,
     Disconnect,
@@ -658,6 +660,11 @@ pub enum Update {
     Threads,
     /// Scopes, variables or a watch's value came.
     Values,
+    /// The value of an expression under the mouse, or why there is none.
+    Hovered {
+        expression: String,
+        value: Result<Variable, String>,
+    },
     /// The session ended.
     Ended {
         label: String,
@@ -921,6 +928,24 @@ impl Dap {
     pub fn evaluated(&self, expression: &str) -> Option<&Result<Variable, String>> {
         self.frames().first()?;
         self.session.as_ref()?.evaluated.get(expression)
+    }
+
+    /// Asks for the value of `expression`, under the mouse, in the chosen
+    /// frame: [`Update::Hovered`] says it. False if not stopped.
+    pub fn evaluate_hover(&mut self, expression: &str) -> bool {
+        let Some(frame) = self.selected_frame().map(|i| self.frames()[i].id) else {
+            return false;
+        };
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        let stop = session.stops;
+        session.request(
+            "evaluate",
+            json!({"expression": expression, "frameId": frame, "context": "hover"}),
+            Pending::Hover(expression.to_string(), stop),
+        );
+        true
     }
 
     /// Asks for `expression`'s value in the chosen frame, if not yet.
@@ -1341,6 +1366,17 @@ impl Dap {
                         };
                         session.evaluated.insert(expression, value);
                         updates.push(Update::Values);
+                    }
+                    Some(Pending::Hover(expression, stop)) if stop == session.stops => {
+                        let value = match ok {
+                            true => {
+                                let mut v = Variable::of(&message["body"], "", "result");
+                                v.name = expression.clone();
+                                Ok(v)
+                            }
+                            false => Err(why.clone()),
+                        };
+                        updates.push(Update::Hovered { expression, value });
                     }
                     Some(Pending::Threads) if ok => {
                         let threads = message["body"]["threads"].as_array().cloned();

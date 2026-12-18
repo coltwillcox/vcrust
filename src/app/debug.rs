@@ -452,7 +452,9 @@ impl App {
                     self.panel.console = true;
                 }
                 Update::Output { category, text } => self.debug_console.push(&category, &text),
-                Update::Breakpoints | Update::Continued | Update::Threads | Update::Values => {}
+                Update::Values => self.refresh_debug_hover(),
+                Update::Hovered { expression, value } => self.debug_hovered(expression, value),
+                Update::Breakpoints | Update::Continued | Update::Threads => {}
                 Update::Stopped { reason, frame } => {
                     self.values_stopped();
                     let Some(frame) = frame else {

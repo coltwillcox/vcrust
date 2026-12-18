@@ -274,8 +274,16 @@ fn mock_debug_adapter() {
             "evaluate" => {
                 let frame = arguments["frameId"].as_i64().unwrap_or(0);
                 let expression = arguments["expression"].as_str().unwrap_or_default();
-                let locals = program.variables(1000 + 100 * frame);
-                match locals.iter().find(|v| v["name"] == expression) {
+                // `a.b`: a local's field.
+                let mut parts = expression.split('.');
+                let mut found = None;
+                let mut list = program.variables(1000 + 100 * frame);
+                for part in parts.by_ref() {
+                    found = list.iter().find(|v| v["name"] == part).cloned();
+                    let Some(v) = &found else { break };
+                    list = program.variables(v["variablesReference"].as_i64().unwrap_or(0));
+                }
+                match found.as_ref() {
                     Some(v) => program.respond(
                         &message,
                         true,
