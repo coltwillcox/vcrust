@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-18
+
 ### ✨ Added
 - **Breakpoints** - `F9` or a click left of a line's number sets one, again removes it: a red dot in the gutter, the minimap and the scrollbar; a right click there edits its condition, hit count or log message (a logpoint) or turns it off. They follow edits and renamed files and are kept in the session. While debugging, one the adapter could not place is faint
 - **Exception breakpoints** - Run and Debug's Breakpoints section lists the exceptions to stop on as checkboxes, kept per folder: "Rust: on panic" (on by default in a Cargo folder; a function breakpoint on std's `rust_panic`, today's `__rustc::` name and older toolchains') and the adapter's own filters, with its defaults. A panic stops at the line that panicked in your code, not std's, its message in the status bar and by the stopped thread; an exception says what it is
