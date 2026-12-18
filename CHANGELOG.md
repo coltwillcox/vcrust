@@ -10,6 +10,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### ✨ Added
 - **Stage selected lines** - `Ctrl+K Ctrl+Alt+S` (Git: Stage Selected Ranges) and `Ctrl+K Ctrl+R` (Revert Selected Ranges) take just the selected lines of a change now, not every change they touch, as VS Code's: in the file, its working tree diff, or the gutter peek's Stage and Revert when the selection is in its change. A removed line goes with the new line beside it, as side by side pairs them; with only a cursor, its change goes whole as before
+- **Line stage buttons** - a `+` by each changed row of a working tree diff, at its left edge, stages that row's lines (inline, a removed line alone); a `−` in a staged diff unstages them. On a row in the selection they take the selection's lines; a tooltip says which
 - **Unstage selected lines** - `Ctrl+K Ctrl+N` (Git: Unstage Selected Ranges, `git.unstageSelectedRanges`) in a staged diff unstages the lines of the selected rows, the file untouched; rows are selected there by a click, `Shift`+click, a drag or `Shift+↑` / `↓`, tinted as a selection
 
 ### 🐛 Fixed

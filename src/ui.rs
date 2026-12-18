@@ -101,6 +101,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.lightbulb = None;
     app.view.inlays.clear();
     app.view.code_lenses.clear();
+    app.view.line_stage_buttons.clear();
     app.view.settings = Default::default();
     app.view.peek = Rect::default();
     app.view.location_peek = Rect::default();

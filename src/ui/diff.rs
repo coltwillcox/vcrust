@@ -17,7 +17,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{HIGHLIGHT_BUDGET, paint_background_glow, purple_border, underline_row};
 use crate::{
-    app::{App, DiffHit, PeekButton, ScrollbarHit},
+    app::{App, DiffHit, LineStage, PeekButton, ScrollbarHit},
     diff::{DiffDoc, DiffKind, Row as DiffRow},
     editor::{Editor, Position},
     find::Button,
@@ -62,6 +62,13 @@ pub(super) fn render_diff(
     };
     let mut pending = false;
     let mut drawn_bar = None;
+    // Working tree rows stage, staged ones unstage; others have no buttons.
+    let unstage = match kind {
+        DiffKind::WorkingTree => Some(false),
+        DiffKind::Staged => Some(true),
+        DiffKind::Commit(_) | DiffKind::Conflicts => None,
+    };
+    let mut buttons = Vec::new();
     let mut draw = |ed: &mut Editor| {
         match kind {
             DiffKind::WorkingTree => {
@@ -102,6 +109,15 @@ pub(super) fn render_diff(
             .take(height)
             .copied()
             .collect();
+        // A column for the rows' `+` / `−`.
+        let (actions, body) = match unstage {
+            Some(_) if body.width > 20 => {
+                let [actions, rest] =
+                    Layout::horizontal([Constraint::Length(2), Constraint::Fill(1)]).areas(body);
+                (actions, rest)
+            }
+            _ => (Rect::default(), body),
+        };
         let columns = Columns::new(frame.buffer_mut(), doc, ed, body, inline);
         doc.width = columns.new_text.width as usize;
         let scroll_vcol = if editable {
@@ -143,6 +159,21 @@ pub(super) fn render_diff(
             {
                 tint_selected(buf, Rect::new(body.x, y, body.width, 1));
             }
+            if let Some(unstage) = unstage.filter(|_| row.changed && !actions.is_empty()) {
+                let button = Rect::new(actions.x, y, 1, 1);
+                let sign = if unstage { "−" } else { "+" };
+                buf[(button.x, y)].set_symbol(sign).set_style(
+                    Style::new()
+                        .fg(theme::palette().emphasis)
+                        .add_modifier(Modifier::BOLD),
+                );
+                let stage = LineStage {
+                    group,
+                    row: first_row + i,
+                    unstage,
+                };
+                buttons.push((button, stage));
+            }
         }
 
         let bar = Bar::new(doc.rows.len(), height, doc.scroll);
@@ -172,6 +203,7 @@ pub(super) fn render_diff(
     }
     app.view.highlight_pending |= pending;
     app.view.diff_hits.push(hit);
+    app.view.line_stage_buttons.extend(buttons);
     if let Some((area, bar)) = drawn_bar {
         app.view.scrollbars.push(ScrollbarHit {
             group,

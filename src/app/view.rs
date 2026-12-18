@@ -52,6 +52,15 @@ pub struct DiffHit {
     pub lines: Vec<Option<usize>>,
 }
 
+/// A diff row's stage (working tree) or unstage (staged) button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineStage {
+    pub group: usize,
+    /// The diff row.
+    pub row: usize,
+    pub unstage: bool,
+}
+
 /// Terminal panel header buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelButton {
@@ -182,6 +191,8 @@ pub struct View {
     pub inlays: Vec<Rect>,
     /// Code lens titles: where, the group, and the lens.
     pub code_lenses: Vec<(Rect, usize, usize)>,
+    /// A diff's `+` / `−` by each changed row: stage or unstage its lines.
+    pub line_stage_buttons: Vec<(Rect, LineStage)>,
     /// The cassette is animating: redraw for its next frame.
     pub welcome_animating: bool,
     /// An editor glides to a new scroll: redraw for its next frame.

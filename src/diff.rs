@@ -345,13 +345,17 @@ impl DiffDoc {
         }
     }
 
-    /// Which lines of the changes the selected rows take: those on them, or
-    /// with one row, its whole change. `None` without a selection.
-    pub fn chosen_rows(&self) -> Option<impl Fn(&Hunk, Which, usize) -> bool + use<>> {
-        let rows = self.selected_rows()?;
-        let picked: Vec<Row> = self.rows[rows.clone()].to_vec();
-        let whole = rows.start() == rows.end();
-        Some(move |hunk: &Hunk, which: Which, line: usize| {
+    /// Which lines of the changes `rows` take: those on them, or `whole`,
+    /// all of each change they touch.
+    pub fn chosen_in(
+        &self,
+        rows: std::ops::RangeInclusive<usize>,
+        whole: bool,
+    ) -> impl Fn(&Hunk, Which, usize) -> bool + use<> {
+        let last = self.rows.len().saturating_sub(1);
+        let rows = (*rows.start()).min(last)..=(*rows.end()).min(last);
+        let picked: Vec<Row> = self.rows.get(rows).map(<[Row]>::to_vec).unwrap_or_default();
+        move |hunk: &Hunk, which: Which, line: usize| {
             picked.iter().any(|row| match whole {
                 // The row's change: one of its lines on the row.
                 true => {
@@ -364,7 +368,7 @@ impl DiffDoc {
                     Which::New => row.new == Some(line),
                 },
             })
-        })
+        }
     }
 
     /// Row showing new `line`.

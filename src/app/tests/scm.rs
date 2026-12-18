@@ -1685,3 +1685,66 @@ fn selected_lines_stage_and_unstage_alone() {
     fx.ctrl('n');
     fx.wait_until("all unstaged", |app| index(app).as_deref() == Some(head));
 }
+
+#[test]
+fn a_diff_rows_plus_stages_it_and_minus_unstages_it() {
+    let head = "one\ntwo\nthree\nfour\n";
+    let Some(mut fx) = Fixture::with_git("line_buttons", &[("a.txt", head)]) else {
+        return;
+    };
+    fs::write(fx.path("a.txt"), "one\nTWO\nTHREE\nfour\n").unwrap();
+    let path = fx.path("a.txt");
+    let index = |app: &App| app.git.snapshot.bases.get(&path).cloned().flatten();
+    fx.resize(160, 30);
+    fx.app.diff_inline = false;
+    fx.app.open_diff(path.clone(), DiffKind::WorkingTree, true);
+    fx.wait_until("the base", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+    // The + on THREE's row (side by side: three beside it) stages it alone.
+    let button = |fx: &mut Fixture, text: &str| {
+        let screen = fx.screen();
+        let y = find_on(&screen, text).expect(&screen).y;
+        let (rect, stage) = *fx
+            .app
+            .view
+            .line_stage_buttons
+            .iter()
+            .find(|(r, _)| r.y == y)
+            .unwrap_or_else(|| panic!("no button by {text}\n{screen}"));
+        let sign = fx.cell_at(rect.as_position()).symbol().to_string();
+        (rect.as_position(), stage.unstage, sign)
+    };
+    let (plus, unstage, sign) = button(&mut fx, "THREE");
+    assert_eq!((unstage, sign.as_str()), (false, "+"));
+    let tip = fx.app.button_tip(plus).unwrap().1;
+    assert!(tip.starts_with("Stage Line"), "{tip}");
+    fx.click(plus);
+    fx.wait_until("THREE staged", |app| {
+        index(app).as_deref() == Some("one\ntwo\nTHREE\nfour\n")
+    });
+
+    // Inline, a removed line has a + of its own: two's removal alone.
+    fx.app.diff_inline = true;
+    let (plus, ..) = button(&mut fx, "- two");
+    fx.click(plus);
+    fx.wait_until("two's removal staged", |app| {
+        index(app).as_deref() == Some("one\nTHREE\nfour\n")
+    });
+
+    // In the staged diff (two beside THREE, three alone: as the row shows),
+    // − unstages that row: two back, THREE out.
+    fx.app.diff_inline = false;
+    fx.app.open_diff(path.clone(), DiffKind::Staged, true);
+    let (minus, unstage, sign) = button(&mut fx, "THREE");
+    assert_eq!((unstage, sign.as_str()), (true, "−"));
+    fx.click(minus);
+    fx.wait_until("the row unstaged", |app| {
+        index(app).as_deref() == Some("one\ntwo\nfour\n")
+    });
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "one\nTWO\nTHREE\nfour\n",
+        "the file kept"
+    );
+}

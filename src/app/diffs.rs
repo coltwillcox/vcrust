@@ -12,7 +12,7 @@ use crate::{
     git::ChangeKind,
 };
 
-use super::{App, DIFF_READ_ONLY, Focus, Peek, key_changes_text, read_only_message};
+use super::{App, DIFF_READ_ONLY, Focus, LineStage, Peek, key_changes_text, read_only_message};
 
 impl App {
     /// Runs git status, loading open files' index content for markers.
@@ -275,7 +275,26 @@ impl App {
             };
             doc.select_row(row, false);
         }
-        let (Some(chosen), Some(old), Some(new)) = (doc.chosen_rows(), &doc.old, &doc.new) else {
+        let Some(rows) = doc.selected_rows() else {
+            return;
+        };
+        let whole = rows.start() == rows.end();
+        self.unstage_rows(key, rows, whole);
+    }
+
+    /// Unstages the lines `rows` of the staged diff `key` take (`whole`: all
+    /// of the changes they touch), the file kept.
+    fn unstage_rows(
+        &mut self,
+        key: (PathBuf, DiffKind),
+        rows: std::ops::RangeInclusive<usize>,
+        whole: bool,
+    ) {
+        let Some(doc) = self.diffs.get_mut(&key) else {
+            return;
+        };
+        let chosen = doc.chosen_in(rows, whole);
+        let (Some(old), Some(new)) = (&doc.old, &doc.new) else {
             return;
         };
         let (head, index) = (old.text(), new.text());
@@ -289,16 +308,67 @@ impl App {
         }
         let text = crate::diff::mix(head, index, &doc.hunks, chosen, false);
         (doc.anchor, doc.cursor) = (None, None);
+        self.write_index(key.0, &text, "unstage");
+    }
+
+    /// Puts `text` in the index as `path`'s content, in the open file's
+    /// encoding (else UTF-8).
+    pub(super) fn write_index(&mut self, path: PathBuf, text: &str, verb: &str) {
         let encoding = self
-            .doc_index(&key.0)
+            .doc_index(&path)
             .map(|i| self.workspace.docs()[i].buffer.encoding())
             .unwrap_or(crate::buffer::Encoding::Utf8);
-        match encoding.encode(&text) {
-            Ok(content) => self.run_git(crate::git::Op::StageContent {
-                path: key.0,
-                content,
-            }),
-            Err(err) => self.message = Some(format!("Cannot unstage: {err}")),
+        match encoding.encode(text) {
+            Ok(content) => self.run_git(crate::git::Op::StageContent { path, content }),
+            Err(err) => self.message = Some(format!("Cannot {verb}: {err}")),
+        }
+    }
+
+    /// A click on a diff row's `+` (working tree: stage) or `−` (staged:
+    /// unstage). Returns whether it was one.
+    pub(super) fn press_line_stage(&mut self, at: Position) -> bool {
+        let Some(&(_, stage)) = self
+            .view
+            .line_stage_buttons
+            .iter()
+            .find(|(r, _)| r.contains(at))
+        else {
+            return false;
+        };
+        self.line_stage(stage);
+        true
+    }
+
+    /// A row's lines staged or unstaged, or the selection's if the row is in
+    /// it.
+    pub(super) fn line_stage(&mut self, stage: LineStage) {
+        let Some(key) = self.diff_key(stage.group) else {
+            return;
+        };
+        let Some(doc) = self.diffs.get(&key) else {
+            return;
+        };
+        if stage.unstage {
+            let rows = doc
+                .selected_rows()
+                .filter(|rows| rows.contains(&stage.row))
+                .unwrap_or(stage.row..=stage.row);
+            return self.unstage_rows(key, rows, false);
+        }
+        let Some(row) = doc.rows.get(stage.row).copied() else {
+            return;
+        };
+        let chosen = doc.chosen_in(stage.row..=stage.row, false);
+        let Some(ed) = self.workspace.active() else {
+            return;
+        };
+        // On a selected line: the selection's lines.
+        let (first, last, cursor_only) = ed.change_lines();
+        if !cursor_only && row.new.is_some_and(|line| (first..=last).contains(&line)) {
+            return self.stage_hunks(None);
+        }
+        if let Some(text) = ed.base_with_chosen(chosen) {
+            self.write_index(key.0, &text, "stage");
         }
     }
 

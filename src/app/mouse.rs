@@ -610,6 +610,7 @@ impl App {
             return true;
         }
         if self.press_lightbulb(at)
+            || self.press_line_stage(at)
             || self.press_code_lens(at)
             || self.press_sticky(at)
             || self.press_blame(at)

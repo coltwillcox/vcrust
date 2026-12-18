@@ -408,6 +408,13 @@ impl App {
             };
             return Some((rect, tip));
         }
+        if let Some(&(rect, stage)) = view.line_stage_buttons.iter().find(|(r, _)| on(r)) {
+            let tip = match stage.unstage {
+                true => "Unstage Line (Selected Rows: Unstage Them)",
+                false => "Stage Line (Selected Lines: Stage Them)",
+            };
+            return Some((rect, tip.into()));
+        }
         if let Some(rect) = view.lightbulb.filter(on) {
             return Some((rect, with_key("Show Code Actions", Command::QuickFix)));
         }

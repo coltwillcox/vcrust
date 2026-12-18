@@ -919,13 +919,8 @@ impl App {
         let (Some(path), Some(text)) = (ed.buffer.path(), ed.base_with_chosen(chosen)) else {
             return;
         };
-        match ed.buffer.encoding().encode(&text) {
-            Ok(content) => {
-                let path = path.to_path_buf();
-                self.run_git(Op::StageContent { path, content });
-            }
-            Err(err) => self.message = Some(format!("Cannot stage: {err}")),
-        }
+        let path = path.to_path_buf();
+        self.write_index(path, &text, "stage");
     }
 
     /// Reverts the chosen lines of the active file's changes to the index.

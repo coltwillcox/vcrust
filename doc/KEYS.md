@@ -489,7 +489,10 @@ commit of the graph did to the file. A click selects a row there,
 `Shift`+click, a drag or `Shift+↑` / `↓` / `PageUp` / `PageDown` more
 (`Esc` lets go); `Ctrl+K Ctrl+N` (`Git: Unstage Selected Ranges`) unstages
 their lines. The gutter peek's Stage and Revert take only the selected
-lines when the selection is in its change.
+lines when the selection is in its change. By each changed row a diff has
+a button at its left edge: `+` in `name (Working Tree)` stages that row's
+lines (inline, a removed line alone), `−` in `name (Index)` unstages them;
+on a row in the selection, the selection's.
 
 ## 🧠 Language servers
 
