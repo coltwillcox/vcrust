@@ -11,7 +11,8 @@
 //! ```
 //!
 //! with `git` and `sh` linked in `$S/bin`. `VCRUST_FUZZ_DUMP=<step>` prints
-//! the active editor's text and carets before that step.
+//! the active editor's text and carets before that step; `VCRUST_FUZZ_UNDO`
+//! undoes every open file all the way at the end, to the text it opened with.
 
 use super::*;
 
@@ -115,16 +116,45 @@ fn random_input_never_panics() {
             ("data.json", "{\"a\": [1, 2, {\"b\": null}]}\n"),
             ("wide.txt", "漢字 😀 e\u{301}\ttab\r\nline\r\n"),
             ("dir/inner.py", "def f():\n    return 1\n"),
+            (
+                ".vscode/launch.json",
+                r#"{"configurations": [
+                    {"name": "Good", "type": "mock", "request": "launch",
+                     "program": "${workspaceFolder}/prog"},
+                    {"name": "Arrays", "type": "mock", "request": "launch",
+                     "program": "${workspaceFolder}/arrays"}]}"#,
+            ),
         ],
     )
     .expect("git")
     .with_mock_lsp();
+    // The mock debug adapter, for any type.
+    fx.app.dap.set_configs(vec![crate::dap::mock::config()]);
     fx.open("main.rs");
     let commands = crate::commands::Command::ALL;
     let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut size = (100u16, 30u16);
     let mut log: Vec<String> = Vec::new();
+    let mut debugging = 0;
+    let mut first: std::collections::HashMap<PathBuf, (usize, String)> = Default::default();
     for step in 0..steps {
+        // Each open file's text when it was first seen open, with nothing to
+        // undo (not one saved as, renamed, or open again).
+        let open: Vec<PathBuf> = fx
+            .app
+            .workspace
+            .docs()
+            .iter()
+            .filter_map(|ed| ed.buffer.path().map(Path::to_path_buf))
+            .collect();
+        first.retain(|path, _| open.contains(path));
+        for ed in fx.app.workspace.docs() {
+            if let Some(path) = ed.buffer.path().filter(|_| ed.undo_empty()) {
+                first
+                    .entry(path.to_path_buf())
+                    .or_insert_with(|| (step, ed.buffer.contents()));
+            }
+        }
         if rng.below(150) == 0 {
             size = (
                 rng.pick(&[1, 5, 20, 40, 80, 100, 200]),
@@ -185,8 +215,28 @@ fn random_input_never_panics() {
             let tail = log[log.len().saturating_sub(25)..].join("\n");
             panic!("seed {seed} panicked at step {step}; last events:\n{tail}");
         }
+        debugging += usize::from(fx.app.dap.state().is_some());
         if fx.app.should_quit {
             fx.app.should_quit = false;
+        }
+    }
+    eprintln!("seed {seed}: {debugging} of {steps} steps debugging");
+    // Undone all the way, each is as it was.
+    if std::env::var("VCRUST_FUZZ_UNDO").is_ok() {
+        for ed in fx.app.workspace.docs_mut() {
+            let Some((since, text)) = ed.buffer.path().and_then(|p| first.get(p)).cloned() else {
+                continue;
+            };
+            let mut undone = 0;
+            while ed.undo() && undone < 100_000 {
+                undone += 1;
+            }
+            assert_eq!(
+                ed.buffer.contents(),
+                text,
+                "seed {seed}: {} undone {undone} times, open since step {since}",
+                ed.buffer.name()
+            );
         }
     }
 }

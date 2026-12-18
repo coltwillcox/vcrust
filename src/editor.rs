@@ -292,6 +292,12 @@ impl Editor {
         self.cursor
     }
 
+    /// Whether there is nothing to undo, for tests.
+    #[cfg(test)]
+    pub fn undo_empty(&self) -> bool {
+        self.history.top_id() == 0
+    }
+
     /// The first cursor or anchor (the primary's, then the other carets')
     /// outside the text, for tests.
     #[cfg(test)]
