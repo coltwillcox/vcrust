@@ -16,6 +16,8 @@ mod explorer;
 mod field;
 mod fileops;
 mod find;
+#[cfg(test)]
+mod fuzz_pure;
 mod git;
 mod graph;
 mod history;

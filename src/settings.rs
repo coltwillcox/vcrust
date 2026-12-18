@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::text;
 use crate::{paths, theme};
 
-mod jsonc;
+pub(crate) mod jsonc;
 mod specs;
 
 pub use specs::*;
