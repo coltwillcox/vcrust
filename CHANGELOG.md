@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-18
+
 ### ✨ Added
 - **Set Value** - `F2` on a variable in Run and Debug (Debug: Set Value, in its right click menu too) sets its value through the adapter, as VS Code's: a prompt with the value selected, every value fetched again after, why not when refused. A watch expression's is set where the adapter can (gdb)
 - **Long arrays in pages** - in Run and Debug's variables and watches, an array (or Vec) of more than 100 elements opens to pages, `[0..99]`, `[100..199]`... (pages of pages past 10,000), each page's elements fetched only as it opens, as VS Code's; a hover fetches just the first. Where the adapter sends them all at once (CodeLLDB, and gdb for a page), they are paged from those

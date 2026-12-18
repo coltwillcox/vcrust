@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.25.0** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.26.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -99,7 +99,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 ### ✍️ Editor
 
 - **221 languages** highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap
-- **Debugging** - `F5` launches launch.json's configuration or the Cargo binary (built first) under gdb, lldb-dap or CodeLLDB, found per platform; breakpoints from `F9` or a gutter click (conditions, hit counts, logpoints), `F10` / `F11` / `Shift+F11` to step; a Run and Debug view (`Ctrl+Shift+D`) with variables, watches, the call stack and stop on panic; values on hover, a Debug Console that evaluates, the program in a terminal tab of its own
+- **Debugging** - `F5` launches launch.json's configuration or the Cargo binary (built first) under gdb, lldb-dap or CodeLLDB, found per platform; breakpoints from `F9` or a gutter click (conditions, hit counts, logpoints), `F10` / `F11` / `Shift+F11` to step; a Run and Debug view (`Ctrl+Shift+D`) with variables (long arrays in pages, `F2` sets one), watches, every thread's call stack and stop on panic; values on hover, a Debug Console that evaluates, the program in a terminal tab of its own
 - **Bookmarks** - `Ctrl+Alt+B` marks a line, `Ctrl+Alt+L` / `J` go between them across files; a sidebar view lists them all, and the status bar counts them
 - **Multiple cursors** - `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑` / `↓`, `Alt`+click; column selection with `Ctrl+Shift+Alt+↑` / `↓` or `Shift+Alt` / middle-button drag
 - **Markdown preview** - `Ctrl+Alt+V`, or `Ctrl+K V` and the tab bar's button beside the file, following its edits
@@ -209,5 +209,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.25.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.26.0 ▄▀▄▀▄▀</code>
 </p>
