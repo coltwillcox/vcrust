@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.4] - 2026-12-20
+
+### 🐛 Fixed
+- **Windows build** - the test of suggestions closing when a new file opens expected an LF line break, where an untitled file on Windows breaks lines with CRLF
+
 ## [0.26.3] - 2026-12-19
 
 ### 🐛 Fixed
