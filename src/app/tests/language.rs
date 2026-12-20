@@ -1267,5 +1267,6 @@ fn suggestions_close_when_a_new_file_opens() {
     // Not drawn there, nor taking its keys: Enter is a new line.
     fx.press(KeyCode::Enter);
     assert!(fx.app.completion.is_none());
-    assert_eq!(fx.text(), "\n");
+    // An untitled file breaks lines the platform's way.
+    assert_eq!(fx.text(), crate::buffer::LineEnding::NATIVE.as_str());
 }
