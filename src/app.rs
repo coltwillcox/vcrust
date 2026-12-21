@@ -101,6 +101,64 @@ pub use view::*;
 /// Redraws while a worker highlights, to show its lines as they come.
 const HIGHLIGHT_FRAME: Duration = Duration::from_millis(30);
 
+/// Something the event loop waits for when no event comes: the time till it is
+/// due (`None`: not pending), and what to do then. Every timer redraws when
+/// due; one without `fire` only redraws, as an animation's next frame.
+struct Timer {
+    wait: fn(&App) -> Option<Duration>,
+    fire: Option<fn(&mut App)>,
+}
+
+/// The event loop's timers, fired in this order when due together.
+const TIMERS: &[Timer] = &[
+    // A resting hover or blame.
+    Timer {
+        wait: App::hover_wait,
+        fire: Some(App::show_hover),
+    },
+    Timer {
+        wait: App::blame_wait,
+        fire: Some(App::look_up_blame),
+    },
+    Timer {
+        wait: App::save_wait,
+        fire: Some(App::save_timed_out),
+    },
+    Timer {
+        wait: App::autofetch_wait,
+        fire: Some(App::autofetch),
+    },
+    Timer {
+        wait: App::auto_save_wait,
+        fire: Some(App::auto_save_timed_out),
+    },
+    // Animation frames.
+    Timer {
+        wait: App::welcome_wait,
+        fire: None,
+    },
+    Timer {
+        wait: App::glide_wait,
+        fire: None,
+    },
+    Timer {
+        wait: App::zen_wait,
+        fire: None,
+    },
+    Timer {
+        wait: App::tape_flash_wait,
+        fire: None,
+    },
+    Timer {
+        wait: |app| app.view.spinning.then_some(crate::ui::SPINNER_FRAME),
+        fire: None,
+    },
+    Timer {
+        wait: |app| app.notifications.toast_wait(crate::ui::cassette::still()),
+        fire: None,
+    },
+];
+
 /// Max interval for double and triple clicks on one cell.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
@@ -721,44 +779,25 @@ impl App {
                     }
                     Err(TryRecvError::Disconnected) => anyhow::bail!("event channel closed"),
                 }
-            } else if let Some(wait) = self
-                .hover_wait()
-                .into_iter()
-                .chain(self.blame_wait())
-                .chain(self.save_wait())
-                .chain(self.auto_save_wait())
-                .chain(self.autofetch_wait())
-                .chain(self.welcome_wait())
-                .chain(self.glide_wait())
-                .chain(self.zen_wait())
-                .chain(self.tape_flash_wait())
-                .chain(self.view.spinning.then_some(crate::ui::SPINNER_FRAME))
-                .chain(self.notifications.toast_wait(crate::ui::cassette::still()))
+            } else if let Some(wait) = TIMERS
+                .iter()
+                .filter_map(|timer| (timer.wait)(self))
                 .chain(
                     (crate::syntax::busy() || crate::syntax::progress() != highlighted)
                         .then_some(HIGHLIGHT_FRAME),
                 )
                 .min()
             {
-                // Wait for a resting hover or blame: fires when no event
-                // arrives in time.
+                // Timers fire when no event arrives in time.
                 match events.recv_timeout(wait) {
                     Ok(event) => event,
                     Err(RecvTimeoutError::Timeout) => {
-                        if self.hover_wait().is_some_and(|wait| wait.is_zero()) {
-                            self.show_hover();
-                        }
-                        if self.blame_wait().is_some_and(|wait| wait.is_zero()) {
-                            self.look_up_blame();
-                        }
-                        if self.save_wait().is_some_and(|wait| wait.is_zero()) {
-                            self.save_timed_out();
-                        }
-                        if self.autofetch_wait().is_some_and(|wait| wait.is_zero()) {
-                            self.autofetch();
-                        }
-                        if self.auto_save_wait().is_some_and(|wait| wait.is_zero()) {
-                            self.auto_save_timed_out();
+                        for timer in TIMERS {
+                            if let Some(fire) = timer.fire
+                                && (timer.wait)(self).is_some_and(|wait| wait.is_zero())
+                            {
+                                fire(self);
+                            }
                         }
                         redraw = true;
                         continue;
