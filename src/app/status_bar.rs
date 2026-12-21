@@ -1,6 +1,8 @@
 //! Status bar items and the pickers they open: language, indentation,
 //! tab size and encoding.
 
+use std::time::{Duration, Instant};
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::{
@@ -12,6 +14,89 @@ use crate::{
 };
 
 use super::{App, Focus, PromptAction, StatusItem, read_only_message};
+
+/// Commands the idle status bar may name, with a word or two for each; three
+/// show, a different draw each run. Ctrl+Shift keys kitty keeps are left out.
+pub(crate) const KEY_HINTS: &[(Command, &str)] = &[
+    (Command::Save, "save"),
+    (Command::ToggleSidebar, "sidebar"),
+    (Command::Quit, "quit"),
+    (Command::QuickOpen, "open file"),
+    (Command::GoToLine, "go to line"),
+    (Command::ToggleTerminal, "terminal"),
+    (Command::SplitEditor, "split"),
+    (Command::Find, "find"),
+    (Command::Replace, "replace"),
+    (Command::ToggleComment, "comment"),
+    (Command::ToggleWordWrap, "word wrap"),
+    (Command::OpenSettings, "settings"),
+    (Command::SelectTheme, "themes"),
+    (Command::NewFile, "new file"),
+    (Command::OpenRecent, "recent folders"),
+    (Command::SaveAll, "save all"),
+    (Command::CloseEditor, "close tab"),
+    (Command::GoBack, "go back"),
+    (Command::MarkdownPreview, "preview"),
+    (Command::ToggleMinimap, "minimap"),
+    (Command::ToggleBlame, "blame"),
+    (Command::GitViewFileHistory, "file history"),
+    (Command::GitStash, "stash"),
+    (Command::GoToDefinition, "definition"),
+    (Command::FormatDocument, "format"),
+    (Command::QuickFix, "quick fix"),
+    (Command::NextProblem, "next problem"),
+    (Command::KeyboardShortcuts, "shortcuts"),
+    (Command::AddSelectionToNextFindMatch, "next match"),
+    (Command::MoveLineUp, "move line"),
+    (Command::ExpandSelection, "expand selection"),
+    (Command::ChangeLanguageMode, "language"),
+    (Command::ToggleMaximizeEditorGroup, "zoom group"),
+];
+
+/// `KEY_HINTS` in a random order (Fisher-Yates, seeded by std's random
+/// hasher keys).
+pub(crate) fn shuffled_key_hints() -> Vec<(Command, &'static str)> {
+    use std::hash::{BuildHasher, Hasher};
+    let mut seed = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+        | 1;
+    let mut hints = KEY_HINTS.to_vec();
+    for i in (1..hints.len()).rev() {
+        // xorshift64
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        hints.swap(i, (seed % (i as u64 + 1)) as usize);
+    }
+    hints
+}
+
+/// How long the badge shows a rewind or fast-forward.
+const TAPE_FLASH: Duration = Duration::from_millis(800);
+
+/// What the status bar's badge flashes for undo, redo and Ctrl+Home / End.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TapeFlash {
+    Rewind,
+    FastForward,
+}
+
+impl TapeFlash {
+    pub fn badge(self) -> &'static str {
+        match self {
+            TapeFlash::Rewind => " ◀◀ REW ",
+            TapeFlash::FastForward => " ▶▶ FF ",
+        }
+    }
+
+    /// The flash from now, if `vcrust.tapeFlash` is on.
+    pub fn start(self) -> Option<(TapeFlash, Instant)> {
+        crate::settings::current()
+            .tape_flash
+            .then(|| (self, Instant::now()))
+    }
+}
 
 impl App {
     pub(super) fn click_status_item(&mut self, item: StatusItem) {
@@ -234,5 +319,23 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// The badge's flash, while it lasts.
+    /// `vcrust.pauseBadge`: the terminal has lost focus.
+    pub fn paused(&self) -> bool {
+        !self.window_focused && crate::settings::current().pause_badge
+    }
+
+    pub fn tape_flash(&self) -> Option<TapeFlash> {
+        let (flash, at) = self.tape_flash?;
+        (at.elapsed() < TAPE_FLASH).then_some(flash)
+    }
+
+    /// Time till the badge's flash ends, to redraw it.
+    pub(super) fn tape_flash_wait(&self) -> Option<Duration> {
+        let (_, at) = self.tape_flash?;
+        self.tape_flash()
+            .map(|_| TAPE_FLASH.saturating_sub(at.elapsed()))
     }
 }

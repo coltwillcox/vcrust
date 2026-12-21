@@ -4,7 +4,10 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Focus, TapeFlash, key_changes_text};
-use crate::{diff::DiffKind, editor::Editor, history::EditKind, icons::Activity};
+use crate::{
+    commands::Command, diff::DiffKind, editor::Editor, history::EditKind, icons::Activity,
+    quick::QuickOpen,
+};
 
 impl App {
     pub(super) fn on_key(&mut self, key: KeyEvent) {
@@ -527,6 +530,141 @@ impl App {
         }
         if let Some(flash) = flash {
             self.tape_flash = flash.start();
+        }
+    }
+
+    /// After Ctrl+K: S saves all, K deletes lines, Esc cancels.
+    fn on_chord_key(&mut self, key: KeyEvent) {
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        match key.code {
+            // Stage, revert or unstage the selected changes.
+            KeyCode::Char('s' | 'S') if ctrl && alt && self.focus == Focus::Editor => {
+                self.stage_hunks(None)
+            }
+            KeyCode::Char('r' | 'R') if ctrl && self.focus == Focus::Editor => {
+                self.revert_hunks(None)
+            }
+            KeyCode::Char('n' | 'N') if ctrl && self.focus == Focus::Editor => {
+                self.unstage_ranges()
+            }
+            // Toggle fold, fold all, unfold all (legacy sends Ctrl+0 as 0).
+            KeyCode::Char('l' | 'L') if ctrl && self.focus == Focus::Editor => {
+                self.run_command(Command::ToggleFold)
+            }
+            KeyCode::Char('0') if self.focus == Focus::Editor => self.run_command(Command::FoldAll),
+            KeyCode::Char('j' | 'J') if ctrl && self.focus == Focus::Editor => {
+                self.run_command(Command::UnfoldAll)
+            }
+            // Hover at the cursor.
+            KeyCode::Char('i' | 'I') if ctrl && self.focus == Focus::Editor => {
+                self.show_hover_at_cursor()
+            }
+            KeyCode::Char('s' | 'S') if ctrl => {
+                self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
+            }
+            KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
+            // Restart debugging, where kitty keeps Ctrl+Shift+F5.
+            KeyCode::F(5) if !alt => self.run_command(Command::RestartDebugging),
+            KeyCode::Char('v' | 'V') if !ctrl => self.run_command(Command::MarkdownPreviewToSide),
+            KeyCode::Char('z' | 'Z') if plain => self.run_command(Command::ToggleZenMode),
+            // Stash; with Shift (kitty), pop; Alt+Z pops where kitty keeps
+            // Ctrl+Shift+Z.
+            KeyCode::Char('z' | 'Z') if alt && !ctrl => self.run_command(Command::GitStashPop),
+            KeyCode::Char('z' | 'Z')
+                if ctrl
+                    && (key.modifiers.contains(KeyModifiers::SHIFT)
+                        || key.code == KeyCode::Char('Z')) =>
+            {
+                self.run_command(Command::GitStashPop)
+            }
+            KeyCode::Char('z') if ctrl => self.run_command(Command::GitStash),
+            // File history.
+            KeyCode::Char('h' | 'H') if ctrl => self.run_command(Command::GitViewFileHistory),
+            // Minimap (kitty; legacy Ctrl+M is Enter), blame.
+            KeyCode::Char('m' | 'M') if ctrl => self.run_command(Command::ToggleMinimap),
+            KeyCode::Char('b' | 'B') if ctrl => self.run_command(Command::ToggleBlame),
+            // File changes.
+            KeyCode::Char('d' | 'D') if ctrl => self.run_command(Command::OpenChanges),
+            // Compare conflicts.
+            KeyCode::Char('c' | 'C')
+                if ctrl
+                    && !key.modifiers.contains(KeyModifiers::SHIFT)
+                    && self.focus == Focus::Editor =>
+            {
+                self.run_command(Command::MergeCompare)
+            }
+            // Commit (kitty).
+            KeyCode::Enter if ctrl => self.run_command(Command::GitCommit),
+            // Pull, push.
+            KeyCode::Down if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::GitPull)
+            }
+            KeyCode::Up if ctrl && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::GitPush)
+            }
+            KeyCode::Char('s' | 'S') if plain => self.save_all(),
+            KeyCode::Char('w' | 'W') if plain => self.run_command(Command::CloseAllEditors),
+            // Find in Files, where kitty keeps Ctrl+Shift+F.
+            KeyCode::Char('f' | 'F') if plain => self.run_command(Command::FindInFiles),
+            KeyCode::Char('u' | 'U') if plain => self.run_command(Command::CloseSavedEditors),
+            // Copy Relative Path: Shift+P, or VS Code's Ctrl+Shift+C where
+            // it arrives (kitty's own copy takes it unless unmapped).
+            KeyCode::Char('P') if !ctrl && !alt => self.run_command(Command::CopyRelativePath),
+            KeyCode::Char('p') if plain && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::CopyRelativePath)
+            }
+            KeyCode::Char('c' | 'C')
+                if ctrl && !alt && key.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                self.run_command(Command::CopyRelativePath)
+            }
+            KeyCode::Char('p' | 'P') if plain => self.run_command(Command::CopyPath),
+            // Zoom the group (Shift; VS Code's Ctrl+K Ctrl+M is the minimap).
+            KeyCode::Char('M') if !ctrl && !alt => {
+                self.run_command(Command::ToggleMaximizeEditorGroup)
+            }
+            KeyCode::Char('m') if plain && key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.run_command(Command::ToggleMaximizeEditorGroup)
+            }
+            KeyCode::Char('m' | 'M') if plain => self.run_command(Command::ChangeLanguageMode),
+            // Accept current, incoming or both.
+            KeyCode::Char('c' | 'C') if plain && self.focus == Focus::Editor => {
+                self.run_command(Command::MergeAcceptCurrent)
+            }
+            KeyCode::Char('i' | 'I') if plain && self.focus == Focus::Editor => {
+                self.run_command(Command::MergeAcceptIncoming)
+            }
+            KeyCode::Char('b' | 'B') if plain && self.focus == Focus::Editor => {
+                self.run_command(Command::MergeAcceptBoth)
+            }
+            KeyCode::Enter if plain => self.run_command(Command::KeepEditor),
+            // Split down; legacy sends Ctrl+\ as Ctrl+4.
+            KeyCode::Char('\\' | '4') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.split(true)
+            }
+            KeyCode::Char('k' | 'K') if plain => {
+                if self.focus == Focus::Editor
+                    && let Some(ed) = self.workspace.active_mut()
+                {
+                    ed.delete_lines();
+                }
+            }
+            KeyCode::Esc => {}
+            // Lone modifiers (kitty) don't end the chord.
+            KeyCode::Modifier(_) => self.chord = true,
+            code => {
+                let name = match code {
+                    KeyCode::Char(c) => c.to_uppercase().to_string(),
+                    other => other.to_string(),
+                };
+                self.message = Some(format!(
+                    "The key combination (Ctrl+K, {name}) is not a command"
+                ));
+            }
         }
     }
 }

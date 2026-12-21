@@ -60,7 +60,11 @@ fn each_run_draws_its_own_key_hints() {
     let draws: std::collections::HashSet<_> = (0..20)
         .map(|_| {
             let hints = crate::app::shuffled_key_hints();
-            assert_eq!(hints.len(), crate::app::KEY_HINTS.len(), "all of them");
+            assert_eq!(
+                hints.len(),
+                crate::app::status_bar::KEY_HINTS.len(),
+                "all of them"
+            );
             hints[..3].to_vec()
         })
         .collect();
