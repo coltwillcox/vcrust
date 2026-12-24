@@ -111,6 +111,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.peek = Rect::default();
     app.view.location_peek = Rect::default();
     app.view.location_peek_hits.clear();
+    app.view.location_peek_spinning = false;
     app.view.cursor_cell = None;
     if areas.sidebar.is_none() && app.focus == Focus::Sidebar {
         app.focus = Focus::Editor;

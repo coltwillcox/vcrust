@@ -404,8 +404,20 @@ impl App {
                 PeekHit::Previous => with_label("Previous", "Up"),
                 PeekHit::Next => with_label("Next", "Down"),
                 PeekHit::Close => with_label("Close", "Escape"),
-                // Rows and code are plain to see.
-                PeekHit::Row(_) | PeekHit::Code => return None,
+                PeekHit::Direction => {
+                    let outgoing = self
+                        .location_peek
+                        .as_ref()
+                        .and_then(|peek| peek.calls.as_ref())
+                        .is_some_and(|tree| tree.outgoing);
+                    let title = match outgoing {
+                        true => "Show Incoming Calls",
+                        false => "Show Outgoing Calls",
+                    };
+                    with_key(title, Command::ShowCallHierarchy)
+                }
+                // Rows, chevrons and code are plain to see.
+                PeekHit::Row(_) | PeekHit::Chevron(_) | PeekHit::Code => return None,
             };
             return Some((rect, tip));
         }

@@ -110,6 +110,55 @@ fn symbols(text: &str) -> Value {
     Value::Array(list)
 }
 
+/// Top-level `fn`s: name, line, the name's column, and the line of the next
+/// column-0 `}` (or its own).
+fn functions(text: &str) -> Vec<(String, usize, usize, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(line, content)| {
+            let rest = content.strip_prefix("fn ")?;
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let end = (line..lines.len())
+                .find(|&l| lines[l].starts_with('}') || lines[l].ends_with('}'))
+                .unwrap_or(line);
+            Some((name, line, 3, end))
+        })
+        .collect()
+}
+
+/// A `CallHierarchyItem` for a function of `functions`, with `data` to be
+/// sent back.
+fn call_item(uri: &str, (name, line, col, end): &(String, usize, usize, usize)) -> Value {
+    json!({
+        "name": name, "kind": 12, "detail": format!("fn {name}()"), "uri": uri,
+        "range": range(*line, 0, *end, 1),
+        "selectionRange": range(*line, *col, *line, col + name.len()),
+        "data": {"mock": name},
+    })
+}
+
+/// Where `name(` is called in lines `from..=to` of `text`, as a word.
+fn calls_of(text: &str, name: &str, from: usize, to: usize) -> Vec<Value> {
+    let call = format!("{name}(");
+    let mut found = Vec::new();
+    for (line, content) in text.lines().enumerate().take(to + 1).skip(from) {
+        for (at, _) in content.match_indices(&call) {
+            let before = content[..at].chars().next_back();
+            if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            let col = content[..at].chars().count();
+            found.push(range(line, col, line, col + name.len()));
+        }
+    }
+    found
+}
+
 #[test]
 fn mock_language_server() {
     if std::env::var_os("VCRUST_MOCK_LSP").is_none() {
@@ -141,6 +190,7 @@ fn mock_language_server() {
                     "hoverProvider": true,
                     "definitionProvider": true,
                     "referencesProvider": true,
+                    "callHierarchyProvider": true,
                     "renameProvider": true,
                     "completionProvider": {"triggerCharacters": ["."]},
                     "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
@@ -451,6 +501,53 @@ fn mock_language_server() {
             }
             "textDocument/documentSymbol" => {
                 symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())
+            }
+            // The function named at the cursor, at its definition or a call.
+            "textDocument/prepareCallHierarchy" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let line = position["line"].as_u64().unwrap_or(0) as usize;
+                let col = position["character"].as_u64().unwrap_or(0) as usize;
+                let chars: Vec<char> = text.lines().nth(line).unwrap_or_default().chars().collect();
+                let word = |c: &char| c.is_alphanumeric() || *c == '_';
+                let start = (0..col.min(chars.len()))
+                    .rev()
+                    .take_while(|&i| word(&chars[i]))
+                    .last()
+                    .unwrap_or(col);
+                let name: String = chars[start.min(chars.len())..]
+                    .iter()
+                    .take_while(|c| word(c))
+                    .collect();
+                match functions(&text).iter().find(|f| f.0 == name) {
+                    Some(function) => json!([call_item(&uri, function)]),
+                    None => Value::Null,
+                }
+            }
+            // Items without the `data` they were given have no calls.
+            "callHierarchy/incomingCalls" | "callHierarchy/outgoingCalls" => {
+                let item = &params["item"];
+                let uri = item["uri"].as_str().unwrap_or_default().to_string();
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                let all = functions(&text);
+                let name = item["data"]["mock"].as_str().unwrap_or_default();
+                let mut calls = Vec::new();
+                if let Some(target) = all.iter().find(|f| f.0 == name) {
+                    for other in &all {
+                        let (ranges, key, who) = if method.ends_with("incomingCalls") {
+                            (calls_of(&text, name, other.1 + 1, other.3), "from", other)
+                        } else {
+                            (
+                                calls_of(&text, &other.0, target.1 + 1, target.3),
+                                "to",
+                                other,
+                            )
+                        };
+                        if !ranges.is_empty() {
+                            calls.push(json!({key: call_item(&uri, who), "fromRanges": ranges}));
+                        }
+                    }
+                }
+                Value::Array(calls)
             }
             "textDocument/formatting" => {
                 let text = texts.get(&uri).cloned().unwrap_or_default();

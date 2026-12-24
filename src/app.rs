@@ -41,6 +41,7 @@ use crate::{
 mod blame;
 mod bookmarks;
 mod breakpoints;
+mod call_hierarchy;
 mod code_actions;
 mod code_lens;
 mod completion;
@@ -85,11 +86,12 @@ mod todos;
 mod view;
 
 pub use bookmarks::BookmarkRow;
+pub use call_hierarchy::{CallTree, Children, place_label};
 pub use completion::COMPLETION_ROWS;
 pub use debug::Built;
 pub use hover::{Hover, HoverTarget, commit_lines};
 pub use inlay_hints::{colors_for, hints_for};
-pub use location_peek::{LocationPeek, PeekHit, PeekKind};
+pub use location_peek::{LocationPeek, PeekFile, PeekHit, PeekKind, PeekTarget};
 pub use lsp::wrap_lines;
 pub use notifications::{TOAST_FADE, TOAST_LIFE, TOAST_SLIDE, Toast};
 pub use outline::OutlineSort;
@@ -155,7 +157,10 @@ const TIMERS: &[Timer] = &[
         fire: None,
     },
     Timer {
-        wait: |app| app.view.spinning.then_some(crate::ui::SPINNER_FRAME),
+        wait: |app| {
+            (app.view.spinning || app.view.location_peek_spinning)
+                .then_some(crate::ui::SPINNER_FRAME)
+        },
         fire: None,
     },
     Timer {

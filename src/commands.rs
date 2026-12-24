@@ -120,6 +120,7 @@ commands! {
     GoToDefinition => "Go to Definition", "F12", "editor.action.revealDefinition";
     PeekDefinition => "Peek Definition", "Alt+F12", "editor.action.peekDefinition";
     FindReferences => "Go to References", "Shift+F12", "editor.action.goToReferences";
+    ShowCallHierarchy => "Calls: Show Call Hierarchy", "Shift+Alt+H", "references-view.showCallHierarchy";
     RenameSymbol => "Rename Symbol", "F2", "editor.action.rename";
     QuickFix => "Quick Fix...", "Ctrl+.", "editor.action.quickFix";
     FormatDocument => "Format Document", "Shift+Alt+F", "editor.action.formatDocument";
@@ -332,6 +333,7 @@ impl Command {
                     | Self::GoToDefinition
                     | Self::PeekDefinition
                     | Self::FindReferences
+                    | Self::ShowCallHierarchy
                     | Self::TriggerParameterHints
                     | Self::ShowHover
                     | Self::NextProblem
@@ -403,6 +405,7 @@ impl Command {
                 | Self::GoToDefinition
                 | Self::PeekDefinition
                 | Self::FindReferences
+                | Self::ShowCallHierarchy
                 | Self::RenameSymbol
                 | Self::QuickFix
                 | Self::FormatDocument

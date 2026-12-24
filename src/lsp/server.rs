@@ -126,6 +126,7 @@ fn client_capabilities() -> Value {
             "hover": {"contentFormat": ["plaintext", "markdown"]},
             "definition": {"linkSupport": true},
             "references": {},
+            "callHierarchy": {"dynamicRegistration": false},
             "rename": {"prepareSupport": false},
             "completion": {
                 "completionItem": {

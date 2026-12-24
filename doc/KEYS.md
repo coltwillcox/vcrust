@@ -514,7 +514,8 @@ get what VS Code gives them:
 | `F12` | Go to the definition of the symbol at the cursor (or `Ctrl`+click it); several: a list to pick from |
 | `Alt+F12` | Peek at the definition: its code in a box under the line, highlighted, the cursor staying put |
 | `Shift+F12` | Peek at every reference to it: the box shows each one's code, the one at the cursor first, and lists them beside it where there is room |
-| *in a peek* | `↑` `↓` (`PageUp` / `PageDown`, `Home` / `End`) pick a target, `Enter` goes there, `Esc` closes; any other key closes it and does its own job |
+| `Shift+Alt+H` | Peek at the call hierarchy: the function's callers as a tree beside the selected call's code, a function on each row with where it calls and how often (`×2`); pressed again (or the title's `⇄`), the calls it makes |
+| *in a peek* | `↑` `↓` (`PageUp` / `PageDown`, `Home` / `End`) pick a target, `Enter` goes there, `Esc` closes; any other key closes it and does its own job. In the call hierarchy, `→` opens a row (its callers asked for then) or steps into it, `←` closes it or steps out, and a click on a chevron opens or closes one |
 | `F2` | Rename it, here and in every file that uses it (files not open are saved) |
 | `Ctrl+.` | The code actions at the cursor (or click the lightbulb by its line): quick fixes first, the preferred on top, then refactors; `Enter` makes one, as one undo step in each file it changes (*kitty*) |
 | `Shift+Alt+F` | Format the file |

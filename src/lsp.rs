@@ -70,6 +70,18 @@ pub enum Request {
         path: PathBuf,
         line: usize,
     },
+    /// The function at `line`, for a call hierarchy peek.
+    PrepareCallHierarchy {
+        path: PathBuf,
+        line: usize,
+    },
+    /// The callers (or `outgoing`, calls) of the call hierarchy node at
+    /// `node` (the root's: empty), for the tree of `generation`.
+    Calls {
+        node: Vec<usize>,
+        outgoing: bool,
+        generation: u64,
+    },
     /// `revision`: the document's when asked.
     Rename {
         path: PathBuf,

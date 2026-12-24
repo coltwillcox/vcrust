@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Call hierarchy** - `Shift+Alt+H` (Calls: Show Call Hierarchy, or Peek Call Hierarchy in the editor's menu) shows the function's callers in the peek under the line, as a tree beside the selected call's code: a row per function with where it calls and how often, `→` / `←` opening and closing a row (its callers asked of the language server then), `Enter` going to the call; `Shift+Alt+H` again, or the title's `⇄`, turns to the calls it makes
 - **Drop shadows** - `vcrust.dropShadows` (off by default): completion lists, signature help, hovers, menus, the palette, prompts, the find widget and About darken the cells right of and below them, their text kept, so they float over the editor; a box drawn over another's shadow stays clear, and lines joining a box still join under its shadow
 
 ### 🐛 Fixed

@@ -1,6 +1,7 @@
 //! Peek Definition (Alt+F12) and References (Shift+F12): the targets in a box
 //! under the line, as the change peek is, instead of jumping or listing. Up /
-//! Down pick a target, Enter goes there, Esc closes.
+//! Down pick a target, Enter goes there, Esc closes. The call hierarchy
+//! (Shift+Alt+H) shows its tree in it too.
 
 use std::{
     collections::HashMap,
@@ -12,7 +13,7 @@ use std::{
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::Value;
 
-use super::{App, Focus};
+use super::{App, CallTree, Focus};
 use crate::{
     buffer::Buffer,
     lsp::{self, PosEncoding},
@@ -24,6 +25,8 @@ use crate::{
 pub enum PeekKind {
     Definition,
     References,
+    /// A call hierarchy: [`LocationPeek::calls`].
+    Calls,
 }
 
 impl PeekKind {
@@ -33,6 +36,7 @@ impl PeekKind {
             (Self::Definition, _) => "Definitions",
             (Self::References, 1) => "Reference",
             (Self::References, _) => "References",
+            (Self::Calls, _) => "Calls",
         }
     }
 }
@@ -92,15 +96,24 @@ pub struct LocationPeek {
     pub selected: usize,
     /// First target row shown in the list.
     pub list_scroll: usize,
+    /// A call hierarchy's tree, in place of `targets`.
+    pub calls: Option<CallTree>,
 }
 
 impl LocationPeek {
+    /// The code shown: the selected target, or call.
     pub fn target(&self) -> &PeekTarget {
-        &self.targets[self.selected]
+        match &self.calls {
+            Some(tree) => tree.target(),
+            None => &self.targets[self.selected],
+        }
     }
 
     /// Moves the selection, clamped.
     fn select(&mut self, delta: isize) {
+        if let Some(tree) = &mut self.calls {
+            return tree.select_by(delta);
+        }
         let last = self.targets.len() - 1;
         self.selected = self.selected.saturating_add_signed(delta).min(last);
     }
@@ -109,8 +122,12 @@ impl LocationPeek {
 /// Peek parts the mouse hits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeekHit {
-    /// A target in the list.
+    /// A target in the list, or a call row.
     Row(usize),
+    /// A call row's chevron: opens or closes it.
+    Chevron(usize),
+    /// Callers or calls.
+    Direction,
     /// The code: goes to the target.
     Code,
     Previous,
@@ -133,51 +150,17 @@ impl App {
             self.message = Some(match kind {
                 PeekKind::Definition => "No definition found".into(),
                 PeekKind::References => "No references found".into(),
+                PeekKind::Calls => "No calls found".into(),
             });
             return;
         }
-        let root = self.workspace.root().to_path_buf();
         let mut files: HashMap<PathBuf, PeekFile> = HashMap::new();
         let mut targets = Vec::new();
         for (target, range) in ranges {
-            if !files.contains_key(&target) {
-                let buffer = match self.doc_index(&target) {
-                    Some(index) => {
-                        Buffer::from_str(&self.workspace.docs()[index].buffer.contents())
-                    }
-                    None => match Buffer::open(&target) {
-                        Ok(buffer) => buffer,
-                        Err(_) => continue,
-                    },
-                };
-                files.insert(target.clone(), PeekFile::open(&target, buffer));
+            if !self.load_peek_file(&target, &mut files) {
+                continue;
             }
-            let file = &files[&target];
-            let at = |position: &Value| {
-                let line = position["line"].as_u64().unwrap_or(0) as usize;
-                let character = position["character"].as_u64().unwrap_or(0) as usize;
-                let col = lsp::from_lsp_col(file.line(line).chars(), character, encoding);
-                (line, col)
-            };
-            let (start_line, start) = at(&range["start"]);
-            let (end_line, end) = at(&range["end"]);
-            // A range over lines marks to the end of the first.
-            let end = if end_line == start_line {
-                end.max(start)
-            } else {
-                file.line(start_line).chars().count()
-            };
-            let relative = target
-                .strip_prefix(&root)
-                .unwrap_or(&target)
-                .display()
-                .to_string();
-            targets.push(PeekTarget {
-                path: target,
-                relative,
-                line: start_line,
-                cols: start..end,
-            });
+            targets.push(self.peek_target(&files[&target], &target, &range, encoding));
         }
         if targets.is_empty() {
             self.message = Some("The targets could not be read".into());
@@ -198,8 +181,67 @@ impl App {
             files,
             selected,
             list_scroll: 0,
+            calls: None,
         });
         self.focus = Focus::Editor;
+    }
+
+    /// Reads `path` into `files` if not there: the open document's text, else
+    /// the file's. Returns whether it is there.
+    pub(super) fn load_peek_file(
+        &self,
+        path: &Path,
+        files: &mut HashMap<PathBuf, PeekFile>,
+    ) -> bool {
+        if files.contains_key(path) {
+            return true;
+        }
+        let buffer = match self.doc_index(path) {
+            Some(index) => Buffer::from_str(&self.workspace.docs()[index].buffer.contents()),
+            None => match Buffer::open(path) {
+                Ok(buffer) => buffer,
+                Err(_) => return false,
+            },
+        };
+        files.insert(path.to_path_buf(), PeekFile::open(path, buffer));
+        true
+    }
+
+    /// A server `range` in `file` (at `path`) as a target: its first line, and
+    /// its chars there (to the line's end if it goes on).
+    pub(super) fn peek_target(
+        &self,
+        file: &PeekFile,
+        path: &Path,
+        range: &Value,
+        encoding: PosEncoding,
+    ) -> PeekTarget {
+        let at = |position: &Value| {
+            let line = position["line"].as_u64().unwrap_or(0) as usize;
+            let character = position["character"].as_u64().unwrap_or(0) as usize;
+            let col = lsp::from_lsp_col(file.line(line).chars(), character, encoding);
+            (line, col)
+        };
+        let (start_line, start) = at(&range["start"]);
+        let (end_line, end) = at(&range["end"]);
+        // A range over lines marks to the end of the first.
+        let end = if end_line == start_line {
+            end.max(start)
+        } else {
+            file.line(start_line).chars().count()
+        };
+        let root = self.workspace.root();
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        PeekTarget {
+            path: path.to_path_buf(),
+            relative,
+            line: start_line,
+            cols: start..end,
+        }
     }
 
     /// Keys while the peek shows: Up / Down (Home, End, pages) pick, Enter
@@ -208,6 +250,9 @@ impl App {
         let Some(peek) = &mut self.location_peek else {
             return false;
         };
+        if peek.calls.is_some() {
+            return self.on_call_key(key);
+        }
         let plain = key.modifiers.difference(KeyModifiers::SHIFT).is_empty();
         match key.code {
             KeyCode::Esc => self.location_peek = None,
@@ -254,12 +299,22 @@ impl App {
         };
         self.focus = Focus::Editor;
         match hit {
+            PeekHit::Row(index) if peek.calls.is_some() => {
+                if let Some(tree) = &mut peek.calls {
+                    tree.select_row(index);
+                }
+                if double {
+                    self.go_to_peeked();
+                }
+            }
             PeekHit::Row(index) => {
                 peek.selected = index.min(peek.targets.len() - 1);
                 if double {
                     self.go_to_peeked();
                 }
             }
+            PeekHit::Chevron(index) => self.toggle_call_row(index),
+            PeekHit::Direction => self.show_call_hierarchy(),
             PeekHit::Code => self.go_to_peeked(),
             PeekHit::Previous => peek.select(-1),
             PeekHit::Next => peek.select(1),

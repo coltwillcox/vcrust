@@ -120,6 +120,7 @@ impl Menu {
                 item("Go to Definition", Command::GoToDefinition),
                 item("Peek Definition", Command::PeekDefinition),
                 item("Go to References", Command::FindReferences),
+                item("Peek Call Hierarchy", Command::ShowCallHierarchy),
                 Entry::Separator,
                 item("Rename Symbol", Command::RenameSymbol),
                 item("Quick Fix...", Command::QuickFix),

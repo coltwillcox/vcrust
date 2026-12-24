@@ -253,6 +253,7 @@ impl App {
             Command::ExpandSelection => self.expand_selection(),
             Command::ShrinkSelection => self.shrink_selection(),
             Command::FindReferences => self.find_references(),
+            Command::ShowCallHierarchy => self.show_call_hierarchy(),
             Command::RenameSymbol => self.rename_symbol(),
             Command::QuickFix => self.quick_fix(),
             Command::FormatDocument => {

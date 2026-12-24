@@ -138,13 +138,20 @@ impl App {
         }
     }
 
-    /// Language keys: F12, Shift+F12, F2, Ctrl+., Shift+Alt+F, F8 / Shift+F8.
+    /// Language keys: F12, Shift+F12, Shift+Alt+H, F2, Ctrl+., Shift+Alt+F, F8 /
+    /// Shift+F8.
     fn on_language_key(&mut self, key: KeyEvent) -> bool {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::F(12) if shift => self.find_references(),
+            // Shift+Alt+H: terminals send `H` with Alt, kitty `h` with both.
+            KeyCode::Char('h' | 'H')
+                if alt && !ctrl && (shift || key.code == KeyCode::Char('H')) =>
+            {
+                self.show_call_hierarchy()
+            }
             KeyCode::F(12) if alt => self.peek_definition(),
             KeyCode::F(12) => self.go_to_definition(),
             KeyCode::F(2) if !shift && !alt && !ctrl => self.rename_symbol(),

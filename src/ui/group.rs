@@ -412,6 +412,7 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
             app.view.location_peek = drawn.area;
             app.view.location_peek_hits = drawn.hits;
             app.view.highlight_pending |= drawn.pending;
+            app.view.location_peek_spinning = drawn.spinning;
         }
         app.view
             .scrollbars

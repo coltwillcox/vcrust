@@ -217,6 +217,8 @@ pub struct View {
     /// The definition or references peek, and its parts.
     pub location_peek: Rect,
     pub location_peek_hits: Vec<(Rect, PeekHit)>,
+    /// A call row's spinner turns in the peek: redraw for its next frame.
+    pub location_peek_spinning: bool,
     /// Sticky lines: row, group, line.
     pub sticky: Vec<(Rect, usize, usize)>,
     /// Focused editor's blame; click opens the commit.

@@ -104,6 +104,12 @@ impl App {
                             PosEncoding::default(),
                         );
                     }
+                    if let Request::Calls {
+                        node, generation, ..
+                    } = &request
+                    {
+                        self.calls_failed(node, Some(*generation));
+                    }
                     // Save even if formatting fails.
                     if let Request::Format {
                         path, save: true, ..
@@ -117,6 +123,8 @@ impl App {
                         request,
                         Request::Definition { .. }
                             | Request::References { .. }
+                            | Request::PrepareCallHierarchy { .. }
+                            | Request::Calls { .. }
                             | Request::Rename { .. }
                             | Request::Format { .. }
                             | Request::CodeActions { pick: true, .. }
@@ -154,6 +162,14 @@ impl App {
             Request::References { path, line } => {
                 self.peek_locations(PeekKind::References, path, line, &result, encoding)
             }
+            Request::PrepareCallHierarchy { path, line } => {
+                self.call_hierarchy_prepared(path, line, &result, encoding)
+            }
+            Request::Calls {
+                node,
+                outgoing,
+                generation,
+            } => self.calls_came(node, outgoing, generation, &result, encoding),
             Request::Rename {
                 path,
                 name,

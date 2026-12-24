@@ -864,6 +864,121 @@ fn definitions_and_references_peek_under_the_line() {
 }
 
 #[test]
+fn the_call_hierarchy_peeks_callers_and_calls_a_level_at_a_time() {
+    let text = "fn main() {\n    helper();\n    helper();\n}\nfn helper() {\n    leaf();\n    helper();\n}\nfn leaf() {}\nfn other() {\n    main();\n}\n";
+    let mut fx = Fixture::new("lsp-calls", &[("a.rs", text)]).with_mock_lsp();
+    fx.resize(140, 30);
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    let calls_key = |fx: &mut Fixture| {
+        fx.key(KeyCode::Char('H'), KeyModifiers::SHIFT | KeyModifiers::ALT);
+    };
+    let loaded = |app: &App| {
+        app.location_peek
+            .as_ref()
+            .and_then(|peek| peek.calls.as_ref())
+            .is_some_and(|tree| matches!(tree.children, Children::Loaded(_)))
+    };
+
+    // Nothing to ask about.
+    fx.app.workspace.active_mut().unwrap().go_to(3, 0);
+    calls_key(&mut fx);
+    fx.wait_until("the answer", |app| app.message.is_some());
+    assert_eq!(fx.app.message.as_deref(), Some("No call hierarchy found"));
+    assert!(fx.app.location_peek.is_none());
+
+    // Shift+Alt+H on `helper`: its callers, one row a function, the first
+    // call's code beside.
+    fx.app.workspace.active_mut().unwrap().go_to(4, 4);
+    calls_key(&mut fx);
+    fx.wait_until("the callers", loaded);
+    let screen = fx.screen();
+    assert!(
+        screen.contains("a.rs:2 · Callers of helper (2)"),
+        "{screen}"
+    );
+    assert!(screen.contains("main  a.rs:2 ×2"), "two calls: {screen}");
+    assert!(screen.contains("helper  a.rs:7"), "{screen}");
+    assert!(
+        screen.contains("2      helper();"),
+        "the call's code: {screen}"
+    );
+    fx.press(KeyCode::Down);
+    assert!(fx.screen().contains("a.rs:7 · Callers of helper"));
+
+    // Right opens `main`, asking for its callers; Left closes it.
+    fx.press(KeyCode::Up);
+    fx.press(KeyCode::Right);
+    fx.wait_until("main's callers", |app| {
+        let tree = app.location_peek.as_ref().unwrap().calls.as_ref().unwrap();
+        matches!(tree.node(&[0]).unwrap().children, Children::Loaded(_))
+    });
+    let screen = fx.screen();
+    let main = find_on(&screen, "main  a.rs:2").expect(&screen);
+    let other = find_on(&screen, "other  a.rs:11").expect(&screen);
+    assert_eq!(
+        (other.y, other.x),
+        (main.y + 1, main.x + 2),
+        "under it: {screen}"
+    );
+    fx.press(KeyCode::Left);
+    assert!(!fx.screen().contains("other  a.rs:11"));
+    // A chevron click opens it again, already known.
+    fx.draw();
+    let (chevron, _) = *fx
+        .app
+        .view
+        .location_peek_hits
+        .iter()
+        .find(|(_, hit)| *hit == PeekHit::Chevron(0))
+        .unwrap();
+    fx.click(Position::new(chevron.x, chevron.y));
+    assert!(fx.screen().contains("other  a.rs:11"));
+
+    // Enter goes to the call.
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.location_peek.is_none());
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.cursor().line, 10);
+    assert_eq!(ed.selected_text().as_deref(), Some("main"));
+
+    // Shift+Alt+H again turns to the calls it makes; an answer for the
+    // callers, late, is dropped.
+    fx.app.workspace.active_mut().unwrap().go_to(4, 4);
+    calls_key(&mut fx);
+    fx.wait_until("the callers", loaded);
+    let callers = fx
+        .app
+        .location_peek
+        .as_ref()
+        .unwrap()
+        .calls
+        .as_ref()
+        .unwrap()
+        .generation;
+    calls_key(&mut fx);
+    fx.wait_until("the calls", loaded);
+    let screen = fx.screen();
+    assert!(screen.contains("Calls from helper (2)"), "{screen}");
+    assert!(screen.contains("helper  a.rs:7"), "{screen}");
+    assert!(screen.contains("leaf  a.rs:6"), "{screen}");
+    let late = serde_json::json!([]);
+    fx.app.calls_came(
+        Vec::new(),
+        false,
+        callers,
+        &late,
+        crate::lsp::PosEncoding::default(),
+    );
+    assert!(fx.screen().contains("Calls from helper (2)"));
+
+    fx.press(KeyCode::Esc);
+    assert!(fx.app.location_peek.is_none());
+    assert!(!fx.screen().contains("Calls from"));
+}
+
+#[test]
 fn selection_expands_and_shrinks_with_the_servers_ranges() {
     let text = "fn main() {\n    ok(1, 2);\n}\n";
     let mut fx = Fixture::new("smart-select", &[("a.rs", text)]).with_mock_lsp();

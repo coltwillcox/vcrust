@@ -81,6 +81,7 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | Go to Definition | `editor.action.revealDefinition` | `F12` |
 | Peek Definition | `editor.action.peekDefinition` | `Alt+F12` |
 | Go to References | `editor.action.goToReferences` | `Shift+F12` |
+| Calls: Show Call Hierarchy | `references-view.showCallHierarchy` | `Shift+Alt+H` |
 | Rename Symbol | `editor.action.rename` | `F2` |
 | Quick Fix... | `editor.action.quickFix` | `Ctrl+.` |
 | Format Document | `editor.action.formatDocument` | `Shift+Alt+F` |
