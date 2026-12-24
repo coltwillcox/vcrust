@@ -255,8 +255,8 @@ fn pure_functions_on_random_input() {
         let other = random_text(&mut rng);
         ok &= check("diff::hunks", &format!("{t:?} -> {other:?}"), || {
             let hunks = crate::diff::hunks(t, &other);
-            let old: Vec<&str> = t.split_inclusive('\n').collect();
-            let new: Vec<&str> = other.split_inclusive('\n').collect();
+            let old = crate::diff::split_lines(t);
+            let new = crate::diff::split_lines(&other);
             let mut out: Vec<&str> = Vec::new();
             let mut at = 0;
             for h in &hunks {

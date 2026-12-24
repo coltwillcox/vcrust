@@ -3,7 +3,7 @@
 
 use std::{ops::Range, path::Path, time::Instant};
 
-use gix::diff::blob::{Algorithm, Diff, InternedInput};
+use gix::diff::blob::{Algorithm, Diff, InternedInput, TokenSource};
 
 use crate::{buffer::Buffer, editor::Editor, syntax::Highlighter};
 
@@ -61,9 +61,57 @@ impl Hunk {
     }
 }
 
+/// `text`'s lines as the buffer (and language servers) break them: at
+/// `\r\n`, `\n` and a lone `\r`, each with its break. Diffs count lines so,
+/// for their line numbers to be the buffer's.
+pub fn split_lines(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let end = match bytes[i] {
+            b'\r' if bytes.get(i + 1) == Some(&b'\n') => i + 2,
+            b'\r' | b'\n' => i + 1,
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        lines.push(&text[start..end]);
+        start = end;
+        i = end;
+    }
+    if start < text.len() {
+        lines.push(&text[start..]);
+    }
+    lines
+}
+
+/// Whether `line` ends with a break.
+fn ends_broken(line: &str) -> bool {
+    line.ends_with(['\n', '\r'])
+}
+
+/// A text diffed by its lines, as [`split_lines`] breaks them.
+pub struct Lines<'a>(pub &'a str);
+
+impl<'a> TokenSource for Lines<'a> {
+    type Token = &'a str;
+    type Tokenizer = std::vec::IntoIter<&'a str>;
+
+    fn tokenize(&self) -> Self::Tokenizer {
+        split_lines(self.0).into_iter()
+    }
+
+    fn estimate_tokens(&self) -> u32 {
+        (self.0.len() / 40 + 1).min(u32::MAX as usize) as u32
+    }
+}
+
 /// Line changes from `old` to `new` (histogram diff).
 pub fn hunks(old: &str, new: &str) -> Vec<Hunk> {
-    let input = InternedInput::new(old, new);
+    let input = InternedInput::new(Lines(old), Lines(new));
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
     diff.postprocess_lines(&input);
     diff.hunks()
@@ -141,8 +189,8 @@ pub fn mix(
     chosen: impl Fn(&Hunk, Which, usize) -> bool,
     to_new: bool,
 ) -> String {
-    let old_lines: Vec<&str> = old.split_inclusive('\n').collect();
-    let new_lines: Vec<&str> = new.split_inclusive('\n').collect();
+    let old_lines = split_lines(old);
+    let new_lines = split_lines(new);
     let mut hunks = hunks.to_vec();
     hunks.sort_by_key(|hunk| hunk.old.start);
     let mut text = String::with_capacity(old.len().max(new.len()));
@@ -184,7 +232,7 @@ pub fn mix_hunk(
 /// Appends a line, breaking the one before if it was a text's last,
 /// unbroken line.
 fn push_line(text: &mut String, line: &str) {
-    if !text.is_empty() && !text.ends_with('\n') {
+    if !text.is_empty() && !ends_broken(text) {
         text.push('\n');
     }
     text.push_str(line);
@@ -452,6 +500,27 @@ impl DiffDoc {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lines_break_as_the_buffer_breaks_them() {
+        assert_eq!(split_lines("a\r\nb\nc\rd"), ["a\r\n", "b\n", "c\r", "d"]);
+        assert_eq!(split_lines("a\n"), ["a\n"]);
+        assert_eq!(split_lines("\r\r\n\n"), ["\r", "\r\n", "\n"]);
+        assert!(split_lines("").is_empty());
+        // Mixed back together, a lone `\r` keeps its line its own.
+        let hunks = hunks("a\rb\n", "a\rc\n");
+        assert_eq!(
+            hunks,
+            [Hunk {
+                old: 1..2,
+                new: 1..2
+            }]
+        );
+        assert_eq!(
+            mix("a\rb\n", "a\rc\n", &hunks, |_, _, _| true, true),
+            "a\rc\n"
+        );
+    }
+
     use super::*;
 
     fn lines(rows: &[Row]) -> Vec<(Option<usize>, Option<usize>, bool)> {

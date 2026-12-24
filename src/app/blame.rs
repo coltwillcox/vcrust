@@ -123,10 +123,14 @@ impl App {
             .iter()
             .find(|ed| ed.buffer.path() == Some(path))
             .and_then(|ed| ed.git_base());
+        // Blame counts lines by `\n` alone, the buffer a lone `\r` too.
         match (self.git.snapshot.heads.get(path), base) {
-            (Some(Some(head)), Some(base)) => git::unchanged_line(head, base, base_line),
+            (Some(Some(head)), Some(base)) => {
+                git::unchanged_line(head, base, base_line).map(|line| git::git_line(head, line))
+            }
             (Some(None), _) => None,
-            _ => Some(base_line),
+            (_, Some(base)) => Some(git::git_line(base, base_line)),
+            (_, None) => Some(base_line),
         }
     }
 

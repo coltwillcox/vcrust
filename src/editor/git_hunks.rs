@@ -75,8 +75,8 @@ impl Editor {
             return false;
         };
         let current = self.buffer.contents();
-        let old: Vec<&str> = base.split_inclusive('\n').collect();
-        let new: Vec<&str> = current.split_inclusive('\n').collect();
+        let old = crate::diff::split_lines(&base);
+        let new = crate::diff::split_lines(&current);
         let line_start = |line: usize| {
             if line < self.buffer.len_lines() {
                 self.buffer.char_idx(line, 0)

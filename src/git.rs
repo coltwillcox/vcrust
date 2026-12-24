@@ -16,7 +16,7 @@ use gix::{
 };
 use ratatui::style::Color;
 
-use crate::{events::AppEvent, theme};
+use crate::{diff::Lines, events::AppEvent, theme};
 
 mod history;
 mod ops;
@@ -665,9 +665,19 @@ pub enum LineMarker {
     DeletedBelow,
 }
 
+/// Line `line` of `text` (counted as the buffer counts, a lone `\r` breaking
+/// too) as git counts lines, by `\n` only: for blame.
+pub fn git_line(text: &str, line: usize) -> usize {
+    crate::diff::split_lines(text)
+        .iter()
+        .take(line)
+        .filter(|l| l.ends_with('\n'))
+        .count()
+}
+
 /// Where unchanged `line` of `current` sits in `base`. `None` if changed.
 pub fn unchanged_line(base: &str, current: &str, line: usize) -> Option<usize> {
-    let input = InternedInput::new(base, current);
+    let input = InternedInput::new(Lines(base), Lines(current));
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
     diff.postprocess_lines(&input);
     let mut shift = 0isize;
@@ -686,7 +696,7 @@ pub fn unchanged_line(base: &str, current: &str, line: usize) -> Option<usize> {
 
 pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<LineMarker>> {
     let mut markers = vec![None; line_count];
-    let input = InternedInput::new(base, current);
+    let input = InternedInput::new(Lines(base), Lines(current));
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
     diff.postprocess_lines(&input);
     for hunk in diff.hunks() {
@@ -714,7 +724,7 @@ pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<
 /// Where a marked line of `current` was in `base`: the replaced line, or the
 /// first deleted there. `None` if added or unmarked.
 pub fn base_line(base: &str, current: &str, line: usize, line_count: usize) -> Option<usize> {
-    let input = InternedInput::new(base, current);
+    let input = InternedInput::new(Lines(base), Lines(current));
     let mut diff = Diff::compute(Algorithm::Histogram, &input);
     diff.postprocess_lines(&input);
     for hunk in diff.hunks() {
@@ -759,6 +769,15 @@ pub fn ago(seconds: i64, now: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn blame_counts_lines_by_line_feeds_alone() {
+        let text = "a\rb\nc\r\nd\n";
+        // Buffer lines: `a\r`, `b\n`, `c\r\n`, `d\n`; git's: `a\rb`, `c\r`, `d`.
+        let lines: Vec<usize> = (0..4).map(|line| git_line(text, line)).collect();
+        assert_eq!(lines, [0, 0, 1, 2]);
+        assert_eq!(unchanged_line(text, "x\na\rb\nc\r\nd\n", 4), Some(3));
+    }
+
     use super::*;
 
     #[test]

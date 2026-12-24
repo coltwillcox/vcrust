@@ -1367,3 +1367,20 @@ fn the_wheel_scrolls_from_lines_deleted_since_drawing() {
     ed.scroll_wheel(1);
     assert_eq!(ed.scroll_line(), 0);
 }
+
+#[test]
+fn a_lone_carriage_return_breaks_lines_for_changes_as_for_the_buffer() {
+    // The buffer has four lines: `a\r`, `b\n`, `c\n` and an empty last.
+    let base = "a\rb\nX\n";
+    let mut ed = editor("a\rb\nc\n");
+    ed.set_git_base(Some(base.into()));
+    let hunks = ed.change_hunks();
+    assert_eq!(hunks.len(), 1);
+    assert_eq!(hunks[0].line(), 2, "c, not b");
+    let markers = ed.line_markers().to_vec();
+    assert_eq!(markers[1], None);
+    assert!(markers[2].is_some());
+    ed.go_to(2, 0);
+    assert!(ed.revert_chosen(ed.chosen_changes()));
+    assert_eq!(ed.buffer.contents(), base);
+}
