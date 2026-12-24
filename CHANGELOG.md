@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- **Unsaved changes shown as saved** - after more than 10,000 undo steps, undoing all that were kept marked the file unmodified, though its oldest edits were still in it, so closing it didn't ask to save
+
 ## [0.26.4] - 2026-12-20
 
 ### 🐛 Fixed

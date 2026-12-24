@@ -80,6 +80,9 @@ pub struct History {
     next_id: u64,
     /// Step on top at last save (0: none).
     saved: u64,
+    /// The last step dropped past [`LIMIT`] (0: none): with no steps left
+    /// to undo, the text is as it left it, not as opened.
+    dropped: u64,
     /// The next edit starts a new step.
     sealed: bool,
 }
@@ -190,7 +193,7 @@ impl History {
         self.sealed
     }
 
-    /// The top step's ID (0: none).
+    /// The top step's ID (with none, the last dropped one's, else 0).
     pub fn top_id(&self) -> u64 {
         self.current()
     }
@@ -245,7 +248,7 @@ impl History {
         step.id = self.next_id;
         self.undo.push(step);
         if self.undo.len() > LIMIT {
-            self.undo.remove(0);
+            self.dropped = self.undo.remove(0).id;
         }
         self.sealed = false;
     }
@@ -277,7 +280,7 @@ impl History {
     }
 
     fn current(&self) -> u64 {
-        self.undo.last().map_or(0, |step| step.id)
+        self.undo.last().map_or(self.dropped, |step| step.id)
     }
 }
 
@@ -362,6 +365,27 @@ mod tests {
             steps += 1;
         }
         assert_eq!(steps, 5);
+    }
+
+    #[test]
+    fn steps_dropped_past_the_limit_leave_the_text_modified() {
+        let mut history = History::default();
+        let t = Instant::now();
+        for i in 0..=LIMIT {
+            history.record(EditKind::Other, insert(i, "a"), pos(i), pos(i + 1), t);
+        }
+        while history.undo().is_some() {}
+        assert!(!history.is_saved(), "the oldest step can't be undone");
+
+        // Saved at the dropped step: undoing all returns there.
+        let mut history = History::default();
+        history.record(EditKind::Other, insert(0, "a"), pos(0), pos(1), t);
+        history.mark_saved();
+        for i in 1..=LIMIT {
+            history.record(EditKind::Other, insert(i, "a"), pos(i), pos(i + 1), t);
+        }
+        while history.undo().is_some() {}
+        assert!(history.is_saved());
     }
 
     #[test]
