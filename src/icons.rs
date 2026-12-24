@@ -270,6 +270,14 @@ impl IconSet {
         }
     }
 
+    /// Publish a branch.
+    pub fn cloud(self) -> &'static str {
+        match self {
+            Self::Nerd => "\u{eb40}",  // cod-cloud-upload
+            Self::Plain => "\u{2601}", // cloud
+        }
+    }
+
     /// Source Control actions.
     pub fn git(self, action: GitAction) -> &'static str {
         match (self, action) {

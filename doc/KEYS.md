@@ -467,7 +467,11 @@ changed line, `You, Uncommitted changes`: the file's changes); resting
 the mouse on it shows the commit in full: its summary, author and age, ID,
 the rest of its message and the branches and tags at it.
 
-At the top are the commit message and the Commit button. In the message,
+At the top are the commit message and the Commit button. With nothing to
+commit and no message typed, the button syncs instead: `⟳ Sync Changes 2↓
+1↑` pulls and pushes the branch's commits (asking first, as the status
+bar's sync, unless `git.confirmSync` is off), and on a branch not on the
+remote `☁ Publish Branch` publishes it. In the message,
 `Enter` commits what is staged (`↓` goes back to the list). With nothing
 staged, it offers to stage every change, untracked files too, and commit
 them. The palette has `Git: Commit`, `Git: Stage Changes`, `Git: Unstage
@@ -650,7 +654,7 @@ panel.
 | Gutter, left of the number | Click to set a breakpoint on that line (the mouse over it shows a faint one), again to remove it; right click for its menu: add a conditional breakpoint or logpoint, or on one remove, disable, or edit its condition, hit count or log message; rest on it for what is set |
 | Gutter marker | Rest on it for the commit the line was in, its author and message; click to peek at the change (again, or `Esc`, closes it). The peek's buttons stage or revert that change, and go to the previous and next one |
 | Definition / references peek | Click a listed target to show it, double-click it or click the code to go there; the title's `↑` `↓` pick, `×` closes, the wheel goes through them; a click elsewhere closes it |
-| Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button; a section's buttons discard, stage or unstage all of it, the selected file's that file |
+| Source Control | The title's buttons: commit, refresh (`Git: Refresh`), and `⋯` for Pull, Push, Fetch, Sync, Checkout to, Create Branch, Publish Branch and the stash commands; the message box to type in, the Commit button (Sync Changes or Publish Branch when there is nothing to commit); a section's buttons discard, stage or unstage all of it, the selected file's that file |
 | Graph | Click a commit to list its files (again: fold them), a file to open what the commit did to it; rest on a commit for all of it; the heading folds it (kept with the session), its `↻` reads it again, and (in a sidebar wide enough) its `⇩` `↓` `↑` fetch, pull and push |
 | Link (a URL in the editor, a preview or a hover) | `Ctrl`+click opens it with the system's handler (with `Ctrl` held, the mouse over it underlines it); in a Markdown preview a click does, a relative link opening its file in VCRust; the terminal's own link click works too (kitty: `Ctrl+Shift`+click) |
 | Editor | Click to place the cursor, drag or `Shift`+click to select; double-click a word, triple-click a line; `Alt`+click to add a cursor (again on one: remove it); `Shift`+`Alt`+drag (or click) a column selection from the cursor, or drag with the middle button one from where it is pressed (kitty keeps `Shift` with the mouse for its own selection: use the middle button, or `terminal_select_modifiers` another modifier); `Ctrl`+click a symbol to go to its definition (a link: opens it); rest on text for its problem, type and docs; right click for its menu (Go to Definition, Go to References, Rename Symbol, Quick Fix, Format Document, Cut, Copy, Paste, Command Palette), the cursor going there unless text is selected; `Shift+F10` or the Menu key opens it under the cursor |

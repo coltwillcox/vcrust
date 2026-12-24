@@ -8,7 +8,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::{App, Focus, PromptAction, edit_field};
 use crate::{
     diff::{Hunk, Which},
-    git::{Change, ChangeKind, Op, OpDone, OpKind, StashAction},
+    git::{Change, ChangeKind, Op, OpDone, OpKind, Snapshot, StashAction},
     icons::Activity,
     prompt::Prompt,
     quick::QuickOpen,
@@ -56,6 +56,39 @@ pub enum ScmButton {
     GraphFetch,
     GraphPull,
     GraphPush,
+    /// The action button as Sync Changes, or Publish Branch.
+    Sync,
+    Publish,
+}
+
+/// What the button under the commit message does, as VS Code's action button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScmAction {
+    Commit,
+    /// Nothing to commit, the branch `ahead` of its upstream or `behind`.
+    Sync {
+        ahead: usize,
+        behind: usize,
+    },
+    /// Nothing to commit, the branch not on the remote.
+    Publish,
+}
+
+/// Commit while anything is committable or a message is typed; else sync a
+/// branch ahead or behind, or publish one not on the remote.
+pub fn scm_action(snapshot: &Snapshot, message: &str) -> ScmAction {
+    let committable = !snapshot.staged.is_empty() || !snapshot.unstaged.is_empty();
+    if committable || !message.trim().is_empty() {
+        return ScmAction::Commit;
+    }
+    match &snapshot.upstream {
+        Some(up) if up.ahead + up.behind > 0 => ScmAction::Sync {
+            ahead: up.ahead,
+            behind: up.behind,
+        },
+        None if snapshot.publishable => ScmAction::Publish,
+        _ => ScmAction::Commit,
+    }
 }
 
 impl App {
@@ -561,6 +594,8 @@ impl App {
                 self.open_commit_menu((x, y));
             }
             ScmButton::Commit => self.commit(),
+            ScmButton::Sync => self.confirm_sync(),
+            ScmButton::Publish => self.run_git(Op::Publish),
             ScmButton::StageAll => {
                 let paths = paths(&crate::scm::unmerged_changes(snapshot));
                 self.run_git(Op::Stage(paths));
@@ -944,4 +979,55 @@ type Chooser = Box<dyn Fn(&Hunk, Which, usize) -> bool>;
 fn chooses_any(chosen: &impl Fn(&Hunk, Which, usize) -> bool, hunk: &Hunk) -> bool {
     hunk.old.clone().any(|line| chosen(hunk, Which::Old, line))
         || hunk.new.clone().any(|line| chosen(hunk, Which::New, line))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::Upstream;
+
+    #[test]
+    fn the_action_button_commits_first_then_syncs_or_publishes() {
+        let change = Change {
+            path: PathBuf::from("/a"),
+            kind: ChangeKind::Modified,
+        };
+        let ahead = |ahead, behind| {
+            Some(Upstream {
+                name: "origin/main".into(),
+                ahead,
+                behind,
+            })
+        };
+        let snapshot = |upstream, publishable, staged: bool, unstaged: bool| Snapshot {
+            upstream,
+            publishable,
+            staged: if staged { vec![change.clone()] } else { vec![] },
+            unstaged: if unstaged {
+                vec![change.clone()]
+            } else {
+                vec![]
+            },
+            ..Snapshot::default()
+        };
+        let sync = |ahead, behind| ScmAction::Sync { ahead, behind };
+        // Nothing to commit: sync a branch ahead or behind.
+        let behind = snapshot(ahead(1, 2), false, false, false);
+        assert_eq!(scm_action(&behind, ""), sync(1, 2));
+        assert_eq!(scm_action(&behind, "  "), sync(1, 2), "a blank message");
+        // Anything committable, or a message: Commit.
+        assert_eq!(scm_action(&behind, "fix"), ScmAction::Commit);
+        let staged = snapshot(ahead(1, 0), false, true, false);
+        assert_eq!(scm_action(&staged, ""), ScmAction::Commit);
+        let unstaged = snapshot(ahead(0, 3), false, false, true);
+        assert_eq!(scm_action(&unstaged, ""), ScmAction::Commit);
+        // Up to date: Commit, as before.
+        let even = snapshot(ahead(0, 0), false, false, false);
+        assert_eq!(scm_action(&even, ""), ScmAction::Commit);
+        // Not on the remote: Publish, where there is a remote.
+        let new = snapshot(None, true, false, false);
+        assert_eq!(scm_action(&new, ""), ScmAction::Publish);
+        let lone = snapshot(None, false, false, false);
+        assert_eq!(scm_action(&lone, ""), ScmAction::Commit, "no remote");
+    }
 }

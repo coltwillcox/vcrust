@@ -1812,3 +1812,118 @@ fn a_blocks_buttons_stage_revert_and_unstage_it_whole() {
     fx.click(unstage);
     fx.wait_until("unstaged", |app| index(app).as_deref() == Some(head));
 }
+
+/// The Source Control action button's row, as drawn.
+fn action_button(fx: &mut Fixture) -> String {
+    let screen = fx.screen();
+    let (rect, _) = fx
+        .app
+        .view
+        .scm_hits
+        .iter()
+        .find(|(r, b)| {
+            // Not the title's Commit icon.
+            let action = matches!(b, ScmButton::Commit | ScmButton::Sync | ScmButton::Publish);
+            action && r.width > 2
+        })
+        .copied()
+        .expect("the button");
+    let line = screen.lines().nth(rect.y as usize).unwrap();
+    line.chars()
+        .skip(rect.x as usize)
+        .take(rect.width as usize)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+#[test]
+fn the_action_button_syncs_or_publishes_when_there_is_nothing_to_commit() {
+    let Some(mut fx) = Fixture::with_git("action-button", &[("a.txt", "a\n")]) else {
+        return;
+    };
+    let root = fx.root.clone();
+    let bare = root.with_extension("bare");
+    let _ = fs::remove_dir_all(&bare);
+    let bare_path = &git_path(&bare);
+    assert!(Fixture::git(
+        &root,
+        &["clone", "-q", "--bare", ".", bare_path]
+    ));
+    assert!(Fixture::git(&root, &["remote", "add", "origin", bare_path]));
+    assert!(Fixture::git(&root, &["push", "-q", "-u", "origin", "HEAD"]));
+    fs::write(fx.path("a.txt"), "b\n").unwrap();
+    assert!(Fixture::git(&root, &["commit", "-q", "-am", "Second"]));
+    fx.app.run_command(Command::ShowSourceControl);
+    fx.app.refresh_git();
+    let ahead = |n| {
+        move |app: &App| {
+            let up = app.git.snapshot.upstream.as_ref();
+            up.is_some_and(|up| up.ahead == n) && app.git.snapshot.unstaged.is_empty()
+        }
+    };
+    fx.wait_until("a commit to push", ahead(1));
+    assert_eq!(action_button(&mut fx), "⟳ Sync Changes 0↓ 1↑");
+
+    // A message typed: Commit.
+    fx.app.scm.message = crate::field::Field::new("Third");
+    assert_eq!(action_button(&mut fx), "✓ Commit");
+    fx.app.scm.message = crate::field::Field::new("");
+    fx.draw();
+
+    // A click asks first, as the status bar's sync.
+    let (rect, _) = *fx
+        .app
+        .view
+        .scm_hits
+        .iter()
+        .find(|(_, b)| *b == ScmButton::Sync)
+        .unwrap();
+    let at = Position::new(rect.x + 2, rect.y);
+    fx.click(at);
+    let prompt = fx.app.prompt.as_ref().expect("the confirmation");
+    assert_eq!(prompt.title, "Push 1 commit, from and to 'origin/main'?");
+    fx.press(KeyCode::Esc);
+
+    // A push, pull or fetch running: its progress, dimmed.
+    fx.app.remote_progress = Some("Syncing...");
+    assert!(action_button(&mut fx).ends_with("Syncing..."));
+    fx.app.remote_progress = None;
+
+    // Without asking; then up to date, Commit again.
+    settings::apply(settings::Settings {
+        confirm_sync: false,
+        ..Default::default()
+    });
+    fx.click(at);
+    assert!(fx.app.prompt.is_none());
+    fx.wait_until("the sync", |app| {
+        app.message
+            .as_deref()
+            .is_some_and(|m| m.starts_with("Synced with origin/main"))
+    });
+    fx.app.refresh_git();
+    fx.wait_until("up to date", ahead(0));
+    assert_eq!(action_button(&mut fx), "✓ Commit");
+    settings::apply(settings::Settings::default());
+
+    // A branch not on the remote: Publish Branch.
+    assert!(Fixture::git(&root, &["checkout", "-q", "-b", "feature"]));
+    fx.app.refresh_git();
+    fx.wait_until("a branch to publish", |app| app.git.snapshot.publishable);
+    assert_eq!(action_button(&mut fx), "☁ Publish Branch");
+    let (rect, _) = *fx
+        .app
+        .view
+        .scm_hits
+        .iter()
+        .find(|(_, b)| *b == ScmButton::Publish)
+        .unwrap();
+    fx.click(Position::new(rect.x + 2, rect.y));
+    fx.wait_until("the publish", |app| {
+        app.message
+            .as_deref()
+            .is_some_and(|m| m.starts_with("Published 'feature'"))
+    });
+    let _ = fs::remove_dir_all(&bare);
+}

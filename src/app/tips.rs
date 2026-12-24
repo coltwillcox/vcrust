@@ -48,6 +48,11 @@ fn find_tip(button: Button) -> Option<String> {
     })
 }
 
+/// `1 commit`, `2 commits`.
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 fn scm_tip(button: ScmButton) -> Option<String> {
     Some(match button {
         ScmButton::Input | ScmButton::GraphHeading => return None,
@@ -70,6 +75,8 @@ fn scm_tip(button: ScmButton) -> Option<String> {
         ScmButton::GraphPull => with_key("Pull", Command::GitPull),
         ScmButton::GraphPush => with_key("Push", Command::GitPush),
         ScmButton::More(..) => "More Actions...".into(),
+        ScmButton::Sync => with_key("Synchronize Changes", Command::GitSync),
+        ScmButton::Publish => with_key("Publish Branch", Command::GitPublish),
     })
 }
 
@@ -114,8 +121,6 @@ impl App {
     pub(super) fn status_tip(&self, item: super::StatusItem) -> Vec<String> {
         use super::StatusItem;
         let snapshot = &self.git.snapshot;
-        let plural =
-            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let ed = self.workspace.active();
         match item {
             StatusItem::Badge => match ed {
@@ -506,7 +511,23 @@ impl App {
             return tip.map(|tip| (rect, tip));
         }
         if let Some(&(rect, button)) = view.scm_hits.iter().find(|(r, _)| on(r)) {
-            return scm_tip(button).map(|tip| (rect, tip));
+            let snapshot = &self.git.snapshot;
+            let tip = match (button, &snapshot.upstream) {
+                (ScmButton::Sync, Some(upstream)) => Some(format!(
+                    "{}: {} to pull, {} to push ({})",
+                    with_key("Synchronize Changes", Command::GitSync),
+                    plural(upstream.behind, "commit", "commits"),
+                    plural(upstream.ahead, "commit", "commits"),
+                    upstream.name
+                )),
+                (ScmButton::Publish, _) => Some(format!(
+                    "{}: {} is not on the remote",
+                    with_key("Publish Branch", Command::GitPublish),
+                    snapshot.branch.as_deref().unwrap_or_default()
+                )),
+                _ => scm_tip(button),
+            };
+            return tip.map(|tip| (rect, tip));
         }
         if let Some(&(rect, _)) = view.split_buttons.iter().find(|(r, _)| on(r)) {
             return Some((rect, with_key("Split Editor Right", Command::SplitEditor)));

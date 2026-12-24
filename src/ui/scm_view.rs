@@ -16,7 +16,7 @@ use super::{
     sidebar_title_style, underline_row,
 };
 use crate::{
-    app::{App, Focus, ScmButton},
+    app::{App, Focus, ScmAction, ScmButton, scm_action},
     git::ChangeKind,
     icons::GitAction,
     scm::ScmRow,
@@ -120,29 +120,66 @@ pub(super) fn render_source_control(frame: &mut Frame, app: &mut App, inner: Rec
     }
     app.view.scm_hits.push((field, ScmButton::Input));
 
-    let commit = format!("{} Commit", icons.git(GitAction::Commit));
+    // Commit, or with nothing to commit, Sync Changes or Publish Branch.
     let button = Rect::new(input.x + 1, button.y, input.width.saturating_sub(2), 1);
+    let action = scm_action(&app.git.snapshot, &app.scm.message.text);
+    let (labels, hit) = match action {
+        ScmAction::Commit => (
+            vec![format!("{} Commit", icons.git(GitAction::Commit))],
+            ScmButton::Commit,
+        ),
+        ScmAction::Sync { ahead, behind } => {
+            let sync = icons.sync();
+            let counts = format!("{behind}↓ {ahead}↑");
+            (
+                vec![
+                    format!("{sync} Sync Changes {counts}"),
+                    format!("{sync} Sync {counts}"),
+                    format!("{sync} Sync"),
+                ],
+                ScmButton::Sync,
+            )
+        }
+        ScmAction::Publish => (
+            vec![
+                format!("{} Publish Branch", icons.cloud()),
+                format!("{} Publish", icons.cloud()),
+            ],
+            ScmButton::Publish,
+        ),
+    };
+    // A push, pull or fetch running: its progress, dimmed.
+    let busy = app.remote_progress.filter(|_| action != ScmAction::Commit);
+    let label = match busy {
+        Some(progress) => {
+            let spin = crate::settings::current().spinners;
+            if spin {
+                app.view.spinning = !super::cassette::still();
+            }
+            let mark = if spin { super::spinner() } else { icons.sync() };
+            format!("{mark} {progress}")
+        }
+        None => {
+            let fits = |label: &&String| label.width() <= button.width as usize;
+            let last = labels.last().cloned().unwrap_or_default();
+            labels.iter().find(fits).cloned().unwrap_or(last)
+        }
+    };
+    let (fg, fill) = match busy {
+        Some(_) => (theme::palette().border, 0.2),
+        None => (theme::palette().fg, 0.45),
+    };
+    let bg = theme::lerp(theme::palette().bg, theme::palette().highlight, fill);
     frame.render_widget(
         Line::styled(
-            commit,
-            Style::new()
-                .fg(theme::palette().fg)
-                .bg(theme::lerp(
-                    theme::palette().bg,
-                    theme::palette().highlight,
-                    0.45,
-                ))
-                .add_modifier(Modifier::BOLD),
+            label,
+            Style::new().fg(fg).bg(bg).add_modifier(Modifier::BOLD),
         )
         .centered()
-        .style(Style::new().bg(theme::lerp(
-            theme::palette().bg,
-            theme::palette().highlight,
-            0.45,
-        ))),
+        .style(Style::new().bg(bg)),
         button,
     );
-    app.view.scm_hits.push((button, ScmButton::Commit));
+    app.view.scm_hits.push((button, hit));
 
     let scm = &mut app.scm;
     scm.prepare_view(list.height as usize);

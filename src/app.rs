@@ -101,7 +101,7 @@ use prompt::PromptAction;
 pub use recent::{left_ago, tilde};
 pub use run_view::{DebugButton, RunRow, RunSection};
 use source_control::CommitAction;
-pub use source_control::ScmButton;
+pub use source_control::{ScmAction, ScmButton, scm_action};
 pub use status_bar::TapeFlash;
 use status_bar::shuffled_key_hints;
 pub use view::*;
