@@ -15,6 +15,7 @@ All notable changes to VCRust will be documented in this file.
 
 - **Settings tab in the session** - an open Settings editor comes back in its group and place when the folder reopens, active if it was
 ### 🐛 Fixed
+- **Settings descriptions wrap** - a setting's description, and why its value is invalid, wrap onto as many lines as they need instead of being cut off with `…`
 - **Bookmarks and breakpoints after Change End of Line Sequence** - converting between LF and CRLF moved bookmarks and breakpoints to other lines at the next edit, and undoing the conversion removed them all; a snippet's tab stops now end with the conversion
 - **Blank line left on save** - with Trim Final Newlines, Trim Trailing Whitespace and Insert Final Newline all on, a file ending in a line of only spaces, without a line break, was saved with a blank line at its end
 - **Unsaved changes shown as saved** - after more than 10,000 undo steps, undoing all that were kept marked the file unmodified, though its oldest edits were still in it, so closing it didn't ask to save

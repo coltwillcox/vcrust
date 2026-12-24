@@ -161,6 +161,31 @@ fn a_settings_group_heading_shows_that_group_alone() {
 }
 
 #[test]
+fn a_long_description_wraps_and_the_control_follows_it() {
+    let mut fx = Fixture::new("settings-wrap", &[]);
+    fx.ctrl(',');
+    fx.type_text("semantichighlighting");
+    let screen = fx.screen();
+    let lines: Vec<&str> = screen.lines().collect();
+    let first = lines
+        .iter()
+        .position(|l| l.contains("The language server's colors"))
+        .expect(&screen);
+    // On, not cut: its last words, lines below; then the checkbox.
+    let last = lines
+        .iter()
+        .position(|l| l.contains("every theme takes part."))
+        .expect(&screen);
+    assert!(last > first, "{screen}");
+    assert!(!screen.contains('…'), "{screen}");
+    assert!(lines[last + 1].contains("[ ] Off"), "{screen}");
+    // A click on a wrapped line picks the setting.
+    fx.click(Position::new(10, last as u16));
+    let spec = &settings::SPECS[fx.app.settings_editor.selected];
+    assert_eq!(spec.key, "editor.semanticHighlighting.enabled");
+}
+
+#[test]
 fn reset_modified_puts_every_setting_back() {
     let mut fx = Fixture::new("settings-reset", &[]);
     let file = fx.app.settings_path.clone().unwrap();

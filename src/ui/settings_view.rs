@@ -23,9 +23,10 @@ use crate::{
 enum Item {
     Heading(settings::Group),
     Title(usize),
-    /// Why settings.json's value is wrong.
-    Problem(usize),
-    Description(usize),
+    /// Why settings.json's value is wrong: its `n`th wrapped line.
+    Problem(usize, usize),
+    /// The setting's description: its `n`th wrapped line.
+    Description(usize, usize),
     Control(usize),
     /// The heading of the keys VCRust doesn't use.
     Unused,
@@ -152,16 +153,20 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
     );
 
     let list = Rect::new(area.x, area.y + 3, area.width, area.height - 3);
+    let content_width = width.saturating_sub(2) as usize;
     let mut items = Vec::new();
     for row in editor.rows(&current) {
         match row {
             Row::Group(group) => items.extend([Item::Heading(group), Item::Gap]),
             Row::Setting(i) => {
                 items.push(Item::Title(i));
-                if invalid(&SPECS[i], &current).is_some() {
-                    items.push(Item::Problem(i));
+                if let Some(why) = invalid(&SPECS[i], &current) {
+                    let lines = wrap(why, content_width).len();
+                    items.extend((0..lines).map(|n| Item::Problem(i, n)));
                 }
-                items.extend([Item::Description(i), Item::Control(i), Item::Gap]);
+                let lines = wrap(SPECS[i].description, content_width).len();
+                items.extend((0..lines).map(|n| Item::Description(i, n)));
+                items.extend([Item::Control(i), Item::Gap]);
             }
             Row::Unused => items.extend([Item::Unused, Item::Gap]),
             Row::Unknown(i) => items.push(Item::Unknown(i)),
@@ -189,8 +194,11 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
             Some(Item::Heading(_)) => first - 2,
             _ => first,
         };
-        // Its title, description, control, and any problem.
-        let end = first + 3 + usize::from(matches!(items.get(first + 1), Some(Item::Problem(_))));
+        // Down to its control: title, any problem, description.
+        let end = items[first..]
+            .iter()
+            .position(|item| matches!(item, Item::Control(_)))
+            .map_or(first + 1, |at| first + at + 1);
         if top < editor.scroll {
             editor.scroll = top;
         } else if end > editor.scroll + height {
@@ -201,6 +209,25 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
 
     let content = x + 2;
     let content_width = width.saturating_sub(2);
+    // Lines wrapped once per setting, not once per row.
+    let mut wrapped: Option<(usize, bool, Vec<String>)> = None;
+    let mut wrapped_line = |index: usize, problem: bool, n: usize| -> String {
+        if !wrapped
+            .as_ref()
+            .is_some_and(|(i, p, _)| *i == index && *p == problem)
+        {
+            let text = if problem {
+                invalid(&SPECS[index], &current)
+                    .map(|why| why.to_string())
+                    .unwrap_or_default()
+            } else {
+                SPECS[index].description.to_string()
+            };
+            wrapped = Some((index, problem, wrap(&text, content_width as usize)));
+        }
+        let lines = &wrapped.as_ref().unwrap().2;
+        lines.get(n).cloned().unwrap_or_default()
+    };
     for (y, item) in (list.y..list.bottom()).zip(items.iter().skip(editor.scroll)) {
         let line = Rect::new(content, y, content_width, 1);
         let index = match *item {
@@ -250,7 +277,7 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 hits.unknown.push((at, key));
                 continue;
             }
-            Item::Title(i) | Item::Problem(i) | Item::Description(i) | Item::Control(i) => i,
+            Item::Title(i) | Item::Problem(i, _) | Item::Description(i, _) | Item::Control(i) => i,
         };
         let spec = &SPECS[index];
         let selected = index == editor.selected && !editor.in_search;
@@ -300,21 +327,19 @@ pub(super) fn render_settings(frame: &mut Frame, app: &mut App, area: Rect, focu
                 }
                 frame.render_widget(Line::from(spans), line);
             }
-            Item::Problem(_) => {
-                let why = invalid(spec, &current).unwrap_or_default();
-                let text = why.to_string();
+            Item::Problem(_, n) => {
                 frame.render_widget(
                     Span::styled(
-                        fit(&text, content_width as usize),
+                        wrapped_line(index, true, n),
                         Style::new().fg(theme::palette().error),
                     ),
                     line,
                 );
             }
-            Item::Description(_) => {
+            Item::Description(_, n) => {
                 frame.render_widget(
                     Span::styled(
-                        fit(spec.description, content_width as usize),
+                        wrapped_line(index, false, n),
                         Style::new().fg(theme::palette().muted),
                     ),
                     line,
@@ -439,18 +464,52 @@ fn draw(frame: &mut Frame, spans: Vec<Span>, line: Rect) -> Rect {
     at
 }
 
-/// Truncates `text` to `width` columns with `…`.
-fn fit(text: &str, width: usize) -> String {
-    if text.width() <= width {
-        return text.to_string();
-    }
-    let mut out = String::new();
-    for c in text.chars() {
-        if out.width() + c.to_string().width() + 1 > width {
-            break;
+/// `text` in lines of at most `width` columns, broken between words; a word
+/// wider than a line is split. At least one line.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            let room = width.saturating_sub(line.width());
+            if word.width() < room || (line.is_empty() && word.width() <= width) {
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(word);
+                continue;
+            }
+            if !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+            }
+            // Too wide for any line: split it.
+            for c in word.chars() {
+                let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+                if line.width() + w > width && !line.is_empty() {
+                    lines.push(std::mem::take(&mut line));
+                }
+                line.push(c);
+            }
         }
-        out.push(c);
+        lines.push(line);
     }
-    out.push('…');
-    out
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap;
+
+    #[test]
+    fn text_wraps_between_words_and_splits_a_word_too_wide() {
+        assert_eq!(wrap("one two three", 7), ["one two", "three"]);
+        assert_eq!(wrap("one two three", 8), ["one two", "three"]);
+        assert_eq!(wrap("short", 20), ["short"]);
+        assert_eq!(wrap("", 20), [""]);
+        assert_eq!(wrap("a abcdefghij b", 4), ["a", "abcd", "efgh", "ij b"]);
+        assert_eq!(wrap("fits\nnext", 20), ["fits", "next"]);
+        // Wide chars count two columns.
+        assert_eq!(wrap("日本語 ok", 6), ["日本語", "ok"]);
+    }
 }
