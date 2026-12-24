@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.26.4** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.27.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -68,7 +68,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 - **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code; popups at the top, center or bottom (`vcrust.popupPosition`)
 - **Integrated terminal** - your shell in a panel, several in tabs
 - **Mouse everywhere** - clicks, drags, the wheel and hovers on every button
-- **Tape deck touches** - the badge flashes `◀◀ REW` and `▶▶ FF` with undo and redo, spinners while git and language servers work, toasts for what comes in, a roomy activity bar in three sizes; smooth scrolling, rounded corners, rainbow indent guides and an eject for the cassette when you want them
+- **Tape deck touches** - the badge flashes `◀◀ REW` and `▶▶ FF` with undo and redo, spinners while git and language servers work, toasts for what comes in, a roomy activity bar in three sizes; smooth scrolling, rounded corners, rainbow indent guides, drop shadows under popups, a crosshair on the cursor's line and column, and an eject for the cassette when you want them
 - **Zen mode** - `Ctrl+K Z`: just your text, centered over the glow, a sunset grid scrolling below the last line
 - **VS Code's settings** - `settings.json` with VS Code's names, per language as `"[markdown]"`, a folder's `.vscode/settings.json` over yours; the Settings editor (`Ctrl+,`) searches, changes, resets and flags wrong values
 
@@ -95,6 +95,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 - **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`; any other in `vcrust.languageServers`
 - **Diagnostics, completion, navigation** - squiggles (wavy where the terminal draws them) and the Problems view (TODO, FIXME, HACK and XXX comments listed too, even without a server), suggestions with signatures, go to definition and references, symbols across the workspace (`Ctrl+Alt+T`)
 - **Refactoring** - rename across files, formatting, code actions, inlay hints, code lenses (`▶ Run`, references) above their lines
+- **Call hierarchy and semantic colors** - `Shift+Alt+H` peeks at a function's callers, or the calls it makes, a level at a time; the server's semantic tokens over the grammar's colors (`editor.semanticHighlighting.enabled`): mutable variables, macros, traits, lifetimes, unsafe code
 
 ### ✍️ Editor
 
@@ -122,6 +123,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action, and `
 | `Ctrl+F` / `Ctrl+H` | Find / replace |
 | `Ctrl+D` / `Ctrl+Shift+L` | Add the next match / every match as cursors |
 | `F12` / `F2` / `Ctrl+.` | Go to definition / rename / code actions |
+| `Shift+Alt+H` | Call hierarchy: callers, or the calls made |
 | `Ctrl+Shift+E` / `Ctrl+Shift+G` | Explorer / Source Control |
 | `Ctrl+B` / ``Ctrl+` `` | Sidebar / terminal |
 | `Ctrl+R` | Open a recent folder |
@@ -209,5 +211,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.26.4 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.27.0 ▄▀▄▀▄▀</code>
 </p>

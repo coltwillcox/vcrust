@@ -8,13 +8,15 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-24
+
 ### ✨ Added
 - **Line and column highlight** - `editor.renderLineHighlight` (`line`, the default and today's underline; `gutter`, `all`, `none`) and `editor.renderLineHighlightOnlyWhenFocus`; `vcrust.lineHighlightStyle` (`underline` or a faint `background` tint); `vcrust.columnHighlight` (off by default; View: Toggle Column Highlight) tints the cursor's column, a crosshair with the tinted line. Every cursor's line is marked now, not only the first's
 - **Semantic highlighting** - `editor.semanticHighlighting.enabled` (off by default; VS Code's `"configuredByTheme"` reads as on): the language server's semantic tokens over the grammar's colors, styled by each theme's token colors as VS Code does for themes without `semanticTokenColors` - mutable variables underlined, macros bold, traits, lifetimes, constants and type parameters in their colors, unsafe code in the error color, deprecated names struck through; keywords, strings, comments and bracket colors keep the grammar's look. Asked whenever a shown file changes and again when the server says they changed (rust-analyzer, once its project loads); an edited line shows the grammar's colors until new tokens come
 - **Call hierarchy** - `Shift+Alt+H` (Calls: Show Call Hierarchy, or Peek Call Hierarchy in the editor's menu) shows the function's callers in the peek under the line, as a tree beside the selected call's code: a row per function with where it calls and how often, `→` / `←` opening and closing a row (its callers asked of the language server then), `Enter` going to the call; `Shift+Alt+H` again, or the title's `⇄`, turns to the calls it makes
 - **Drop shadows** - `vcrust.dropShadows` (off by default): completion lists, signature help, hovers, menus, the palette, prompts, the find widget and About darken the cells right of and below them, their text kept, so they float over the editor; a box drawn over another's shadow stays clear, and lines joining a box still join under its shadow
-
 - **Settings tab in the session** - an open Settings editor comes back in its group and place when the folder reopens, active if it was
+
 ### 🐛 Fixed
 - **No cursor flicker while drawing** - each frame is drawn as one synchronized update (where the terminal supports it, as kitty does) with the cursor hidden until it is back on the caret; a frame changing many rows, as the column highlight's does on each cursor move, showed the cursor flash on other rows
 - **Settings descriptions wrap** - a setting's description, and why its value is invalid, wrap onto as many lines as they need instead of being cut off with `…`
