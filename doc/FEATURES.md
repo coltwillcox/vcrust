@@ -65,6 +65,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - **Word highlight** - the word under the cursor tinted wherever it occurs, and marked in the minimap
 - **Indent guides** - a faint line at each indentation level, the cursor's block a little brighter; `vcrust.rainbowIndentGuides` colors them by depth in the bracket pair colors
+- **Line and column highlight** - the cursor's line (every cursor's) is marked with a gradient underline across the text, or with a faint tint (`vcrust.lineHighlightStyle`); `editor.renderLineHighlight` marks the text (`line`, the default), the line number (`gutter`), both (`all`) or neither (`none`), and `editor.renderLineHighlightOnlyWhenFocus` marks only the focused group's. `vcrust.columnHighlight` (off by default, or View: Toggle Column Highlight) tints the cursor's column top to bottom, as Vim's cursorcolumn: a crosshair with the tinted line. Selections, matches and the debugger's lines show over them
 - **Snippets** - VS Code's snippet syntax and files: `Tab` from stop to stop, mirrors, choices, variables; yours come among the suggestions as you type, or from `Snippets: Insert Snippet`
 - **Folding** - by the language server's ranges, the brackets or the indentation; chevrons in the gutter, `Ctrl+Shift+[` / `Ctrl+Shift+]`, fold all with `Ctrl+K Ctrl+0`
 - **Matching brackets** - the pair at the cursor tinted, the guide of the pair around it drawn, Ctrl+Shift+\ to jump between them

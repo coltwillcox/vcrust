@@ -1394,3 +1394,141 @@ fn popups_open_at_the_top_center_or_bottom() {
     assert_eq!(narrowed, bottom);
     settings::apply(settings::Settings::default());
 }
+
+/// The line and column highlight settings.
+fn line_highlight(mode: &str, style: &str, column: bool, focus_only: bool) {
+    settings::apply(settings::Settings {
+        render_line_highlight: mode.into(),
+        line_highlight_style: style.into(),
+        column_highlight: column,
+        line_highlight_only_when_focus: focus_only,
+        ..Default::default()
+    });
+}
+
+/// Group `group`'s text cell `x, y`, drawn.
+fn text_cell(fx: &mut Fixture, group: usize, x: u16, y: u16) -> ratatui::buffer::Cell {
+    fx.draw();
+    let text = fx.app.view.groups[group].text;
+    fx.cell_at(Position::new(text.x + x, text.y + y))
+}
+
+/// Group `group`'s gutter cell on row `y` (its last column).
+fn gutter_cell(fx: &mut Fixture, group: usize, y: u16) -> ratatui::buffer::Cell {
+    fx.draw();
+    let text = fx.app.view.groups[group].text;
+    fx.cell_at(Position::new(text.x - 1, text.y + y))
+}
+
+fn underlined(cell: &ratatui::buffer::Cell) -> bool {
+    cell.modifier.contains(ratatui::style::Modifier::UNDERLINED)
+}
+
+#[test]
+fn the_cursor_line_is_marked_as_render_line_highlight_says() {
+    let mut fx = Fixture::new(
+        "line-highlight",
+        &[("a.txt", "alpha\nbeta\ngamma\ndelta\n")],
+    );
+    fx.open("a.txt");
+    fx.app.workspace.active_mut().unwrap().go_to(1, 2);
+    line_highlight("none", "underline", false, false);
+    let plain = text_cell(&mut fx, 0, 4, 1).bg;
+    let plain_gutter = gutter_cell(&mut fx, 0, 1).bg;
+    let plain_above = text_cell(&mut fx, 0, 4, 0).bg;
+    assert!(!underlined(&text_cell(&mut fx, 0, 4, 1)));
+
+    // The default: today's underline across the text.
+    line_highlight("line", "underline", false, false);
+    let cell = text_cell(&mut fx, 0, 4, 1);
+    assert!(underlined(&cell) && cell.bg == plain);
+    assert!(!underlined(&text_cell(&mut fx, 0, 4, 0)));
+    assert_eq!(gutter_cell(&mut fx, 0, 1).bg, plain_gutter);
+
+    // A tint instead.
+    line_highlight("line", "background", false, false);
+    let cell = text_cell(&mut fx, 0, 4, 1);
+    assert!(!underlined(&cell) && cell.bg != plain);
+    assert_eq!(text_cell(&mut fx, 0, 4, 0).bg, plain_above);
+    assert_eq!(gutter_cell(&mut fx, 0, 1).bg, plain_gutter);
+
+    // The number alone, then both.
+    line_highlight("gutter", "underline", false, false);
+    let cell = text_cell(&mut fx, 0, 4, 1);
+    assert!(!underlined(&cell) && cell.bg == plain);
+    assert_ne!(gutter_cell(&mut fx, 0, 1).bg, plain_gutter);
+    line_highlight("all", "background", false, false);
+    assert_ne!(text_cell(&mut fx, 0, 4, 1).bg, plain);
+    assert_ne!(gutter_cell(&mut fx, 0, 1).bg, plain_gutter);
+
+    // Every cursor's line.
+    line_highlight("line", "underline", false, false);
+    fx.app
+        .workspace
+        .active_mut()
+        .unwrap()
+        .add_caret_vertical(false);
+    assert!(underlined(&text_cell(&mut fx, 0, 4, 2)));
+    assert!(underlined(&text_cell(&mut fx, 0, 4, 1)));
+    assert!(!underlined(&text_cell(&mut fx, 0, 4, 3)));
+    settings::apply(settings::Settings::default());
+}
+
+#[test]
+fn the_column_highlight_follows_the_cursor_under_selections() {
+    let long = format!("{}\nb\nc\nd\n", "x".repeat(300));
+    let mut fx = Fixture::new("column-highlight", &[("a.txt", long.as_str())]);
+    fx.open("a.txt");
+    fx.app.workspace.active_mut().unwrap().go_to(0, 2);
+    line_highlight("none", "underline", false, false);
+    let plain = |fx: &mut Fixture, x, y| text_cell(fx, 0, x, y).bg;
+    let base = [plain(&mut fx, 2, 2), plain(&mut fx, 3, 2)];
+
+    line_highlight("line", "background", true, false);
+    assert_ne!(plain(&mut fx, 2, 2), base[0], "the column");
+    assert_eq!(plain(&mut fx, 3, 2), base[1], "beside it");
+    // Crossing the tinted row, tinted once.
+    assert_eq!(plain(&mut fx, 2, 0), plain(&mut fx, 9, 0));
+    fx.press(KeyCode::Right);
+    assert_ne!(plain(&mut fx, 3, 2), base[1], "moved");
+    assert_eq!(plain(&mut fx, 2, 2), base[0]);
+
+    // A selection shows over it.
+    fx.key(KeyCode::Right, KeyModifiers::SHIFT);
+    assert_ne!(plain(&mut fx, 3, 0), plain(&mut fx, 9, 0));
+
+    // Scrolled off to the side: none.
+    fx.press(KeyCode::Left);
+    fx.draw();
+    let text = fx.app.view.groups[0].text;
+    for _ in 0..10 {
+        fx.mouse(
+            MouseEventKind::ScrollRight,
+            Position::new(text.x + 5, text.y + 2),
+        );
+    }
+    fx.draw();
+    assert!(fx.app.workspace.active().unwrap().scroll_vcol() > 3);
+    let shown: Vec<_> = (0..40).map(|x| plain(&mut fx, x, 2)).collect();
+    line_highlight("none", "underline", false, false);
+    let without: Vec<_> = (0..40).map(|x| plain(&mut fx, x, 2)).collect();
+    assert_eq!(shown, without);
+    settings::apply(settings::Settings::default());
+}
+
+#[test]
+fn only_the_focused_group_marks_its_line_when_asked() {
+    let mut fx = Fixture::new("line-highlight-focus", &[("a.txt", "a\nb\n")]);
+    fx.open("a.txt");
+    fx.app.run_command(Command::SplitEditor);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+    line_highlight("line", "underline", true, false);
+    assert!(underlined(&text_cell(&mut fx, 0, 0, 0)));
+    line_highlight("line", "underline", true, true);
+    assert!(underlined(&text_cell(&mut fx, 1, 0, 0)));
+    assert!(
+        !underlined(&text_cell(&mut fx, 0, 0, 0)),
+        "not the other group"
+    );
+    settings::apply(settings::Settings::default());
+}

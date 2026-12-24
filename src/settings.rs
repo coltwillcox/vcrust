@@ -63,6 +63,15 @@ pub struct Settings {
     /// `singleFile`, `multiFile` or `off`: tint the word at the cursor where
     /// else it is.
     pub occurrences_highlight: String,
+    /// `editor.renderLineHighlight`: the cursor line marked in the text
+    /// (`line`), its number (`gutter`), both (`all`) or neither (`none`).
+    pub render_line_highlight: String,
+    /// `editor.renderLineHighlightOnlyWhenFocus`.
+    pub line_highlight_only_when_focus: bool,
+    /// `vcrust.lineHighlightStyle`: `underline` or `background`.
+    pub line_highlight_style: String,
+    /// `vcrust.columnHighlight`: the cursor's column tinted top to bottom.
+    pub column_highlight: bool,
     /// The last line can scroll up to the top.
     pub scroll_beyond_last_line: bool,
     /// Jumps and pages glide rather than snap.
@@ -289,6 +298,10 @@ impl Default for Settings {
             cursor_surrounding_lines: 0,
             match_brackets: "always".into(),
             occurrences_highlight: "singleFile".into(),
+            render_line_highlight: "line".into(),
+            line_highlight_only_when_focus: false,
+            line_highlight_style: "underline".into(),
+            column_highlight: false,
             wheel_sensitivity: 100,
             trim_trailing_whitespace: false,
             insert_final_newline: false,

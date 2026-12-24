@@ -76,6 +76,10 @@ fn every_field_has_its_setting() {
         cursor_surrounding_lines,
         match_brackets,
         occurrences_highlight,
+        render_line_highlight,
+        line_highlight_only_when_focus,
+        line_highlight_style,
+        column_highlight,
         wheel_sensitivity,
         trim_trailing_whitespace,
         insert_final_newline,
@@ -170,6 +174,13 @@ fn every_field_has_its_setting() {
     assert_ne!(*cursor_surrounding_lines, defaults.cursor_surrounding_lines);
     assert_ne!(*match_brackets, defaults.match_brackets);
     assert_ne!(*occurrences_highlight, defaults.occurrences_highlight);
+    assert_ne!(*render_line_highlight, defaults.render_line_highlight);
+    assert_ne!(
+        *line_highlight_only_when_focus,
+        defaults.line_highlight_only_when_focus
+    );
+    assert_ne!(*line_highlight_style, defaults.line_highlight_style);
+    assert_ne!(*column_highlight, defaults.column_highlight);
     assert_ne!(*wheel_sensitivity, defaults.wheel_sensitivity);
     assert_ne!(*trim_trailing_whitespace, defaults.trim_trailing_whitespace);
     assert_ne!(*insert_final_newline, defaults.insert_final_newline);

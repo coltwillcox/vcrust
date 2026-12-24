@@ -18,7 +18,7 @@ use super::conflict_view::{
 use super::lsp;
 use super::paint::{
     paint_brackets, paint_indent_guides, paint_inlay_hints, paint_matches, paint_occurrences,
-    paint_rulers, paint_whitespace, position, tint_range,
+    paint_rulers, paint_whitespace, position, tint_range, wash,
 };
 use super::{HIGHLIGHT_BUDGET, paint_background_glow, underline_row};
 use crate::{
@@ -426,6 +426,48 @@ pub(super) fn render_editor(
 
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
+    // `editor.renderLineHighlight`: every cursor's row, under everything
+    // painted later; `vcrust.columnHighlight`: the first cursor's column.
+    let lit = focused || !settings.line_highlight_only_when_focus;
+    let mode = settings.render_line_highlight.as_str();
+    let line_mark = lit && matches!(mode, "line" | "all");
+    let gutter_mark = lit && matches!(mode, "gutter" | "all");
+    let row_tint = line_mark && settings.line_highlight_style == "background";
+    let mut cursor_rows: Vec<u16> = std::iter::once(cursor)
+        .chain(ed.carets().iter().map(|caret| caret.cursor))
+        .filter_map(|at| {
+            let vcol = text::vcol_of(ed.buffer.line_chars(at.line), at.col);
+            let row = ed.cell_of(at.line, vcol).map(|(row, _)| row);
+            row.or(ed.row_of(at.line))
+        })
+        .map(|row| text.y + row as u16)
+        .collect();
+    cursor_rows.sort_unstable();
+    cursor_rows.dedup();
+    {
+        let buf = frame.buffer_mut();
+        for &y in &cursor_rows {
+            if row_tint {
+                (text.x..text.right()).for_each(|x| wash(&mut buf[(x, y)]));
+            }
+            if gutter_mark {
+                (gutter.x..gutter.right()).for_each(|x| wash(&mut buf[(x, y)]));
+            }
+        }
+        let column = ed.cell_of(cursor.line, ed.cursor_vcol());
+        if lit
+            && settings.column_highlight
+            && let Some((_, x)) = column
+        {
+            let x = text.x + x as u16;
+            for y in text.y..text.bottom() {
+                // Where it crosses a tinted row, once.
+                if !(row_tint && cursor_rows.binary_search(&y).is_ok()) {
+                    wash(&mut buf[(x, y)]);
+                }
+            }
+        }
+    }
     // The line the program is stopped on, tinted across; a caller's chosen
     // in the Call Stack, green.
     let palette = theme::palette();
@@ -586,9 +628,13 @@ pub(super) fn render_editor(
         .cell_of(cursor.line, vcol)
         .map(|(row, x)| (row, shifted(row, x)))
         .filter(|&(_, x)| x < text.width as usize);
+    if line_mark && !row_tint {
+        for &y in &cursor_rows {
+            underline_row(frame.buffer_mut(), Rect::new(text.x, y, text.width, 1));
+        }
+    }
     if let Some(row) = cursor_cell.map(|(row, _)| row).or(ed.row_of(cursor.line)) {
         let row = text.y + row as u16;
-        underline_row(frame.buffer_mut(), Rect::new(text.x, row, text.width, 1));
 
         // Lightbulb in the gutter's first column.
         if lightbulb && gutter.width > 0 {

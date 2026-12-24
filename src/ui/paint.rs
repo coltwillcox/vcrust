@@ -10,6 +10,19 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::{editor::Editor, text, theme};
 
+/// How far the line and column highlight's tint goes toward the border color.
+const WASH: f32 = 0.12;
+
+/// The line and column highlight's faint tint, over the cell's background
+/// (the editor's glow, or the theme's where the terminal's shows).
+pub(super) fn wash(cell: &mut ratatui::buffer::Cell) {
+    let background = match cell.bg {
+        Color::Rgb(..) => cell.bg,
+        _ => theme::palette().bg,
+    };
+    cell.set_bg(theme::lerp(background, theme::palette().border, WASH));
+}
+
 /// Tints `start..end` with `color` at `alpha`. A break inside shows as one
 /// tinted cell after the text.
 pub(super) fn tint_range(

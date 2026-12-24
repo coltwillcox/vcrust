@@ -64,6 +64,7 @@ commands! {
     ResetSettings => "Preferences: Reset Modified Settings", "", "vcrust.resetModifiedSettings";
     OpenKeybindings => "Preferences: Open Keyboard Shortcuts (JSON)", "", "workbench.action.openGlobalKeybindingsFile";
     ToggleMinimap => "View: Toggle Minimap", "Ctrl+K Ctrl+M", "editor.action.toggleMinimap";
+    ToggleColumnHighlight => "View: Toggle Column Highlight", "", "vcrust.toggleColumnHighlight";
     ToggleZenMode => "View: Toggle Zen Mode", "Ctrl+K Z", "workbench.action.toggleZenMode";
     ToggleWordWrap => "View: Toggle Word Wrap", "Alt+Z", "editor.action.toggleWordWrap";
     ToggleBlame => "Git: Toggle Blame Editor Decoration", "Ctrl+K Ctrl+B", "git.blame.toggleEditorDecoration";
