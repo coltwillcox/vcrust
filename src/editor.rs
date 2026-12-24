@@ -601,7 +601,11 @@ fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
     if let Some((before, after)) = step.line_endings {
         // One change, the whole text.
         for change in &step.changes {
-            buffer.rebreak(if revert { &change.removed } else { &change.inserted });
+            buffer.rebreak(if revert {
+                &change.removed
+            } else {
+                &change.inserted
+            });
         }
         buffer.set_line_ending_kind(if revert { before } else { after });
         return;

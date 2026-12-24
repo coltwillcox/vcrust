@@ -514,14 +514,22 @@ fn line_ending_conversion_keeps_bookmarks_and_breakpoints_on_their_lines() {
     ed.undo();
     ed.prepare_view(80, 24);
     assert_eq!(ed.buffer.text(), "xa\nb\nc\nd\n");
-    assert_eq!(lines(&ed), (vec![3], vec![3]), "after undoing the conversion");
+    assert_eq!(
+        lines(&ed),
+        (vec![3], vec![3]),
+        "after undoing the conversion"
+    );
     ed.redo();
     ed.prepare_view(80, 24);
     ed.cursor.line = 1;
     ed.cursor.col = 0;
     ed.insert_newline();
     ed.prepare_view(80, 24);
-    assert_eq!(lines(&ed), (vec![4], vec![4]), "after redoing it and an edit");
+    assert_eq!(
+        lines(&ed),
+        (vec![4], vec![4]),
+        "after redoing it and an edit"
+    );
 }
 
 #[test]
