@@ -347,7 +347,7 @@ impl Default for Settings {
             workbench_hovers: true,
             editor_hover_delay: 500,
             inlay_hints: true,
-            semantic_highlighting: true,
+            semantic_highlighting: false,
             code_lens: true,
             todo_highlights: true,
             color_decorators: true,

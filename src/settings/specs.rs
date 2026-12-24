@@ -331,10 +331,10 @@ pub static SPECS: &[Spec] = &[
         key: "editor.semanticHighlighting.enabled",
         group: Group::TextEditor,
         title: "Semantic Highlighting",
-        description: "The language server's colors over the grammar's, from what it knows of the code: mutable variables underlined, macros, traits, lifetimes, constants, and unsafe code in the error color. VS Code's \"configuredByTheme\" is on: every theme takes part.",
+        description: "The language server's colors over the grammar's, from what it knows of the code: mutable variables underlined, macros, traits, lifetimes, constants, and unsafe code in the error color. Off by default; VS Code's \"configuredByTheme\" is on: every theme takes part.",
         kind: Kind::Flag,
         get: |s| Value::from(s.semantic_highlighting),
-        set: |s, v| s.semantic_highlighting = v.as_bool().unwrap_or(true),
+        set: |s, v| s.semantic_highlighting = v.as_bool().unwrap_or(false),
     },
     Spec {
         key: "editor.codeLens",

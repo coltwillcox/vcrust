@@ -997,10 +997,19 @@ fn underlined(style: ratatui::style::Style) -> bool {
         .contains(ratatui::style::Modifier::UNDERLINED)
 }
 
+/// `editor.semanticHighlighting.enabled`, off by default.
+fn semantic_highlighting(on: bool) {
+    settings::apply(settings::Settings {
+        semantic_highlighting: on,
+        ..Default::default()
+    });
+}
+
 #[test]
 fn semantic_tokens_style_names_over_the_grammar() {
     let text = "trait Shape {}\nfn area<'a>(s: &'a str) {\n    let mut total = 1;\n    let s = \"😀\"; let mut y = 2;\n    println!(\"{total}\");\n    unsafe_call();\n    total = y;\n}\n";
     let mut fx = Fixture::new("lsp-semantic", &[("a.rs", text)]).with_mock_lsp();
+    semantic_highlighting(true);
     fx.open("a.rs");
     fx.app.sync_lsp();
     let tokens_for_now = |app: &App| {
@@ -1049,23 +1058,36 @@ fn semantic_tokens_style_names_over_the_grammar() {
     assert!(underlined(drawn_style(&fx, 2, 12)));
 
     // Turned off: the grammar's colors alone.
-    settings::apply(settings::Settings {
-        semantic_highlighting: false,
-        ..Default::default()
-    });
+    semantic_highlighting(false);
     assert!(!underlined(drawn_style(&fx, 2, 12)));
     fx.app.sync_lsp();
     assert_eq!(fx.app.workspace.active().unwrap().semantic_revision(), None);
-    settings::apply(settings::Settings::default());
+    semantic_highlighting(true);
     fx.app.sync_lsp();
     fx.wait_until("the tokens again", tokens_for_now);
     assert!(underlined(drawn_style(&fx, 2, 12)));
+    settings::apply(settings::Settings::default());
+}
+
+#[test]
+fn semantic_tokens_are_not_asked_for_by_default() {
+    let text = "fn main() {\n    let mut x = 1;\n}\n";
+    let mut fx = Fixture::new("lsp-semantic-off", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    // Something asked after them answers, so the tokens would have come.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 12);
+    fx.key(KeyCode::F(12), KeyModifiers::ALT);
+    fx.wait_until("the definition", |app| app.location_peek.is_some());
+    assert_eq!(fx.app.workspace.active().unwrap().semantic_revision(), None);
+    assert!(!underlined(drawn_style(&fx, 1, 12)));
 }
 
 #[test]
 fn semantic_tokens_come_again_when_the_server_says_they_changed() {
     let text = "// loading\nfn main() {\n    let mut x = 1;\n    x = 2;\n}\n";
     let mut fx = Fixture::new("lsp-semantic-refresh", &[("a.rs", text)]).with_mock_lsp();
+    semantic_highlighting(true);
     fx.open("a.rs");
     fx.app.sync_lsp();
     // None at first, then a refresh asks again.
@@ -1075,6 +1097,7 @@ fn semantic_tokens_come_again_when_the_server_says_they_changed() {
             .iter()
             .any(|run| run.style.add_modifier.contains(Modifier::UNDERLINED))
     });
+    settings::apply(settings::Settings::default());
 }
 
 #[test]
