@@ -42,7 +42,7 @@ impl Editor {
     }
 
     /// `lines`, within the text, in order, each once, and their spans.
-    fn place_bookmarks(&mut self, mut lines: Vec<usize>) {
+    pub(super) fn place_bookmarks(&mut self, mut lines: Vec<usize>) {
         let last = self.last_line();
         lines.retain(|&line| line <= last);
         lines.sort_unstable();

@@ -492,6 +492,39 @@ fn line_ending_conversion_undoes_exactly() {
 }
 
 #[test]
+fn line_ending_conversion_keeps_bookmarks_and_breakpoints_on_their_lines() {
+    let mut ed = editor("a\nb\nc\nd\n");
+    ed.prepare_view(80, 24);
+    ed.cursor.line = 3;
+    ed.toggle_bookmark();
+    ed.toggle_breakpoint();
+    let lines = |ed: &Editor| {
+        let breakpoints: Vec<usize> = ed.breakpoints().iter().map(|b| b.line).collect();
+        (ed.bookmarks().to_vec(), breakpoints)
+    };
+    // An edit not yet followed, made before the conversion.
+    ed.cursor.line = 0;
+    ed.insert_char('x');
+    ed.set_line_ending(LineEnding::Crlf);
+    ed.prepare_view(80, 24);
+    ed.insert_char('y');
+    ed.prepare_view(80, 24);
+    assert_eq!(lines(&ed), (vec![3], vec![3]), "after an edit above");
+    ed.undo();
+    ed.undo();
+    ed.prepare_view(80, 24);
+    assert_eq!(ed.buffer.text(), "xa\nb\nc\nd\n");
+    assert_eq!(lines(&ed), (vec![3], vec![3]), "after undoing the conversion");
+    ed.redo();
+    ed.prepare_view(80, 24);
+    ed.cursor.line = 1;
+    ed.cursor.col = 0;
+    ed.insert_newline();
+    ed.prepare_view(80, 24);
+    assert_eq!(lines(&ed), (vec![4], vec![4]), "after redoing it and an edit");
+}
+
+#[test]
 fn shift_moves_select_and_plain_moves_collapse() {
     let mut ed = editor("hello world");
     ed.right(true);

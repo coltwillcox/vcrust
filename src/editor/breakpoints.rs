@@ -92,7 +92,7 @@ impl Editor {
 
     /// `breakpoints` within the text, by line, one a line (the first), and
     /// their spans.
-    fn place_breakpoints(&mut self, mut breakpoints: Vec<Breakpoint>) {
+    pub(super) fn place_breakpoints(&mut self, mut breakpoints: Vec<Breakpoint>) {
         let last = self.last_line();
         breakpoints.retain(|b| b.line <= last);
         breakpoints.sort_by_key(|b| b.line);

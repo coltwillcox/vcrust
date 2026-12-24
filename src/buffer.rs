@@ -171,11 +171,20 @@ impl Buffer {
             LineEnding::Crlf => lf.replace('\n', "\r\n"),
         };
         if converted.len() != self.text.len_bytes() {
-            self.text = Rope::from_str(&converted);
-            self.dirty = true;
-            self.revision = next_revision();
+            self.rebreak(&converted);
         }
         self.line_ending = ending;
+    }
+
+    /// Replaces the text with the same lines, broken differently (a line
+    /// ending conversion, or its undo). Logs no edits, as every line keeps its
+    /// place: what follows edits by char must be placed again.
+    pub fn rebreak(&mut self, text: &str) {
+        let text = Rope::from_str(text);
+        debug_assert_eq!(text.len_lines(), self.text.len_lines());
+        self.text = text;
+        self.dirty = true;
+        self.revision = next_revision();
     }
 
     pub fn path(&self) -> Option<&Path> {

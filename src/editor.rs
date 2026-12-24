@@ -598,6 +598,14 @@ fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
         buffer.remove(at..at + old.chars().count());
         buffer.insert(at, new);
     };
+    if let Some((before, after)) = step.line_endings {
+        // One change, the whole text.
+        for change in &step.changes {
+            buffer.rebreak(if revert { &change.removed } else { &change.inserted });
+        }
+        buffer.set_line_ending_kind(if revert { before } else { after });
+        return;
+    }
     if revert {
         for change in step.changes.iter().rev() {
             replace(buffer, change.at, &change.inserted, &change.removed);
@@ -606,9 +614,6 @@ fn apply(buffer: &mut Buffer, step: &Step, revert: bool) {
         for change in &step.changes {
             replace(buffer, change.at, &change.removed, &change.inserted);
         }
-    }
-    if let Some((before, after)) = step.line_endings {
-        buffer.set_line_ending_kind(if revert { before } else { after });
     }
 }
 

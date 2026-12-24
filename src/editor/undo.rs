@@ -25,22 +25,33 @@ impl Editor {
 
     /// Undoes a step. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
+        // Edits not yet followed are by char of the text before.
+        self.sync_folds();
         let Some(step) = self.history.undo() else {
             return false;
         };
         apply(&mut self.buffer, step, true);
+        let rebroken = step.line_endings.is_some();
         let (cursor, carets) = (step.cursor_before, step.carets_before.clone());
+        if rebroken {
+            self.lines_rebroken();
+        }
         self.after_history(cursor, carets);
         true
     }
 
     /// Redoes a step. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
+        self.sync_folds();
         let Some(step) = self.history.redo() else {
             return false;
         };
         apply(&mut self.buffer, step, false);
+        let rebroken = step.line_endings.is_some();
         let (cursor, carets) = (step.cursor_after, step.carets_after.clone());
+        if rebroken {
+            self.lines_rebroken();
+        }
         self.after_history(cursor, carets);
         true
     }

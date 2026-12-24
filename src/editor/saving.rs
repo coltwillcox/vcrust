@@ -15,8 +15,11 @@ impl Editor {
         if previous == ending {
             return;
         }
+        // Edits not yet followed are by char of the text before.
+        self.sync_folds();
         let removed = self.buffer.contents();
         self.buffer.set_line_ending(ending);
+        self.lines_rebroken();
         let inserted = self.buffer.contents();
         let change = Change {
             at: 0,
@@ -25,6 +28,16 @@ impl Editor {
         };
         self.history
             .record_line_endings(change, (previous, ending), self.cursor);
+    }
+
+    /// The lines were broken differently: what follows edits by char is
+    /// placed again by line, and snippet stops end.
+    pub(super) fn lines_rebroken(&mut self) {
+        self.snippet = None;
+        let bookmarks = std::mem::take(&mut self.bookmarks);
+        self.place_bookmarks(bookmarks);
+        let breakpoints = std::mem::take(&mut self.breakpoints);
+        self.place_breakpoints(breakpoints);
     }
 
     /// Saves; undo can return here unmodified. Trims whitespace and adds a
