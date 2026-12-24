@@ -794,17 +794,18 @@ fn rounded_corners_round_every_box() {
     settings::apply(settings::Settings::default());
 }
 
-/// Cells drawn differently with `vcrust.dropShadows` than without, and
-/// whether each kept its text and only went darker.
+/// Cells drawn differently with `vcrust.dropShadows` (off by default) than
+/// without, and whether each kept its text and only went darker.
 fn shadowed(fx: &mut Fixture) -> Vec<(u16, u16, bool)> {
+    settings::apply(settings::Settings::default());
+    fx.screen();
+    let plain = fx.terminal.backend().buffer().clone();
     settings::apply(settings::Settings {
-        drop_shadows: false,
+        drop_shadows: true,
         ..Default::default()
     });
     fx.screen();
-    let plain = fx.terminal.backend().buffer().clone();
     settings::apply(settings::Settings::default());
-    fx.screen();
     let shadowed = fx.terminal.backend().buffer();
     use ratatui::style::Color;
     let light = |color: Color| match color {

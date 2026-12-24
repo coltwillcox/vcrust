@@ -317,7 +317,7 @@ impl Default for Settings {
             outer_frame: true,
             window_title: true,
             rounded_corners: false,
-            drop_shadows: true,
+            drop_shadows: false,
             eject_animation: false,
             tape_flash: true,
             pause_badge: true,
