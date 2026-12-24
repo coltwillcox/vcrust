@@ -29,6 +29,7 @@ mod popups;
 mod run_view;
 mod scm_view;
 mod settings_view;
+mod shadow;
 mod sidebar;
 mod status;
 mod toasts;
@@ -55,6 +56,7 @@ use crate::{
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     BOXES.with(|boxes| boxes.borrow_mut().clear());
+    shadow::clear();
     frame.render_widget(
         Block::new().style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg)),
         frame.area(),
@@ -195,7 +197,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
     render_hover(frame, app);
-    join_boxes(frame.buffer_mut());
+    let boxes = BOXES.with(|boxes| std::mem::take(&mut *boxes.borrow_mut()));
+    join_boxes(frame.buffer_mut(), &boxes);
+    // After joining, which knows workbench lines by their color.
+    shadow::paint(frame.buffer_mut(), &boxes);
     links::unlink_overwritten(frame.buffer_mut());
     links::record(frame.buffer_mut(), &mut app.view.links);
     if let Some(hovered) = app.link_hover {
@@ -237,8 +242,7 @@ pub(super) fn mark_box(rect: Rect) {
 /// frame), so they look to pass behind it rather than stop short: a line
 /// from above meets the top edge as `┬`, one from the left the left edge as
 /// `┤`. Only lines in the border color, not text or indent guides.
-fn join_boxes(buf: &mut ratatui::buffer::Buffer) {
-    let boxes = BOXES.with(|boxes| std::mem::take(&mut *boxes.borrow_mut()));
+fn join_boxes(buf: &mut ratatui::buffer::Buffer, boxes: &[Rect]) {
     let border = theme::palette().border;
     let set = border_set();
     let area = buf.area;

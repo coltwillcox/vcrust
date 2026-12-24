@@ -45,6 +45,7 @@ pub(super) fn render_find(frame: &mut Frame, app: &mut App, region: Rect) {
     if rect.width < 12 || rect.height < 3 {
         return;
     }
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)

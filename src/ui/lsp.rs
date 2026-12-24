@@ -189,6 +189,7 @@ pub fn render_completion(frame: &mut Frame, app: &App) {
         cursor.y.saturating_sub(height)
     };
     let rect = Rect::new(x, y, width, height);
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)
@@ -288,6 +289,7 @@ pub fn render_signature(frame: &mut Frame, app: &App) {
         cursor.y + 1
     };
     let rect = Rect::new(x, y, width, height);
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)

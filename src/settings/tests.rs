@@ -106,6 +106,7 @@ fn every_field_has_its_setting() {
         outer_frame,
         window_title,
         rounded_corners,
+        drop_shadows,
         eject_animation,
         tape_flash,
         pause_badge,
@@ -208,6 +209,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*outer_frame, defaults.outer_frame);
     assert_ne!(*window_title, defaults.window_title);
     assert_ne!(*rounded_corners, defaults.rounded_corners);
+    assert_ne!(*drop_shadows, defaults.drop_shadows);
     assert_ne!(*eject_animation, defaults.eject_animation);
     assert_ne!(*tape_flash, defaults.tape_flash);
     assert_ne!(*pause_badge, defaults.pause_badge);

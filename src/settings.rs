@@ -165,6 +165,8 @@ pub struct Settings {
     pub window_title: bool,
     /// Boxes' corners rounded.
     pub rounded_corners: bool,
+    /// Shadows right of and below popups.
+    pub drop_shadows: bool,
     /// Closing the last tab slides the cassette in.
     pub eject_animation: bool,
     /// Undo and Ctrl+Home flash ◀◀ REW in the badge, redo and Ctrl+End ▶▶ FF.
@@ -315,6 +317,7 @@ impl Default for Settings {
             outer_frame: true,
             window_title: true,
             rounded_corners: false,
+            drop_shadows: true,
             eject_animation: false,
             tape_flash: true,
             pause_badge: true,

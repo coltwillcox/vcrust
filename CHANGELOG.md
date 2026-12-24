@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Drop shadows** - `vcrust.dropShadows` (on by default): completion lists, signature help, hovers, menus, the palette, prompts, the find widget and About darken the cells right of and below them, their text kept, so they float over the editor; a box drawn over another's shadow stays clear, and lines joining a box still join under its shadow
+
 ### 🐛 Fixed
 - **Bookmarks and breakpoints after Change End of Line Sequence** - converting between LF and CRLF moved bookmarks and breakpoints to other lines at the next edit, and undoing the conversion removed them all; a snippet's tab stops now end with the conversion
 - **Blank line left on save** - with Trim Final Newlines, Trim Trailing Whitespace and Insert Final Newline all on, a file ending in a line of only spaces, without a line break, was saved with a blank line at its end

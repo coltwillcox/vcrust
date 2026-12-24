@@ -34,6 +34,7 @@ pub(super) fn render_hover(frame: &mut Frame, app: &App) {
         hover.at.y.saturating_sub(height)
     };
     let rect = Rect::new(x, y, width, height);
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)
@@ -112,6 +113,7 @@ pub(super) fn render_about(frame: &mut Frame, app: &mut App) {
         height,
     );
     app.view.about = rect;
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)
@@ -202,6 +204,7 @@ pub(super) fn render_menu(frame: &mut Frame, app: &mut App, place: MenuPlace) {
         return;
     }
     app.view.menu = rect;
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)
@@ -284,6 +287,7 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     let y = popup_y(area, full, height);
     let rect = Rect::new(area.x + (area.width - width) / 2, y, width, height);
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)
@@ -440,6 +444,7 @@ pub(super) fn render_prompt(
         false => height,
     };
     let rect = Rect::new(x, popup_y(area, full, height), width, height);
+    super::shadow::cast(rect);
     frame.render_widget(Clear, rect);
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)

@@ -794,6 +794,93 @@ fn rounded_corners_round_every_box() {
     settings::apply(settings::Settings::default());
 }
 
+/// Cells drawn differently with `vcrust.dropShadows` than without, and
+/// whether each kept its text and only went darker.
+fn shadowed(fx: &mut Fixture) -> Vec<(u16, u16, bool)> {
+    settings::apply(settings::Settings {
+        drop_shadows: false,
+        ..Default::default()
+    });
+    fx.screen();
+    let plain = fx.terminal.backend().buffer().clone();
+    settings::apply(settings::Settings::default());
+    fx.screen();
+    let shadowed = fx.terminal.backend().buffer();
+    use ratatui::style::Color;
+    let light = |color: Color| match color {
+        Color::Rgb(r, g, b) => u32::from(r) + u32::from(g) + u32::from(b),
+        _ => u32::MAX,
+    };
+    let area = plain.area;
+    let mut changed = Vec::new();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let (before, after) = (&plain[(x, y)], &shadowed[(x, y)]);
+            if before != after {
+                // A black background can't go darker: its text does.
+                let darker = before.symbol() == after.symbol()
+                    && light(after.bg) <= light(before.bg)
+                    && light(after.fg) <= light(before.fg)
+                    && (light(after.bg) < light(before.bg) || light(after.fg) < light(before.fg));
+                changed.push((x, y, darker));
+            }
+        }
+    }
+    changed
+}
+
+#[test]
+fn popups_cast_shadows_right_and_below() {
+    let mut fx = Fixture::new("shadows", &[("a.txt", &"some text here\n".repeat(25))]);
+    fx.open("a.txt");
+    fx.screen();
+    assert!(shadowed(&mut fx).is_empty(), "no popup, no shadow");
+
+    // The gear menu: two columns right, a row below, one cell in.
+    fx.app.click_activity(crate::ui::ActivityHit::Manage);
+    fx.screen();
+    let menu = fx.app.view.menu;
+    let mut expected: Vec<(u16, u16, bool)> = (menu.y + 1..menu.bottom())
+        .flat_map(|y| [(menu.right(), y, true), (menu.right() + 1, y, true)])
+        .chain((menu.x + 1..menu.right() + 2).map(|x| (x, menu.bottom(), true)))
+        .filter(|&(x, y, _)| x < 100 && y < 30)
+        .collect();
+    expected.sort_by_key(|&(x, y, _)| (y, x));
+    assert!(!expected.is_empty());
+    assert_eq!(shadowed(&mut fx), expected, "menu at {menu:?}");
+    fx.press(KeyCode::Esc);
+
+    // The palette.
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    fx.key(KeyCode::Char('p'), ctrl_alt);
+    assert!(fx.app.quick.is_some());
+    let cells = shadowed(&mut fx);
+    assert!(!cells.is_empty(), "the palette's shadow");
+    assert!(cells.iter().all(|&(.., darker)| darker), "{cells:?}");
+    let list = fx.app.view.quick_list;
+    assert!(
+        cells
+            .iter()
+            .all(|&(x, y, _)| !list.contains(Position::new(x, y))),
+        "none inside the box"
+    );
+    fx.press(KeyCode::Esc);
+}
+
+#[test]
+fn a_shadow_at_the_screen_edge_is_cut() {
+    let mut fx = Fixture::new("shadow-edge", &[("a.txt", &"x".repeat(200))]);
+    fx.open("a.txt");
+    fx.screen();
+    // A context menu at the text's bottom right corner.
+    let text = fx.app.view.groups[0].text;
+    let corner = Position::new(text.right() - 1, text.bottom() - 1);
+    fx.mouse(MouseEventKind::Down(MouseButton::Right), corner);
+    assert!(fx.app.menu.is_some(), "a context menu");
+    let cells = shadowed(&mut fx);
+    assert!(cells.iter().all(|&(.., darker)| darker), "{cells:?}");
+}
+
 #[test]
 fn background_notifications_pop_up_as_toasts() {
     let mut fx = Fixture::new("toasts", &[("a.txt", "a\n")]);

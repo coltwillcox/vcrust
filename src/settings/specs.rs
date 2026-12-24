@@ -706,6 +706,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.rounded_corners = v.as_bool().unwrap_or(false),
     },
     Spec {
+        key: "vcrust.dropShadows",
+        group: Group::Workbench,
+        title: "Drop Shadows",
+        description: "Popups cast a shadow: the cells right of and below completion lists, signature help, hovers, menus, the palette, prompts, the find widget and About are darkened, their text kept, so they float over the editor.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.drop_shadows),
+        set: |s, v| s.drop_shadows = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "vcrust.ejectAnimation",
         group: Group::Workbench,
         title: "Eject Animation",
