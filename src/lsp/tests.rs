@@ -49,6 +49,33 @@ fn columns_convert_between_chars_and_the_servers_units() {
 }
 
 #[test]
+fn a_percent_sign_not_escaping_stays_as_it_is() {
+    let dir = if cfg!(windows) {
+        "file:///C:/x/"
+    } else {
+        "file:///x/"
+    };
+    let name = |uri: &str| {
+        let path = uri_to_path(uri).expect(uri);
+        path.file_name().unwrap().to_string_lossy().into_owned()
+    };
+    // The two bytes after `%` cut a char: `€` is three bytes, `é` two.
+    assert_eq!(name(&format!("{dir}50%€.rs")), "50%€.rs", "a char cut");
+    assert_eq!(name(&format!("{dir}50%aé.rs")), "50%aé.rs", "after one");
+    assert_eq!(
+        name(&format!("{dir}50%zz.rs")),
+        "50%zz.rs",
+        "before non-hex"
+    );
+    assert_eq!(name(&format!("{dir}a%2")), "a%2", "cut short");
+    assert_eq!(
+        name(&format!("{dir}%C3%A9.rs")),
+        "é.rs",
+        "escapes still decode"
+    );
+}
+
+#[test]
 fn paths_and_uris_go_both_ways() {
     let path = if cfg!(windows) {
         PathBuf::from(r"C:\code\a b#.rs")

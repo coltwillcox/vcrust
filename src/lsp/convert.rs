@@ -127,9 +127,12 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
+        // `%` and two hex digits; else a `%` as it is (`%é`, `50%`).
+        let hex = |at: usize| bytes.get(at).filter(|b| b.is_ascii_hexdigit());
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(byte) = u8::from_str_radix(rest.get(i + 1..i + 3)?, 16)
+            && hex(i + 1).is_some()
+            && hex(i + 2).is_some()
+            && let Ok(byte) = u8::from_str_radix(&rest[i + 1..i + 3], 16)
         {
             decoded.push(byte);
             i += 3;

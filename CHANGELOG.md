@@ -12,6 +12,7 @@ All notable changes to VCRust will be documented in this file.
 - **Sync Changes button** - with nothing to commit, the Source Control view's Commit button turns into `⟳ Sync Changes 2↓ 1↑` for a branch ahead of or behind its upstream (asking first unless `git.confirmSync` is off), or `☁ Publish Branch` for one not on the remote, as VS Code's action button; dimmed with its progress while a push, pull or fetch runs
 
 ### 🐛 Fixed
+- **Files with a `%` in their name** - a language server's path with a `%` before a non-ASCII character (`50%€.rs`) was dropped, losing go to definition, references and diagnostics there; a `%` not starting an escape is kept as it is
 - **Changes after a lone carriage return** - in a file with a lone `\r` (an old Mac line break, or a stray one), the gutter markers, change navigation, the diff view and inline blame counted lines a line short after it, and reverting a change replaced the line above it; lines now break as the editor breaks them
 
 ## [0.27.0] - 2026-12-24
