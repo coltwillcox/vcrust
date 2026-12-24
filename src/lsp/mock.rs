@@ -142,6 +142,77 @@ fn call_item(uri: &str, (name, line, col, end): &(String, usize, usize, usize)) 
     })
 }
 
+/// Tokens, relative, columns in UTF-16 units: `let mut` names (mutable, at
+/// each use as a word), `name!(` macros, `trait` names, `'a` lifetimes,
+/// `unsafe_call(` (unsafe) and `fn` (a keyword).
+fn semantic_tokens(text: &str) -> Vec<u64> {
+    let units = |s: &str| s.encode_utf16().count();
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mutable: Vec<String> = text
+        .match_indices("let mut ")
+        .map(|(at, _)| text[at + 8..].chars().take_while(|&c| word(c)).collect())
+        .collect();
+    let mut found: Vec<(usize, usize, usize, u64, u64)> = Vec::new();
+    for (line, content) in text.lines().enumerate() {
+        let mut at = 0;
+        while at < content.len() {
+            let rest = &content[at..];
+            let c = rest.chars().next().unwrap();
+            let before = content[..at].chars().next_back();
+            if word(c) && !before.is_some_and(word) {
+                let name: String = rest.chars().take_while(|&c| word(c)).collect();
+                let after = &rest[name.len()..];
+                let previous = content[..at].trim_end();
+                let kind = if mutable.contains(&name) {
+                    Some((0, 0b010))
+                } else if after.starts_with("!(") {
+                    Some((1, 0))
+                } else if previous.ends_with("trait") {
+                    Some((2, 0))
+                } else if name == "unsafe_call" {
+                    Some((4, 0b100))
+                } else if name == "fn" {
+                    Some((5, 0))
+                } else {
+                    None
+                };
+                if let Some((kind, modifiers)) = kind {
+                    found.push((line, units(&content[..at]), units(&name), kind, modifiers));
+                }
+                at += name.len();
+                continue;
+            }
+            if c == '\'' && rest[1..].starts_with(|c: char| c.is_ascii_lowercase()) {
+                let name: String = rest[1..].chars().take_while(|&c| word(c)).collect();
+                if !rest[1 + name.len()..].starts_with('\'') {
+                    found.push((line, units(&content[..at]), 1 + units(&name), 3, 0));
+                    at += 1 + name.len();
+                    continue;
+                }
+            }
+            at += c.len_utf8();
+        }
+    }
+    let (mut last_line, mut last_start) = (0, 0);
+    let mut data = Vec::new();
+    for (line, start, length, kind, modifiers) in found {
+        let delta_start = if line == last_line {
+            start - last_start
+        } else {
+            start
+        };
+        data.extend([
+            (line - last_line) as u64,
+            delta_start as u64,
+            length as u64,
+            kind,
+            modifiers,
+        ]);
+        (last_line, last_start) = (line, start);
+    }
+    data
+}
+
 /// Where `name(` is called in lines `from..=to` of `text`, as a word.
 fn calls_of(text: &str, name: &str, from: usize, to: usize) -> Vec<Value> {
     let call = format!("{name}(");
@@ -171,6 +242,9 @@ fn mock_language_server() {
     // at first, then a refresh (if supported).
     let mut loaded = false;
     let mut refresh = false;
+    // As `loaded`, for semantic tokens.
+    let mut tokens_loaded = false;
+    let mut tokens_refresh = false;
     while let Some(message) = rpc::read_message(&mut reader) {
         let method = message["method"].as_str().unwrap_or_default().to_string();
         let params = &message["params"];
@@ -184,6 +258,8 @@ fn mock_language_server() {
                 root = uri_to_path(params["rootUri"].as_str().unwrap()).unwrap();
                 refresh =
                     params["capabilities"]["workspace"]["inlayHint"]["refreshSupport"] == true;
+                tokens_refresh =
+                    params["capabilities"]["workspace"]["semanticTokens"]["refreshSupport"] == true;
                 json!({"capabilities": {
                     "positionEncoding": "utf-16",
                     "textDocumentSync": 1,
@@ -191,6 +267,14 @@ fn mock_language_server() {
                     "definitionProvider": true,
                     "referencesProvider": true,
                     "callHierarchyProvider": true,
+                    "semanticTokensProvider": {
+                        "legend": {
+                            "tokenTypes": ["variable", "macro", "interface", "lifetime",
+                                           "function", "keyword"],
+                            "tokenModifiers": ["declaration", "mutable", "unsafe"],
+                        },
+                        "full": true,
+                    },
                     "renameProvider": true,
                     "completionProvider": {"triggerCharacters": ["."]},
                     "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
@@ -501,6 +585,20 @@ fn mock_language_server() {
             }
             "textDocument/documentSymbol" => {
                 symbols(texts.get(&uri).map(String::as_str).unwrap_or_default())
+            }
+            // A file with `loading` gets none at first, then a refresh.
+            "textDocument/semanticTokens/full" => {
+                let text = texts.get(&uri).cloned().unwrap_or_default();
+                if text.contains("loading") && !std::mem::replace(&mut tokens_loaded, true) {
+                    send(json!({"jsonrpc": "2.0", "id": message["id"],
+                                "result": {"data": []}}));
+                    if tokens_refresh {
+                        send(json!({"jsonrpc": "2.0", "id": 902,
+                                    "method": "workspace/semanticTokens/refresh"}));
+                    }
+                    continue;
+                }
+                json!({"data": semantic_tokens(&text)})
             }
             // The function named at the cursor, at its definition or a call.
             "textDocument/prepareCallHierarchy" => {

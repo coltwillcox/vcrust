@@ -558,7 +558,7 @@ fn draw_diff_line(
         None => draw_code(
             buf,
             &ed.buffer,
-            ed.highlighter().line(line).unwrap_or_default(),
+            &ed.line_runs(line),
             line,
             rect,
             scroll_vcol,

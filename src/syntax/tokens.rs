@@ -20,7 +20,7 @@ pub(super) fn token_theme(p: &theme::Palette) -> Theme {
     let bold_italic = Some(FontStyle::BOLD | FontStyle::ITALIC);
     let underline_italic = Some(FontStyle::UNDERLINE | FontStyle::ITALIC);
 
-    let rules: [Rule; 34] = [
+    let rules: [Rule; 39] = [
         ("comment", Some(p.comment), None, NONE),
         ("string", Some(p.string), None, NONE),
         ("constant.numeric", Some(p.constant), None, NONE),
@@ -48,6 +48,27 @@ pub(super) fn token_theme(p: &theme::Palette) -> Theme {
             underline_italic,
         ),
         ("entity.name.function", Some(p.function), None, ITALIC),
+        // Semantic tokens' scopes (see `semantic.rs`), grammars' too.
+        (
+            "entity.name.function.macro, entity.name.function.preprocessor",
+            Some(p.function),
+            None,
+            BOLD,
+        ),
+        (
+            "entity.name.type.interface",
+            Some(p.function),
+            None,
+            underline_italic,
+        ),
+        ("storage.modifier.lifetime", Some(p.keyword), None, ITALIC),
+        (
+            "variable.other.constant, variable.other.static",
+            Some(p.constant),
+            None,
+            PLAIN,
+        ),
+        ("entity.name.type.parameter", Some(p.constant), None, ITALIC),
         ("variable.parameter", Some(p.fg), None, ITALIC),
         ("entity.name.tag", Some(p.keyword), None, BOLD),
         (

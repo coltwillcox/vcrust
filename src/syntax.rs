@@ -33,12 +33,14 @@ use crate::{
 };
 
 mod line;
+mod semantic;
 #[cfg(test)]
 mod tests;
 mod tokens;
 mod worker;
 
 use line::*;
+pub use semantic::{overlay, semantic_style};
 use tokens::*;
 use worker::*;
 

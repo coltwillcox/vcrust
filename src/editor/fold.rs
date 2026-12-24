@@ -13,12 +13,14 @@ impl Editor {
             self.follow_lens_edits(None);
             self.follow_bookmark_edits(None);
             self.follow_breakpoint_edits(None);
+            self.follow_semantic_edits(None);
             return;
         };
         self.follow_edits(&edits);
         self.follow_lens_edits(Some(&edits));
         self.follow_bookmark_edits(Some(&edits));
         self.follow_breakpoint_edits(Some(&edits));
+        self.follow_semantic_edits(Some(&edits));
         if self.folds.is_empty() {
             return;
         }

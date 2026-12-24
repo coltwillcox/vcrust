@@ -135,6 +135,7 @@ fn every_field_has_its_setting() {
         editor_hover_delay,
         workbench_hover_delay,
         inlay_hints,
+        semantic_highlighting,
         code_lens,
         todo_highlights,
         color_decorators,
@@ -192,6 +193,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*editor_hover_delay, defaults.editor_hover_delay);
     assert_ne!(*workbench_hover_delay, defaults.workbench_hover_delay);
     assert_ne!(*inlay_hints, defaults.inlay_hints);
+    assert_ne!(*semantic_highlighting, defaults.semantic_highlighting);
     assert_ne!(*code_lens, defaults.code_lens);
     assert_ne!(*todo_highlights, defaults.todo_highlights);
     assert_ne!(*color_decorators, defaults.color_decorators);

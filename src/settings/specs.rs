@@ -85,8 +85,11 @@ impl Kind {
     /// `value` normalized (columns as numbers), or an error.
     pub fn check(self, value: &Value) -> Result<Value, String> {
         match self {
+            // VS Code's "configuredByTheme" (semantic highlighting): every
+            // theme here takes part, so on.
             Self::Flag => value
                 .as_bool()
+                .or((value == "configuredByTheme").then_some(true))
                 .map(Value::Bool)
                 .ok_or_else(|| "true or false".into()),
             Self::Number { min, max } => value
@@ -323,6 +326,15 @@ pub static SPECS: &[Spec] = &[
         },
         get: |s| Value::from(if s.inlay_hints { "on" } else { "off" }),
         set: |s, v| s.inlay_hints = v.as_str() == Some("on"),
+    },
+    Spec {
+        key: "editor.semanticHighlighting.enabled",
+        group: Group::TextEditor,
+        title: "Semantic Highlighting",
+        description: "The language server's colors over the grammar's, from what it knows of the code: mutable variables underlined, macros, traits, lifetimes, constants, and unsafe code in the error color. VS Code's \"configuredByTheme\" is on: every theme takes part.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.semantic_highlighting),
+        set: |s, v| s.semantic_highlighting = v.as_bool().unwrap_or(true),
     },
     Spec {
         key: "editor.codeLens",

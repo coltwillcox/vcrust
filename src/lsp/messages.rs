@@ -83,8 +83,13 @@ impl Lsp {
                     | "client/registerCapability"
                     | "client/unregisterCapability"
                     | "window/showMessageRequest"
-                    | "workspace/diagnostic/refresh"
-                    | "workspace/semanticTokens/refresh" => Value::Null,
+                    | "workspace/diagnostic/refresh" => Value::Null,
+                    "workspace/semanticTokens/refresh" => {
+                        server.process.send(json!({
+                            "jsonrpc": "2.0", "id": id, "result": null,
+                        }));
+                        return vec![Update::SemanticTokensRefresh];
+                    }
                     "workspace/codeLens/refresh" => {
                         server.process.send(json!({
                             "jsonrpc": "2.0", "id": id, "result": null,

@@ -104,6 +104,7 @@ impl App {
         for (path, revision) in &shown {
             self.refresh_folding(path, *revision);
             self.refresh_inlay_hints(path, *revision);
+            self.refresh_semantic_tokens(path, *revision);
             self.refresh_code_lens(path, *revision);
             self.refresh_document_colors(path, *revision);
         }

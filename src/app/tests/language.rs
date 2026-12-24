@@ -1,7 +1,7 @@
 //! Language servers, snippets, folding, the outline and Problems.
 
 use super::*;
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier};
 
 #[test]
 fn diagnostics_hover_and_navigation_come_from_the_server() {
@@ -976,6 +976,105 @@ fn the_call_hierarchy_peeks_callers_and_calls_a_level_at_a_time() {
     fx.press(KeyCode::Esc);
     assert!(fx.app.location_peek.is_none());
     assert!(!fx.screen().contains("Calls from"));
+}
+
+/// The style of char `col` on `line` of the active file, as drawn.
+fn drawn_style(fx: &Fixture, line: usize, col: usize) -> ratatui::style::Style {
+    let ed = fx.app.workspace.active().unwrap();
+    let mut at = 0;
+    for run in ed.line_runs(line).iter() {
+        if col < at + run.len {
+            return run.style;
+        }
+        at += run.len;
+    }
+    ratatui::style::Style::new()
+}
+
+fn underlined(style: ratatui::style::Style) -> bool {
+    style
+        .add_modifier
+        .contains(ratatui::style::Modifier::UNDERLINED)
+}
+
+#[test]
+fn semantic_tokens_style_names_over_the_grammar() {
+    let text = "trait Shape {}\nfn area<'a>(s: &'a str) {\n    let mut total = 1;\n    let s = \"😀\"; let mut y = 2;\n    println!(\"{total}\");\n    unsafe_call();\n    total = y;\n}\n";
+    let mut fx = Fixture::new("lsp-semantic", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    let tokens_for_now = |app: &App| {
+        let ed = app.workspace.active().unwrap();
+        ed.semantic_revision() == Some(ed.buffer.revision())
+    };
+    fx.wait_until("the tokens", tokens_for_now);
+    let p = crate::theme::palette();
+    let screen = fx.screen();
+    let cell = |fx: &Fixture, needle: &str| {
+        let at = find_on(&screen, needle).expect(needle);
+        fx.cell_at(at)
+    };
+    // A mutable variable, underlined; a macro bold in the function color; a
+    // trait underlined; an unsafe call in the error color.
+    assert!(
+        cell(&fx, "total = 1")
+            .modifier
+            .contains(Modifier::UNDERLINED)
+    );
+    let println = cell(&fx, "println!");
+    assert_eq!(println.fg, p.function);
+    assert!(println.modifier.contains(Modifier::BOLD));
+    assert!(cell(&fx, "Shape").modifier.contains(Modifier::UNDERLINED));
+    let unsafe_call = cell(&fx, "unsafe_call");
+    assert_eq!(unsafe_call.fg, p.error);
+    assert!(unsafe_call.modifier.contains(Modifier::BOLD));
+    // After an emoji (two UTF-16 units, one char).
+    let y = text.lines().nth(3).unwrap().find("mut y").unwrap();
+    let y = text.lines().nth(3).unwrap()[..y + 4].chars().count();
+    assert!(underlined(drawn_style(&fx, 3, y)), "y");
+    assert!(!underlined(drawn_style(&fx, 3, y - 2)), "not before it");
+    // A lifetime: the keyword color, italic.
+    let lifetime = drawn_style(&fx, 1, 8);
+    assert_eq!(lifetime.fg, Some(p.keyword));
+    assert!(lifetime.add_modifier.contains(Modifier::ITALIC));
+
+    // Typing on a line drops its tokens until new ones come; the others stay.
+    fx.app.workspace.active_mut().unwrap().go_to(2, 22);
+    fx.press(KeyCode::Char(' '));
+    fx.draw();
+    assert!(!underlined(drawn_style(&fx, 2, 12)), "the edited line");
+    assert!(underlined(drawn_style(&fx, 6, 4)), "another line");
+    fx.app.sync_lsp();
+    fx.wait_until("new tokens", tokens_for_now);
+    assert!(underlined(drawn_style(&fx, 2, 12)));
+
+    // Turned off: the grammar's colors alone.
+    settings::apply(settings::Settings {
+        semantic_highlighting: false,
+        ..Default::default()
+    });
+    assert!(!underlined(drawn_style(&fx, 2, 12)));
+    fx.app.sync_lsp();
+    assert_eq!(fx.app.workspace.active().unwrap().semantic_revision(), None);
+    settings::apply(settings::Settings::default());
+    fx.app.sync_lsp();
+    fx.wait_until("the tokens again", tokens_for_now);
+    assert!(underlined(drawn_style(&fx, 2, 12)));
+}
+
+#[test]
+fn semantic_tokens_come_again_when_the_server_says_they_changed() {
+    let text = "// loading\nfn main() {\n    let mut x = 1;\n    x = 2;\n}\n";
+    let mut fx = Fixture::new("lsp-semantic-refresh", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    // None at first, then a refresh asks again.
+    fx.wait_until("the tokens after the refresh", |app| {
+        let ed = app.workspace.active().unwrap();
+        ed.line_runs(2)
+            .iter()
+            .any(|run| run.style.add_modifier.contains(Modifier::UNDERLINED))
+    });
 }
 
 #[test]

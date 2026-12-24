@@ -73,6 +73,7 @@ mod replace_in_files;
 mod run_values;
 mod run_view;
 mod search_view;
+mod semantic;
 mod session_state;
 pub mod settings_tab;
 mod smart_select;

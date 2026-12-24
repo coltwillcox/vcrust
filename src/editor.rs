@@ -75,6 +75,7 @@ mod git_hunks;
 mod line_ops;
 mod motion;
 mod saving;
+mod semantic;
 mod sticky;
 mod tabstops;
 mod undo;
@@ -158,6 +159,8 @@ pub struct Editor {
     /// The language server's code lenses, the lines they are over, the
     /// revision asked for, and which set they are.
     code_lenses: Vec<CodeLens>,
+    /// The language server's semantic tokens.
+    semantic: Option<semantic::Semantic>,
     /// Bookmarked lines, in order, and whether the saved ones came.
     bookmarks: Vec<usize>,
     /// Each bookmark's line as chars: its start and its end (before the
@@ -228,6 +231,7 @@ impl Editor {
             fold_ranges: None,
             snippet: None,
             code_lenses: Vec::new(),
+            semantic: None,
             column_box: None,
             bookmarks: Vec::new(),
             bookmark_spans: Vec::new(),

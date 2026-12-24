@@ -203,6 +203,8 @@ pub struct Settings {
     pub workbench_hover_delay: u64,
     /// `on` or `off`.
     pub inlay_hints: bool,
+    /// The language server's semantic tokens over the grammar's colors.
+    pub semantic_highlighting: bool,
     /// `editor.codeLens`: language servers' lenses over lines.
     pub code_lens: bool,
     /// `vcrust.todoHighlights`: TODO, FIXME, HACK and XXX in comments.
@@ -345,6 +347,7 @@ impl Default for Settings {
             workbench_hovers: true,
             editor_hover_delay: 500,
             inlay_hints: true,
+            semantic_highlighting: true,
             code_lens: true,
             todo_highlights: true,
             color_decorators: true,

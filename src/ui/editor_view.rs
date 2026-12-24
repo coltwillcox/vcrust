@@ -404,7 +404,7 @@ pub(super) fn render_editor(
     let lines: Vec<Line> = rows
         .iter()
         .map(|row| {
-            let runs = ed.highlighter().line(row.line).unwrap_or_default();
+            let runs = ed.line_runs(row.line);
             let styles = runs
                 .iter()
                 .flat_map(|run| std::iter::repeat_n(run.style, run.len))
@@ -900,7 +900,7 @@ fn render_sticky(
         }
         ratatui::widgets::Widget::render(Clear, row, buf);
         buf.set_style(row, Style::new().bg(p.surface).fg(p.fg));
-        let runs = ed.highlighter().line(line).unwrap_or_default();
+        let runs = ed.line_runs(line);
         let styles = runs
             .iter()
             .flat_map(|run| std::iter::repeat_n(run.style, run.len))

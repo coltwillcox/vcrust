@@ -18,6 +18,7 @@ mod hints;
 mod messages;
 #[cfg(test)]
 pub mod mock;
+mod semantic;
 mod server;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ mod tests;
 pub use config::*;
 pub use convert::*;
 pub use hints::*;
+pub use semantic::*;
 
 use crate::rpc;
 pub use crate::rpc::Incoming;
@@ -127,6 +129,11 @@ pub enum Request {
         path: PathBuf,
         revision: u64,
     },
+    /// `path`'s semantic tokens at `revision`.
+    SemanticTokens {
+        path: PathBuf,
+        revision: u64,
+    },
     /// `path`'s colors at `revision`, for swatches.
     DocumentColor {
         path: PathBuf,
@@ -184,6 +191,8 @@ pub enum Update {
     /// `workspace/inlayHint/refresh` (e.g. after loading): re-request all
     /// hints.
     InlayHintsRefresh,
+    /// `workspace/semanticTokens/refresh`: re-request all semantic tokens.
+    SemanticTokensRefresh,
     /// `workspace/codeLens/refresh`: re-request all lenses.
     CodeLensRefresh,
     /// The server requests a workspace edit (e.g. from a code action command).

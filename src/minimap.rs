@@ -111,7 +111,7 @@ pub fn render(buf: &mut Buffer, area: Rect, ed: &Editor, marks: &[Mark]) -> usiz
         if line >= total {
             return [None; WIDTH as usize];
         }
-        let runs = ed.highlighter().line(line).unwrap_or_default();
+        let runs = ed.line_runs(line);
         let styles = runs
             .iter()
             .flat_map(|run| std::iter::repeat_n(run.style, run.len))

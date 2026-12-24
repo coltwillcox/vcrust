@@ -50,6 +50,7 @@ impl App {
             match update {
                 Update::Diagnostics | Update::Progress => {}
                 Update::InlayHintsRefresh => self.inlay_hints_changed(),
+                Update::SemanticTokensRefresh => self.semantic_tokens_changed(),
                 Update::CodeLensRefresh => self.code_lenses_changed(),
                 Update::Message(text) => self.message = Some(text),
                 Update::ApplyEdit {
@@ -95,6 +96,9 @@ impl App {
                             None,
                             PosEncoding::default(),
                         );
+                    }
+                    if let Request::SemanticTokens { path, revision } = &request {
+                        self.semantic_tokens_came(path, *revision, None, PosEncoding::default());
                     }
                     if let Request::InlayHints { path, revision } = &request {
                         self.inlay_hints_came(
@@ -192,6 +196,9 @@ impl App {
             Request::ExecuteCommand { .. } => {}
             Request::InlayHints { path, revision } => {
                 self.inlay_hints_came(path, revision, Some(&result), encoding)
+            }
+            Request::SemanticTokens { path, revision } => {
+                self.semantic_tokens_came(&path, revision, Some(&result), encoding)
             }
             Request::Completion { path, line, col } => {
                 self.completed(path, line, col, &result, encoding)
