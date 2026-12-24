@@ -1532,3 +1532,39 @@ fn only_the_focused_group_marks_its_line_when_asked() {
     );
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn the_column_highlight_runs_straight_down_past_inlay_hints() {
+    let text =
+        "fn main() {\n    let x = add(1, 2);\n    let yy = 3;\n    zzzzzzzzzzzzzzzzzzzzzzzz;\n}\n";
+    let mut fx = Fixture::new("column-hints", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the hints", |app| app.inlay_hints.contains_key(&path));
+    // At `,`: after `: i32` and `a: `, eight cells right of its column.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 17);
+    let rows = |fx: &mut Fixture| {
+        fx.draw();
+        let t = fx.app.view.groups[0].text;
+        (0..5)
+            .map(|y| {
+                (0..t.width)
+                    .map(|x| text_cell(fx, 0, x, y).bg)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    line_highlight("none", "underline", false, false);
+    let off = rows(&mut fx);
+    line_highlight("none", "underline", true, false);
+    let on = rows(&mut fx);
+    let caret = fx.terminal.get_cursor_position().unwrap();
+    let x = (caret.x - fx.app.view.groups[0].text.x) as usize;
+    assert_eq!(x, 25, "the caret, past the hints");
+    for (y, (off, on)) in off.iter().zip(&on).enumerate() {
+        let tinted: Vec<usize> = (0..off.len()).filter(|&i| off[i] != on[i]).collect();
+        assert_eq!(tinted, [x], "row {y}");
+    }
+    settings::apply(settings::Settings::default());
+}

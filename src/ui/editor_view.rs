@@ -427,7 +427,7 @@ pub(super) fn render_editor(
     frame.render_widget(Paragraph::new(numbers), gutter);
     frame.render_widget(Paragraph::new(lines), text);
     // `editor.renderLineHighlight`: every cursor's row, under everything
-    // painted later; `vcrust.columnHighlight`: the first cursor's column.
+    // painted later. The column comes after inlay hints, which shift cells.
     let lit = focused || !settings.line_highlight_only_when_focus;
     let mode = settings.render_line_highlight.as_str();
     let line_mark = lit && matches!(mode, "line" | "all");
@@ -452,19 +452,6 @@ pub(super) fn render_editor(
             }
             if gutter_mark {
                 (gutter.x..gutter.right()).for_each(|x| wash(&mut buf[(x, y)]));
-            }
-        }
-        let column = ed.cell_of(cursor.line, ed.cursor_vcol());
-        if lit
-            && settings.column_highlight
-            && let Some((_, x)) = column
-        {
-            let x = text.x + x as u16;
-            for y in text.y..text.bottom() {
-                // Where it crosses a tinted row, once.
-                if !(row_tint && cursor_rows.binary_search(&y).is_ok()) {
-                    wash(&mut buf[(x, y)]);
-                }
             }
         }
     }
@@ -573,6 +560,25 @@ pub(super) fn render_editor(
         x + before as usize
     };
     paint_rulers(frame.buffer_mut(), ed, visible.clone(), text);
+    // `vcrust.columnHighlight`: straight down from the first cursor as drawn,
+    // past hints before it; faint enough to show what is under it.
+    let column = ed
+        .cell_of(cursor.line, ed.cursor_vcol())
+        .map(|(row, x)| shifted(row, x))
+        .filter(|&x| x < text.width as usize);
+    if lit
+        && settings.column_highlight
+        && let Some(x) = column
+    {
+        let buf = frame.buffer_mut();
+        let x = text.x + x as u16;
+        for y in text.y..text.bottom() {
+            // Where it crosses a tinted row, once.
+            if !(row_tint && cursor_rows.binary_search(&y).is_ok()) {
+                wash(&mut buf[(x, y)]);
+            }
+        }
+    }
 
     let bar = Bar::new(buffer_lines, text.height as usize, scroll_line);
     scrollbar::render(frame.buffer_mut(), scrollbar, bar, vertical_look);
