@@ -68,7 +68,7 @@ impl TerminalSession {
         enable_raw_mode()?;
         ACTIVE.store(true, Ordering::SeqCst);
         let terminal = execute!(io::stdout(), EnterAlternateScreen)
-            .and_then(|()| Terminal::new(Anchored(CrosstermBackend::new(io::stdout()))));
+            .and_then(|()| Terminal::new(Anchored::new(CrosstermBackend::new(io::stdout()))));
         let terminal = match terminal {
             Ok(terminal) => terminal,
             Err(err) => {

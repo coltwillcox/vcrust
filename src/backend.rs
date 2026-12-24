@@ -8,8 +8,13 @@
 //! column right, over the scrollbar and the frame, and stays there: ratatui
 //! won't redraw cells it thinks unchanged. Moved to after such a cell, the
 //! next one is where ratatui thinks; at worst the symbol is clipped.
+//!
+//! Each frame is also one synchronized update (mode 2026: the terminal shows
+//! it whole), with the cursor hidden while cells are written and shown only
+//! once back on the caret: else a frame changing a cell on every row (the
+//! column highlight) shows the cursor running down the rows.
 
-use std::io::Stdout;
+use std::io::{Stdout, Write};
 
 use ratatui::{
     Terminal,
@@ -21,17 +26,47 @@ use ratatui::{
 /// The terminal VCRust draws to.
 pub type Screen = Terminal<Anchored<CrosstermBackend<Stdout>>>;
 
-/// A backend whose runs of cells end after each unsure one.
-#[derive(Debug)]
-pub struct Anchored<B>(pub B);
+/// Begins and ends a synchronized update; terminals without one ignore it.
+const BEGIN_SYNC: &[u8] = b"\x1b[?2026h";
+const END_SYNC: &[u8] = b"\x1b[?2026l";
 
-impl<B: Backend> Backend for Anchored<B> {
+/// A backend whose runs of cells end after each unsure one, drawing each
+/// frame as one update.
+#[derive(Debug)]
+pub struct Anchored<B> {
+    inner: B,
+    /// Cells were written since the last flush.
+    in_frame: bool,
+    /// The cursor is to show once placed.
+    show: bool,
+}
+
+impl<B> Anchored<B> {
+    pub fn new(inner: B) -> Self {
+        Self {
+            inner,
+            in_frame: false,
+            show: false,
+        }
+    }
+}
+
+impl<B: Backend + Write> Backend for Anchored<B>
+where
+    B::Error: From<std::io::Error>,
+{
     type Error = B::Error;
 
     fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
     {
+        // A frame starts with its cells (ratatui writes them first).
+        if !self.in_frame {
+            self.in_frame = true;
+            self.inner.write_all(BEGIN_SYNC)?;
+            self.inner.hide_cursor()?;
+        }
         let cells: Vec<_> = content.collect();
         let mut run = Vec::new();
         let mut i = 0;
@@ -44,61 +79,77 @@ impl<B: Backend> Backend for Anchored<B> {
             }
             // Each draw starts with a move to its first cell.
             if !run.is_empty() {
-                self.0.draw(run.drain(..))?;
+                self.inner.draw(run.drain(..))?;
             }
             // Its neighbour first, so a terminal drawing it two wide shows
             // it whole over that cell rather than have the neighbour cut it.
             if let Some(&next) = cells.get(i).filter(|n| (n.0, n.1) == (x + 1, y)) {
-                self.0.draw(std::iter::once(next))?;
+                self.inner.draw(std::iter::once(next))?;
                 i += 1;
             }
-            self.0.draw(std::iter::once((x, y, cell)))?;
+            self.inner.draw(std::iter::once((x, y, cell)))?;
         }
         if run.is_empty() {
             Ok(())
         } else {
-            self.0.draw(run.into_iter())
+            self.inner.draw(run.into_iter())
         }
     }
 
     fn append_lines(&mut self, n: u16) -> Result<(), Self::Error> {
-        self.0.append_lines(n)
+        self.inner.append_lines(n)
     }
 
     fn hide_cursor(&mut self) -> Result<(), Self::Error> {
-        self.0.hide_cursor()
+        self.show = false;
+        self.inner.hide_cursor()
     }
 
+    /// In a frame, once the cursor is placed: ratatui shows it first.
     fn show_cursor(&mut self) -> Result<(), Self::Error> {
-        self.0.show_cursor()
+        if self.in_frame {
+            self.show = true;
+            return Ok(());
+        }
+        self.inner.show_cursor()
     }
 
     fn get_cursor_position(&mut self) -> Result<Position, Self::Error> {
-        self.0.get_cursor_position()
+        self.inner.get_cursor_position()
     }
 
     fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> Result<(), Self::Error> {
-        self.0.set_cursor_position(position)
+        self.inner.set_cursor_position(position)?;
+        if std::mem::take(&mut self.show) {
+            self.inner.show_cursor()?;
+        }
+        Ok(())
     }
 
     fn clear(&mut self) -> Result<(), Self::Error> {
-        self.0.clear()
+        self.inner.clear()
     }
 
     fn clear_region(&mut self, clear_type: ClearType) -> Result<(), Self::Error> {
-        self.0.clear_region(clear_type)
+        self.inner.clear_region(clear_type)
     }
 
     fn size(&self) -> Result<Size, Self::Error> {
-        self.0.size()
+        self.inner.size()
     }
 
     fn window_size(&mut self) -> Result<WindowSize, Self::Error> {
-        self.0.window_size()
+        self.inner.window_size()
     }
 
     fn flush(&mut self) -> Result<(), Self::Error> {
-        self.0.flush()
+        if std::mem::take(&mut self.show) {
+            self.inner.show_cursor()?;
+        }
+        if std::mem::take(&mut self.in_frame) {
+            self.inner.write_all(END_SYNC)?;
+        }
+        Backend::flush(&mut self.inner)
     }
 }
 
@@ -147,7 +198,7 @@ mod tests {
     #[test]
     fn the_cursor_moves_again_after_an_unsure_symbol() {
         let out = Out::default();
-        let backend = Anchored(CrosstermBackend::new(out.clone()));
+        let backend = Anchored::new(CrosstermBackend::new(out.clone()));
         let options = TerminalOptions {
             viewport: Viewport::Fixed(Rect::new(0, 0, 6, 1)),
         };
@@ -170,6 +221,38 @@ mod tests {
         assert!(between.contains("\x1b[1;4H"), "{written:?}");
     }
 
+    #[test]
+    fn a_frame_is_one_update_with_the_cursor_shown_only_on_the_caret() {
+        let out = Out::default();
+        let backend = Anchored::new(CrosstermBackend::new(out.clone()));
+        let options = TerminalOptions {
+            viewport: Viewport::Fixed(Rect::new(0, 0, 6, 3)),
+        };
+        let mut terminal = Terminal::with_options(backend, options).unwrap();
+        terminal
+            .draw(|frame| {
+                frame.render_widget("a\nb\nc", frame.area());
+                frame.set_cursor_position((4, 1));
+            })
+            .unwrap();
+        let written = String::from_utf8(out.0.borrow().clone()).unwrap();
+        let at = |needle: &str| written.rfind(needle).expect(needle);
+        assert!(written.starts_with("\x1b[?2026h\x1b[?25l"), "{written:?}");
+        assert!(written.ends_with("\x1b[?2026l"), "{written:?}");
+        // Cells, then the move to the caret, then shown.
+        assert!(at("c") < at("\x1b[2;5H"), "{written:?}");
+        assert!(at("\x1b[2;5H") < at("\x1b[?25h"), "{written:?}");
+        assert_eq!(written.matches("\x1b[?25h").count(), 1, "{written:?}");
+
+        // Outside a frame (leaving), at once.
+        out.0.borrow_mut().clear();
+        terminal.show_cursor().unwrap();
+        assert_eq!(
+            String::from_utf8(out.0.borrow().clone()).unwrap(),
+            "\x1b[?25h"
+        );
+    }
+
     /// A terminal that draws `✍` two wide, as kitty: `日` stands in for it.
     fn as_kitty(out: &Out, parser: &mut vt100::Parser) {
         let written = String::from_utf8(std::mem::take(&mut *out.0.borrow_mut())).unwrap();
@@ -179,7 +262,7 @@ mod tests {
     #[test]
     fn a_wider_drawn_symbol_shifts_nothing_after_it() {
         let out = Out::default();
-        let backend = Anchored(CrosstermBackend::new(out.clone()));
+        let backend = Anchored::new(CrosstermBackend::new(out.clone()));
         let options = TerminalOptions {
             viewport: Viewport::Fixed(Rect::new(0, 0, 8, 1)),
         };
