@@ -437,26 +437,18 @@ fn on_response(
         }
         Some(Pending::Completions(text)) if ok => {
             let targets = message["body"]["targets"].as_array().cloned();
-            // Its columns start at 1, as ours.
-            let utf16_to_chars = |units: usize| {
-                let mut seen = 0;
-                text.chars()
-                    .take_while(|c| {
-                        seen += c.len_utf16();
-                        seen <= units
-                    })
-                    .count()
-            };
             let items = targets
                 .unwrap_or_default()
                 .iter()
-                .map(|t| Completion {
-                    label: t["label"].as_str().unwrap_or_default().to_string(),
-                    text: t["text"].as_str().map(String::from),
-                    start: t["start"]
-                        .as_u64()
-                        .map(|s| utf16_to_chars((s as usize).saturating_sub(1))),
-                    length: t["length"].as_u64().map(|l| l as usize),
+                .map(|t| {
+                    let (start, length) =
+                        completion_span(&text, t["start"].as_u64(), t["length"].as_u64());
+                    Completion {
+                        label: t["label"].as_str().unwrap_or_default().to_string(),
+                        text: t["text"].as_str().map(String::from),
+                        start,
+                        length,
+                    }
                 })
                 .collect();
             updates.push(Update::Completions { text, items });
@@ -529,4 +521,51 @@ fn on_response(
         _ => {}
     }
     drop_session
+}
+
+/// A completion target's `start` (1-based, as the columns we ask in) and
+/// `length` in `text`, both counted in UTF-16 units, as chars. Without a
+/// start, the length is taken as chars.
+fn completion_span(
+    text: &str,
+    start: Option<u64>,
+    length: Option<u64>,
+) -> (Option<usize>, Option<usize>) {
+    let chars_in = |units: usize| {
+        let mut seen = 0;
+        text.chars()
+            .take_while(|c| {
+                seen += c.len_utf16();
+                seen <= units
+            })
+            .count()
+    };
+    let units = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+    let Some(start) = start.map(|s| units(s).saturating_sub(1)) else {
+        return (None, length.map(units));
+    };
+    let from = chars_in(start);
+    let length = length.map(|l| chars_in(start.saturating_add(units(l))) - from);
+    (Some(from), length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::completion_span;
+
+    #[test]
+    fn completion_spans_count_utf16_units_as_chars() {
+        // `😀` is two units, one char: `x.` starts at unit 4, char 3.
+        let text = "😀 x.";
+        assert_eq!(completion_span(text, Some(4), Some(2)), (Some(2), Some(2)));
+        // Over the emoji: two units, one char.
+        assert_eq!(completion_span(text, Some(1), Some(3)), (Some(0), Some(2)));
+        assert_eq!(completion_span("ab", Some(1), Some(2)), (Some(0), Some(2)));
+        assert_eq!(completion_span("ab", None, Some(2)), (None, Some(2)));
+        assert_eq!(
+            completion_span("ab", Some(9), Some(9)),
+            (Some(2), Some(0)),
+            "past the end"
+        );
+    }
 }
