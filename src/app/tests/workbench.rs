@@ -173,6 +173,28 @@ fn the_markdown_preview_renders_follows_edits_and_scrolls() {
 }
 
 #[test]
+fn a_session_brings_back_the_settings_editor() {
+    let mut fx = Fixture::new("session-settings", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    fx.app.run_command(Command::OpenSettings);
+    let session = fx.app.session();
+    // Through the session file, as it is saved.
+    let json = serde_json::to_string(&session).unwrap();
+    assert_eq!(json.matches("\"settings\":true").count(), 1, "{json}");
+    let session: crate::session::Session = serde_json::from_str(&json).unwrap();
+
+    fx.ctrl('w');
+    fx.ctrl('w');
+    assert_eq!(fx.app.workspace.tab_count(), 0);
+    fx.app.apply_session(session);
+    assert_eq!(fx.app.workspace.tab_count(), 2);
+    assert!(fx.app.workspace.settings_active());
+    fx.app.open_startup_editor();
+    assert_eq!(fx.app.workspace.tab_count(), 2, "nothing added");
+    assert!(fx.screen().contains("Edit in settings.json"));
+}
+
+#[test]
 fn a_session_brings_back_tabs_cursors_and_the_sidebar() {
     let mut fx = Fixture::new("session", &[("a.txt", "a\nb\nc\n"), ("b.txt", "b\n")]);
     fx.open("a.txt");

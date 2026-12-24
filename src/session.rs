@@ -79,6 +79,9 @@ pub struct TabState {
     pub col: usize,
     pub scroll_line: usize,
     pub scroll_col: usize,
+    /// The Settings editor rather than a file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub settings: bool,
 }
 
 /// FNV-1a: stable across builds.

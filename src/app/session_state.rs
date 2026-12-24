@@ -6,6 +6,7 @@ use crate::{
     editor::ViewState,
     icons::Activity,
     session::{GroupState, Session, TabState},
+    workspace::SavedTab,
 };
 
 use super::{App, OutlineSort};
@@ -23,16 +24,23 @@ impl App {
             .map(|(tabs, active)| GroupState {
                 tabs: tabs
                     .into_iter()
-                    .map(|(path, view)| {
-                        let (line, col) = view.cursor();
-                        let (scroll_line, scroll_col) = view.scroll();
-                        TabState {
-                            path,
-                            line,
-                            col,
-                            scroll_line,
-                            scroll_col,
+                    .map(|tab| match tab {
+                        SavedTab::File(path, view) => {
+                            let (line, col) = view.cursor();
+                            let (scroll_line, scroll_col) = view.scroll();
+                            TabState {
+                                path,
+                                line,
+                                col,
+                                scroll_line,
+                                scroll_col,
+                                settings: false,
+                            }
                         }
+                        SavedTab::Settings => TabState {
+                            settings: true,
+                            ..TabState::default()
+                        },
                     })
                     .collect(),
                 active,
@@ -153,9 +161,12 @@ impl App {
                     .tabs
                     .into_iter()
                     .map(|tab| {
+                        if tab.settings {
+                            return SavedTab::Settings;
+                        }
                         let view =
                             ViewState::at(tab.line, tab.col, tab.scroll_line, tab.scroll_col);
-                        (tab.path, view)
+                        SavedTab::File(tab.path, view)
                     })
                     .collect();
                 (tabs, group.active)

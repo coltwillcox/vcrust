@@ -229,7 +229,7 @@ fn a_layout_comes_back_without_the_files_gone() {
     assert_eq!(layout[1].0.len(), 2, "not the untitled tab");
     layout[1]
         .0
-        .push((dir.join("gone"), ViewState::at(0, 0, 0, 0)));
+        .push(SavedTab::File(dir.join("gone"), ViewState::at(0, 0, 0, 0)));
 
     let mut back = Workspace::new(dir.clone());
     back.restore_layout(layout, 1, true);
@@ -274,9 +274,22 @@ fn the_settings_editor_is_one_tab_of_its_own() {
     ws.activate(0);
     assert_eq!(ws.active().unwrap().cursor().col, 1);
 
-    // Not saved in the session; closing it closes no document.
+    // Saved in the session, active, and back as one tab.
+    ws.activate(1);
     let layout = ws.layout();
-    assert_eq!(layout[0].0.len(), 1, "a only");
+    assert_eq!(
+        layout[0],
+        (vec![layout[0].0[0].clone(), SavedTab::Settings], Some(1))
+    );
+    let mut twice = layout.clone();
+    twice[1].0.push(SavedTab::Settings);
+    let mut back = Workspace::new(dir.clone());
+    back.restore_layout(twice, 0, false);
+    assert!(back.settings_active());
+    assert!(back.group_shows_settings(0) && !back.group_shows_settings(1));
+    assert_eq!(back.group_tabs(1), [Some(0), Some(1)], "no second Settings");
+
+    // Closing it closes no document.
     ws.close(1);
     assert!(!ws.settings_active());
     assert_eq!(ws.docs().len(), 2);

@@ -201,22 +201,25 @@ impl Workspace {
             .map(|g| {
                 let mut active = None;
                 let mut tabs = Vec::new();
-                // Skip diff and Settings tabs.
+                // Files and the Settings editor; not diffs, previews or
+                // untitled files.
                 for (i, tab) in g.tabs.iter().enumerate() {
-                    let Content::Doc { doc, diff: None } = tab.content else {
-                        continue;
-                    };
-                    let ed = &self.docs[doc];
-                    let Some(path) = ed.buffer.path() else {
-                        continue;
+                    let saved = match tab.content {
+                        Content::Doc { doc, diff: None } => {
+                            let ed = &self.docs[doc];
+                            let Some(path) = ed.buffer.path() else {
+                                continue;
+                            };
+                            let view = tab.view.unwrap_or_else(|| ed.view_state());
+                            SavedTab::File(path.to_path_buf(), view)
+                        }
+                        Content::Settings => SavedTab::Settings,
+                        _ => continue,
                     };
                     if g.active == Some(i) {
                         active = Some(tabs.len());
                     }
-                    tabs.push((
-                        path.to_path_buf(),
-                        tab.view.unwrap_or_else(|| ed.view_state()),
-                    ));
+                    tabs.push(saved);
                 }
                 let active = active.or((!tabs.is_empty()).then_some(0));
                 (tabs, active)
@@ -233,7 +236,24 @@ impl Workspace {
         let mut focus = 0;
         for (n, (tabs, active)) in layout.into_iter().enumerate() {
             let mut group = Group::default();
-            for (i, (path, view)) in tabs.into_iter().enumerate() {
+            for (i, saved) in tabs.into_iter().enumerate() {
+                let (path, view) = match saved {
+                    SavedTab::File(path, view) => (path, view),
+                    // One only, in its first group.
+                    SavedTab::Settings => {
+                        let shown = groups
+                            .iter()
+                            .chain([&group])
+                            .any(|g: &Group| g.tabs.iter().any(|t| t.content == Content::Settings));
+                        if !shown {
+                            if active == Some(i) || group.active.is_none() {
+                                group.active = Some(group.tabs.len());
+                            }
+                            group.tabs.push(Tab::new(Content::Settings));
+                        }
+                        continue;
+                    }
+                };
                 let found = self
                     .docs
                     .iter()

@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **Call hierarchy** - `Shift+Alt+H` (Calls: Show Call Hierarchy, or Peek Call Hierarchy in the editor's menu) shows the function's callers in the peek under the line, as a tree beside the selected call's code: a row per function with where it calls and how often, `→` / `←` opening and closing a row (its callers asked of the language server then), `Enter` going to the call; `Shift+Alt+H` again, or the title's `⇄`, turns to the calls it makes
 - **Drop shadows** - `vcrust.dropShadows` (off by default): completion lists, signature help, hovers, menus, the palette, prompts, the find widget and About darken the cells right of and below them, their text kept, so they float over the editor; a box drawn over another's shadow stays clear, and lines joining a box still join under its shadow
 
+- **Settings tab in the session** - an open Settings editor comes back in its group and place when the folder reopens, active if it was
 ### 🐛 Fixed
 - **Bookmarks and breakpoints after Change End of Line Sequence** - converting between LF and CRLF moved bookmarks and breakpoints to other lines at the next edit, and undoing the conversion removed them all; a snippet's tab stops now end with the conversion
 - **Blank line left on save** - with Trim Final Newlines, Trim Trailing Whitespace and Insert Final Newline all on, a file ending in a line of only spaces, without a line break, was saved with a blank line at its end

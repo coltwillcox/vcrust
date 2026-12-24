@@ -17,7 +17,16 @@ mod tests;
 mod views;
 
 /// A group's saved tabs (file and view each) and active index.
-pub type GroupLayout = (Vec<(PathBuf, ViewState)>, Option<usize>);
+pub type GroupLayout = (Vec<SavedTab>, Option<usize>);
+
+/// A tab as the session keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SavedTab {
+    /// A file and its view.
+    File(PathBuf, ViewState),
+    /// The Settings editor.
+    Settings,
+}
 
 /// Max editor groups.
 pub const MAX_GROUPS: usize = 4;
