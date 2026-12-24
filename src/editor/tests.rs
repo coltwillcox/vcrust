@@ -1241,6 +1241,28 @@ fn saving_trims_the_blank_lines_at_the_end() {
 }
 
 #[test]
+fn saving_trims_a_last_line_of_spaces_without_a_break_before_a_final_newline() {
+    let dir = std::env::temp_dir().join(format!("vcrust-trim-last-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.txt");
+    crate::settings::apply(crate::settings::Settings {
+        trim_final_newlines: true,
+        trim_trailing_whitespace: true,
+        insert_final_newline: true,
+        ..Default::default()
+    });
+    let text = "a\n\n  ";
+    std::fs::write(&path, text).unwrap();
+    let mut ed = Editor::new(Buffer::open(&path).unwrap());
+    ed.save().unwrap();
+    crate::settings::apply(crate::settings::Settings::default());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n");
+    ed.undo();
+    assert_eq!(ed.buffer.contents(), text, "one undo step");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn blank_lines_are_enclosed_by_the_blocks_around_them() {
     let ed = editor("fn a() {\n    if x {\n        y();\n\n    }\n\n    z();\n}\n\n\nfn b() {}\n");
     assert_eq!(ed.enclosing(3), [0, 1], "blank, in the if");

@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### 🐛 Fixed
+- **Blank line left on save** - with Trim Final Newlines, Trim Trailing Whitespace and Insert Final Newline all on, a file ending in a line of only spaces, without a line break, was saved with a blank line at its end
 - **Unsaved changes shown as saved** - after more than 10,000 undo steps, undoing all that were kept marked the file unmodified, though its oldest edits were still in it, so closing it didn't ask to save
 
 ## [0.26.4] - 2026-12-20
