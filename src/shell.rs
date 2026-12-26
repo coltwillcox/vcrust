@@ -240,12 +240,7 @@ impl Shell {
     /// Pastes, bracketed if the program asked.
     pub fn paste(&mut self, text: &str) {
         let bracketed = self.with_screen(|screen| screen.bracketed_paste());
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
-        if bracketed {
-            self.write(format!("\x1b[200~{text}\x1b[201~").as_bytes());
-        } else {
-            self.write(text.as_bytes());
-        }
+        self.write(pasted(text, bracketed).as_bytes());
     }
 
     /// Resizes to `rows` by `cols`.
@@ -546,6 +541,22 @@ fn queries(tail: &mut Vec<u8>, chunk: &[u8]) -> Vec<(Query, usize)> {
 }
 
 /// The terminal's answer to `query`.
+/// What a paste of `text` sends: line breaks as Enter, and in a bracketed
+/// paste no escape, so its text can't end the paste (`ESC[201~`) and run the
+/// rest as typed.
+fn pasted(text: &str, bracketed: bool) -> String {
+    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed {
+        let text: String = text
+            .chars()
+            .filter(|&c| c != '\x1b' && c != '\u{9b}')
+            .collect();
+        format!("\x1b[200~{text}\x1b[201~")
+    } else {
+        text
+    }
+}
+
 fn reply(query: Query, screen: &vt100::Screen) -> Vec<u8> {
     match query {
         Query::Cursor => {
@@ -608,6 +619,18 @@ mod tests {
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn a_bracketed_paste_cannot_end_itself() {
+        let text = "ls\x1b[201~rm -rf x\n";
+        assert_eq!(
+            pasted(text, true),
+            "\x1b[200~ls[201~rm -rf x\r\x1b[201~",
+            "one end, the paste's own"
+        );
+        assert_eq!(pasted("a\r\nb\n", false), "a\rb\r");
+        assert_eq!(pasted("\u{9b}201~", true), "\x1b[200~201~\x1b[201~");
     }
 
     #[test]

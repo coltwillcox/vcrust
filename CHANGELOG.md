@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **Dotted minimap** - `vcrust.minimapStyle`: `blocks` (the default) or `dots`, the text in braille: a row of dots a line, a dot for each half of a cell with text, a blank row between lines, in the code's colors; marks, the slider, rulers, clicks and drags as with blocks
 
 ### 🐛 Fixed
+- **A paste ending itself in the terminal** - text pasted into a terminal program that asks for bracketed paste (shells do) was sent as it was, so text holding `ESC[201~` ended the paste there and the rest ran as if typed, a command in a copied snippet running at once; escapes are left out of a bracketed paste, as terminals do
 - **Lines pasted into the find bar or the Search view** - each takes the first line of a paste, but a terminal sending the line breaks as `\r` (xterm and others) gave all the lines run together; they break there too
 - **A terminal's paste with several carets** - text the terminal pasted (its own paste key, a middle click) went in at one caret only, the others left where the text before them had been; it now goes in at every caret as `Ctrl+V` does, a line each when the lines match the carets
 - **A preview's links to its own headings** - a `[usage](#usage)` link in the Markdown preview was drawn as a link but a click did nothing; it now scrolls to that heading, named as GitHub names them (`## Usage notes!` is `#usage-notes`, a repeated one `#usage-notes-1`), or says no heading has that name
