@@ -123,6 +123,7 @@ impl App {
     /// `workspace/codeLens/refresh`: asks again for every file's lenses,
     /// keeping those shown meanwhile.
     pub(super) fn code_lenses_changed(&mut self) {
+        self.prepared_language.clear();
         for ed in self.workspace.docs_mut() {
             if ed.code_lens_revision().is_some() {
                 let lenses = ed.code_lenses().to_vec();

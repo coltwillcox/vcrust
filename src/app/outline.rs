@@ -101,37 +101,42 @@ impl App {
                 .iter()
                 .any(|ed| ed.buffer.path() == Some(path))
         });
-        for (path, revision) in &shown {
-            self.refresh_folding(path, *revision);
-            self.refresh_inlay_hints(path, *revision);
-            self.refresh_semantic_tokens(path, *revision);
-            self.refresh_code_lens(path, *revision);
-            self.refresh_document_colors(path, *revision);
-        }
         for (path, revision) in shown {
-            if self
-                .symbols
-                .get(&path)
-                .is_some_and(|s| s.revision == revision)
-                || !self.lsp.has_server(&path)
-                || self
-                    .lsp
-                    .capability(&path, "documentSymbolProvider")
-                    .is_none()
-                || self
-                    .lsp
-                    .waiting(|r| matches!(r, Request::Symbols { path: p, .. } if *p == path))
-            {
-                continue;
-            }
-            let params = json!({"textDocument": {"uri": lsp::path_to_uri(&path)}});
-            let request = Request::Symbols {
-                path: path.clone(),
-                revision,
-            };
-            self.lsp
-                .request(&path, "textDocument/documentSymbol", params, request);
+            self.refresh_language(&path, revision);
         }
+    }
+
+    /// Asks the language server for what drawing `path` takes, unless known
+    /// for `revision` or asked: folding ranges, inlay hints, semantic
+    /// tokens, code lenses, colors and symbols.
+    pub(super) fn refresh_language(&mut self, path: &Path, revision: u64) {
+        self.refresh_folding(path, revision);
+        self.refresh_inlay_hints(path, revision);
+        self.refresh_semantic_tokens(path, revision);
+        self.refresh_code_lens(path, revision);
+        self.refresh_document_colors(path, revision);
+        if self
+            .symbols
+            .get(path)
+            .is_some_and(|s| s.revision == revision)
+            || !self.lsp.has_server(path)
+            || self
+                .lsp
+                .capability(path, "documentSymbolProvider")
+                .is_none()
+            || self
+                .lsp
+                .waiting(|r| matches!(r, Request::Symbols { path: p, .. } if p == path))
+        {
+            return;
+        }
+        let params = json!({"textDocument": {"uri": lsp::path_to_uri(path)}});
+        let request = Request::Symbols {
+            path: path.to_path_buf(),
+            revision,
+        };
+        self.lsp
+            .request(path, "textDocument/documentSymbol", params, request);
     }
 
     /// Requests folding ranges for `path` unless they match `revision`.

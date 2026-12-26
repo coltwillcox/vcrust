@@ -110,11 +110,23 @@ pub use view::*;
 const HIGHLIGHT_FRAME: Duration = Duration::from_millis(30);
 
 /// Tabs not shown: the time each slice of their highlighting takes on this
-/// thread, and the pause between slices, for keys to come first.
+/// thread, and the pause between steps of readying them, for keys to come
+/// first.
 const BACKGROUND_HIGHLIGHT_BUDGET: Duration = Duration::from_millis(4);
-const BACKGROUND_HIGHLIGHT_PAUSE: Duration = Duration::from_millis(15);
+const BACKGROUND_PAUSE: Duration = Duration::from_millis(15);
 
-/// Rows a tab not yet drawn is highlighted for, before any editor is.
+/// A step of readying a tab not shown.
+enum Background {
+    /// Highlighting, as far as it would show from `top`.
+    Highlight { doc: usize, top: usize },
+    /// Gutter markers and merge conflicts.
+    Prepare { doc: usize },
+    /// The language server's folding, hints, tokens, lenses, colors and
+    /// symbols.
+    Language { path: PathBuf, revision: u64 },
+}
+
+/// Rows a tab not yet drawn is prepared for, before any editor is.
 const BACKGROUND_ROWS: usize = 60;
 
 /// Something the event loop waits for when no event comes: the time till it is
@@ -148,10 +160,10 @@ const TIMERS: &[Timer] = &[
         wait: App::auto_save_wait,
         fire: Some(App::auto_save_timed_out),
     },
-    // Tabs not shown, highlighted ahead while idle.
+    // Tabs not shown, made ready while idle.
     Timer {
-        wait: App::background_highlight_wait,
-        fire: Some(App::highlight_background),
+        wait: App::background_wait,
+        fire: Some(App::prepare_background),
     },
     // A big file's gutter markers, diffed whole once edits pause.
     Timer {
@@ -432,6 +444,9 @@ pub struct App {
     pub completion: Option<completion::Completion>,
     /// Open files' symbols.
     pub symbols: HashMap<PathBuf, outline::DocSymbols>,
+    /// Files not shown whose language server requests were made, and for
+    /// which text: asked once per edit (see [`App::prepare_background`]).
+    prepared_language: HashMap<PathBuf, u64>,
     pub outline: outline::Outline,
     /// Signature popup.
     pub signature: Option<completion::SignatureHelp>,
@@ -606,6 +621,7 @@ impl App {
             lsp,
             completion: None,
             symbols: HashMap::new(),
+            prepared_language: HashMap::new(),
             outline: outline::Outline::default(),
             signature: None,
             pending_save: None,
@@ -706,11 +722,11 @@ impl App {
         Ok(())
     }
 
-    /// A document not shown with highlighting to do, and the first line its
-    /// tab would show; while nothing shown has any and no worker runs
-    /// (`vcrust.backgroundHighlighting`).
-    fn background_tab(&self) -> Option<(usize, usize)> {
-        if !crate::settings::current().background_highlighting
+    /// What a tab not shown still lacks, to be ready as if shown before;
+    /// while nothing shown waits for highlighting and no worker runs
+    /// (`vcrust.prepareBackgroundTabs`). Colors come first, for every tab.
+    fn background_work(&self) -> Option<Background> {
+        if !crate::settings::current().prepare_background_tabs
             || self.view.highlight_pending
             || crate::syntax::busy()
         {
@@ -718,13 +734,28 @@ impl App {
         }
         let rows = self.background_rows();
         let docs = self.workspace.docs();
-        self.workspace
-            .hidden_docs()
-            .into_iter()
-            .find(|&(doc, top)| docs[doc].highlight_ahead_pending(top, rows))
+        let hidden = self.workspace.hidden_docs();
+        if let Some(&(doc, top)) = hidden
+            .iter()
+            .find(|&&(doc, top)| docs[doc].highlight_ahead_pending(top, rows))
+        {
+            return Some(Background::Highlight { doc, top });
+        }
+        if let Some(&(doc, _)) = hidden.iter().find(|&&(doc, _)| docs[doc].prepare_pending()) {
+            return Some(Background::Prepare { doc });
+        }
+        hidden.iter().find_map(|&(doc, _)| {
+            let path = docs[doc].buffer.path()?;
+            let revision = docs[doc].buffer.revision();
+            let asked = self.prepared_language.get(path) == Some(&revision);
+            (!asked && self.lsp.has_server(path)).then(|| Background::Language {
+                path: path.to_path_buf(),
+                revision,
+            })
+        })
     }
 
-    /// Rows a tab not yet drawn is highlighted for: as many as the tallest
+    /// Rows a tab not yet drawn is prepared for: as many as the tallest
     /// shown.
     fn background_rows(&self) -> usize {
         self.workspace
@@ -736,18 +767,30 @@ impl App {
             .unwrap_or(BACKGROUND_ROWS)
     }
 
-    fn background_highlight_wait(&self) -> Option<Duration> {
-        self.background_tab().map(|_| BACKGROUND_HIGHLIGHT_PAUSE)
+    fn background_wait(&self) -> Option<Duration> {
+        self.background_work().map(|_| BACKGROUND_PAUSE)
     }
 
-    /// A slice of a tab's highlighting, or a worker started for it.
-    fn highlight_background(&mut self) {
-        let Some((doc, top)) = self.background_tab() else {
-            return;
-        };
-        let rows = self.background_rows();
-        let deadline = Instant::now() + BACKGROUND_HIGHLIGHT_BUDGET;
-        self.workspace.docs_mut()[doc].highlight_ahead(top, rows, deadline);
+    /// One step of readying a tab not shown: a slice of its highlighting (or
+    /// a worker started for it), its markers and conflicts, or its language
+    /// server requests.
+    fn prepare_background(&mut self) {
+        match self.background_work() {
+            Some(Background::Highlight { doc, top }) => {
+                let rows = self.background_rows();
+                let deadline = Instant::now() + BACKGROUND_HIGHLIGHT_BUDGET;
+                self.workspace.docs_mut()[doc].highlight_ahead(top, rows, deadline);
+            }
+            Some(Background::Prepare { doc }) => self.workspace.docs_mut()[doc].prepare(),
+            Some(Background::Language { path, revision }) => {
+                self.refresh_language(&path, revision);
+                self.prepared_language.insert(path, revision);
+                let docs = self.workspace.docs();
+                self.prepared_language
+                    .retain(|path, _| docs.iter().any(|ed| ed.buffer.path() == Some(path)));
+            }
+            None => {}
+        }
     }
 
     /// Time until an editor's followed gutter markers are diffed whole.

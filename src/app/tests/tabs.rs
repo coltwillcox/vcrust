@@ -919,16 +919,39 @@ fn a_line_under_the_tabs_opens_under_the_active_one() {
     crate::settings::apply(crate::settings::Settings::default());
 }
 
+/// Runs the event loop's readying of tabs not shown until it's done.
+fn prepare_background_tabs(fx: &mut Fixture) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "timed out readying tabs");
+        // Language server answers, as the loop takes them.
+        while let Ok(event) = fx.events.try_recv() {
+            fx.app.handle(event).unwrap();
+        }
+        match fx.app.background_wait() {
+            Some(wait) => {
+                std::thread::sleep(wait);
+                fx.app.prepare_background();
+            }
+            None if crate::syntax::busy() || fx.app.lsp.waiting(|_| true) => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            None => return,
+        }
+    }
+}
+
 #[test]
-fn tabs_not_shown_are_highlighted_ahead_while_idle() {
+fn tabs_not_shown_are_made_ready_while_idle() {
     // Far enough down that reaching it takes a worker.
     let text: String = (0..3_000)
         .map(|i| format!("fn f{i}() {{ let s = \"{i}\"; }}\n"))
         .collect();
     let mut fx = Fixture::new(
-        "background-highlight",
+        "background-tabs",
         &[("big.rs", &text), ("small.rs", "fn main() {}\n")],
-    );
+    )
+    .with_mock_lsp();
     fx.resize(100, 30);
     fx.open("small.rs");
     fx.draw();
@@ -938,40 +961,43 @@ fn tabs_not_shown_are_highlighted_ahead_while_idle() {
     fx.app.workspace.active_mut().unwrap().go_to(2_500, 0);
     fx.app.workspace.active_mut().unwrap().prepare_view(80, 25);
     fx.open("small.rs");
+    fx.app.sync_lsp();
     let big = fx.app.doc_index(&fx.path("big.rs")).unwrap();
+    let base = text.replacen("fn f2492()", "fn changed()", 1);
+    fx.app.workspace.docs_mut()[big].set_git_base(Some(base));
     let (_, top) = fx.app.workspace.hidden_docs()[0];
     assert!(top > 2_400, "{top}");
-    assert!(fx.app.workspace.docs()[big].highlighter().highlighted() < top);
+    let ed = &fx.app.workspace.docs()[big];
+    assert!(ed.highlighter().highlighted() < top && ed.prepare_pending());
 
     // Off: left alone.
     settings::apply(settings::Settings {
-        background_highlighting: false,
+        prepare_background_tabs: false,
         ..Default::default()
     });
-    assert!(fx.app.background_highlight_wait().is_none());
+    assert!(fx.app.background_wait().is_none());
     settings::apply(settings::Settings::default());
 
-    // On, by default: slices and a worker, as the event loop fires them.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while crate::syntax::busy() || fx.app.background_tab().is_some() {
-        assert!(Instant::now() < deadline, "timed out highlighting the tab");
-        match fx.app.background_highlight_wait() {
-            Some(wait) => {
-                std::thread::sleep(wait);
-                fx.app.highlight_background();
-            }
-            None => std::thread::sleep(Duration::from_millis(5)),
-        }
-    }
-    let highlighted = fx.app.workspace.docs()[big].highlighter().highlighted();
-    assert!(highlighted >= top + 25, "{highlighted}");
-    // Shown: its colors in the first frame, nothing left to highlight.
+    // On, by default: highlighted, markers and conflicts found, and the
+    // language server asked, as the event loop fires them.
+    prepare_background_tabs(&mut fx);
+    let big_path = fx.path("big.rs");
+    let ed = &fx.app.workspace.docs()[big];
+    assert!(ed.highlighter().highlighted() >= top + 25);
+    assert!(!ed.prepare_pending());
+    assert_eq!(ed.fold_ranges_revision(), Some(ed.buffer.revision()));
+    assert!(fx.app.doc_symbols(&big_path).is_some(), "symbols asked");
+
+    // Shown: complete in its first frame, nothing left to do.
     fx.open("big.rs");
     fx.terminal
         .draw(|frame| ui::render(frame, &mut fx.app))
         .unwrap();
     assert!(!fx.app.view.highlight_pending);
     let screen = fx.screen();
-    let at = find_on(&screen, "fn f2500()").expect(&screen);
+    let at = find_on(&screen, "fn f2490()").expect(&screen);
     assert_ne!(fx.cell_at(at).fg, crate::theme::palette().fg, "fn colored");
+    let marked = find_on(&screen, "fn f2492()").expect(&screen);
+    let row = screen.lines().nth(marked.y as usize).unwrap();
+    assert!(row.contains('▎'), "the change marked: {row}");
 }

@@ -185,6 +185,7 @@ impl App {
     /// The server's hints changed (e.g. after loading the project): re-request
     /// all, including pending requests, which may be stale.
     pub(super) fn inlay_hints_changed(&mut self) {
+        self.prepared_language.clear();
         for hints in self.inlay_hints.values_mut() {
             hints.stale = true;
         }

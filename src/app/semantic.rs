@@ -80,6 +80,7 @@ impl App {
     /// The server's tokens changed (e.g. after loading the project): asked
     /// again for every file, including those pending, which may be stale.
     pub(super) fn semantic_tokens_changed(&mut self) {
+        self.prepared_language.clear();
         for ed in self.workspace.docs_mut() {
             ed.semantic_tokens_stale();
         }

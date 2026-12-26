@@ -218,9 +218,9 @@ pub struct Settings {
     pub code_lens: bool,
     /// `vcrust.todoHighlights`: TODO, FIXME, HACK and XXX in comments.
     pub todo_highlights: bool,
-    /// `vcrust.backgroundHighlighting`: tabs not shown highlighted ahead,
-    /// while the editor is idle.
-    pub background_highlighting: bool,
+    /// `vcrust.prepareBackgroundTabs`: tabs not shown made ready while the
+    /// editor is idle, as if shown before.
+    pub prepare_background_tabs: bool,
     /// A swatch before color literals.
     pub color_decorators: bool,
     /// `auto`, `on` or `off`; `on` stills the cassette (terminals can't read
@@ -366,7 +366,7 @@ impl Default for Settings {
             semantic_highlighting: false,
             code_lens: true,
             todo_highlights: true,
-            background_highlighting: true,
+            prepare_background_tabs: true,
             color_decorators: true,
             reduce_motion: "auto".into(),
             recent_folders: 5,

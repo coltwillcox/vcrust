@@ -197,6 +197,29 @@ impl Editor {
         &self.markers
     }
 
+    /// Whether a tab not shown has drawing work to do ahead of being shown:
+    /// gutter markers or merge conflicts not found for this text.
+    pub fn prepare_pending(&self) -> bool {
+        if self.buffer.is_large() {
+            return false;
+        }
+        let revision = self.buffer.revision();
+        let markers = self.git_base.is_some() && self.markers_revision != Some(revision);
+        let conflicts = self
+            .conflicts_cache
+            .borrow()
+            .as_ref()
+            .is_none_or(|(at, _)| *at != revision);
+        markers || conflicts
+    }
+
+    /// Finds what [`Editor::prepare_pending`] lacks, as the first frame
+    /// would (a big file's markers, a whole diff: 30 ms at 100,000 lines).
+    pub fn prepare(&mut self) {
+        self.line_markers();
+        self.conflicts();
+    }
+
     /// Time until the followed markers are diffed whole; `None` if they are.
     pub fn markers_wait(&self) -> Option<std::time::Duration> {
         let followed = self.markers_followed?;
