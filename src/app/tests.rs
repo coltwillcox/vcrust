@@ -102,6 +102,8 @@ impl Fixture {
             tx,
         );
         app.clipboard = Clipboard::detached();
+        // No sessions saved but where a test says.
+        app.state_dir = None;
         // Only servers a test starts.
         app.lsp = crate::lsp::Lsp::new(root.clone(), app.tx.clone(), Vec::new());
         // Its own settings file, already read.

@@ -1,6 +1,9 @@
 //! Saving and restoring the session, and recent folders.
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use crate::{
     editor::ViewState,
@@ -11,7 +14,31 @@ use crate::{
 
 use super::{App, OutlineSort};
 
+/// How often the session is saved while running, if changed: a crash, a
+/// kill or a closed terminal loses at most this much (quitting saves it).
+const SESSION_SAVE_PERIOD: Duration = Duration::from_secs(30);
+
 impl App {
+    /// Time until the session is next saved, if there is somewhere to.
+    pub(super) fn session_save_wait(&self) -> Option<Duration> {
+        self.state_dir.as_ref()?;
+        Some(SESSION_SAVE_PERIOD.saturating_sub(self.session_checked.elapsed()))
+    }
+
+    /// Saves the session if it changed since last saved here.
+    pub(super) fn save_session_now(&mut self) {
+        self.session_checked = Instant::now();
+        let session = self.session();
+        if self.session_saved.as_ref() == Some(&session) {
+            return;
+        }
+        if let Some(dir) = &self.state_dir
+            && session.save_to(dir).is_ok()
+        {
+            self.session_saved = Some(session);
+        }
+    }
+
     /// The current state, for the session.
     pub fn session(&mut self) -> Session {
         self.sync_bookmarks();

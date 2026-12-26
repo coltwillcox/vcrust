@@ -148,7 +148,7 @@ impl Session {
         self.save_to(&dir)
     }
 
-    fn load_from(dir: &Path, root: &Path) -> Option<Self> {
+    pub fn load_from(dir: &Path, root: &Path) -> Option<Self> {
         let text = fs::read_to_string(file_in(dir, root)).ok()?;
         let session: Self = serde_json::from_str(&text).ok()?;
         (session.root == root).then_some(session)

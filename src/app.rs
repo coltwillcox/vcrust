@@ -165,6 +165,11 @@ const TIMERS: &[Timer] = &[
         wait: App::auto_save_wait,
         fire: Some(App::auto_save_timed_out),
     },
+    // The session, saved now and then, against a crash.
+    Timer {
+        wait: App::session_save_wait,
+        fire: Some(App::save_session_now),
+    },
     // Tabs not shown, made ready while idle.
     Timer {
         wait: App::background_wait,
@@ -504,6 +509,9 @@ pub struct App {
     open_armed: Option<(PathBuf, Vec<u64>)>,
     /// Sessions directory.
     pub state_dir: Option<PathBuf>,
+    /// The session last saved while running, and when it was last looked at.
+    session_saved: Option<crate::session::Session>,
+    session_checked: Instant,
 }
 
 impl App {
@@ -654,6 +662,8 @@ impl App {
             reopen: None,
             open_armed: None,
             state_dir: crate::paths::state_dir(),
+            session_saved: None,
+            session_checked: Instant::now(),
         };
         app.reveal_active();
         app.refresh_git();

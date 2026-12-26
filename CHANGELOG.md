@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Session saved while running** - the session (tabs, cursors, bookmarks, layout) was saved only on quitting or switching folders, so a crash, a kill or a closed terminal lost everything since opening; it is now saved every 30 seconds too, when it changed
 - **Dotted minimap** - `vcrust.minimapStyle`: `blocks` (the default) or `dots`, the text in braille: a row of dots a line, a dot for each half of a cell with text, a blank row between lines, in the code's colors; marks, the slider, rulers, clicks and drags as with blocks
 
 ### 🐛 Fixed

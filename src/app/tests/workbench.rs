@@ -907,3 +907,51 @@ fn closing_the_last_tab_ejects_the_cassette_in() {
     assert!(cassette(&fx.screen()), "slid in");
     settings::apply(settings::Settings::default());
 }
+
+#[test]
+fn the_session_is_saved_now_and_then_against_a_crash() {
+    let mut fx = Fixture::new("session-saved", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    // Nowhere to save: no timer.
+    assert!(fx.app.session_save_wait().is_none());
+    let state = fx.root.join("state");
+    fx.app.state_dir = Some(state.clone());
+    assert!(
+        fx.app
+            .session_save_wait()
+            .is_some_and(|wait| !wait.is_zero())
+    );
+    fx.open("a.txt");
+
+    // Due: saved, as if the editor had quit there.
+    let file = || {
+        let sessions = state.join("sessions");
+        let entry = std::fs::read_dir(&sessions).ok()?.next()?.ok()?;
+        Some(entry.path())
+    };
+    fx.app.save_session_now();
+    let saved = crate::session::Session::load_from(&state, &fx.root).expect("saved");
+    assert_eq!(saved.groups[0].tabs[0].path, fx.path("a.txt"));
+    assert!(
+        fx.app
+            .session_save_wait()
+            .is_some_and(|wait| !wait.is_zero())
+    );
+
+    // Unchanged: not written again.
+    let modified = || {
+        std::fs::metadata(file().unwrap())
+            .unwrap()
+            .modified()
+            .unwrap()
+    };
+    let before = modified();
+    std::thread::sleep(Duration::from_millis(20));
+    fx.app.save_session_now();
+    assert_eq!(modified(), before);
+
+    // Changed: written.
+    fx.open("b.txt");
+    fx.app.save_session_now();
+    let saved = crate::session::Session::load_from(&state, &fx.root).unwrap();
+    assert_eq!(saved.groups[0].tabs.len(), 2);
+}
