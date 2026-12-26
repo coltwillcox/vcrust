@@ -1,5 +1,5 @@
 .\" Manual page for vcrust. View with: man ./doc/vcrust.1
-.TH VCRUST 1 "2026-12-26" "vcrust 0.28.0" "User Commands"
+.TH VCRUST 1 "2026-12-26" "vcrust 0.29.0" "User Commands"
 .SH NAME
 vcrust \- a synthwave terminal code editor in the image of VS Code
 .SH SYNOPSIS
@@ -762,7 +762,8 @@ goes from one tab stop to the next.
 Each folder's session, as it was left: tabs (the Settings editor's too), cursors, the sidebar, the
 explorer's open folders, the graph folded or not, the panel open or not and
 its height, its terminals' folders (reopened as fresh shells), and the
-Problems, diff, Find and Search toggles
+Problems, diff, Find and Search toggles; saved on quitting, and every 30
+seconds while it changes
 .RI ( ~/.local/state/vcrust
 without
 .BR XDG_STATE_HOME ;
