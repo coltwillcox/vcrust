@@ -17,6 +17,7 @@ impl Workspace {
     }
 
     pub(super) fn enter(&mut self) {
+        self.follow_view_edits();
         let g = &mut self.groups[self.focused];
         if let Some(active) = g.active {
             self.clock += 1;
@@ -178,6 +179,7 @@ impl Workspace {
         if group == self.focused {
             return self.active_mut().map(f);
         }
+        self.follow_view_edits();
         let g = self.groups.get_mut(group)?;
         let tab = &mut g.tabs[g.active?];
         let ed = &mut self.docs[tab.doc()?];
@@ -195,6 +197,7 @@ impl Workspace {
     /// Saved file tabs (untitled ones skipped) and views, for the session.
     pub fn layout(&mut self) -> Vec<GroupLayout> {
         self.leave();
+        self.follow_view_edits();
         let layout = self
             .groups
             .iter()

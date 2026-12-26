@@ -440,6 +440,24 @@ impl Workspace {
         }
     }
 
+    /// Moves the views groups keep of documents (other than the focused
+    /// group's) with the edits made since.
+    fn follow_view_edits(&mut self) {
+        for (doc, ed) in self.docs.iter_mut().enumerate() {
+            let edits = ed.take_view_edits();
+            if edits.is_empty() {
+                continue;
+            }
+            for tab in self.groups.iter_mut().flat_map(|g| &mut g.tabs) {
+                if tab.doc() == Some(doc)
+                    && let Some(view) = &mut tab.view
+                {
+                    view.follow_edits(&edits);
+                }
+            }
+        }
+    }
+
     /// Pins previews whose documents were edited.
     pub fn keep_edited(&mut self) {
         let docs = &self.docs;

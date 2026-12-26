@@ -28,6 +28,20 @@ pub struct ViewState {
 }
 
 impl ViewState {
+    /// Moved with `edits` (each with whether it began at its line's start):
+    /// lines added or removed above take the cursor, selection and scroll
+    /// with their text, as in the group editing it.
+    pub fn follow_edits(&mut self, edits: &[(crate::buffer::Edit, bool)]) {
+        for (edit, at_start) in edits {
+            let line = |line: usize| moved_line(line, edit, *at_start).unwrap_or(edit.line);
+            self.cursor.line = line(self.cursor.line);
+            if let Some(anchor) = &mut self.anchor {
+                anchor.line = line(anchor.line);
+            }
+            self.scroll_line = line(self.scroll_line);
+        }
+    }
+
     /// A restored session's cursor and scroll.
     pub fn at(line: usize, col: usize, scroll_line: usize, scroll_vcol: usize) -> Self {
         Self {
@@ -161,6 +175,8 @@ pub struct Editor {
     /// Edits followed since the app last took them, each with whether it
     /// began at its line's start; `None` once the buffer was replaced.
     followed: Option<Vec<(crate::buffer::Edit, bool)>>,
+    /// The same, for the views other groups keep of it.
+    followed_views: Vec<(crate::buffer::Edit, bool)>,
     /// Server folding ranges and their revision.
     fold_ranges: Option<(u64, Vec<(usize, usize)>)>,
     /// Active snippet's tab stops.
@@ -240,6 +256,7 @@ impl Editor {
             comment,
             folds: Vec::new(),
             followed: Some(Vec::new()),
+            followed_views: Vec::new(),
             fold_ranges: None,
             snippet: None,
             code_lenses: Vec::new(),

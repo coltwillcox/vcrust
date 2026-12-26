@@ -1048,3 +1048,28 @@ fn a_session_reopened_on_settings_readies_its_file_tabs() {
     let at = find_on(&screen, "fn f300()").expect(&screen);
     assert_ne!(fx.cell_at(at).fg, crate::theme::palette().fg, "fn colored");
 }
+
+#[test]
+fn another_group_s_cursor_stays_on_its_text_when_lines_come_above() {
+    let text: String = (0..60).map(|i| format!("line {i}\n")).collect();
+    let mut fx = Fixture::new("group-view-follows", &[("a.txt", &text)]);
+    fx.resize(120, 40);
+    fx.open("a.txt");
+    fx.app.run_command(crate::commands::Command::SplitEditor);
+    for _ in 0..20 {
+        fx.press(KeyCode::Down);
+    }
+    fx.draw();
+    fx.app.run_command(crate::commands::Command::FocusEditor);
+    fx.key(KeyCode::Home, KeyModifiers::CONTROL);
+    fx.type_text("a");
+    fx.press(KeyCode::Enter);
+    fx.press(KeyCode::Enter);
+    fx.draw();
+    fx.app
+        .run_command(crate::commands::Command::FocusSecondGroup);
+    fx.draw();
+    let ed = fx.app.workspace.active().unwrap();
+    let line: String = ed.buffer.line_chars(ed.cursor().line).collect();
+    assert_eq!(line, "line 20");
+}

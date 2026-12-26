@@ -12,11 +12,19 @@ impl Editor {
         self.followed.replace(Vec::new())
     }
 
+    /// Like [`Self::take_followed_edits`], for other groups' views of it
+    /// (none after a replacement: those keep their place, within the text).
+    pub fn take_view_edits(&mut self) -> Vec<(crate::buffer::Edit, bool)> {
+        self.sync_folds();
+        std::mem::take(&mut self.followed_views)
+    }
+
     /// Updates folds for edits since: folds below move, folds an edit reaches
     /// open. (Snippet stops follow the same edits.)
     pub(super) fn sync_folds(&mut self) {
         let Some(edits) = self.buffer.take_edits() else {
             self.followed = None;
+            self.followed_views.clear();
             self.folds.clear();
             self.snippet = None;
             self.follow_lens_edits(None);
@@ -26,14 +34,16 @@ impl Editor {
             return;
         };
         self.follow_edits(&edits);
-        if self.followed.is_some() {
+        {
             let starts: Vec<bool> = edits
                 .iter()
                 .map(|edit| self.starts_line(edit.line, edit.at))
                 .collect();
             if let Some(followed) = &mut self.followed {
-                followed.extend(edits.iter().copied().zip(starts));
+                followed.extend(edits.iter().copied().zip(starts.iter().copied()));
             }
+            self.followed_views
+                .extend(edits.iter().copied().zip(starts));
         }
         self.follow_lens_edits(Some(&edits));
         self.follow_bookmark_edits(Some(&edits));
