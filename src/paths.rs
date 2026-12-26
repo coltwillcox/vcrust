@@ -39,17 +39,25 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 /// Writes via a temporary file renamed over `path`; a symlink's target, so
-/// the link stays.
+/// the link stays. The temporary file is this write's own (by process and
+/// count), so two instances writing at once (sessions, settings.json) never
+/// rename each other's half-written file into place: the last whole one wins.
 pub fn write_atomically(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static WRITES: AtomicU64 = AtomicU64::new(0);
     let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
+    let count = WRITES.fetch_add(1, Ordering::Relaxed);
+    temp.push(format!(".{}.{count}.tmp", std::process::id()));
     let temp = PathBuf::from(temp);
-    std::fs::write(&temp, contents)?;
-    std::fs::rename(&temp, path)
+    let written = std::fs::write(&temp, contents).and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 #[cfg(test)]
@@ -68,6 +76,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "{ \"a\": 1 }");
         super::write_atomically(&dir.join("new.json"), b"x").unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("new.json")).unwrap(), "x");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn writes_at_once_never_mix() {
+        let dir = std::env::temp_dir().join(format!("vcrust-atomic-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session.json");
+        // Writers of a long file each, as two instances saving at once.
+        let texts: Vec<String> = (0..4).map(|i| i.to_string().repeat(200_000)).collect();
+        std::thread::scope(|scope| {
+            for text in &texts {
+                let path = &path;
+                scope.spawn(move || {
+                    for _ in 0..20 {
+                        super::write_atomically(path, text.as_bytes()).unwrap();
+                    }
+                });
+            }
+        });
+        // One writer's whole text, and no temporary file left.
+        let left = std::fs::read_to_string(&path).unwrap();
+        assert!(texts.contains(&left), "a mix of {} bytes", left.len());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
