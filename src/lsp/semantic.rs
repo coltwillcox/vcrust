@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use serde_json::Value;
 
-use super::{PosEncoding, from_lsp_col};
+use super::PosEncoding;
 use crate::editor::Editor;
 
 /// The server's names for token types and modifiers, by index.
@@ -90,6 +90,10 @@ fn decode(
     let (mut line, mut start) = (0usize, 0usize);
     // The line whose chars are at hand.
     let mut chars: Option<(usize, Vec<char>)> = None;
+    // On that line, the last token's start: its units and char. Tokens come
+    // in order, so each line is walked once, not from its start per token
+    // (seconds on a minified line of thousands).
+    let mut walked = (0usize, 0usize);
     for group in data.as_chunks::<5>().0 {
         let [delta_line, delta_start, length, kind, modifiers] =
             [0, 1, 2, 3, 4].map(|i| usize::try_from(group[i]).unwrap_or(usize::MAX));
@@ -104,12 +108,24 @@ fn decode(
         }
         if chars.as_ref().is_none_or(|(at, _)| *at != line) {
             chars = Some((line, text(line)));
+            walked = (0, 0);
         }
         let Some((_, content)) = &chars else {
             continue;
         };
-        let col = |units: usize| from_lsp_col(content.iter().copied(), units, encoding);
-        let cols = col(start)..col(start.saturating_add(length));
+        // From `from` (units, char), on to `units`, as `from_lsp_col` counts.
+        let walk = |(mut at, mut col): (usize, usize), units: usize| {
+            while at < units
+                && let Some(&c) = content.get(col)
+            {
+                at += encoding.width(c);
+                col += 1;
+            }
+            (at, col)
+        };
+        walked = walk(walked, start);
+        let (_, end) = walk(walked, start.saturating_add(length));
+        let cols = walked.1..end;
         if cols.is_empty() {
             continue;
         }
@@ -170,6 +186,21 @@ mod tests {
         let data = [0, 0, 0, 1, 0, 1, 0, 2, 1, 0, 5, 0, 1, 1, 0, 9, 9];
         assert_eq!(decoded(text, &data), [vec![], vec![token(0..2, 1, 0)]]);
         assert_eq!(decoded(text, &[u64::MAX, 0, 1, 0, 0]), [vec![], vec![]]);
+    }
+
+    #[test]
+    fn a_long_line_of_tokens_decodes_each_in_place() {
+        // A minified line: an emoji (two units) every token, each found
+        // walking on from the last.
+        let text = "😀b+".repeat(5_000);
+        let mut data = vec![0, 0, 3, 0, 0];
+        for _ in 1..5_000 {
+            data.extend([0, 4, 3, 0, 0]);
+        }
+        let tokens = &decoded(&text, &data)[0];
+        assert_eq!(tokens.len(), 5_000);
+        assert_eq!(tokens[0], token(0..2, 0, 0));
+        assert_eq!(tokens[4_999], token(14_997..14_999, 0, 0));
     }
 
     #[test]

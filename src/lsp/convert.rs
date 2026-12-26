@@ -20,7 +20,7 @@ pub enum PosEncoding {
 }
 
 impl PosEncoding {
-    fn width(self, c: char) -> usize {
+    pub(super) fn width(self, c: char) -> usize {
         match self {
             Self::Utf8 => c.len_utf8(),
             Self::Utf16 => c.len_utf16(),
