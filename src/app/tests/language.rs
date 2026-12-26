@@ -263,6 +263,36 @@ fn the_lightbulb_waits_for_the_cursor_to_rest() {
 }
 
 #[test]
+fn the_lightbulb_asks_again_when_the_line_s_diagnostics_come() {
+    let mut fx = Fixture::new(
+        "code-actions-late",
+        &[("a.rs", "fn main() {\n    bad();\n}\n")],
+    )
+    .with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    // Asked before the diagnostics came, as before a check finishes.
+    fx.app.workspace.active_mut().unwrap().go_to(1, 4);
+    fx.app.track_code_actions();
+    fx.app.ask_code_actions();
+    assert!(fx.app.lsp.diagnostics(&path).is_empty());
+    assert!(fx.app.code_action_wait().is_none());
+    fx.wait_until("the diagnostics", |app| {
+        !app.lsp.diagnostics(&path).is_empty()
+    });
+
+    // They came: asked again once the cursor rests, with them.
+    fx.app.track_code_actions();
+    assert!(fx.app.code_action_wait().is_some(), "asked again");
+    fx.app.ask_code_actions();
+    fx.wait_until("the lightbulb", |app| app.lightbulb_shown());
+    // Unchanged since: not again.
+    fx.app.track_code_actions();
+    assert!(fx.app.code_action_wait().is_none());
+}
+
+#[test]
 fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     let text = "fn main() {\n    bad();\n}\n";
     let mut fx = Fixture::new("code-actions", &[("a.rs", text)]).with_mock_lsp();

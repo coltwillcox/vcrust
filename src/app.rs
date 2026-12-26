@@ -346,6 +346,8 @@ pub struct App {
     line_actions: Option<code_actions::LineActions>,
     /// Where lightbulb actions were last requested.
     code_action_asked: Option<crate::lsp::CodeActionSpot>,
+    /// The diagnostics they were asked with.
+    code_action_context: Vec<crate::lsp::Diagnostic>,
     /// Where they are to be, once the cursor has rested there since then.
     code_action_due: Option<(crate::lsp::CodeActionSpot, Instant)>,
     /// Code actions in the menu.
@@ -579,6 +581,7 @@ impl App {
             line_actions: None,
             code_action_asked: None,
             code_action_due: None,
+            code_action_context: Vec::new(),
             code_action_choices: Vec::new(),
             inlay_hints: HashMap::new(),
             document_colors: HashMap::new(),

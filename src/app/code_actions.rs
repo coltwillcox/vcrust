@@ -89,12 +89,19 @@ impl App {
     }
 
     /// Follows the cursor for the lightbulb: a move leaving the line hides
-    /// it, and its actions are asked for once the cursor rests there.
+    /// it, and its actions are asked for once the cursor rests there; again
+    /// when the diagnostics there change (a check's, coming seconds after
+    /// the text), as the quick fixes come for them.
     pub(super) fn track_code_actions(&mut self) {
         let spot = self.code_action_spot();
-        if spot == self.code_action_asked {
+        let context = spot
+            .as_ref()
+            .map(|spot| self.spot_diagnostics(spot))
+            .unwrap_or_default();
+        if spot == self.code_action_asked && context == self.code_action_context {
             return;
         }
+        self.code_action_context = context;
         // Keep the lightbulb while line and text are unchanged.
         let same_line = |a: &CodeActionSpot, b: &CodeActionSpot| {
             a.path == b.path && a.line == b.line && a.revision == b.revision
@@ -137,6 +144,20 @@ impl App {
             && shown.spot.revision == spot.revision
     }
 
+    /// The diagnostics touching `spot`'s range, which its actions are asked
+    /// with.
+    fn spot_diagnostics(&self, spot: &CodeActionSpot) -> Vec<Diagnostic> {
+        let here = (spot.line, spot.col);
+        let there = spot.anchor.unwrap_or(here);
+        let (start, end) = (here.min(there), here.max(there));
+        self.lsp
+            .diagnostics(&spot.path)
+            .iter()
+            .filter(|d| d.start <= end && d.end >= start)
+            .cloned()
+            .collect()
+    }
+
     fn request_code_actions(&mut self, spot: CodeActionSpot, pick: bool) {
         let Some(index) = self.doc_index(&spot.path) else {
             return;
@@ -146,12 +167,9 @@ impl App {
         let here = (spot.line, spot.col);
         let there = spot.anchor.unwrap_or(here);
         let (start, end) = (here.min(there), here.max(there));
-        // Diagnostics touching the range.
         let diagnostics: Vec<Value> = self
-            .lsp
-            .diagnostics(&spot.path)
+            .spot_diagnostics(&spot)
             .iter()
-            .filter(|d| d.start <= end && d.end >= start)
             .map(|d| lsp_diagnostic(ed, d, encoding))
             .collect();
         let params = json!({
