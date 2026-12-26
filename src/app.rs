@@ -436,18 +436,18 @@ pub struct App {
     /// After Ctrl+K: the next key finishes the chord.
     chord: bool,
     /// Settings and keybindings mtime, to reload on change.
-    settings_stamp: Option<std::time::SystemTime>,
+    settings_stamp: Option<Stamp>,
     /// settings.json path (tests use their own).
     pub settings_path: Option<PathBuf>,
     /// `.vscode/settings.json`'s mtime.
-    workspace_settings_stamp: Option<std::time::SystemTime>,
+    workspace_settings_stamp: Option<Stamp>,
     /// The user's settings.json alone, and the workspace's, for the Settings
     /// editor; `settings::current()` is the two together.
     pub user_settings: std::sync::Arc<settings::Settings>,
     pub workspace_settings: std::sync::Arc<settings::Settings>,
     /// The keys `.vscode/settings.json` sets.
     pub workspace_keys: Vec<String>,
-    keybindings_stamp: Option<std::time::SystemTime>,
+    keybindings_stamp: Option<Stamp>,
     /// Hover under the mouse: pending or shown.
     pub hover: Option<Hover>,
     /// Current line blame.
@@ -961,9 +961,21 @@ impl App {
 }
 
 /// A file's mtime.
-fn stamp_of(path: Option<PathBuf>) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path?).ok()?.modified().ok()
+/// A file's modification time, size and (on Unix) inode: a change to any
+/// says it was written. The time alone misses a second write within its
+/// granularity (a second on FAT and HFS+), which a safe write's new file or a
+/// new size still shows.
+fn stamp_of(path: Option<PathBuf>) -> Option<Stamp> {
+    let meta = std::fs::metadata(path?).ok()?;
+    #[cfg(unix)]
+    let file = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(not(unix))]
+    let file = 0;
+    Some((meta.modified().ok()?, meta.len(), file))
 }
+
+/// See [`stamp_of`].
+type Stamp = (std::time::SystemTime, u64, u64);
 
 /// `Ctrl+X`.
 fn key_name(key: &KeyEvent) -> String {

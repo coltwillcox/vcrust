@@ -394,3 +394,28 @@ fn alt_z_toggles_wrap_in_the_language_s_block_when_it_sets_it() {
     let md = settings::current().for_language("markdown");
     assert_eq!(md.word_wrap, "off");
 }
+
+#[test]
+fn a_settings_write_within_the_clock_s_granularity_still_applies() {
+    let mut fx = Fixture::new("settings-stamp", &[("a.txt", "a\n")]);
+    let file = fx.app.settings_path.clone().unwrap();
+    let write = |text: &str, when: std::time::SystemTime| {
+        crate::paths::write_atomically(&file, text.as_bytes()).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    };
+    let when = std::time::SystemTime::now() - Duration::from_secs(5);
+    write("{\"editor.tabSize\": 3}\n", when);
+    fx.press(KeyCode::Null);
+    assert_eq!(settings::current().tab_size, 3);
+    // Written again in the same second (another instance, on a clock of
+    // whole seconds): same time, but applied.
+    write("{\"editor.tabSize\": 7}\n", when);
+    fx.press(KeyCode::Null);
+    assert_eq!(settings::current().tab_size, 7);
+    settings::apply(settings::Settings::default());
+}
