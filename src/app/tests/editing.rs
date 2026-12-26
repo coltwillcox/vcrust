@@ -1895,3 +1895,29 @@ fn a_preview_s_heading_link_scrolls_to_its_heading() {
         Some("No heading #nope in this document")
     );
 }
+
+#[test]
+fn a_terminal_paste_goes_to_every_caret() {
+    let mut fx = Fixture::new("paste-carets", &[("a.txt", "one\ntwo\nthree\n")]);
+    fx.open("a.txt");
+    fx.app
+        .workspace
+        .active_mut()
+        .unwrap()
+        .add_caret_vertical(false);
+    fx.app
+        .workspace
+        .active_mut()
+        .unwrap()
+        .add_caret_vertical(false);
+    // Each line its own: one per caret.
+    fx.event(Event::Paste("A\nB\nC\n".into()));
+    assert_eq!(fx.text(), "Aone\nBtwo\nCthree\n");
+    // Otherwise the whole at each, one undo step.
+    fx.event(Event::Paste("x\ny".into()));
+    assert_eq!(fx.text(), "Ax\nyone\nBx\nytwo\nCx\nythree\n");
+    let ed = fx.app.workspace.active().unwrap();
+    assert_eq!(ed.invalid_position(), None);
+    fx.ctrl('z');
+    assert_eq!(fx.text(), "Aone\nBtwo\nCthree\n");
+}

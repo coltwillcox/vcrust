@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **Dotted minimap** - `vcrust.minimapStyle`: `blocks` (the default) or `dots`, the text in braille: a row of dots a line, a dot for each half of a cell with text, a blank row between lines, in the code's colors; marks, the slider, rulers, clicks and drags as with blocks
 
 ### 🐛 Fixed
+- **A terminal's paste with several carets** - text the terminal pasted (its own paste key, a middle click) went in at one caret only, the others left where the text before them had been; it now goes in at every caret as `Ctrl+V` does, a line each when the lines match the carets
 - **A preview's links to its own headings** - a `[usage](#usage)` link in the Markdown preview was drawn as a link but a click did nothing; it now scrolls to that heading, named as GitHub names them (`## Usage notes!` is `#usage-notes`, a repeated one `#usage-notes-1`), or says no heading has that name
 - **A setting commented out after a value** - changing a setting from the Settings editor uncommented a `// "key": value` remark written after another setting on its line as if it were a template line, which could put two values side by side and leave `settings.json` broken; only a comment alone on its line is uncommented
 - **A file split in two groups** - a group kept its cursor, selection and scroll by line number while the file was edited in another, so lines added above put it on other text; they now move with lines added or removed above them

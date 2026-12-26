@@ -81,7 +81,8 @@ impl App {
             }
             AppEvent::Input(Event::Paste(text)) => match self.workspace.active_mut() {
                 Some(ed) if self.focus == Focus::Editor => {
-                    ed.paste(&Clip {
+                    // At every caret, as Ctrl+V.
+                    ed.paste_carets(&Clip {
                         text,
                         linewise: false,
                     });
