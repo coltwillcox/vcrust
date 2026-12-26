@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- **Smoother keyboard scrolling with a language server** - every line the cursor passed asked the server for its code actions, and each answer drew the screen again: holding an arrow key drew two frames a key, the lightbulb flashing on lines on the way past. As VS Code, the lightbulb's actions are now asked for once the cursor rests for a quarter of a second, so a held key draws one frame a key and the server isn't kept busy
+
 ## [0.28.0] - 2026-12-26
 
 ### ✨ Added

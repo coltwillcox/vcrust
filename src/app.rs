@@ -148,6 +148,11 @@ const TIMERS: &[Timer] = &[
         wait: App::blame_wait,
         fire: Some(App::look_up_blame),
     },
+    // The lightbulb's actions, where the cursor rests.
+    Timer {
+        wait: App::code_action_wait,
+        fire: Some(App::ask_code_actions),
+    },
     Timer {
         wait: App::save_wait,
         fire: Some(App::save_timed_out),
@@ -336,6 +341,8 @@ pub struct App {
     line_actions: Option<code_actions::LineActions>,
     /// Where lightbulb actions were last requested.
     code_action_asked: Option<crate::lsp::CodeActionSpot>,
+    /// Where they are to be, once the cursor has rested there since then.
+    code_action_due: Option<(crate::lsp::CodeActionSpot, Instant)>,
     /// Code actions in the menu.
     pub code_action_choices: Vec<code_actions::ActionChoice>,
     /// Open files' inlay hints.
@@ -563,6 +570,7 @@ impl App {
             menu: None,
             line_actions: None,
             code_action_asked: None,
+            code_action_due: None,
             code_action_choices: Vec::new(),
             inlay_hints: HashMap::new(),
             document_colors: HashMap::new(),

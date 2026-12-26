@@ -10,6 +10,11 @@ use crate::{
     menu::{Entry, Menu},
 };
 
+/// How long the cursor rests before the lightbulb's actions are asked for, as
+/// VS Code waits: moving on (a held arrow key) asks nothing, nor draws a
+/// second frame for each answer.
+const LIGHTBULB_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// Actions at the lightbulb's spot.
 pub struct LineActions {
     spot: CodeActionSpot,
@@ -83,7 +88,8 @@ impl App {
         })
     }
 
-    /// Requests actions for the lightbulb when the cursor moves.
+    /// Follows the cursor for the lightbulb: a move leaving the line hides
+    /// it, and its actions are asked for once the cursor rests there.
     pub(super) fn track_code_actions(&mut self) {
         let spot = self.code_action_spot();
         if spot == self.code_action_asked {
@@ -104,7 +110,18 @@ impl App {
         self.code_action_asked = spot.clone();
         self.lsp
             .cancel(|r| matches!(r, Request::CodeActions { pick: false, .. }));
-        if let Some(spot) = spot {
+        self.code_action_due = spot.map(|spot| (spot, std::time::Instant::now()));
+    }
+
+    /// Time until the resting cursor's actions are asked for.
+    pub(super) fn code_action_wait(&self) -> Option<std::time::Duration> {
+        let (_, since) = self.code_action_due.as_ref()?;
+        Some(LIGHTBULB_DELAY.saturating_sub(since.elapsed()))
+    }
+
+    /// Asks for the lightbulb's actions where the cursor rests.
+    pub(super) fn ask_code_actions(&mut self) {
+        if let Some((spot, _)) = self.code_action_due.take() {
             self.request_code_actions(spot, false);
         }
     }

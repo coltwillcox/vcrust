@@ -222,6 +222,47 @@ fn a_signature_with_its_parameter_backwards_still_shows() {
 }
 
 #[test]
+fn the_lightbulb_waits_for_the_cursor_to_rest() {
+    let text = "fn main() {\n    bad();\n    bad();\n}\n";
+    let mut fx = Fixture::new("code-actions-rest", &[("a.rs", text)]).with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        !app.lsp.diagnostics(&path).is_empty()
+    });
+    let asked = |fx: &Fixture| {
+        fx.app
+            .lsp
+            .waiting(|r| matches!(r, crate::lsp::Request::CodeActions { pick: false, .. }))
+    };
+
+    // Passing lines, as a held arrow key does: nothing asked.
+    for line in [0, 1, 2, 1] {
+        fx.app.workspace.active_mut().unwrap().go_to(line, 4);
+        fx.app.track_code_actions();
+        assert!(!asked(&fx), "asked on the way past line {line}");
+        assert!(
+            fx.app
+                .code_action_wait()
+                .is_some_and(|wait| !wait.is_zero())
+        );
+    }
+
+    // Resting: asked once, as the event loop fires it.
+    std::thread::sleep(fx.app.code_action_wait().unwrap());
+    fx.app.fire_due_timers();
+    assert!(asked(&fx));
+    assert!(fx.app.code_action_wait().is_none());
+    fx.wait_until("the lightbulb", |app| app.lightbulb_shown());
+
+    // Leaving the line hides it at once.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.app.track_code_actions();
+    assert!(!fx.app.lightbulb_shown());
+}
+
+#[test]
 fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     let text = "fn main() {\n    bad();\n}\n";
     let mut fx = Fixture::new("code-actions", &[("a.rs", text)]).with_mock_lsp();
@@ -235,6 +276,7 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     // A lightbulb where fixes exist, with a hover naming its key.
     fx.app.workspace.active_mut().unwrap().go_to(1, 4);
     fx.app.track_code_actions();
+    fx.app.ask_code_actions();
     fx.wait_until("the lightbulb", |app| app.lightbulb_shown());
     fx.draw();
     let bulb = fx.app.view.lightbulb.expect("drawn");
@@ -272,6 +314,7 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     // server.
     fx.app.sync_lsp();
     fx.app.track_code_actions();
+    fx.app.ask_code_actions();
     fx.wait_until("the lightbulb again", |app| app.lightbulb_shown());
     fx.draw();
     let bulb = fx.app.view.lightbulb.expect("drawn");
@@ -290,6 +333,7 @@ fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     fx.app.workspace.active_mut().unwrap().go_to(0, 0);
     fx.app.sync_lsp();
     fx.app.track_code_actions();
+    fx.app.ask_code_actions();
     fx.draw();
     assert!(fx.app.view.lightbulb.is_none());
     fx.key(KeyCode::Char('.'), KeyModifiers::CONTROL);

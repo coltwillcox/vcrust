@@ -226,6 +226,7 @@ fn random_input_never_panics() {
             fx.app.track_blame();
             fx.app.sync_lsp();
             fx.app.track_code_actions();
+            fx.app.ask_code_actions();
             match command {
                 Some(command) => fx.app.run_command(command),
                 None => {
