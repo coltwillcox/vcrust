@@ -231,8 +231,7 @@ impl App {
             let lines = match meta.is_some_and(|m| m.len() <= TEXT_MAX_BYTES) {
                 true => std::fs::read(path)
                     .map(|bytes| {
-                        String::from_utf8_lossy(&bytes)
-                            .lines()
+                        crate::diff::unbroken_lines(&String::from_utf8_lossy(&bytes))
                             .map(str::to_owned)
                             .collect()
                     })

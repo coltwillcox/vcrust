@@ -382,7 +382,9 @@ impl App {
             return (line < ed.buffer.len_lines()).then(|| ed.buffer.line_chars(line).collect());
         }
         let text = std::fs::read_to_string(path).ok()?;
-        text.lines().nth(line).map(str::to_owned)
+        crate::diff::unbroken_lines(&text)
+            .nth(line)
+            .map(str::to_owned)
     }
 
     /// F2: asks for the new name.

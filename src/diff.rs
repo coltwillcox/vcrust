@@ -88,6 +88,14 @@ pub fn split_lines(text: &str) -> Vec<&str> {
     lines
 }
 
+/// [`split_lines`] without the breaks: what `str::lines` gives, but with a
+/// lone `\r` a break too, for line numbers to be the buffer's.
+pub fn unbroken_lines(text: &str) -> impl Iterator<Item = &str> {
+    split_lines(text)
+        .into_iter()
+        .map(|line| line.trim_end_matches(['\r', '\n']))
+}
+
 /// Whether `line` ends with a break.
 fn ends_broken(line: &str) -> bool {
     line.ends_with(['\n', '\r'])

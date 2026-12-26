@@ -1507,3 +1507,15 @@ fn suggestions_close_when_a_new_file_opens() {
     // An untitled file breaks lines the platform's way.
     assert_eq!(fx.text(), crate::buffer::LineEnding::NATIVE.as_str());
 }
+
+#[test]
+fn a_closed_file_s_line_is_read_as_the_buffer_breaks_lines() {
+    // A lone `\r` breaks a line, for the editor and language servers alike.
+    let fx = Fixture::new("line-text", &[("a.rs", "a\rb\r\nc\n")]);
+    let path = fx.path("a.rs");
+    let lines: Vec<_> = (0..4).map(|line| fx.app.line_text(&path, line)).collect();
+    assert_eq!(
+        lines,
+        [Some("a".into()), Some("b".into()), Some("c".into()), None]
+    );
+}

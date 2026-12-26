@@ -16,6 +16,7 @@ All notable changes to VCRust will be documented in this file.
 - **Files with a `%` in their name** - a language server's path with a `%` before a non-ASCII character (`50%€.rs`) was dropped, losing go to definition, references and diagnostics there; a `%` not starting an escape is kept as it is
 - **Faster typing in big files** - the TODO tags of an open file were looked for line by line after every key (about 6 ms a key on a 100,000-line file); one pass now finds the tags and only their lines are read. Typing there went from about 12 ms a frame to 6
 - **TODO tags after a lone carriage return** - in a file with a lone `\r` line break, TODO, FIXME, HACK and XXX tags after it were listed in the Problems view, the minimap and the scrollbar on the wrong line (all on the line before, joined); lines now break as the editor breaks them
+- **Closed files' lines after a lone carriage return** - the line shown for a bookmark in a closed file, and for a reference or definition there in the list of several, was a line off after a lone `\r` (two lines run together), and the column of the place picked was counted along the wrong line
 - **Changes after a lone carriage return** - in a file with a lone `\r` (an old Mac line break, or a stray one), the gutter markers, change navigation, the diff view and inline blame counted lines a line short after it, and reverting a change replaced the line above it; lines now break as the editor breaks them
 
 ## [0.27.0] - 2026-12-24

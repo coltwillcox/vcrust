@@ -261,10 +261,7 @@ mod tests {
             "é TODO ü\n\rXXX",
         ];
         for text in texts {
-            let lines = crate::diff::split_lines(text);
-            let expected: Vec<_> = lines
-                .iter()
-                .map(|line| line.trim_end_matches(['\r', '\n']))
+            let expected: Vec<_> = crate::diff::unbroken_lines(text)
                 .enumerate()
                 .filter(|(_, line)| TAGS.iter().any(|tag| line.contains(tag)))
                 .collect();
