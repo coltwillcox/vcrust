@@ -4,6 +4,7 @@
 //! Files.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
@@ -452,6 +453,19 @@ fn search(
         if matches.is_empty() {
             continue;
         }
+        // The searcher breaks lines at `\n` alone; the buffer at a lone `\r`
+        // too. A file with one (rare) is matched again by the buffer's lines,
+        // for the results to open where they are.
+        let text = match unsaved.get(entry.path()) {
+            Some(text) => Some(Cow::Borrowed(text.as_str())),
+            None => std::fs::read(entry.path())
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .map(Cow::Owned),
+        };
+        if let Some(text) = text.filter(|text| has_lone_cr(text.as_bytes())) {
+            matches = matches_by_lines(matcher, &text, LIMIT - total);
+        }
         total += matches.len();
         let path = entry.into_path();
         let relative = path
@@ -471,6 +485,29 @@ fn search(
         }
     }
     false
+}
+
+/// Whether `bytes` break a line at a lone `\r`.
+fn has_lone_cr(bytes: &[u8]) -> bool {
+    memchr::memchr_iter(b'\r', bytes).any(|at| bytes.get(at + 1) != Some(&b'\n'))
+}
+
+/// `matcher`'s matches in `text`, by lines as the buffer breaks them, at
+/// most `room`.
+fn matches_by_lines(matcher: &RegexMatcher, text: &str, room: usize) -> Vec<LineMatch> {
+    let mut matches = Vec::new();
+    for (number, line) in crate::diff::unbroken_lines(text).enumerate() {
+        if matches.len() >= room {
+            break;
+        }
+        let _ = matcher.find_iter(line.as_bytes(), |m| {
+            if !m.is_empty() {
+                matches.push(line_match(number, line, m.start()..m.end()));
+            }
+            matches.len() < room
+        });
+    }
+    matches
 }
 
 /// A match at byte range `bytes`, in chars.
@@ -540,6 +577,17 @@ mod tests {
             ..plain
         };
         assert_eq!(found(&root, "fo+b", regex), [("src/a.rs".into(), 1, 0..4)]);
+        // A lone `\r` breaks a line, as in the buffer.
+        std::fs::write(root.join("mac.txt"), "a\rfoo\r\nb foo\n").unwrap();
+        let mac: Vec<_> = found(&root, "foo", plain)
+            .into_iter()
+            .filter(|(file, ..)| file == "mac.txt")
+            .collect();
+        assert_eq!(
+            mac,
+            [("mac.txt".into(), 1, 0..3), ("mac.txt".into(), 2, 2..5)]
+        );
+        std::fs::remove_file(root.join("mac.txt")).unwrap();
         assert_eq!(
             found(&root, "x*", regex),
             [],
