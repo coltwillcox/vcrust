@@ -30,6 +30,8 @@ pub struct Settings {
     pub detect_indentation: bool,
     /// `editor.minimap.enabled`.
     pub minimap: bool,
+    /// `blocks` (half blocks, colored) or `dots` (braille).
+    pub minimap_style: String,
     /// `on`, `off` or `relative`.
     pub line_numbers: String,
     /// Ruler columns.
@@ -287,6 +289,7 @@ impl Default for Settings {
             insert_spaces: false,
             detect_indentation: true,
             minimap: true,
+            minimap_style: "blocks".into(),
             line_numbers: "on".into(),
             rulers: Vec::new(),
             render_whitespace: "none".into(),

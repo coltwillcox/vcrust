@@ -55,6 +55,7 @@ fn every_field_has_its_setting() {
         insert_spaces,
         detect_indentation,
         minimap,
+        minimap_style,
         line_numbers,
         rulers,
         render_whitespace,
@@ -155,6 +156,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*insert_spaces, defaults.insert_spaces);
     assert_ne!(*detect_indentation, defaults.detect_indentation);
     assert_ne!(*minimap, defaults.minimap);
+    assert_ne!(*minimap_style, defaults.minimap_style);
     assert_ne!(*line_numbers, defaults.line_numbers);
     assert_eq!(*rulers, [7, 9]);
     assert_ne!(*word_wrap, defaults.word_wrap);

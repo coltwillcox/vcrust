@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Dotted minimap** - `vcrust.minimapStyle`: `blocks` (the default) or `dots`, the text in braille: a row of dots a line, a dot for each half of a cell with text, a blank row between lines, in the code's colors; marks, the slider, rulers, clicks and drags as with blocks
+
 ### 🐛 Fixed
 - **Smoother keyboard scrolling with a language server** - every line the cursor passed asked the server for its code actions, and each answer drew the screen again: holding an arrow key drew two frames a key, the lightbulb flashing on lines on the way past. As VS Code, the lightbulb's actions are now asked for once the cursor rests for a quarter of a second, so a held key draws one frame a key and the server isn't kept busy
 

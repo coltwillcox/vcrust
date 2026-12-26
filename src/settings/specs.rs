@@ -304,6 +304,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.minimap = v.as_bool().unwrap_or_default(),
     },
     Spec {
+        key: "vcrust.minimapStyle",
+        group: Group::TextEditor,
+        title: "Minimap Style",
+        description: "How the minimap draws the text: blocks, two lines a cell shaded by how full they are; or dots (braille), a row of dots a line, finer and lighter.",
+        kind: Kind::Choice(&["blocks", "dots"]),
+        get: |s| Value::from(s.minimap_style.clone()),
+        set: |s, v| s.minimap_style = v.as_str().unwrap_or("blocks").to_string(),
+    },
+    Spec {
         key: "editor.hover.enabled",
         group: Group::TextEditor,
         title: "Hover",

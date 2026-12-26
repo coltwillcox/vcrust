@@ -275,6 +275,37 @@ fn the_minimap_marks_git_changes_and_rulers() {
     assert_eq!((ruler.fg, ruler.bg), (faint, faint), "{ruler:?}");
 }
 
+#[test]
+fn the_minimap_can_be_drawn_in_dots() {
+    // Line 1 fills a cell's left half, line 2 the next cell, line 3 is
+    // added.
+    let mut fx = Fixture::new("minimap-dots", &[("a.txt", "ab\n        cdefghij\nnew\n")]);
+    fx.open("a.txt");
+    fx.set_git_base("a.txt", "ab\n        cdefghij\n");
+    settings::apply(settings::Settings {
+        minimap_style: "dots".into(),
+        ..Default::default()
+    });
+    // Off the words, whose occurrences would be marked.
+    fx.app.workspace.active_mut().unwrap().go_to(3, 0);
+    fx.draw();
+    let map = fx.app.view.minimap;
+    let symbol = |x, y| {
+        fx.cell_at(Position::new(map.x + x, map.y + y))
+            .symbol()
+            .to_string()
+    };
+    // A line on the top row of dots, the next on the third.
+    assert_eq!(symbol(0, 0), "⠁");
+    assert_eq!(symbol(1, 0), "⠤");
+    // A mark fills its cells, in its color.
+    let added = fx.cell_at(Position::new(map.x, map.y + 1));
+    assert_eq!(added.symbol(), "⠉");
+    assert_eq!(added.fg, crate::theme::palette().gutter_added);
+    assert_eq!(symbol(5, 0), "⠀", "blank past the text");
+    settings::apply(settings::Settings::default());
+}
+
 /// The focused group's vertical scrollbar.
 fn scrollbar(fx: &Fixture) -> crate::app::ScrollbarHit {
     scrollbar_along(fx, crate::scrollbar::Axis::Vertical).unwrap()
