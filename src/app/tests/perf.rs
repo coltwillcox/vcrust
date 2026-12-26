@@ -1,5 +1,6 @@
-//! Timings for large files: opening, highlighting, typing, scrolling,
-//! searching and diffing, through the app as a user drives it.
+//! Timings for large files: opening, highlighting, typing (against a git
+//! base too), scrolling, searching and diffing, through the app as a user
+//! drives it.
 //!
 //! Ignored by default, as they only measure. Run them optimized, one at a
 //! time so they don't compete for cores:
@@ -242,4 +243,35 @@ fn perf_search_and_diff() {
         crate::diff::hunks(&text, &edited)
     });
     eprintln!("perf   ({} hunks)", hunks.len());
+}
+
+#[test]
+#[ignore = "timing; see the module docs"]
+fn perf_typing_against_a_git_base() {
+    let mut f = Fixture::big("perf-typing-git");
+    f.open("big.rs");
+    let text = big_rust(LINES);
+    let edited: String = text
+        .lines()
+        .enumerate()
+        .map(|(i, line)| match i % 1000 {
+            0 => format!("{line} // changed\n"),
+            _ => format!("{line}\n"),
+        })
+        .collect();
+    f.app
+        .workspace
+        .active_mut()
+        .unwrap()
+        .set_git_base(Some(edited));
+    f.settle();
+    f.key(KeyCode::End, KeyModifiers::CONTROL);
+    f.colored();
+    let n = 100;
+    let start = Instant::now();
+    for c in "let y = 2; ".chars().cycle().take(n) {
+        f.press(KeyCode::Char(c));
+        f.settle();
+    }
+    report("type at the end with a git base", n, start.elapsed());
 }

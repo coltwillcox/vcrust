@@ -695,13 +695,15 @@ pub fn unchanged_line(base: &str, current: &str, line: usize) -> Option<usize> {
 }
 
 pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<LineMarker>> {
+    markers_of(&crate::diff::hunks(base, current), line_count)
+}
+
+/// Per-line markers for `hunks` of a text of `line_count` lines.
+pub fn markers_of(hunks: &[crate::diff::Hunk], line_count: usize) -> Vec<Option<LineMarker>> {
     let mut markers = vec![None; line_count];
-    let input = InternedInput::new(Lines(base), Lines(current));
-    let mut diff = Diff::compute(Algorithm::Histogram, &input);
-    diff.postprocess_lines(&input);
-    for hunk in diff.hunks() {
-        let (start, end) = (hunk.after.start as usize, hunk.after.end as usize);
-        if hunk.after.is_empty() {
+    for hunk in hunks {
+        let (start, end) = (hunk.new.start, hunk.new.end);
+        if hunk.new.is_empty() {
             if start < line_count {
                 markers[start].get_or_insert(LineMarker::DeletedAbove);
             } else if let Some(last) = markers.last_mut() {
@@ -709,7 +711,7 @@ pub fn line_markers(base: &str, current: &str, line_count: usize) -> Vec<Option<
             }
             continue;
         }
-        let marker = if hunk.before.is_empty() {
+        let marker = if hunk.old.is_empty() {
             LineMarker::Added
         } else {
             LineMarker::Modified

@@ -1136,6 +1136,32 @@ fn lines_selected_to_the_last_empty_line_move_down_within_the_text() {
 }
 
 #[test]
+fn a_big_file_s_markers_follow_edits_then_settle_to_a_whole_diff() {
+    use crate::git::LineMarker;
+    let base: String = (0..20_000).map(|i| format!("line {i}\n")).collect();
+    let mut ed = editor(&base);
+    ed.set_git_base(Some(base.clone()));
+    assert!(ed.line_markers().iter().all(Option::is_none));
+    assert_eq!(ed.markers_wait(), None, "diffed whole");
+    // Followed after an edit, far into the file.
+    ed.go_to(15_000, 0);
+    ed.insert_char('x');
+    assert_eq!(ed.line_markers()[15_000], Some(LineMarker::Modified));
+    assert!(ed.markers_wait().is_some());
+    ed.go_to(100, 0);
+    ed.insert_newline();
+    let followed = ed.line_markers().to_vec();
+    assert_eq!(followed[100], Some(LineMarker::Added));
+    assert_eq!(followed[15_001], Some(LineMarker::Modified));
+    // Settled: a whole diff, the same here.
+    ed.settle_markers();
+    assert_eq!(ed.markers_wait(), None);
+    let whole = crate::git::line_markers(&base, &ed.buffer.text(), ed.buffer.len_lines());
+    assert_eq!(ed.line_markers(), whole);
+    assert_eq!(followed, whole);
+}
+
+#[test]
 fn reload_takes_the_disk_text_as_one_undo_step() {
     let dir = std::env::temp_dir().join(format!("vcrust-reload-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

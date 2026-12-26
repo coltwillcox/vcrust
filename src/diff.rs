@@ -130,6 +130,171 @@ pub fn hunks(old: &str, new: &str) -> Vec<Hunk> {
         .collect()
 }
 
+/// A fixed base's hunks against a text being edited, kept up to date by
+/// diffing again only around what changed since the last update: the lines
+/// before and after are as they were, and so are their hunks. The gutter's
+/// markers of a big file, after every key.
+pub struct LiveDiff {
+    /// Byte starts of the base's lines, and its end.
+    base_starts: Vec<usize>,
+    /// The text last diffed, and its hunks.
+    text: ropey::Rope,
+    hunks: Vec<Hunk>,
+}
+
+impl LiveDiff {
+    /// `base` against `text`, diffed whole.
+    pub fn new(base: &str, text: &ropey::Rope) -> Self {
+        let mut base_starts = vec![0];
+        base_starts.extend(split_lines(base).iter().scan(0, |end, line| {
+            *end += line.len();
+            Some(*end)
+        }));
+        Self {
+            base_starts,
+            text: text.clone(),
+            hunks: hunks(base, &text.to_string()),
+        }
+    }
+
+    pub fn hunks(&self) -> &[Hunk] {
+        &self.hunks
+    }
+
+    /// Follows `text`, against the same `base` as before.
+    pub fn update(&mut self, base: &str, text: &ropey::Rope) {
+        self.hunks = self
+            .updated(base, text)
+            .unwrap_or_else(|| hunks(base, &text.to_string()));
+        self.text = text.clone();
+    }
+
+    /// The hunks for `text`, the changed lines and the hunks they touch
+    /// diffed again; `None` to diff it whole.
+    fn updated(&self, base: &str, text: &ropey::Rope) -> Option<Vec<Hunk>> {
+        let old = &self.text;
+        let (old_lines, new_lines) = (diff_line_count(old), diff_line_count(text));
+        let prefix = common_bytes(old, text, false);
+        let suffix =
+            common_bytes(old, text, true).min(old.len_bytes().min(text.len_bytes()) - prefix);
+        // Whole lines alike before and after, one spared on each side: a `\r`
+        // and a `\n` after it make one break, and may be split there.
+        let before = old.byte_to_line(prefix).saturating_sub(1);
+        let after = old_lines
+            .saturating_sub(old.byte_to_line(old.len_bytes() - suffix) + 1)
+            .saturating_sub(1)
+            .min(old_lines.min(new_lines).saturating_sub(before));
+        // The changed lines of the old text, with the hunks they touch.
+        let (mut lo, mut hi) = (before, old_lines - after);
+        loop {
+            let (from, to) = (lo, hi);
+            for hunk in &self.hunks {
+                if hunk.new.start <= hi && hunk.new.end >= lo {
+                    lo = lo.min(hunk.new.start);
+                    hi = hi.max(hunk.new.end);
+                }
+            }
+            if (lo, hi) == (from, to) {
+                break;
+            }
+        }
+        let first = self.hunks.partition_point(|h| h.new.end < lo);
+        let last = self.hunks.partition_point(|h| h.new.start <= hi);
+        let growth = |hunks: &[Hunk]| -> isize {
+            hunks
+                .iter()
+                .map(|h| h.new.len() as isize - h.old.len() as isize)
+                .sum()
+        };
+        // The same lines of the base: lines outside hunks pair one for one.
+        let base_lo = lo.checked_add_signed(-growth(&self.hunks[..first]))?;
+        let base_hi = hi.checked_add_signed(-growth(&self.hunks[..last]))?;
+        let new_hi = (hi + new_lines).checked_sub(old_lines)?;
+        if base_lo > base_hi || base_hi + 1 > self.base_starts.len() || new_hi > new_lines {
+            return None;
+        }
+        let base_part = base.get(self.base_starts[base_lo]..self.base_starts[base_hi])?;
+        let text_part = text
+            .byte_slice(text.line_to_byte(lo)..text.line_to_byte(new_hi))
+            .to_string();
+        let shift = new_lines as isize - old_lines as isize;
+        let mut updated = self.hunks[..first].to_vec();
+        updated.extend(hunks(base_part, &text_part).into_iter().map(|h| Hunk {
+            old: h.old.start + base_lo..h.old.end + base_lo,
+            new: h.new.start + lo..h.new.end + lo,
+        }));
+        for h in &self.hunks[last..] {
+            let new =
+                h.new.start.checked_add_signed(shift)?..h.new.end.checked_add_signed(shift)?;
+            updated.push(Hunk {
+                old: h.old.clone(),
+                new,
+            });
+        }
+        Some(updated)
+    }
+}
+
+/// `text`'s lines as [`split_lines`] counts them: no empty last line after
+/// a final break.
+fn diff_line_count(text: &ropey::Rope) -> usize {
+    let lines = text.len_lines();
+    match text.line(lines - 1).len_bytes() {
+        0 => lines - 1,
+        _ => lines,
+    }
+}
+
+/// Bytes alike at the start of `a` and `b`, or at the end (`from_end`).
+fn common_bytes(a: &ropey::Rope, b: &ropey::Rope, from_end: bool) -> usize {
+    fn chunks(text: &ropey::Rope, from_end: bool) -> ropey::iter::Chunks<'_> {
+        let at = if from_end { text.len_bytes() } else { 0 };
+        let chunks = text.chunks_at_byte(at).0;
+        if from_end { chunks.reversed() } else { chunks }
+    }
+    let (mut a_chunks, mut b_chunks) = (chunks(a, from_end), chunks(b, from_end));
+    let (mut x, mut y): (&[u8], &[u8]) = (&[], &[]);
+    let mut same = 0;
+    loop {
+        if x.is_empty() {
+            match a_chunks.next() {
+                Some(chunk) => x = chunk.as_bytes(),
+                None => return same,
+            }
+            continue;
+        }
+        if y.is_empty() {
+            match b_chunks.next() {
+                Some(chunk) => y = chunk.as_bytes(),
+                None => return same,
+            }
+            continue;
+        }
+        let n = x.len().min(y.len());
+        let (xs, ys) = match from_end {
+            false => (&x[..n], &y[..n]),
+            true => (&x[x.len() - n..], &y[y.len() - n..]),
+        };
+        if xs != ys {
+            let alike = match from_end {
+                false => xs.iter().zip(ys).take_while(|(p, q)| p == q).count(),
+                true => xs
+                    .iter()
+                    .rev()
+                    .zip(ys.iter().rev())
+                    .take_while(|(p, q)| p == q)
+                    .count(),
+            };
+            return same + alike;
+        }
+        same += n;
+        (x, y) = match from_end {
+            false => (&x[n..], &y[n..]),
+            true => (&x[..x.len() - n], &y[..y.len() - n]),
+        };
+    }
+}
+
 /// A diff row: old and new line (`None`: filler).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -508,6 +673,92 @@ impl DiffDoc {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_live_diff_of_repeated_lines_pairs_only_equal_ones() {
+        // Repeated lines may pair otherwise than in a whole diff, but only
+        // equal lines pair, and every line is accounted for.
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let pieces = ["}\n", "\n", "    x;\n", "{\n", "\r\n", "a\r"];
+        let base: String = (0..400).map(|i| pieces[i * 7 % pieces.len()]).collect();
+        let base_lines = super::split_lines(&base);
+        let mut text = ropey::Rope::from_str(&base);
+        let mut live = super::LiveDiff::new(&base, &text);
+        for step in 0..600 {
+            let at = next(text.len_chars() + 1);
+            match next(3) {
+                0 => text.insert(at, pieces[next(pieces.len())]),
+                1 => {
+                    let end = (at + next(12)).min(text.len_chars());
+                    text.remove(at.min(end)..end);
+                }
+                _ => text.insert(at, "y"),
+            }
+            live.update(&base, &text);
+            let current = text.to_string();
+            let lines = super::split_lines(&current);
+            // Outside the hunks, line for line alike, all lines accounted.
+            let (mut old, mut new) = (0, 0);
+            for hunk in live.hunks() {
+                assert_eq!(hunk.old.start - old, hunk.new.start - new, "step {step}");
+                while old < hunk.old.start {
+                    assert_eq!(base_lines[old], lines[new], "step {step}");
+                    (old, new) = (old + 1, new + 1);
+                }
+                (old, new) = (hunk.old.end, hunk.new.end);
+            }
+            assert_eq!(base_lines.len() - old, lines.len() - new, "step {step}");
+            assert_eq!(base_lines[old..], lines[new..], "step {step}");
+        }
+    }
+
+    #[test]
+    fn a_live_diff_follows_edits_as_a_whole_diff_does() {
+        // xorshift: replayable.
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for round in 0..20 {
+            // Unique lines, for one best diff; edits every so often.
+            let base: String = (0..300).map(|i| format!("line {i}\n")).collect();
+            let mut text = ropey::Rope::from_str(&base);
+            let mut live = super::LiveDiff::new(&base, &text);
+            for step in 0..150 {
+                let chars = text.len_chars();
+                let at = next(chars + 1);
+                match next(6) {
+                    0 => text.insert(at, &format!("new {round} {step}\n")),
+                    1 if chars > 0 => {
+                        let end = (at + next(40)).min(chars);
+                        text.remove(at.min(end)..end);
+                    }
+                    2 => text.insert(at, "\r"),
+                    3 => text.insert(at, "\n"),
+                    4 => text.insert(at, "x"),
+                    _ => {
+                        let line = next(text.len_lines());
+                        let start = text.line_to_char(line);
+                        let end = text.line_to_char((line + 1).min(text.len_lines()));
+                        text.remove(start..end);
+                    }
+                }
+                let whole = super::hunks(&base, &text.to_string());
+                let updated = live.updated(&base, &text);
+                assert_eq!(updated.as_ref(), Some(&whole), "round {round}, step {step}");
+                live.update(&base, &text);
+            }
+        }
+    }
+
     #[test]
     fn lines_break_as_the_buffer_breaks_them() {
         assert_eq!(split_lines("a\r\nb\nc\rd"), ["a\r\n", "b\n", "c\r", "d"]);

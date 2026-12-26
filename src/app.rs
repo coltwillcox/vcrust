@@ -140,6 +140,11 @@ const TIMERS: &[Timer] = &[
         wait: App::auto_save_wait,
         fire: Some(App::auto_save_timed_out),
     },
+    // A big file's gutter markers, diffed whole once edits pause.
+    Timer {
+        wait: App::markers_wait,
+        fire: Some(App::settle_markers),
+    },
     // Animation frames.
     Timer {
         wait: App::welcome_wait,
@@ -686,6 +691,24 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Time until an editor's followed gutter markers are diffed whole.
+    fn markers_wait(&self) -> Option<Duration> {
+        self.workspace
+            .docs()
+            .iter()
+            .filter_map(crate::editor::Editor::markers_wait)
+            .min()
+    }
+
+    /// Edits paused: followed gutter markers diffed whole.
+    fn settle_markers(&mut self) {
+        for ed in self.workspace.docs_mut() {
+            if ed.markers_wait().is_some_and(|wait| wait.is_zero()) {
+                ed.settle_markers();
+            }
+        }
     }
 
     /// Time to the next frame of an editor's smooth scroll.

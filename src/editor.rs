@@ -138,6 +138,11 @@ pub struct Editor {
     /// Gutter markers vs. `git_base`, and their revision.
     markers: Vec<Option<LineMarker>>,
     markers_revision: Option<u64>,
+    /// A big file's diff against `git_base`, followed edit by edit.
+    live_diff: Option<crate::diff::LiveDiff>,
+    /// When the markers were last followed rather than diffed whole: a
+    /// whole diff is due once edits pause.
+    markers_followed: Option<std::time::Instant>,
     /// The enclosing bracket pair, and what it was found for.
     enclosing_cache: std::cell::Cell<Option<(EnclosingKey, Option<Pair>)>>,
     /// Merge conflicts, and the revision they were found in.
@@ -220,6 +225,8 @@ impl Editor {
             git_base: None,
             markers: Vec::new(),
             markers_revision: None,
+            live_diff: None,
+            markers_followed: None,
             enclosing_cache: Default::default(),
             conflicts_cache: Default::default(),
             occurrences: Vec::new(),

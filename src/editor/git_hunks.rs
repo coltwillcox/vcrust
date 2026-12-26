@@ -13,6 +13,8 @@ impl Editor {
         if self.git_base != base {
             self.git_base = base;
             self.markers_revision = None;
+            self.live_diff = None;
+            self.markers_followed = None;
         }
     }
 
@@ -161,17 +163,58 @@ impl Editor {
         git::unchanged_line(base, &self.buffer.contents(), line)
     }
 
-    /// Per-line git markers, recomputed after edits.
+    /// Per-line git markers, recomputed after edits. A big file's are
+    /// followed from the last ones, diffing only around the edit, and
+    /// diffed whole once edits pause ([`Editor::markers_wait`]): either is
+    /// right, but repeated lines may pair otherwise in a whole diff, as the
+    /// diff view shows it.
     pub fn line_markers(&mut self) -> &[Option<LineMarker>] {
         let Some(base) = self.git_base.as_ref().filter(|_| !self.buffer.is_large()) else {
             return &[];
         };
         let revision = self.buffer.revision();
         if self.markers_revision != Some(revision) {
-            self.markers =
-                git::line_markers(base, &self.buffer.contents(), self.buffer.len_lines());
+            let lines = self.buffer.len_lines();
+            self.markers = match &mut self.live_diff {
+                Some(live) if lines >= LIVE_DIFF_LINES => {
+                    live.update(base, self.buffer.rope());
+                    self.markers_followed = Some(std::time::Instant::now());
+                    git::markers_of(live.hunks(), lines)
+                }
+                _ if lines >= LIVE_DIFF_LINES => {
+                    let live = crate::diff::LiveDiff::new(base, self.buffer.rope());
+                    let markers = git::markers_of(live.hunks(), lines);
+                    self.live_diff = Some(live);
+                    markers
+                }
+                _ => {
+                    self.live_diff = None;
+                    git::line_markers(base, &self.buffer.contents(), lines)
+                }
+            };
             self.markers_revision = Some(revision);
         }
         &self.markers
     }
+
+    /// Time until the followed markers are diffed whole; `None` if they are.
+    pub fn markers_wait(&self) -> Option<std::time::Duration> {
+        let followed = self.markers_followed?;
+        Some(MARKERS_SETTLE.saturating_sub(followed.elapsed()))
+    }
+
+    /// Edits paused: the markers diffed whole, as the diff view has them.
+    pub fn settle_markers(&mut self) {
+        self.markers_followed = None;
+        self.live_diff = None;
+        self.markers_revision = None;
+        self.line_markers();
+    }
 }
+
+/// Lines from which the gutter's diff follows edits rather than being done
+/// whole after each (about 2 ms a whole diff here, 20 at 100,000).
+const LIVE_DIFF_LINES: usize = 10_000;
+
+/// The pause in edits after which followed markers are diffed whole.
+const MARKERS_SETTLE: std::time::Duration = std::time::Duration::from_millis(500);
