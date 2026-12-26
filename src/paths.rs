@@ -62,11 +62,33 @@ pub fn write_atomically(path: &std::path::Path, contents: &[u8]) -> std::io::Res
     let count = WRITES.fetch_add(1, Ordering::Relaxed);
     temp.push(format!(".{}.{count}.tmp", std::process::id()));
     let temp = PathBuf::from(temp);
-    let written = std::fs::write(&temp, contents).and_then(|()| std::fs::rename(&temp, path));
+    let written = std::fs::write(&temp, contents).and_then(|()| rename_over(&temp, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
     written
+}
+
+/// Renames `from` over `to`. Windows refuses while another write renames over
+/// it or a reader has it open ("Access is denied", a sharing violation), as
+/// two instances saving at once may: tried again for about a second.
+fn rename_over(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let mut wait = std::time::Duration::from_millis(1);
+    let mut waited = std::time::Duration::ZERO;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(err)
+                if cfg!(windows)
+                    && matches!(err.raw_os_error(), Some(5 | 32))
+                    && waited < std::time::Duration::from_secs(1) =>
+            {
+                std::thread::sleep(wait);
+                waited += wait;
+                wait = (wait * 2).min(std::time::Duration::from_millis(100));
+            }
+            result => return result,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -94,7 +116,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("session.json");
-        // Writers of a long file each, as two instances saving at once.
+        // Writers of a long file each, as two instances saving at once (on
+        // Windows, each waiting while another renames).
         let texts: Vec<String> = (0..4).map(|i| i.to_string().repeat(200_000)).collect();
         std::thread::scope(|scope| {
             for text in &texts {

@@ -10,6 +10,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### 🐛 Fixed
 - **Settings written twice within a second, on Windows** - a second write in the same second that kept the file's size (`"editor.tabSize": 3` to `7`) still went unnoticed there, Windows having no inode to tell the new file by; the text itself is compared
+- **Two instances saving at once, on Windows** - Windows won't replace a file another write is replacing or a reader has open, so a session, settings or keybindings save meeting another instance's failed with "Access is denied"; it now waits for it, up to about a second
 
 ## [0.29.0] - 2026-12-26
 
