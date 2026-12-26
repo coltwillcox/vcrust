@@ -8,6 +8,9 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- **Settings written twice within a second, on Windows** - a second write in the same second that kept the file's size (`"editor.tabSize": 3` to `7`) still went unnoticed there, Windows having no inode to tell the new file by; the text itself is compared
+
 ## [0.29.0] - 2026-12-26
 
 ### ✨ Added

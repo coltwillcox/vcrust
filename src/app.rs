@@ -964,13 +964,21 @@ impl App {
 /// A file's modification time, size and (on Unix) inode: a change to any
 /// says it was written. The time alone misses a second write within its
 /// granularity (a second on FAT and HFS+), which a safe write's new file or a
-/// new size still shows.
+/// new size still shows. Elsewhere (Windows) no inode: a hash of the text,
+/// a config file being small; not its creation time, which NTFS gives back
+/// to a file renamed over one within 15 seconds.
 fn stamp_of(path: Option<PathBuf>) -> Option<Stamp> {
-    let meta = std::fs::metadata(path?).ok()?;
+    let path = path?;
+    let meta = std::fs::metadata(&path).ok()?;
     #[cfg(unix)]
     let file = std::os::unix::fs::MetadataExt::ino(&meta);
     #[cfg(not(unix))]
-    let file = 0;
+    let file = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        std::fs::read(&path).ok()?.hash(&mut hasher);
+        hasher.finish()
+    };
     Some((meta.modified().ok()?, meta.len(), file))
 }
 
