@@ -169,7 +169,8 @@ impl Editor {
     /// Replaces non-overlapping char ranges as one undo step. The cursor moves
     /// with surrounding text, or to the end of a replacement containing it.
     /// Inserts at one spot keep their order, before a replacement there, as LSP
-    /// intends.
+    /// intends. A range overlapping one after it, or past the end (a server's
+    /// mistake), is left out rather than applied to the wrong text.
     pub fn replace_ranges(&mut self, edits: Vec<(std::ops::Range<usize>, String)>) {
         if edits.is_empty() {
             return;
@@ -178,7 +179,19 @@ impl Editor {
         // to first.
         let mut edits: Vec<_> = edits.into_iter().enumerate().collect();
         edits.sort_by_key(|(i, (range, _))| std::cmp::Reverse((range.start, range.end, *i)));
-        let edits: Vec<_> = edits.into_iter().map(|(_, edit)| edit).collect();
+        // Each must end where the one after it starts, or before.
+        let mut limit = self.buffer.len_chars();
+        let edits: Vec<_> = edits
+            .into_iter()
+            .map(|(_, edit)| edit)
+            .filter(|(range, _)| {
+                let fits = range.start <= range.end && range.end <= limit;
+                if fits {
+                    limit = range.start;
+                }
+                fits
+            })
+            .collect();
         let before = self.cursor;
         let mut cursor = self.cursor_idx();
         let mut changes = Vec::new();

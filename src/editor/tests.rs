@@ -1433,3 +1433,26 @@ fn a_lone_carriage_return_breaks_lines_for_changes_as_for_the_buffer() {
     assert!(ed.revert_chosen(ed.chosen_changes()));
     assert_eq!(ed.buffer.contents(), base);
 }
+
+#[test]
+fn overlapping_or_outlying_edits_are_left_out() {
+    // A server's overlapping edits: the later one applies, the other is left
+    // out, rather than the text torn or the editor brought down.
+    let mut ed = editor("0123456789abcdef\n");
+    ed.replace_ranges(vec![(0..10, "X".into()), (5..15, "Y".into())]);
+    assert_eq!(ed.buffer.contents(), "01234Yf\n");
+    // Past the end: left out; the rest applies.
+    let mut ed = editor("abc\n");
+    ed.replace_ranges(vec![(2..40, "Z".into()), (0..1, "A".into())]);
+    assert_eq!(ed.buffer.contents(), "Abc\n");
+    // Inserts at one spot, and a replacement there, still all apply.
+    let mut ed = editor("ab\n");
+    ed.replace_ranges(vec![
+        (1..1, "1".into()),
+        (1..1, "2".into()),
+        (1..2, "B".into()),
+    ]);
+    assert_eq!(ed.buffer.contents(), "a12B\n");
+    ed.undo();
+    assert_eq!(ed.buffer.contents(), "ab\n");
+}
