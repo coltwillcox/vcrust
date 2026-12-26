@@ -247,6 +247,24 @@ pub(super) fn render_status(frame: &mut Frame, app: &mut App, area: Rect) {
         ));
         left.push(Span::raw("  "));
     }
+    // The cursor line's blame, when it goes here; a click opens the commit.
+    if crate::settings::current().blame_in_status_bar()
+        && let Some(blame) = app.blame_text()
+    {
+        let label = blame.to_owned();
+        let x = area.x + span_width(&left);
+        let width = (label.width() as u16).min(area.right().saturating_sub(x));
+        app.view
+            .status_items
+            .push((Rect::new(x, area.y, width, 1), StatusItem::Blame));
+        left.push(Span::styled(
+            label,
+            Style::new()
+                .fg(theme::palette().border)
+                .add_modifier(ratatui::style::Modifier::ITALIC),
+        ));
+        left.push(Span::raw("  "));
+    }
     // Idle hints; clicks run them (except quit).
     let mut hints = Vec::new();
     if spinners && let Some(progress) = app.remote_progress {

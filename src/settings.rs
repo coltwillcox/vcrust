@@ -109,6 +109,8 @@ pub struct Settings {
     pub blame: bool,
     /// Its text, with `${authorName}` and the like.
     pub blame_template: String,
+    /// Where it shows: `line`, after the cursor line, or `statusBar`.
+    pub blame_position: String,
     /// Format on Ctrl+S.
     pub format_on_save: bool,
     /// Confirm before syncing.
@@ -239,6 +241,11 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Blame goes in the status bar rather than after the cursor line.
+    pub fn blame_in_status_bar(&self) -> bool {
+        self.blame_position == "statusBar"
+    }
+
     /// These with `"[id]"`'s changes for the language `id` (as
     /// [`crate::language::language_id`] makes), if any.
     pub fn for_language(self: &Arc<Self>, id: &str) -> Arc<Self> {
@@ -315,6 +322,7 @@ impl Default for Settings {
             auto_save_delay: 1000,
             blame: true,
             blame_template: "${authorName}, ${authorDateAgo} • ${subject}".into(),
+            blame_position: "line".into(),
             format_on_save: false,
             confirm_sync: true,
             confirm_discard: true,

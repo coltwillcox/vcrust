@@ -320,7 +320,10 @@ fn render_group_content(frame: &mut Frame, app: &mut App, group: usize, area: Re
         return;
     }
 
-    let blame = app.blame_text().map(str::to_owned);
+    let blame = app
+        .blame_text()
+        .filter(|_| !crate::settings::current().blame_in_status_bar())
+        .map(str::to_owned);
     let lightbulb = app.lightbulb_shown();
     let find = &mut app.find;
     let focused = app.focus == Focus::Editor && !(find.visible && find.focused);

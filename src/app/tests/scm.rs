@@ -506,6 +506,56 @@ fn the_current_line_shows_its_blame() {
 }
 
 #[test]
+fn the_blame_can_go_in_the_status_bar() {
+    let Some(mut fx) = Fixture::with_git("blame-status", &[("a.txt", "one\ntwo\n")]) else {
+        return;
+    };
+    fx.open("a.txt");
+    fx.wait_until("the base", |app| {
+        app.workspace.active().unwrap().git_base().is_some()
+    });
+    fx.app
+        .set_setting("vcrust.blamePosition", Some("statusBar".into()));
+    fx.app.track_blame();
+    fx.app.look_up_blame();
+    fx.wait_until("the commit", |app| app.blame_text().is_some());
+
+    // Not after the line: in the status bar, saying it in full.
+    let screen = fx.screen();
+    let row = screen.lines().find(|l| l.contains("1   one")).unwrap();
+    assert!(!row.contains("Test, just now"), "{screen}");
+    let status = screen.lines().rev().nth(1).unwrap();
+    assert!(status.contains("Test, just now • First"), "{screen}");
+    assert!(fx.app.view.blame.is_none());
+    let &(rect, _) = fx
+        .app
+        .view
+        .status_items
+        .iter()
+        .find(|(_, item)| *item == StatusItem::Blame)
+        .expect("a status item");
+    let lines = fx.hover_lines(Position::new(rect.x + 1, rect.y));
+    assert_eq!(
+        lines.last().unwrap(),
+        "Click to open what it did to the file"
+    );
+
+    // Back on the line.
+    fx.app
+        .set_setting("vcrust.blamePosition", Some("line".into()));
+    let screen = fx.screen();
+    let row = screen.lines().find(|l| l.contains("1   one")).unwrap();
+    assert!(row.contains("one   Test, just now • First"), "{screen}");
+    assert!(
+        !fx.app
+            .view
+            .status_items
+            .iter()
+            .any(|(_, i)| *i == StatusItem::Blame)
+    );
+}
+
+#[test]
 fn staged_lines_blame_as_uncommitted_and_the_rest_by_their_place_in_head() {
     let Some(mut fx) = Fixture::with_git("blame-staged", &[("a.txt", "one\ntwo\n")]) else {
         return;

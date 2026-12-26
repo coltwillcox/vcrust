@@ -1071,7 +1071,7 @@ pub static SPECS: &[Spec] = &[
         key: "git.blame.editorDecoration.enabled",
         group: Group::Git,
         title: "Inline Blame",
-        description: "The current line ends with who last changed it, when, and the commit's summary.",
+        description: "Who last changed the current line, when, and the commit's summary: after the line, or in the status bar (Blame Position).",
         kind: Kind::Flag,
         get: |s| Value::from(s.blame),
         set: |s, v| s.blame = v.as_bool().unwrap_or_default(),
@@ -1088,6 +1088,15 @@ pub static SPECS: &[Spec] = &[
                 .as_str()
                 .map_or_else(|| Settings::default().blame_template, String::from);
         },
+    },
+    Spec {
+        key: "vcrust.blamePosition",
+        group: Group::Git,
+        title: "Blame Position",
+        description: "Where Inline Blame shows: `line`, after the cursor line, or `statusBar`, on the left of the status bar (a click opens the commit, as on the line).",
+        kind: Kind::Choice(&["line", "statusBar"]),
+        get: |s| Value::from(s.blame_position.clone()),
+        set: |s, v| s.blame_position = v.as_str().unwrap_or("line").to_string(),
     },
     Spec {
         key: "git.confirmSync",

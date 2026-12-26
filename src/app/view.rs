@@ -275,6 +275,8 @@ pub enum StatusItem {
     Conflicts,
     /// `◆ 2/5`, this file's bookmarks of all; opens the Bookmarks view.
     Bookmarks,
+    /// The cursor line's blame (`vcrust.blamePosition`); opens its commit.
+    Blame,
     /// `LF` / `CRLF`; click converts.
     LineEnding,
     /// `UTF-8`; reopen or save with an encoding.

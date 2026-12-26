@@ -90,6 +90,7 @@ fn every_field_has_its_setting() {
         auto_save_delay,
         blame,
         blame_template,
+        blame_position,
         format_on_save,
         confirm_sync,
         confirm_discard,
@@ -192,6 +193,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*auto_save_delay, defaults.auto_save_delay);
     assert_ne!(*blame, defaults.blame);
     assert_ne!(*blame_template, defaults.blame_template);
+    assert_ne!(*blame_position, defaults.blame_position);
     assert_ne!(*format_on_save, defaults.format_on_save);
     assert_ne!(*confirm_sync, defaults.confirm_sync);
     assert_ne!(*confirm_discard, defaults.confirm_discard);

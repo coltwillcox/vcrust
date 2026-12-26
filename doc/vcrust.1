@@ -51,7 +51,8 @@ there, cherry-picks or reverts it, each asked first.
 Git: View File History lists the commits that changed the active file,
 followed across renames, each opening what it did to the file.
 The current line ends with its blame, faded: who last changed it, when,
-and the commit's summary.
+and the commit's summary; or the status bar shows it instead
+(vcrust.blamePosition).
 The bell at the status bar's right end lists its last messages after it
 has moved on; Enter copies one.
 A count beside it gives git results, hook output and language server
@@ -701,6 +702,7 @@ The settings, with VS Code's names, as JSON with comments:
 .BR scm.showHistoryGraph ,
 .BR git.blame.editorDecoration.enabled ,
 .BR git.blame.editorDecoration.template ,
+.BR vcrust.blamePosition ,
 .BR git.confirmSync ,
 .BR vcrust.confirmDiscard ,
 .BR git.postCommitCommand ,

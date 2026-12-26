@@ -119,6 +119,9 @@ impl App {
         if item == StatusItem::Bookmarks {
             return self.run_command(Command::ShowBookmarks);
         }
+        if item == StatusItem::Blame {
+            return self.open_blame();
+        }
         if item == StatusItem::Position {
             return self.run_command(Command::GoToLine);
         }
@@ -147,6 +150,7 @@ impl App {
             | StatusItem::Problems
             | StatusItem::Conflicts
             | StatusItem::Bookmarks
+            | StatusItem::Blame
             | StatusItem::Position
             | StatusItem::Indentation
             | StatusItem::Language

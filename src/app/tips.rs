@@ -188,6 +188,7 @@ impl App {
                     with_key("Show Bookmarks", Command::ShowBookmarks),
                 ]
             }
+            StatusItem::Blame => self.blame_tip().unwrap_or_default(),
             StatusItem::Position => vec![with_key("Go to Line/Column", Command::GoToLine)],
             StatusItem::Indentation => vec!["Select Indentation".into()],
             StatusItem::Encoding => vec!["Select Encoding".into()],
