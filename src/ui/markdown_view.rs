@@ -93,7 +93,7 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
             }
             LinkTarget::Url(spot.url.to_string())
         } else {
-            LinkTarget::File(folder.join(link_path(&spot.url)))
+            LinkTarget::File(link_file(&folder, app.workspace.root(), &spot.url))
         };
         app.view
             .links
@@ -115,6 +115,17 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
         axis: Axis::Vertical,
     });
     lines.len()
+}
+
+/// The file a link that isn't a URL names: beside the document, or from the
+/// workspace's root when it starts with `/`, as GitHub and VS Code read
+/// `/doc/a.md`.
+fn link_file(folder: &std::path::Path, root: &std::path::Path, link: &str) -> std::path::PathBuf {
+    let path = link_path(link);
+    match path.strip_prefix("/") {
+        Ok(from_root) => root.join(from_root),
+        Err(_) => folder.join(path),
+    }
 }
 
 /// A relative link's path: without its `#place` or `?query`, `%20` and the
@@ -145,6 +156,24 @@ fn link_path(link: &str) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn links_from_a_slash_start_at_the_workspace_root() {
+        use std::path::Path;
+        let (folder, root) = (Path::new("/w/doc"), Path::new("/w"));
+        assert_eq!(
+            super::link_file(folder, root, "a.md"),
+            Path::new("/w/doc/a.md")
+        );
+        assert_eq!(
+            super::link_file(folder, root, "/src/main.rs#L3"),
+            Path::new("/w/src/main.rs")
+        );
+        assert_eq!(
+            super::link_file(folder, root, "../b.md"),
+            Path::new("/w/doc/../b.md")
+        );
+    }
+
     #[test]
     fn a_link_path_loses_its_place_and_is_decoded() {
         assert_eq!(

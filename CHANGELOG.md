@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **Dotted minimap** - `vcrust.minimapStyle`: `blocks` (the default) or `dots`, the text in braille: a row of dots a line, a dot for each half of a cell with text, a blank row between lines, in the code's colors; marks, the slider, rulers, clicks and drags as with blocks
 
 ### 🐛 Fixed
+- **Links from the root in the Markdown preview** - a link starting with `/` (`[features](/doc/FEATURES.md)`, as READMEs write them for GitHub) was looked for from the root of the disk and said not to exist; it now starts at the workspace's root, as on GitHub and in VS Code
 - **Overlapping edits from a language server** - edits overlapping each other (a server's mistake, in a format, a code action, a rename or a completion's extra edits) brought the editor down; those overlapping one after them, or reaching past the end, are now left out and the rest applied
 - **The change peek's removed lines after a lone carriage return** - the peek a gutter marker opens split the index's text at `\n` alone, so after a lone `\r` it showed other lines as removed (two run together, or the ones below); lines now break as the editor breaks them
 - **Two instances writing at once** - every safe write (sessions, `settings.json`, `keybindings.json`) went through one temporary file beside it, so two instances writing the same file at the same moment could rename the other's half-written file into place, leaving it cut off; each write now has a temporary file of its own, and the last whole one wins
