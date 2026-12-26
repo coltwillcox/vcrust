@@ -134,6 +134,13 @@ pub enum LinkTarget {
     Url(String),
     /// A file a Markdown preview links to, for VCRust to open.
     File(PathBuf),
+    /// A preview's `#heading` link: the group's preview scrolls to its line,
+    /// `None` if no heading has that name.
+    Heading {
+        group: usize,
+        anchor: String,
+        line: Option<usize>,
+    },
 }
 
 /// Last render geometry, for hit testing.

@@ -25,6 +25,34 @@ type Segment = (String, Style, Link);
 pub struct Rendered {
     pub lines: Vec<Line<'static>>,
     pub links: Vec<LinkSpot>,
+    /// Each heading's anchor (`#install`, without the `#`) and line.
+    pub headings: Vec<(String, usize)>,
+}
+
+impl Rendered {
+    /// The line of the heading `#anchor` names, as GitHub names them.
+    pub fn heading_line(&self, anchor: &str) -> Option<usize> {
+        let anchor = anchor.to_lowercase();
+        self.headings
+            .iter()
+            .find(|(name, _)| *name == anchor)
+            .map(|&(_, line)| line)
+    }
+}
+
+/// A heading's anchor as GitHub makes it: lowercase, spaces to hyphens,
+/// other punctuation dropped.
+fn anchor_of(heading: &str) -> String {
+    heading
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A link's piece on one line: its cells from `col`, `width` wide. A link
@@ -62,6 +90,7 @@ struct Renderer {
     /// The link being read, if it goes somewhere a terminal opens.
     link: Link,
     links: Vec<LinkSpot>,
+    headings: Vec<(String, usize)>,
     /// Emphasis, strong, links... nested.
     styles: Vec<Style>,
     containers: Vec<Container>,
@@ -87,6 +116,7 @@ pub fn render_linked(text: &str, width: usize) -> Rendered {
         inline: Vec::new(),
         link: None,
         links: Vec::new(),
+        headings: Vec::new(),
         styles: Vec::new(),
         containers: Vec::new(),
         lists: Vec::new(),
@@ -104,6 +134,7 @@ pub fn render_linked(text: &str, width: usize) -> Rendered {
     Rendered {
         lines: renderer.out,
         links: renderer.links,
+        headings: renderer.headings,
     }
 }
 
@@ -220,12 +251,11 @@ impl Renderer {
                 .styles
                 .push(self.style().add_modifier(Modifier::CROSSED_OUT)),
             Tag::Link { dest_url, .. } => {
-                // A URL or a path; not a place in this document, nor another
-                // scheme.
+                // A URL, a path or a heading of this document (`#usage`); not
+                // another scheme.
                 let url =
                     crate::text::urls(&dest_url).first() == Some(&(0..dest_url.chars().count()));
-                let path =
-                    !dest_url.is_empty() && !dest_url.starts_with('#') && !dest_url.contains(':');
+                let path = !matches!(dest_url.as_ref(), "" | "#") && !dest_url.contains(':');
                 self.link = (url || path).then(|| Rc::from(dest_url.as_ref()));
                 self.styles.push(
                     self.style()
@@ -263,6 +293,16 @@ impl Renderer {
         match tag {
             TagEnd::Paragraph => self.flush(),
             TagEnd::Heading(level) => {
+                // Repeated headings' anchors take `-1`, `-2`...
+                let text: String = self.inline.iter().map(|(text, ..)| text.as_str()).collect();
+                let base = anchor_of(&text);
+                let mut anchor = base.clone();
+                let mut n = 0;
+                while self.headings.iter().any(|(name, _)| *name == anchor) {
+                    n += 1;
+                    anchor = format!("{base}-{n}");
+                }
+                self.headings.push((anchor, self.out.len()));
                 self.flush();
                 self.styles.pop();
                 self.heading = None;
@@ -889,9 +929,11 @@ mod tests {
         assert!(Rc::ptr_eq(&bare[0].url, &bare[1].url));
         let joined: String = bare.iter().map(|spot| piece(spot)).collect();
         assert_eq!(joined, "https://example.com/a/long/path/to/somewhere");
-        // Not a place in the document, nor another scheme.
-        let rendered = render_linked("[up](#top) [js](javascript:x)\n", 40);
-        assert!(rendered.links.is_empty());
+        // A heading of the document, by its anchor; not another scheme.
+        let rendered = render_linked("# Top, here!\n\n[up](#top-here) [js](javascript:x)\n", 40);
+        let urls: Vec<&str> = rendered.links.iter().map(|l| l.url.as_ref()).collect();
+        assert_eq!(urls, ["#top-here"]);
+        assert_eq!(rendered.heading_line("Top-Here"), Some(0));
         // In code, as far as it shows.
         let rendered = render_linked("```\ncurl https://a.io/x\n```\n", 40);
         let spot = &rendered.links[0];

@@ -1845,3 +1845,53 @@ fn a_closed_file_s_todo_tags_come_from_disk_again() {
     let tags = fx.app.todos.get(&path).expect("the tag on disk");
     assert_eq!(tags[0].message, "FIXME: on disk");
 }
+
+#[test]
+fn a_preview_s_heading_link_scrolls_to_its_heading() {
+    let filler: String = (0..40).map(|i| format!("Para {i}.\n\n")).collect();
+    let doc = format!(
+        "# Top\n\nSee [usage](#usage-notes), [again](#usage-notes-1), [nowhere](#nope).\n\n{filler}## Usage notes!\n\nfirst\n\n## Usage notes\n\nsecond\n\n{filler}"
+    );
+    let mut fx = Fixture::new("preview-anchor", &[("a.md", &doc)]);
+    fx.resize(100, 30);
+    fx.open("a.md");
+    fx.app
+        .run_command(crate::commands::Command::MarkdownPreview);
+    let screen = fx.screen();
+    let click = |fx: &mut Fixture, at: Position| {
+        for kind in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+        ] {
+            fx.mouse(kind, at);
+        }
+    };
+    click(&mut fx, find_on(&screen, "usage,").expect(&screen));
+    let screen = fx.screen();
+    let first = screen.lines().find(|l| l.contains("Usage notes"));
+    assert!(
+        first.is_some_and(|l| l.contains("Usage notes!")),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("first") && !screen.contains("Top"),
+        "{screen}"
+    );
+
+    fx.app.workspace.set_markdown_scroll(0, 0);
+    let screen = fx.screen();
+    click(&mut fx, find_on(&screen, "again").expect(&screen));
+    let screen = fx.screen();
+    assert!(
+        screen.contains("second") && !screen.contains("first"),
+        "{screen}"
+    );
+
+    fx.app.workspace.set_markdown_scroll(0, 0);
+    let screen = fx.screen();
+    click(&mut fx, find_on(&screen, "nowhere").expect(&screen));
+    assert_eq!(
+        fx.app.message.as_deref(),
+        Some("No heading #nope in this document")
+    );
+}

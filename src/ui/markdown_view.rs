@@ -92,6 +92,12 @@ pub(super) fn render_markdown(frame: &mut Frame, app: &mut App, group: usize, ar
                 }
             }
             LinkTarget::Url(spot.url.to_string())
+        } else if let Some(anchor) = spot.url.strip_prefix('#') {
+            LinkTarget::Heading {
+                group,
+                anchor: anchor.to_string(),
+                line: rendered.heading_line(anchor),
+            }
         } else {
             LinkTarget::File(link_file(&folder, app.workspace.root(), &spot.url))
         };

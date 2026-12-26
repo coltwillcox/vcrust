@@ -47,6 +47,14 @@ impl App {
                     self.open_markdown_preview(false);
                 }
             }
+            LinkTarget::Heading {
+                group,
+                line: Some(line),
+                ..
+            } => self.workspace.set_markdown_scroll(group, line),
+            LinkTarget::Heading { anchor, .. } => {
+                self.message = Some(format!("No heading #{anchor} in this document"));
+            }
             LinkTarget::File(path) => {
                 let name = self.relative(&path);
                 self.message = Some(match path.is_dir() {
