@@ -101,7 +101,11 @@ impl Editor {
     /// Inserts a char (`'\t'` is a real tab). A closing bracket first on a line
     /// takes its opener's line indent. Brackets and quotes auto-close before
     /// non-text and wrap selections; typing an existing closer steps over it.
+    /// A line break typed as a char (as a terminal may send Enter) is Enter.
     pub fn insert_char(&mut self, c: char) {
+        if matches!(c, '\n' | '\r') {
+            return self.insert_newline();
+        }
         if let Some(close) = self.pair_of(c)
             && let Some((start, end)) = self.selection()
         {

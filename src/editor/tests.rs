@@ -1456,3 +1456,18 @@ fn overlapping_or_outlying_edits_are_left_out() {
     ed.undo();
     assert_eq!(ed.buffer.contents(), "ab\n");
 }
+
+#[test]
+fn a_line_break_typed_as_a_char_is_enter() {
+    // Typed as chars, a break used to leave the cursor past its line's end,
+    // and the next key panicked.
+    for brk in ['\n', '\r'] {
+        let mut ed = editor("ab\n");
+        ed.go_to(0, 1);
+        for c in ['x', brk, 'y', brk, 'z'] {
+            ed.each_edit(EditKind::Typing, |ed, _| ed.insert_char(c));
+        }
+        assert_eq!(ed.buffer.contents(), "ax\ny\nzb\n");
+        assert_eq!(ed.invalid_position(), None);
+    }
+}
