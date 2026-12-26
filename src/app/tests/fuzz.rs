@@ -18,6 +18,27 @@
 
 use super::*;
 
+/// Random keys reach real shells in its terminals, which run what they
+/// make of them: not in the user's own home, with its shell history and
+/// config. Linux: the account's home from `/etc/passwd`.
+fn refuse_the_user_s_home() {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let uid = fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
+        let passwd = fs::read_to_string("/etc/passwd").unwrap_or_default();
+        let account_home = passwd.lines().find_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            (fields.get(2)?.parse::<u32>().ok()? == uid).then(|| fields.get(5).copied())?
+        });
+        let home = std::env::var("HOME").unwrap_or_default();
+        assert!(
+            !home.is_empty() && account_home.is_none_or(|own| own != home.trim_end_matches('/')),
+            "run the fuzzer with HOME, XDG_*_HOME, TMPDIR and PATH in a scratch folder (see above)"
+        );
+    }
+}
+
 /// xorshift64*: enough to replay a seed.
 struct Rng(u64);
 
@@ -102,6 +123,7 @@ fn random_event(rng: &mut Rng, size: (u16, u16)) -> Event {
 #[test]
 #[ignore]
 fn random_input_never_panics() {
+    refuse_the_user_s_home();
     let seed: u64 = std::env::var("VCRUST_FUZZ_SEED")
         .ok()
         .and_then(|s| s.parse().ok())

@@ -27,6 +27,7 @@ pub fn state_dir() -> Option<PathBuf> {
 
 /// `$XDG_CONFIG_HOME/vcrust` or `~/.config/vcrust`; macOS
 /// `~/Library/Application Support/vcrust`; Windows `%APPDATA%\vcrust`.
+#[cfg(not(test))]
 pub fn config_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         var("APPDATA")
@@ -36,6 +37,14 @@ pub fn config_dir() -> Option<PathBuf> {
         var("XDG_CONFIG_HOME").or_else(|| home().map(|home| home.join(".config")))
     };
     base.map(|base| base.join("vcrust"))
+}
+
+/// Tests' own, never the user's: a test (the fuzzer above all) opening
+/// Keyboard Shortcuts and saving wrote the real `keybindings.json`.
+#[cfg(test)]
+pub fn config_dir() -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join(format!("vcrust-test-config-{}", std::process::id()));
+    Some(dir)
 }
 
 /// Writes via a temporary file renamed over `path`; a symlink's target, so
