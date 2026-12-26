@@ -7,7 +7,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::mpsc::Sender,
+    sync::{LazyLock, mpsc::Sender},
     thread,
 };
 
@@ -90,12 +90,7 @@ pub fn words(text: &str) -> Vec<(usize, usize)> {
 
 /// `text`'s tags as Problems entries (information): `TODO: what follows`.
 pub fn scan(text: &str, markers: &[&str]) -> Vec<Diagnostic> {
-    // Lines as the buffer breaks them: a lone `\r` too, as `str::lines`
-    // does not.
-    crate::diff::split_lines(text)
-        .into_iter()
-        .map(|line| line.trim_end_matches(['\r', '\n']))
-        .enumerate()
+    tagged_lines(text)
         .filter_map(|(number, line)| {
             let (col, tag) = find(line, markers)?;
             let after: String = line.chars().skip(col + tag.chars().count()).collect();
@@ -119,6 +114,42 @@ pub fn scan(text: &str, markers: &[&str]) -> Vec<Diagnostic> {
             })
         })
         .collect()
+}
+
+/// The lines of `text` holding a tag's letters, with their numbers, breaks
+/// left off. Lines break as the buffer breaks them, a lone `\r` too. Only
+/// those few lines are split out, the tags found in one pass over the text, as
+/// the scan runs on every edit of an open file.
+fn tagged_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let bytes = text.as_bytes();
+    // After the break at `at`: `\r\n` is one.
+    let past = move |at: usize| match bytes[at] {
+        b'\r' if bytes.get(at + 1) == Some(&b'\n') => at + 2,
+        _ => at + 1,
+    };
+    // One pass for them all, in text order.
+    static ANY_TAG: LazyLock<regex::bytes::Regex> =
+        LazyLock::new(|| regex::bytes::Regex::new(&TAGS.join("|")).expect("the tags are literals"));
+    // The next line not yet given: its number and first byte. A tag's
+    // letters never sit in a break, nor in a multibyte char.
+    let (mut number, mut start) = (0, 0);
+    ANY_TAG.find_iter(bytes).filter_map(move |hit| {
+        let hit = hit.start();
+        if hit < start {
+            return None;
+        }
+        while let Some(at) = memchr::memchr2(b'\n', b'\r', &bytes[start..hit]) {
+            start = past(start + at);
+            number += 1;
+        }
+        let end = memchr::memchr2(b'\n', b'\r', &bytes[hit..]).map_or(bytes.len(), |at| hit + at);
+        let line = (number, &text[start..end]);
+        (start, number) = match end < bytes.len() {
+            true => (past(end), number + 1),
+            false => (end, number),
+        };
+        Some(line)
+    })
 }
 
 /// Scans the workspace on a thread; the tags come back as
@@ -217,6 +248,28 @@ mod tests {
             tags.iter()
                 .all(|d| d.source == SOURCE && d.severity == Severity::Information)
         );
+    }
+
+    #[test]
+    fn tagged_lines_are_numbered_as_split_lines_numbers_them() {
+        let texts = [
+            "",
+            "TODO",
+            "a\nTODO\n",
+            "TODO\r\nb XXX TODO\rc\n\nHACK",
+            "\r\n\r\rFIXME\r\n",
+            "é TODO ü\n\rXXX",
+        ];
+        for text in texts {
+            let lines = crate::diff::split_lines(text);
+            let expected: Vec<_> = lines
+                .iter()
+                .map(|line| line.trim_end_matches(['\r', '\n']))
+                .enumerate()
+                .filter(|(_, line)| TAGS.iter().any(|tag| line.contains(tag)))
+                .collect();
+            assert_eq!(tagged_lines(text).collect::<Vec<_>>(), expected, "{text:?}");
+        }
     }
 
     #[test]
