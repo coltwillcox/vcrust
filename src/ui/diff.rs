@@ -634,7 +634,9 @@ pub(super) fn render_peek(
     };
 
     let base = ed.git_base().unwrap_or("");
-    let old: Vec<&str> = base.split('\n').collect();
+    // Lines as the hunks count them: a lone `\r` breaks one too, and no
+    // break goes to the terminal.
+    let old: Vec<&str> = crate::diff::unbroken_lines(base).collect();
     let mut rows: Vec<(String, Color)> = Vec::new();
     for line in hunk.old.clone() {
         let content = old.get(line).copied().unwrap_or("");

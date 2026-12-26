@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **Dotted minimap** - `vcrust.minimapStyle`: `blocks` (the default) or `dots`, the text in braille: a row of dots a line, a dot for each half of a cell with text, a blank row between lines, in the code's colors; marks, the slider, rulers, clicks and drags as with blocks
 
 ### 🐛 Fixed
+- **The change peek's removed lines after a lone carriage return** - the peek a gutter marker opens split the index's text at `\n` alone, so after a lone `\r` it showed other lines as removed (two run together, or the ones below); lines now break as the editor breaks them
 - **Two instances writing at once** - every safe write (sessions, `settings.json`, `keybindings.json`) went through one temporary file beside it, so two instances writing the same file at the same moment could rename the other's half-written file into place, leaving it cut off; each write now has a temporary file of its own, and the last whole one wins
 - **Smoother keyboard scrolling with a language server** - every line the cursor passed asked the server for its code actions, and each answer drew the screen again: holding an arrow key drew two frames a key, the lightbulb flashing on lines on the way past. As VS Code, the lightbulb's actions are now asked for once the cursor rests for a quarter of a second, so a held key draws one frame a key and the server isn't kept busy
 

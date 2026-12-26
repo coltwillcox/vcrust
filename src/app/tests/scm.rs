@@ -1977,3 +1977,24 @@ fn the_action_button_syncs_or_publishes_when_there_is_nothing_to_commit() {
     });
     let _ = fs::remove_dir_all(&bare);
 }
+
+#[test]
+fn the_change_peek_shows_the_removed_lines_as_the_buffer_breaks_them() {
+    // A lone `\r` before, a CRLF line changed.
+    let mut fx = Fixture::new("peek-lone-cr", &[("a.txt", "one\rtwo\nNEWER\r\nend\n")]);
+    fx.open("a.txt");
+    fx.set_git_base("a.txt", "one\rtwo\nolder\r\nend\n");
+    fx.draw();
+    let screen = fx.screen();
+    let at = find_on(&screen, "NEWER").expect(&screen);
+    let marker = (0..at.x)
+        .rev()
+        .map(|x| Position::new(x, at.y))
+        .find(|&p| fx.cell_at(p).symbol() == "▎")
+        .expect(&screen);
+    fx.click(marker);
+    assert!(fx.app.peek.is_some(), "{screen}");
+    let screen = fx.screen();
+    assert!(screen.contains("- older"), "the base's line: {screen}");
+    assert!(screen.contains("+ NEWER"), "{screen}");
+}
