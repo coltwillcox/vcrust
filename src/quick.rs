@@ -779,11 +779,10 @@ pub fn score_path(query: &str, path: &str) -> Option<(i64, Vec<usize>)> {
 /// previous: a word start (after a separator, `_`, `-`, `.`, or a lower-upper
 /// change) or adjacent. Runs and word starts score; gaps cost.
 fn fuzzy(query: &str, target: &[char]) -> Option<(i64, Vec<usize>)> {
-    let query: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
-    let lower: Vec<char> = target
-        .iter()
-        .map(|c| c.to_lowercase().next().unwrap_or(*c))
-        .collect();
+    // One char for one, alike on both sides: `İ` lowercases to two.
+    let lower_char = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let query: Vec<char> = query.chars().map(lower_char).collect();
+    let lower: Vec<char> = target.iter().copied().map(lower_char).collect();
     let starts_word = |i: usize| {
         i == 0
             || matches!(target[i - 1], '/' | '\\' | '_' | '-' | '.' | ' ')
@@ -854,6 +853,10 @@ mod tests {
         assert_eq!(hits, [0, 4], "the run after w");
         let (_, hits) = fuzzy("gs", &"getStatus".chars().collect::<Vec<_>>()).unwrap();
         assert_eq!(hits, [0, 3], "camel case word start");
+        // A char lowercasing to two matches itself, either case.
+        let (_, hits) = fuzzy("İz", &"İzmir.txt".chars().collect::<Vec<_>>()).unwrap();
+        assert_eq!(hits, [0, 1]);
+        assert!(fuzzy("iz", &"İzmir.txt".chars().collect::<Vec<_>>()).is_some());
     }
 
     #[test]
