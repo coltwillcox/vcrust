@@ -297,11 +297,14 @@ fn default_shell() -> CommandBuilder {
 }
 
 /// Tests' own: a bare `sh`, so what they type stays out of the user's shell
-/// history and their rc files don't run.
+/// history and their rc files don't run. No prompt: a shell without line
+/// editing (dash, Ubuntu's `sh`) prints a line typed before its prompt came
+/// after the prompt, `$ ran main`, so no line holds its output alone.
 #[cfg(all(test, unix))]
 fn default_shell() -> CommandBuilder {
     let mut command = CommandBuilder::new("sh");
     command.env("HISTFILE", "/dev/null");
+    command.env("PS1", "");
     command.env_remove("ENV");
     command
 }
