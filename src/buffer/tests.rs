@@ -127,6 +127,19 @@ fn converts_line_endings() {
 }
 
 #[test]
+fn converting_line_endings_keeps_every_line() {
+    // A lone `\r` before a `\r\n` is two breaks, not one.
+    let mut buf = Buffer::from_str("a\r\r\nb\rc\n");
+    assert_eq!(buf.len_lines(), 5);
+    buf.set_line_ending(LineEnding::Lf);
+    assert_eq!(buf.text(), "a\n\nb\nc\n");
+    assert_eq!(buf.len_lines(), 5);
+    buf.set_line_ending(LineEnding::Crlf);
+    assert_eq!(buf.text(), "a\r\n\r\nb\r\nc\r\n");
+    assert_eq!(buf.len_lines(), 5);
+}
+
+#[test]
 fn keeps_byte_order_mark() {
     let dir = std::env::temp_dir().join(format!("vcrust-bom-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

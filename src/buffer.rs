@@ -160,17 +160,24 @@ impl Buffer {
         self.encoding
     }
 
-    /// Converts all line breaks to `ending`. Positions stay valid.
+    /// Converts all line breaks to `ending`, a lone `\r` too. Positions stay
+    /// valid: each line keeps its place.
     pub fn set_line_ending(&mut self, ending: LineEnding) {
         if ending == self.line_ending {
             return;
         }
-        let lf = self.text.to_string().replace("\r\n", "\n");
-        let converted = match ending {
-            LineEnding::Lf => lf,
-            LineEnding::Crlf => lf.replace('\n', "\r\n"),
-        };
-        if converted.len() != self.text.len_bytes() {
+        // Break by break: replacing `\r\n` in the text would join a lone `\r`
+        // and the `\r\n` after it (`\r\r\n`) into one.
+        let text = self.text.to_string();
+        let mut converted = String::with_capacity(text.len());
+        for line in crate::diff::split_lines(&text) {
+            let unbroken = line.trim_end_matches(['\r', '\n']);
+            converted.push_str(unbroken);
+            if unbroken.len() < line.len() {
+                converted.push_str(ending.as_str());
+            }
+        }
+        if converted != text {
             self.rebreak(&converted);
         }
         self.line_ending = ending;
