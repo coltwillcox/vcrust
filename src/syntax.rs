@@ -239,6 +239,15 @@ impl Highlighter {
         self.lines.len()
     }
 
+    /// Whether highlighting up to `end` of `buffer` is left to do: lines
+    /// short of it, or all of them in a theme no longer current.
+    pub fn pending(&self, buffer: &Buffer, end: usize) -> bool {
+        let todos = crate::settings::current().todo_highlights;
+        let restyle = self.palette != theme::index() || self.todos != todos;
+        let short = self.lines.len() < end.min(buffer.len_lines()) && self.next.is_some();
+        self.syntax.is_some() && (restyle || short)
+    }
+
     /// Runs of a highlighted line.
     pub fn line(&self, line: usize) -> Option<&[Run]> {
         self.lines.get(line).map(Vec::as_slice)

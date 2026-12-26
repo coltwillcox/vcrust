@@ -302,6 +302,31 @@ impl Editor {
             .highlight_until(&self.buffer, end, deadline)
     }
 
+    /// Lines a tab not shown is highlighted to ahead of being shown, from
+    /// `top`: a view of `rows` rows (its own, once drawn), and as many below,
+    /// for the minimap's two lines a row.
+    fn ahead(&self, top: usize, rows: usize) -> usize {
+        let rows = match self.viewport_height() {
+            1 => rows,
+            own => own,
+        };
+        top + 2 * rows
+    }
+
+    /// Whether [`Editor::highlight_ahead`] has work to do.
+    pub fn highlight_ahead_pending(&self, top: usize, rows: usize) -> bool {
+        self.highlighter
+            .pending(&self.buffer, self.ahead(top, rows))
+    }
+
+    /// Highlights a tab not shown, as far as it would show from `top` (see
+    /// [`Editor::ahead`]): lines nearby on this thread until `deadline`,
+    /// further ones by a worker. Returns whether done or left to it.
+    pub fn highlight_ahead(&mut self, top: usize, rows: usize, deadline: Instant) -> bool {
+        let end = self.ahead(top, rows);
+        self.highlight(end, deadline)
+    }
+
     pub fn cursor(&self) -> Position {
         self.cursor
     }

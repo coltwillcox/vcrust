@@ -918,3 +918,60 @@ fn a_line_under_the_tabs_opens_under_the_active_one() {
     assert_eq!(fx.app.view.groups[0].text.y + 1, text.y);
     crate::settings::apply(crate::settings::Settings::default());
 }
+
+#[test]
+fn tabs_not_shown_are_highlighted_ahead_while_idle() {
+    // Far enough down that reaching it takes a worker.
+    let text: String = (0..3_000)
+        .map(|i| format!("fn f{i}() {{ let s = \"{i}\"; }}\n"))
+        .collect();
+    let mut fx = Fixture::new(
+        "background-highlight",
+        &[("big.rs", &text), ("small.rs", "fn main() {}\n")],
+    );
+    fx.resize(100, 30);
+    fx.open("small.rs");
+    fx.draw();
+    // A tab left deep in the big file, never drawn there, as a session
+    // reopens one: its view is the tab's, not the document's.
+    fx.open("big.rs");
+    fx.app.workspace.active_mut().unwrap().go_to(2_500, 0);
+    fx.app.workspace.active_mut().unwrap().prepare_view(80, 25);
+    fx.open("small.rs");
+    let big = fx.app.doc_index(&fx.path("big.rs")).unwrap();
+    let (_, top) = fx.app.workspace.hidden_docs()[0];
+    assert!(top > 2_400, "{top}");
+    assert!(fx.app.workspace.docs()[big].highlighter().highlighted() < top);
+
+    // Off: left alone.
+    settings::apply(settings::Settings {
+        background_highlighting: false,
+        ..Default::default()
+    });
+    assert!(fx.app.background_highlight_wait().is_none());
+    settings::apply(settings::Settings::default());
+
+    // On, by default: slices and a worker, as the event loop fires them.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while crate::syntax::busy() || fx.app.background_tab().is_some() {
+        assert!(Instant::now() < deadline, "timed out highlighting the tab");
+        match fx.app.background_highlight_wait() {
+            Some(wait) => {
+                std::thread::sleep(wait);
+                fx.app.highlight_background();
+            }
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    let highlighted = fx.app.workspace.docs()[big].highlighter().highlighted();
+    assert!(highlighted >= top + 25, "{highlighted}");
+    // Shown: its colors in the first frame, nothing left to highlight.
+    fx.open("big.rs");
+    fx.terminal
+        .draw(|frame| ui::render(frame, &mut fx.app))
+        .unwrap();
+    assert!(!fx.app.view.highlight_pending);
+    let screen = fx.screen();
+    let at = find_on(&screen, "fn f2500()").expect(&screen);
+    assert_ne!(fx.cell_at(at).fg, crate::theme::palette().fg, "fn colored");
+}

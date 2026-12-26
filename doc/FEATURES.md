@@ -61,7 +61,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Code actions** - a lightbulb by a line the server has fixes for; `Ctrl+.` (or a click on it) lists the quick fixes and refactors, each made as one undo step, across files too
 
 ## ✍️ Editor
-- **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors
+- **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors; open tabs not shown are highlighted while the editor is idle, as far as they would show (`vcrust.backgroundHighlighting`, on), so switching to one shows its colors at once
 - **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - **Word highlight** - the word under the cursor tinted wherever it occurs, and marked in the minimap
 - **Indent guides** - a faint line at each indentation level, the cursor's block a little brighter; `vcrust.rainbowIndentGuides` colors them by depth in the bracket pair colors

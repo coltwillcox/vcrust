@@ -355,6 +355,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.todo_highlights = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "vcrust.backgroundHighlighting",
+        group: Group::TextEditor,
+        title: "Background Highlighting",
+        description: "Open tabs not shown are highlighted while the editor is idle, as far as they would show (where they were left, a session's deep in a big file too), one at a time and never ahead of the text shown, so switching to one shows its colors at once.",
+        kind: Kind::Flag,
+        get: |s| Value::from(s.background_highlighting),
+        set: |s, v| s.background_highlighting = v.as_bool().unwrap_or(true),
+    },
+    Spec {
         key: "editor.colorDecorators",
         group: Group::TextEditor,
         title: "Color Decorators",

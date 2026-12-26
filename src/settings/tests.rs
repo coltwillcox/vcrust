@@ -142,6 +142,7 @@ fn every_field_has_its_setting() {
         semantic_highlighting,
         code_lens,
         todo_highlights,
+        background_highlighting,
         color_decorators,
         reduce_motion,
         recent_folders,
@@ -207,6 +208,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*semantic_highlighting, defaults.semantic_highlighting);
     assert_ne!(*code_lens, defaults.code_lens);
     assert_ne!(*todo_highlights, defaults.todo_highlights);
+    assert_ne!(*background_highlighting, defaults.background_highlighting);
     assert_ne!(*color_decorators, defaults.color_decorators);
     assert_ne!(*reduce_motion, defaults.reduce_motion);
     assert_ne!(*recent_folders, defaults.recent_folders);

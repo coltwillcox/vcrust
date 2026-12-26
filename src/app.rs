@@ -109,6 +109,14 @@ pub use view::*;
 /// Redraws while a worker highlights, to show its lines as they come.
 const HIGHLIGHT_FRAME: Duration = Duration::from_millis(30);
 
+/// Tabs not shown: the time each slice of their highlighting takes on this
+/// thread, and the pause between slices, for keys to come first.
+const BACKGROUND_HIGHLIGHT_BUDGET: Duration = Duration::from_millis(4);
+const BACKGROUND_HIGHLIGHT_PAUSE: Duration = Duration::from_millis(15);
+
+/// Rows a tab not yet drawn is highlighted for, before any editor is.
+const BACKGROUND_ROWS: usize = 60;
+
 /// Something the event loop waits for when no event comes: the time till it is
 /// due (`None`: not pending), and what to do then. Every timer redraws when
 /// due; one without `fire` only redraws, as an animation's next frame.
@@ -139,6 +147,11 @@ const TIMERS: &[Timer] = &[
     Timer {
         wait: App::auto_save_wait,
         fire: Some(App::auto_save_timed_out),
+    },
+    // Tabs not shown, highlighted ahead while idle.
+    Timer {
+        wait: App::background_highlight_wait,
+        fire: Some(App::highlight_background),
     },
     // A big file's gutter markers, diffed whole once edits pause.
     Timer {
@@ -691,6 +704,50 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// A document not shown with highlighting to do, and the first line its
+    /// tab would show; while nothing shown has any and no worker runs
+    /// (`vcrust.backgroundHighlighting`).
+    fn background_tab(&self) -> Option<(usize, usize)> {
+        if !crate::settings::current().background_highlighting
+            || self.view.highlight_pending
+            || crate::syntax::busy()
+        {
+            return None;
+        }
+        let rows = self.background_rows();
+        let docs = self.workspace.docs();
+        self.workspace
+            .hidden_docs()
+            .into_iter()
+            .find(|&(doc, top)| docs[doc].highlight_ahead_pending(top, rows))
+    }
+
+    /// Rows a tab not yet drawn is highlighted for: as many as the tallest
+    /// shown.
+    fn background_rows(&self) -> usize {
+        self.workspace
+            .shown_docs()
+            .iter()
+            .map(|&doc| self.workspace.docs()[doc].viewport_height())
+            .max()
+            .filter(|&rows| rows > 1)
+            .unwrap_or(BACKGROUND_ROWS)
+    }
+
+    fn background_highlight_wait(&self) -> Option<Duration> {
+        self.background_tab().map(|_| BACKGROUND_HIGHLIGHT_PAUSE)
+    }
+
+    /// A slice of a tab's highlighting, or a worker started for it.
+    fn highlight_background(&mut self) {
+        let Some((doc, top)) = self.background_tab() else {
+            return;
+        };
+        let rows = self.background_rows();
+        let deadline = Instant::now() + BACKGROUND_HIGHLIGHT_BUDGET;
+        self.workspace.docs_mut()[doc].highlight_ahead(top, rows, deadline);
     }
 
     /// Time until an editor's followed gutter markers are diffed whole.

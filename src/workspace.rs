@@ -209,6 +209,38 @@ impl Workspace {
         self.groups.get(group)?.active
     }
 
+    /// Documents shown: each group's active tab's.
+    pub fn shown_docs(&self) -> Vec<usize> {
+        self.groups
+            .iter()
+            .filter_map(|g| g.tabs.get(g.active?)?.doc())
+            .collect()
+    }
+
+    /// Documents in a tab of their own that no group shows, each with the
+    /// first line its tabs would show (the furthest down, if several): their
+    /// saved views, a restored session's too.
+    pub fn hidden_docs(&self) -> Vec<(usize, usize)> {
+        let shown = self.shown_docs();
+        let mut hidden: Vec<(usize, usize)> = Vec::new();
+        for tab in self.groups.iter().flat_map(|g| &g.tabs) {
+            let Some(doc) = tab
+                .doc()
+                .filter(|&doc| tab.is_doc(doc) && !shown.contains(&doc))
+            else {
+                continue;
+            };
+            let top = tab
+                .view
+                .map_or_else(|| self.docs[doc].scroll_line(), |view| view.scroll().0);
+            match hidden.iter_mut().find(|(d, _)| *d == doc) {
+                Some((_, furthest)) => *furthest = (*furthest).max(top),
+                None => hidden.push((doc, top)),
+            }
+        }
+        hidden
+    }
+
     pub fn group_editor(&self, group: usize) -> Option<&Editor> {
         let g = self.groups.get(group)?;
         Some(&self.docs[g.tabs[g.active?].doc()?])

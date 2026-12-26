@@ -9,6 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
+- **Background highlighting of tabs** - `vcrust.backgroundHighlighting` (on by default): while the editor is idle, open tabs not shown are highlighted as far as they would show - where each was left, a restored session's deep in a big file too - one at a time, in short slices or on a worker, never while the text shown waits for its colors; switching to one shows its colors in the first frame instead of filling them in
 - **Sync Changes button** - with nothing to commit, the Source Control view's Commit button turns into `⟳ Sync Changes 2↓ 1↑` for a branch ahead of or behind its upstream (asking first unless `git.confirmSync` is off), or `☁ Publish Branch` for one not on the remote, as VS Code's action button; dimmed with its progress while a push, pull or fetch runs
 
 ### 🐛 Fixed
