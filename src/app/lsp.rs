@@ -499,7 +499,11 @@ impl App {
         encoding: PosEncoding,
     ) -> EditOutcome {
         let mut files: Vec<(PathBuf, Value)> = Vec::new();
-        if let Some(changes) = edit["changes"].as_object() {
+        // `documentChanges` wins over `changes`, the same edits, when a server
+        // sends both.
+        if !edit["documentChanges"].is_array()
+            && let Some(changes) = edit["changes"].as_object()
+        {
             for (uri, edits) in changes {
                 if let Some(path) = lsp::uri_to_path(uri) {
                     files.push((path, edits.clone()));

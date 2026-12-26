@@ -1637,3 +1637,22 @@ fn a_closed_file_s_line_is_read_as_the_buffer_breaks_lines() {
         [Some("a".into()), Some("b".into()), Some("c".into()), None]
     );
 }
+
+#[test]
+fn a_workspace_edit_with_both_forms_is_applied_once() {
+    let mut fx = Fixture::new("edit-both-forms", &[("a.rs", "let old = 1;\n")]);
+    fx.open("a.rs");
+    let uri = crate::lsp::path_to_uri(&fx.path("a.rs"));
+    let edit = serde_json::json!({"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 7}});
+    let edits = serde_json::json!([{"range": edit, "newText": "new"}]);
+    // The spec: `documentChanges` over `changes` when a server sends both.
+    let both = serde_json::json!({
+        "changes": {uri.clone(): edits.clone()},
+        "documentChanges": [{"textDocument": {"uri": uri, "version": 1}, "edits": edits}],
+    });
+    let outcome = fx
+        .app
+        .apply_workspace_edit(&both, crate::lsp::PosEncoding::Utf16);
+    assert_eq!(outcome.files, 1);
+    assert_eq!(fx.text(), "let new = 1;\n");
+}
