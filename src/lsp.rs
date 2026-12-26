@@ -474,6 +474,30 @@ impl Lsp {
         self.diagnostics.get(path).map_or(&[], Vec::as_slice)
     }
 
+    /// Moves `path`'s diagnostics with `edits` (each with whether it began
+    /// at its line's start), as bookmarks move: lines added or removed above
+    /// shift them, one on a deleted line goes. Kept until the server sends
+    /// new ones, which a check may only do on save.
+    pub fn follow_edits(&mut self, path: &Path, edits: &[(crate::buffer::Edit, bool)]) {
+        let Some(list) = self.diagnostics.get_mut(path) else {
+            return;
+        };
+        for (edit, at_start) in edits {
+            list.retain_mut(|d| {
+                let Some(start) = crate::editor::moved_line(d.start.0, edit, *at_start) else {
+                    return false;
+                };
+                let end = crate::editor::moved_line(d.end.0, edit, *at_start).unwrap_or(start);
+                d.start.0 = start;
+                d.end = if end < start { d.start } else { (end, d.end.1) };
+                true
+            });
+        }
+        if list.is_empty() {
+            self.diagnostics.remove(path);
+        }
+    }
+
     /// All diagnostics, by path.
     pub fn all_diagnostics(&self) -> &BTreeMap<PathBuf, Vec<Diagnostic>> {
         &self.diagnostics

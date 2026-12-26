@@ -9,7 +9,7 @@ use crate::buffer::Edit;
 /// Where a mark on `line` goes after `edit` (`None`: its line went). Lines
 /// added or removed above it move it, as do lines opened at its line's start
 /// (`at_start`: the edit began there); a line deleted whole takes it.
-pub(super) fn moved_line(line: usize, edit: &Edit, at_start: bool) -> Option<usize> {
+pub(crate) fn moved_line(line: usize, edit: &Edit, at_start: bool) -> Option<usize> {
     let delta = edit.added_lines as isize - edit.removed_lines as isize;
     if line < edit.line || (line == edit.line && !at_start) {
         Some(line)

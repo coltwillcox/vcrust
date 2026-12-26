@@ -4,10 +4,19 @@
 use super::{BRACKET_SCAN_LINES, Editor, Position, closer_of};
 
 impl Editor {
+    /// The edits made since last asked, each with whether it began at its
+    /// line's start, for what the app keeps by line (diagnostics). `None`:
+    /// the buffer was replaced.
+    pub fn take_followed_edits(&mut self) -> Option<Vec<(crate::buffer::Edit, bool)>> {
+        self.sync_folds();
+        self.followed.replace(Vec::new())
+    }
+
     /// Updates folds for edits since: folds below move, folds an edit reaches
     /// open. (Snippet stops follow the same edits.)
     pub(super) fn sync_folds(&mut self) {
         let Some(edits) = self.buffer.take_edits() else {
+            self.followed = None;
             self.folds.clear();
             self.snippet = None;
             self.follow_lens_edits(None);
@@ -17,6 +26,15 @@ impl Editor {
             return;
         };
         self.follow_edits(&edits);
+        if self.followed.is_some() {
+            let starts: Vec<bool> = edits
+                .iter()
+                .map(|edit| self.starts_line(edit.line, edit.at))
+                .collect();
+            if let Some(followed) = &mut self.followed {
+                followed.extend(edits.iter().copied().zip(starts));
+            }
+        }
         self.follow_lens_edits(Some(&edits));
         self.follow_bookmark_edits(Some(&edits));
         self.follow_breakpoint_edits(Some(&edits));

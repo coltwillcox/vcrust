@@ -34,6 +34,7 @@ pub struct PendingSave {
 impl App {
     /// Sends document changes. Runs before drawing and each request.
     pub(super) fn sync_lsp(&mut self) {
+        self.follow_diagnostic_edits();
         self.lsp.sync(self.workspace.docs());
         self.refresh_symbols();
         self.sync_bookmarks();
@@ -41,8 +42,22 @@ impl App {
         self.sync_todos();
     }
 
+    /// Moves each file's diagnostics with its edits since last time. Before a
+    /// server's message too, so those it sends fit the text as it is.
+    fn follow_diagnostic_edits(&mut self) {
+        for ed in self.workspace.docs_mut() {
+            let edits = ed.take_followed_edits();
+            if let (Some(path), Some(edits)) = (ed.buffer.path(), edits)
+                && !edits.is_empty()
+            {
+                self.lsp.follow_edits(path, &edits);
+            }
+        }
+    }
+
     /// A server message. Returns whether to redraw.
     pub(super) fn on_lsp(&mut self, server: usize, incoming: Incoming) -> bool {
+        self.follow_diagnostic_edits();
         let updates = self.lsp.on_message(server, incoming, self.workspace.docs());
         let mut redraw = false;
         for update in updates {

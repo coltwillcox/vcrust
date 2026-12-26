@@ -293,6 +293,50 @@ fn the_lightbulb_asks_again_when_the_line_s_diagnostics_come() {
 }
 
 #[test]
+fn diagnostics_move_with_lines_added_above_until_new_ones_come() {
+    let mut fx = Fixture::new(
+        "diagnostics-follow",
+        &[("a.rs", "fn main() {\n    bad();\n}\n")],
+    )
+    .with_mock_lsp();
+    fx.open("a.rs");
+    let path = fx.path("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("the diagnostics", |app| {
+        !app.lsp.diagnostics(&path).is_empty()
+    });
+    let lines = |fx: &Fixture| {
+        fx.app
+            .lsp
+            .diagnostics(&fx.path("a.rs"))
+            .iter()
+            .map(|d| (d.start.0, d.end.0))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&fx), [(1, 1)]);
+
+    // Two lines opened above: moved with its line before the server says.
+    fx.app.workspace.active_mut().unwrap().go_to(0, 0);
+    fx.press(KeyCode::Enter);
+    fx.press(KeyCode::Enter);
+    fx.app.sync_lsp();
+    assert_eq!(lines(&fx), [(3, 3)], "followed at once");
+    fx.wait_until("the server's", |app| {
+        app.lsp.diagnostics(&path)[0].start.0 == 3
+    });
+
+    // Its line deleted whole: gone with it.
+    fx.app.workspace.active_mut().unwrap().go_to(3, 0);
+    fx.key(
+        KeyCode::Char('k'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert!(!fx.text().contains("bad"), "{}", fx.text());
+    fx.app.sync_lsp();
+    assert_eq!(lines(&fx), []);
+}
+
+#[test]
 fn code_actions_show_a_lightbulb_and_apply_as_one_step() {
     let text = "fn main() {\n    bad();\n}\n";
     let mut fx = Fixture::new("code-actions", &[("a.rs", text)]).with_mock_lsp();

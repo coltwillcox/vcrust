@@ -82,6 +82,7 @@ mod undo;
 mod viewport;
 mod wrap;
 
+pub(crate) use bookmarks::moved_line;
 pub use breakpoints::{Breakpoint, BreakpointField};
 pub use carets::Caret;
 pub use code_lens::CodeLens;
@@ -157,6 +158,9 @@ pub struct Editor {
     comment: Option<Comment>,
     /// Folded regions (first line, last hidden line), sorted.
     folds: Vec<(usize, usize)>,
+    /// Edits followed since the app last took them, each with whether it
+    /// began at its line's start; `None` once the buffer was replaced.
+    followed: Option<Vec<(crate::buffer::Edit, bool)>>,
     /// Server folding ranges and their revision.
     fold_ranges: Option<(u64, Vec<(usize, usize)>)>,
     /// Active snippet's tab stops.
@@ -235,6 +239,7 @@ impl Editor {
             history: History::default(),
             comment,
             folds: Vec::new(),
+            followed: Some(Vec::new()),
             fold_ranges: None,
             snippet: None,
             code_lenses: Vec::new(),
