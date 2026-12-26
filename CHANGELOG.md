@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-26
+
 ### ✨ Added
 - **Blame in the status bar** - `vcrust.blamePosition`: `line` (the default) keeps the cursor line's blame after it, `statusBar` puts it on the left of the status bar instead, faded, a click opening its commit's change and a hover the commit in full, as on the line
 - **Background tabs ready for a click** - `vcrust.prepareBackgroundTabs` (on by default): while the editor is idle, open tabs not shown are made ready as if shown before - highlighted as far as they would show (where each was left, a restored session's deep in a big file too), their git markers and merge conflicts found, and the language server asked for their folding ranges, inlay hints, semantic tokens, code lenses, colors and symbols - one tab at a time, colors first, in short slices or on a worker, never while the text shown waits for its colors. A click shows one complete in its first frame: on a 100,000-line tracked file, 2 ms instead of 34 and colors filling in, with hints, lenses and breadcrumbs there from the start

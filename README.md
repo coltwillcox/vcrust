@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.27.0** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.28.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -81,7 +81,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 </p>
 
 - **Source Control** - stage, unstage, discard and commit, with the graph of commits, branches and tags underneath
-- **Diffs and blame** - side by side or inline, gutter markers, inline blame, file history
+- **Diffs and blame** - side by side or inline, gutter markers, blame after the line or in the status bar, file history
 - **Merge conflicts, stashes, push and pull** - all of it through the `git` you know, hooks and signing included
 
 ### 🧠 Language servers
@@ -106,7 +106,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 - **Markdown preview** - `Ctrl+Alt+V`, or `Ctrl+K V` and the tab bar's button beside the file, following its edits
 - **Links** - `Ctrl`+click opens a URL in the editor, the preview or a hover; in the preview a click follows a link, a relative one to its file
 - **Find and replace** with case, whole word and regex; snippets, word wrap, line editing as in VS Code
-- **Fast on big files** - highlighting only as far as you look; encodings and line endings kept as they were
+- **Fast on big files** - highlighting only as far as you look, tabs not shown made ready while you idle so a click shows one complete at once; encodings and line endings kept as they were
 
 ---
 
@@ -211,5 +211,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.27.0 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.28.0 ▄▀▄▀▄▀</code>
 </p>
