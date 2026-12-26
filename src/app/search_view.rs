@@ -143,7 +143,8 @@ impl App {
 
     /// Pastes into the focused input as one line.
     pub(super) fn search_insert(&mut self, text: &str) {
-        let line = text.lines().next().unwrap_or_default();
+        // The first line; terminals may paste breaks as `\r`.
+        let line = text.split(['\n', '\r']).next().unwrap_or_default();
         self.search.field().insert(line);
         if !self.search.in_replace {
             self.start_search();

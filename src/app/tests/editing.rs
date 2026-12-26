@@ -1921,3 +1921,18 @@ fn a_terminal_paste_goes_to_every_caret() {
     fx.ctrl('z');
     assert_eq!(fx.text(), "Aone\nBtwo\nCthree\n");
 }
+
+#[test]
+fn a_paste_into_find_takes_its_first_line_as_terminals_break_it() {
+    let mut fx = Fixture::new("paste-find", &[("a.txt", "foo\nfoobar\n")]);
+    fx.open("a.txt");
+    fx.ctrl('f');
+    // xterm and others paste line breaks as `\r`.
+    fx.event(Event::Paste("foo\rbar".into()));
+    assert_eq!(fx.app.find.query.text, "foo");
+    // The Search view's too.
+    fx.press(KeyCode::Esc);
+    fx.app.run_command(crate::commands::Command::FindInFiles);
+    fx.event(Event::Paste("foo\rbar".into()));
+    assert_eq!(fx.app.search.query.text, "foo");
+}

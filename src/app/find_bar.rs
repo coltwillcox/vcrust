@@ -91,7 +91,8 @@ impl App {
     /// Pastes into the focused find input as one line.
     pub(super) fn find_insert(&mut self, text: &str) {
         let find = &mut self.find;
-        let line = text.lines().next().unwrap_or_default();
+        // The first line; terminals may paste breaks as `\r`.
+        let line = text.split(['\n', '\r']).next().unwrap_or_default();
         find.field().insert(line);
         if find.input == Some(Input::Find)
             && let Some(ed) = self.workspace.active_mut()
