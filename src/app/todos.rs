@@ -56,10 +56,23 @@ impl App {
         }
     }
 
-    /// Open files' tags, read again after edits.
+    /// Open files' tags, read again after edits; closed ones' from disk
+    /// again, unsaved edits gone with them.
     pub(super) fn sync_todos(&mut self) {
         if !crate::settings::current().todo_highlights {
             return;
+        }
+        let closed: Vec<PathBuf> = self
+            .todo_revisions
+            .keys()
+            .filter(|path| self.doc_index(path).is_none())
+            .cloned()
+            .collect();
+        if !closed.is_empty() {
+            for path in &closed {
+                self.todo_revisions.remove(path);
+            }
+            self.todos_changed_on_disk(&closed);
         }
         for ed in self.workspace.docs() {
             let Some(path) = ed.buffer.path() else {

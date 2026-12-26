@@ -1785,3 +1785,32 @@ fn the_mouse_finds_lines_deleted_since_the_last_draw() {
     fx.draw();
     assert_eq!(fx.app.workspace.active().unwrap().invalid_position(), None);
 }
+
+#[test]
+fn a_closed_file_s_todo_tags_come_from_disk_again() {
+    let mut fx = Fixture::new("todos-closed", &[("a.rs", "fn a() {}\n")]);
+    let path = fx.path("a.rs");
+    fx.open("a.rs");
+    fx.app.workspace.active_mut().unwrap().go_to(0, 9);
+    fx.type_text(" // TODO unsaved");
+    fx.app.sync_lsp();
+    assert!(fx.app.todos.contains_key(&path));
+
+    // Closed without saving: the edit's tag goes.
+    fx.app
+        .workspace
+        .active_mut()
+        .unwrap()
+        .buffer
+        .set_dirty(false);
+    fx.app.run_command(Command::CloseEditor);
+    assert!(fx.app.workspace.active().is_none());
+    fx.app.sync_lsp();
+    assert!(!fx.app.todos.contains_key(&path));
+
+    // Changed on disk while closed: read again.
+    fs::write(&path, "// FIXME on disk\n").unwrap();
+    fx.app.todos_changed_on_disk(std::slice::from_ref(&path));
+    let tags = fx.app.todos.get(&path).expect("the tag on disk");
+    assert_eq!(tags[0].message, "FIXME: on disk");
+}
