@@ -75,7 +75,7 @@ impl Shell {
         let (command, name) = match &run {
             Run::Shell(dir) => {
                 let mut command = if settings.shell.is_empty() {
-                    CommandBuilder::new_default_prog()
+                    default_shell()
                 } else {
                     let mut command = CommandBuilder::new(&settings.shell);
                     command.args(&settings.shell_args);
@@ -288,6 +288,22 @@ impl Drop for Shell {
             let _ = killer.kill();
         }
     }
+}
+
+/// The user's shell.
+#[cfg(not(all(test, unix)))]
+fn default_shell() -> CommandBuilder {
+    CommandBuilder::new_default_prog()
+}
+
+/// Tests' own: a bare `sh`, so what they type stays out of the user's shell
+/// history and their rc files don't run.
+#[cfg(all(test, unix))]
+fn default_shell() -> CommandBuilder {
+    let mut command = CommandBuilder::new("sh");
+    command.env("HISTFILE", "/dev/null");
+    command.env_remove("ENV");
+    command
 }
 
 fn nonzero(n: u16) -> NonZeroU16 {
