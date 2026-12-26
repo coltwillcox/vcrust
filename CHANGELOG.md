@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-26
+
 ### 🐛 Fixed
 - **Saves on Windows, still refused** - the wait for a file another instance is replacing, about a second, was too short when a virus scanner holds the file too; it now waits up to a few seconds
 
