@@ -136,15 +136,17 @@ fn removal(text: &str, member: &Member) -> Range<usize> {
     }
 }
 
-/// The template's `// "key": value,` line, maybe with a remark.
+/// The template's `// "key": value,` line, maybe with a remark: alone on
+/// its line, not a remark after a value.
 fn commented_out(text: &str, object: &Object, key: &str) -> Option<Range<usize>> {
     let prefix = format!("{}:", quoted(key));
     object
         .comments
         .iter()
         .find(|comment| {
+            let line_start = text[..comment.start].rfind('\n').map_or(0, |i| i + 1);
             let body = text[comment.start + 2..comment.end].trim_start();
-            body.starts_with(&prefix)
+            text[line_start..comment.start].trim().is_empty() && body.starts_with(&prefix)
         })
         .cloned()
 }

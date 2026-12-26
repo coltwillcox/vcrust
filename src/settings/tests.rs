@@ -470,3 +470,22 @@ fn says_what_is_wrong() {
     let settings = parse(r#"{"files.autoSave": "later"}"#).unwrap();
     assert_eq!(settings.auto_save, "later");
 }
+
+#[test]
+fn a_setting_is_not_uncommented_from_a_remark_after_a_value() {
+    // The remark is no template line: uncommenting it there would put two
+    // values side by side.
+    let text = "{\n    \"x\": 1 // \"a\": 9,\n    , \"y\": 2\n}\n";
+    let out = jsonc::set_member(text, "a", Some("true")).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&strip_jsonc(&out)).unwrap();
+    assert_eq!(
+        parsed,
+        serde_json::json!({"x": 1, "y": 2, "a": true}),
+        "{out}"
+    );
+    assert!(out.contains("// \"a\": 9,"), "{out}");
+    // A template line alone still is.
+    let text = "{\n    \"x\": 1,\n    // \"a\": 9,\n}\n";
+    let out = jsonc::set_member(text, "a", Some("true")).unwrap();
+    assert_eq!(out, "{\n    \"x\": 1,\n    \"a\": true,\n}\n");
+}
