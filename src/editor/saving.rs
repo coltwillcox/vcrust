@@ -151,6 +151,13 @@ impl Editor {
         }
         self.buffer.take_format(&fresh);
         self.buffer.acknowledge_disk(Some(disk));
+        // Grown past the limit (a log written to), or back under it: read-only
+        // and plain, or editable and highlighted, as opened so.
+        if self.buffer.recheck_large() {
+            let first_line: String = self.buffer.line_chars(0).collect();
+            self.highlighter = highlighter_for(&self.buffer, &first_line);
+            self.markers_revision = None;
+        }
         self.anchor = None;
         self.cursor.line = self.cursor.line.min(self.last_line());
         self.cursor.col = self.cursor.col.min(self.current_line_len());

@@ -52,6 +52,13 @@ impl Buffer {
         Ok(buffer)
     }
 
+    /// After a reload: over [`LARGE_FILE`] or not, as opening decides.
+    /// Returns whether that changed.
+    pub fn recheck_large(&mut self) -> bool {
+        let large = self.text.len_bytes() > LARGE_FILE;
+        std::mem::replace(&mut self.large, large) != large
+    }
+
     /// Compares the file on disk with what the buffer last saw.
     pub fn disk_state(&self) -> DiskState {
         let Some(path) = &self.path else {

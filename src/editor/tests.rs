@@ -1158,6 +1158,29 @@ fn reload_takes_the_disk_text_as_one_undo_step() {
 }
 
 #[test]
+fn a_reload_past_the_large_file_limit_makes_it_read_only_and_back() {
+    let dir = std::env::temp_dir().join(format!("vcrust-reload-large-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("f.rs");
+    std::fs::write(&path, "fn a() {}\n").unwrap();
+    let mut ed = Editor::new(Buffer::open(&path).unwrap());
+    assert!(!ed.buffer.is_large());
+    assert_eq!(ed.highlighter.syntax_name(), Some("Rust"));
+    // Grown past the limit, as a log is written to: as if opened so.
+    let big = "// line\n".repeat(crate::buffer::LARGE_FILE / 8 + 1);
+    std::fs::write(&path, &big).unwrap();
+    ed.reload().unwrap();
+    assert!(ed.buffer.is_large());
+    assert_eq!(ed.highlighter.syntax_name(), None);
+    // Back under it: editable and highlighted again.
+    std::fs::write(&path, "fn b() {}\n").unwrap();
+    ed.reload().unwrap();
+    assert!(!ed.buffer.is_large());
+    assert_eq!(ed.highlighter.syntax_name(), Some("Rust"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn an_encoding_that_cannot_save_leaves_the_file_unmodified() {
     let dir = std::env::temp_dir().join(format!("vcrust-save-with-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
