@@ -447,6 +447,8 @@ pub struct App {
     /// Files not shown whose language server requests were made, and for
     /// which text: asked once per edit (see [`App::prepare_background`]).
     prepared_language: HashMap<PathBuf, u64>,
+    /// When the last step of readying a tab not shown was taken.
+    background_stepped: Instant,
     pub outline: outline::Outline,
     /// Signature popup.
     pub signature: Option<completion::SignatureHelp>,
@@ -622,6 +624,7 @@ impl App {
             completion: None,
             symbols: HashMap::new(),
             prepared_language: HashMap::new(),
+            background_stepped: Instant::now(),
             outline: outline::Outline::default(),
             signature: None,
             pending_save: None,
@@ -699,13 +702,7 @@ impl App {
                 match events.recv_timeout(wait) {
                     Ok(event) => event,
                     Err(RecvTimeoutError::Timeout) => {
-                        for timer in TIMERS {
-                            if let Some(fire) = timer.fire
-                                && (timer.wait)(self).is_some_and(|wait| wait.is_zero())
-                            {
-                                fire(self);
-                            }
-                        }
+                        self.fire_due_timers();
                         redraw = true;
                         continue;
                     }
@@ -756,7 +753,8 @@ impl App {
     }
 
     /// Rows a tab not yet drawn is prepared for: as many as the tallest
-    /// shown.
+    /// editor shown, else the editor area's (Settings shown, or the
+    /// welcome page).
     fn background_rows(&self) -> usize {
         self.workspace
             .shown_docs()
@@ -764,17 +762,24 @@ impl App {
             .map(|&doc| self.workspace.docs()[doc].viewport_height())
             .max()
             .filter(|&rows| rows > 1)
-            .unwrap_or(BACKGROUND_ROWS)
+            .unwrap_or(match self.view.areas.editor.height {
+                0 => BACKGROUND_ROWS,
+                rows => rows as usize,
+            })
     }
 
+    /// Time to the next step of readying a tab not shown: a pause after the
+    /// last, counted down as timers must be, to fire at zero.
     fn background_wait(&self) -> Option<Duration> {
-        self.background_work().map(|_| BACKGROUND_PAUSE)
+        self.background_work()?;
+        Some(BACKGROUND_PAUSE.saturating_sub(self.background_stepped.elapsed()))
     }
 
     /// One step of readying a tab not shown: a slice of its highlighting (or
     /// a worker started for it), its markers and conflicts, or its language
     /// server requests.
     fn prepare_background(&mut self) {
+        self.background_stepped = Instant::now();
         match self.background_work() {
             Some(Background::Highlight { doc, top }) => {
                 let rows = self.background_rows();
@@ -790,6 +795,18 @@ impl App {
                     .retain(|path, _| docs.iter().any(|ed| ed.buffer.path() == Some(path)));
             }
             None => {}
+        }
+    }
+
+    /// Fires the timers that are due (a wait of zero): the event loop's,
+    /// when no event came in time.
+    fn fire_due_timers(&mut self) {
+        for timer in TIMERS {
+            if let Some(fire) = timer.fire
+                && (timer.wait)(self).is_some_and(|wait| wait.is_zero())
+            {
+                fire(self);
+            }
         }
     }
 

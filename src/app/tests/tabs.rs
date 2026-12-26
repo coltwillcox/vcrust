@@ -928,10 +928,11 @@ fn prepare_background_tabs(fx: &mut Fixture) {
         while let Ok(event) = fx.events.try_recv() {
             fx.app.handle(event).unwrap();
         }
+        // As the event loop: wait for the timer, then fire what is due.
         match fx.app.background_wait() {
             Some(wait) => {
                 std::thread::sleep(wait);
-                fx.app.prepare_background();
+                fx.app.fire_due_timers();
             }
             None if crate::syntax::busy() || fx.app.lsp.waiting(|_| true) => {
                 std::thread::sleep(Duration::from_millis(5));
@@ -1000,4 +1001,50 @@ fn tabs_not_shown_are_made_ready_while_idle() {
     let marked = find_on(&screen, "fn f2492()").expect(&screen);
     let row = screen.lines().nth(marked.y as usize).unwrap();
     assert!(row.contains('▎'), "the change marked: {row}");
+}
+
+#[test]
+fn a_session_reopened_on_settings_readies_its_file_tabs() {
+    let code: String = (0..400).map(|i| format!("fn f{i}() {{}}\n")).collect();
+    let mut fx = Fixture::new(
+        "background-session",
+        &[("notes.txt", "a\n"), ("a.rs", &code), ("b.rs", &code)],
+    );
+    fx.resize(120, 40);
+    let tab = |name: &str, line: usize| crate::session::TabState {
+        path: fx.path(name),
+        line,
+        scroll_line: line - 10,
+        ..Default::default()
+    };
+    let settings_tab = crate::session::TabState {
+        settings: true,
+        ..Default::default()
+    };
+    let tabs = vec![
+        tab("notes.txt", 10),
+        tab("a.rs", 300),
+        tab("b.rs", 150),
+        settings_tab,
+    ];
+    fx.app.apply_session(crate::session::Session {
+        root: fx.root.clone(),
+        groups: vec![crate::session::GroupState {
+            tabs,
+            active: Some(3),
+        }],
+        ..Default::default()
+    });
+    fx.draw();
+    assert!(fx.app.workspace.settings_active());
+    prepare_background_tabs(&mut fx);
+    // Clicked first: colored in its first frame, where it was left.
+    fx.app.workspace.activate(1);
+    fx.terminal
+        .draw(|frame| ui::render(frame, &mut fx.app))
+        .unwrap();
+    assert!(!fx.app.view.highlight_pending);
+    let screen = fx.screen();
+    let at = find_on(&screen, "fn f300()").expect(&screen);
+    assert_ne!(fx.cell_at(at).fg, crate::theme::palette().fg, "fn colored");
 }
