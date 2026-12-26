@@ -14,6 +14,7 @@ All notable changes to VCRust will be documented in this file.
 ### 🐛 Fixed
 - **Debug Console completion over an emoji** - a completion replacing text with an emoji (or another character outside the Basic Multilingual Plane) replaced a character too many for each; the adapter's length is in UTF-16 units, now counted as characters
 - **Files with a `%` in their name** - a language server's path with a `%` before a non-ASCII character (`50%€.rs`) was dropped, losing go to definition, references and diagnostics there; a `%` not starting an escape is kept as it is
+- **TODO tags after a lone carriage return** - in a file with a lone `\r` line break, TODO, FIXME, HACK and XXX tags after it were listed in the Problems view, the minimap and the scrollbar on the wrong line (all on the line before, joined); lines now break as the editor breaks them
 - **Changes after a lone carriage return** - in a file with a lone `\r` (an old Mac line break, or a stray one), the gutter markers, change navigation, the diff view and inline blame counted lines a line short after it, and reverting a change replaced the line above it; lines now break as the editor breaks them
 
 ## [0.27.0] - 2026-12-24

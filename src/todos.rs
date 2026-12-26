@@ -90,7 +90,11 @@ pub fn words(text: &str) -> Vec<(usize, usize)> {
 
 /// `text`'s tags as Problems entries (information): `TODO: what follows`.
 pub fn scan(text: &str, markers: &[&str]) -> Vec<Diagnostic> {
-    text.lines()
+    // Lines as the buffer breaks them: a lone `\r` too, as `str::lines`
+    // does not.
+    crate::diff::split_lines(text)
+        .into_iter()
+        .map(|line| line.trim_end_matches(['\r', '\n']))
         .enumerate()
         .filter_map(|(number, line)| {
             let (col, tag) = find(line, markers)?;
@@ -212,6 +216,23 @@ mod tests {
         assert!(
             tags.iter()
                 .all(|d| d.source == SOURCE && d.severity == Severity::Information)
+        );
+    }
+
+    #[test]
+    fn a_scan_counts_lines_as_the_buffer_breaks_them() {
+        let tags = scan(
+            "a\r// TODO one\r\n// FIXME two\rb\n// XXX\r",
+            &markers_for(Path::new("a.rs")),
+        );
+        let found: Vec<_> = tags.iter().map(|d| (d.start, d.message.as_str())).collect();
+        assert_eq!(
+            found,
+            [
+                ((1, 3), "TODO: one"),
+                ((2, 3), "FIXME: two"),
+                ((4, 3), "XXX")
+            ]
         );
     }
 }
