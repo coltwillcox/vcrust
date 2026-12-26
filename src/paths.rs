@@ -62,6 +62,14 @@ pub fn write_atomically(path: &std::path::Path, contents: &[u8]) -> std::io::Res
     let count = WRITES.fetch_add(1, Ordering::Relaxed);
     temp.push(format!(".{}.{count}.tmp", std::process::id()));
     let temp = PathBuf::from(temp);
+    // Windows: one at a time in this process, whose renames over the same
+    // file would otherwise refuse each other.
+    #[cfg(windows)]
+    let _one = {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
     let written = std::fs::write(&temp, contents).and_then(|()| rename_over(&temp, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
@@ -69,9 +77,9 @@ pub fn write_atomically(path: &std::path::Path, contents: &[u8]) -> std::io::Res
     written
 }
 
-/// Renames `from` over `to`. Windows refuses while another write renames over
-/// it or a reader has it open ("Access is denied", a sharing violation), as
-/// two instances saving at once may: tried again for about a second.
+/// Renames `from` over `to`. Windows refuses while another instance's write
+/// renames over it, or a reader or a virus scanner has either file open
+/// ("Access is denied", a sharing violation): tried again for a few seconds.
 fn rename_over(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     let mut wait = std::time::Duration::from_millis(1);
     let mut waited = std::time::Duration::ZERO;
@@ -80,11 +88,11 @@ fn rename_over(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<
             Err(err)
                 if cfg!(windows)
                     && matches!(err.raw_os_error(), Some(5 | 32))
-                    && waited < std::time::Duration::from_secs(1) =>
+                    && waited < std::time::Duration::from_secs(5) =>
             {
                 std::thread::sleep(wait);
                 waited += wait;
-                wait = (wait * 2).min(std::time::Duration::from_millis(100));
+                wait = (wait * 2).min(std::time::Duration::from_millis(50));
             }
             result => return result,
         }
@@ -117,7 +125,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("session.json");
         // Writers of a long file each, as two instances saving at once (on
-        // Windows, each waiting while another renames).
+        // Windows, taking turns).
         let texts: Vec<String> = (0..4).map(|i| i.to_string().repeat(200_000)).collect();
         std::thread::scope(|scope| {
             for text in &texts {
