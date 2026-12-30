@@ -227,6 +227,8 @@ struct Server {
     encoding: PosEncoding,
     /// Progress by token: title and text.
     progress: BTreeMap<String, (String, String)>,
+    /// Files it sent diagnostics for, open or not.
+    published: HashSet<PathBuf>,
 }
 
 impl Server {

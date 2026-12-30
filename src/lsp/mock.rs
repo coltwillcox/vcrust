@@ -301,6 +301,10 @@ fn mock_language_server() {
                     .as_str()
                     .unwrap()
                     .to_string();
+                // As a server that crashes.
+                if text.contains("crash the server") {
+                    return;
+                }
                 diagnostics(&uri, &text);
                 texts.insert(uri, text);
                 continue;

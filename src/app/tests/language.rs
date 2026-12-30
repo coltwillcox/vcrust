@@ -1449,6 +1449,39 @@ fn new_server_settings_restart_the_servers() {
 }
 
 #[test]
+fn a_stopped_servers_problems_go_with_it() {
+    let files = [("a.rs", "bad();\n"), ("b.rs", "bad();\n")];
+    let mut fx = Fixture::new("lsp-stopped", &files).with_mock_lsp();
+    let (a, b) = (fx.path("a.rs"), fx.path("b.rs"));
+    let known = |app: &App, path: &std::path::Path| !app.lsp.diagnostics(path).is_empty();
+    fx.open("b.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("b's problem", |app| known(app, &b));
+    fx.ctrl('w');
+    fx.open("a.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("a's problem", |app| known(app, &a));
+    assert!(known(&fx.app, &b), "a closed file's stays");
+
+    // It crashes: nothing would clear them any more.
+    fx.type_text("// crash the server\n");
+    fx.app.sync_lsp();
+    fx.wait_until("the crash", |app| !app.lsp.has_server(&a));
+    assert!(fx.app.lsp.all_diagnostics().is_empty());
+
+    // Stopped for new settings: a closed file's go too.
+    let mut fx = Fixture::new("lsp-stopped-settings", &files).with_mock_lsp();
+    let b = fx.path("b.rs");
+    fx.open("b.rs");
+    fx.app.sync_lsp();
+    fx.wait_until("b's problem", |app| known(app, &b));
+    fx.ctrl('w');
+    fx.app.sync_lsp();
+    fx.app.lsp.set_configs(Vec::new());
+    assert!(fx.app.lsp.all_diagnostics().is_empty());
+}
+
+#[test]
 fn workspace_symbols_search_every_file_and_open_one() {
     let a = "fn main() {\n}\n";
     let b = "struct Other {\n}\n\nstruct Point {\n    x: i32,\n}\n\nfn point_at() {\n}\n";

@@ -16,9 +16,17 @@ impl Lsp {
                 server.state = State::Exited;
                 server.pending.clear();
                 server.progress.clear();
+                // Nothing would clear them once fixed.
+                for path in server.published.drain() {
+                    self.diagnostics.remove(&path);
+                }
                 let name = server.name.clone();
                 self.docs.retain(|_, doc| doc.server != index);
-                return vec![Update::Message(format!("{name} stopped")), Update::Progress];
+                return vec![
+                    Update::Message(format!("{name} stopped")),
+                    Update::Progress,
+                    Update::Diagnostics,
+                ];
             }
             // From a server stopped for new settings.
             Incoming::Message(_) if matches!(server.state, State::Exited) => return Vec::new(),
@@ -140,8 +148,10 @@ impl Lsp {
                         let ed = docs.iter().find(|ed| ed.buffer.path() == Some(&path));
                         let list = diagnostics_of(&params["diagnostics"], ed, encoding);
                         if list.is_empty() {
+                            server.published.remove(&path);
                             self.diagnostics.remove(&path);
                         } else {
+                            server.published.insert(path.clone());
                             self.diagnostics.insert(path, list);
                         }
                         vec![Update::Diagnostics]

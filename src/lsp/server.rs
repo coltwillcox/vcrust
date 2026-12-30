@@ -35,11 +35,12 @@ impl Lsp {
                 server.pending.clear();
                 server.progress.clear();
                 server.process.stop();
+                for path in server.published.drain() {
+                    self.diagnostics.remove(&path);
+                }
             }
         }
-        for path in self.docs.drain().map(|(path, _)| path) {
-            self.diagnostics.remove(&path);
-        }
+        self.docs.clear();
     }
 
     /// Config `index`'s server, started if needed.
@@ -94,6 +95,7 @@ impl Lsp {
                     capabilities: Value::Null,
                     encoding: PosEncoding::Utf16,
                     progress: BTreeMap::new(),
+                    published: HashSet::new(),
                 });
                 Some(id)
             }
