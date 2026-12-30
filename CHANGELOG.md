@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-30
+
 ### ✨ Added
 - **Back and forward arrows** - `←` `→` at the right of the tabs, by the split button, go where `Alt+←` / `Alt+→` do; dim with nowhere to go, their key shown on hover
 - **`window.confirmBeforeClose`** - `keyboardOnly` or `always` asks before quitting with everything saved too, naming a debug session or terminals still running; `never`, the default, quits at once
