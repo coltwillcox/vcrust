@@ -51,6 +51,12 @@ impl Stroke {
                 _ => return None,
             }
         }
+        if stroke.shift
+            && let Some(symbol) = shifted(&stroke.key)
+        {
+            stroke.key = symbol;
+            stroke.shift = false;
+        }
         Some(stroke)
     }
 
@@ -87,7 +93,9 @@ impl Stroke {
             KeyCode::Insert => "insert".into(),
             _ => return None,
         };
-        // Shifted symbols are their own key (`?`, not `shift+/`).
+        // Shifted symbols are their own key (`?`, not `shift+/`, as kitty
+        // sends it with Ctrl).
+        let key = shifted(&key).filter(|_| shift).unwrap_or(key);
         let symbol = key.chars().count() == 1 && !key.chars().all(char::is_alphanumeric);
         Some(Self {
             ctrl: event.modifiers.contains(KeyModifiers::CONTROL),
@@ -123,6 +131,19 @@ impl Stroke {
         parts.push(key);
         parts.join("+")
     }
+}
+
+/// What Shift makes of a symbol key, on a US keyboard, as VS Code's
+/// keybindings name keys.
+fn shifted(key: &str) -> Option<String> {
+    const PLAIN: &str = "`-=[]\\;',./";
+    const SHIFTED: &str = "~_+{}|:\"<>?";
+    let mut chars = key.chars();
+    let (c, None) = (chars.next()?, chars.next()) else {
+        return None;
+    };
+    let at = PLAIN.find(c)?;
+    Some(SHIFTED[at..=at].to_string())
 }
 
 /// Canonical key names and aliases.
@@ -391,6 +412,17 @@ mod tests {
             press(KeyCode::Char('\\'), KeyModifiers::CONTROL)
         );
         assert_eq!(Stroke::parse("ctrl+?").unwrap().label(), "Ctrl+?");
+        // Shift with a symbol, however it is written or sent.
+        let ctrl_shift = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
+        let slash = press(KeyCode::Char('/'), ctrl_shift);
+        assert_eq!(Stroke::parse("ctrl+shift+/").unwrap(), slash);
+        assert_eq!(Stroke::parse("ctrl+?").unwrap(), slash);
+        assert_eq!(press(KeyCode::Char('?'), KeyModifiers::CONTROL), slash);
+        assert_ne!(Stroke::parse("ctrl+/").unwrap(), slash);
+        assert_eq!(
+            Stroke::parse("ctrl+shift+[").unwrap(),
+            press(KeyCode::Char('['), ctrl_shift)
+        );
         assert!(Stroke::parse("hyper+x").is_none());
         assert!(Keybindings::parse(r#"[{"key": "ctrl+nope", "command": "undo"}]"#).is_err());
         assert!(Keybindings::parse(TEMPLATE).unwrap().is_empty());
