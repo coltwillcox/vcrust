@@ -391,6 +391,16 @@ impl SearchView {
 
 /// A matcher for `query` with the find options.
 fn matcher(query: &str, options: Options) -> Result<RegexMatcher, String> {
+    if options.regex {
+        // As typed first, for its errors. Then with `$` before a `\r\n` too:
+        // the searcher leaves the `\r` on the line.
+        build(query, options)?;
+        return build(&format!("(?mR){query}"), options);
+    }
+    build(query, options)
+}
+
+fn build(query: &str, options: Options) -> Result<RegexMatcher, String> {
     RegexMatcherBuilder::new()
         .case_insensitive(!options.case)
         .word(options.word)
@@ -577,6 +587,17 @@ mod tests {
             ..plain
         };
         assert_eq!(found(&root, "fo+b", regex), [("src/a.rs".into(), 1, 0..4)]);
+        // `$` before either line break.
+        std::fs::write(root.join("dos.txt"), "a foo\r\nfoo b\r\n").unwrap();
+        assert_eq!(
+            found(&root, "foo;?$", regex),
+            [
+                ("b.txt".into(), 0, 2..5),
+                ("dos.txt".into(), 0, 2..5),
+                ("src/a.rs".into(), 0, 10..14),
+            ]
+        );
+        std::fs::remove_file(root.join("dos.txt")).unwrap();
         // A lone `\r` breaks a line, as in the buffer.
         std::fs::write(root.join("mac.txt"), "a\rfoo\r\nb foo\n").unwrap();
         let mac: Vec<_> = found(&root, "foo", plain)
