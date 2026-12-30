@@ -8,6 +8,11 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-30
+
+### 🐛 Fixed
+- **The Windows build** - two tests of Open File and Open Folder compared the folder shown (`C:\...`) with Windows' long form of it (`\\?\C:\...`) and failed, stopping 0.30.1's build there; the editor itself is as in 0.30.1
+
 ## [0.30.1] - 2026-12-30
 
 ### 🐛 Fixed
