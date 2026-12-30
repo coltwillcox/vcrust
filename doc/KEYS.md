@@ -16,8 +16,9 @@ stand-ins and the column selection, for itself), or free a single one with
 
 Your own keys go in `keybindings.json`, beside `settings.json`, in VS Code's
 format: `{ "key": "ctrl+shift+d", "command": "editor.action.copyLinesDownAction" }`,
-chords as `ctrl+k ctrl+c`, `-command` to free a key. They come before the
-keys below; `Preferences: Open Keyboard Shortcuts (JSON)` in the palette
+chords as `ctrl+k ctrl+c`, `-command` to free a key. Shift with a symbol is
+the symbol it types on a US keyboard: `ctrl+shift+/` and `ctrl+?` are the same
+key. They come before the keys below; `Preferences: Open Keyboard Shortcuts (JSON)` in the palette
 opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 `Ctrl+K Ctrl+S`, where `Ctrl+C` copies the selected one.
 
@@ -93,7 +94,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `←` `→` `↑` `↓` | Move; up and down keep the column; left and right collapse a selection to its start or end |
 | `Shift` + any move | Select as the cursor moves: arrows, `Ctrl+←`/`Ctrl+→`, `Home`/`End`, `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`. kitty keeps `Ctrl+Shift+←`/`→` (its tabs) and `Ctrl+Shift+Home`/`End` (its scrolling): `Ctrl+Alt+Shift` with them selects the same (some desktops move the window to another workspace with `Ctrl+Alt+Shift+←`/`→`) |
 | `Ctrl+A` | Select all |
-| `Ctrl+D` | Select the word at the cursor; again, add the next match of the selection as another cursor (whole words when it began from a word), wrapping |
+| `Ctrl+D` | Select the word at the cursor; again, add the next match of the selection as another cursor (whole words when it began from a word, not from text selected by hand), wrapping |
 | `Ctrl+Shift+L` / `Ctrl+F2` | A cursor at every match of the selection, or of the word at the cursor (*kitty*; legacy terminals send it as `Ctrl+L`) |
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor on the line above the top one, or below the bottom one (`Ctrl+Shift+↑` / `↓` too, where the desktop takes `Ctrl+Alt`) |
 | `Ctrl+Shift+Alt+↑` / `↓` / `PageUp` / `PageDown` | Column (box) selection: grow a rectangle up or down from the cursor, a cursor on each line selecting its part, lines too short for it a cursor at their end; then `Ctrl+Shift+Alt+←` / `→` narrow or widen it (without a box, they select by word) |
@@ -183,7 +184,7 @@ use `Ctrl+Alt+F` there).
 | `Alt+C` / `Alt+W` / `Alt+R` | Toggle match case / whole word / regular expression (kept with the session) |
 | `Tab` | Go between the find and replace inputs |
 | `Enter` *(in replace)* | Replace the selected match and go to the next |
-| `Ctrl+Alt+Enter` | Replace all, as one undo step (past the 19,999 the count stops at too); `$1` and `${name}` in regex mode |
+| `Ctrl+Alt+Enter` | Replace all, as one undo step (past the 19,999 the count stops at too); `$1` and `${name}` in regex mode (`$10` is group 1 and a `0` where there are fewer than ten) |
 | `Ctrl+V` | Paste into the input |
 | `Esc` | Close, leaving the match selected |
 

@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-30
+
 ### 🐛 Fixed
 - **`$10` in a regex replacement** - with fewer than ten groups, `$10` stood for a group that isn't there and the matched text was deleted; as in VS Code it is now group 1 followed by `0`, and a group that isn't there (`$5`) stays as typed, in Find and in Replace in Files
 - **`$` in a regex search of CRLF files** - Search in Files found no line of a CRLF file by its end (`foo$`), as the `\r` was taken for part of the line; the find widget did, and both agree now
