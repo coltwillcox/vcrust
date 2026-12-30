@@ -35,7 +35,7 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+G` | Go to a line of the file |
 | `Alt+Z` | Word wrap on or off (`View: Toggle Word Wrap`, kept as `editor.wordWrap`, in the language's block when one sets it): long lines go on in the rows below from their indentation, `↑` `↓` go a row at a time; a diff does not wrap |
 | `Alt+F5` / `Shift+Alt+F5` | Go to the next / previous change against git, wrapping: in a diff, or the gutter markers' changes in a file; an open peek follows |
-| `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs |
+| `Alt+←` / `Alt+→` | Go back / forward through where the cursor has been (a jump of more than 10 lines, or to another file), across tabs; the title's `←` `→` do the same |
 | `Ctrl+Shift+P` / `F1` / `Ctrl+Alt+P` | Command palette: every action, by name (`Ctrl+Shift+P`: *kitty*, with its own `ctrl+shift+p`, a hints prefix, unmapped; or `>` in Quick Open) |
 | `Ctrl+K Ctrl+S` | Keyboard shortcuts: every command with its ID (for `keybindings.json`) and key, searchable by any of them; `Ctrl+C` copies the selected command's ID |
 | `Ctrl+,` | The Settings editor (*kitty*; or the gear's `Settings`, or `Preferences: Open Settings`); `Preferences: Open User Settings (JSON)` opens settings.json, made the first time with every setting commented out |
@@ -653,6 +653,7 @@ panel.
 | Gutter chevron | Rest on it for Fold or Unfold and the lines it hides |
 | Any button | (Unless `vcrust.workbenchHovers` is off, as every hover but the text's; `editor.hover.enabled` is the text's; `workbench.hover.delay` and `editor.hover.delay`, 500 ms each, how long to rest) Rest on it for what it does and its key, as `Stage Changes (+)` or `Match Case (Alt+C)`; a merge conflict's actions too, whole when shortened |
 | Status bar item | Rest on it for what it shows in full and what a click does: the branch and its upstream, the commits to pull and push, the problems counted, the unsaved changes behind `● REC`, a language server's whole progress |
+| `←` `→` in the title | Go back / forward through where the cursor has been; dim with nowhere to go. A narrow window, or `vcrust.windowTitle` off, has none |
 | Gear (bottom of the activity bar, anywhere in its slot) | The Manage menu: Command Palette, Settings, Keyboard Shortcuts, Snippets, Themes, Minimap and Inline Blame (checked while on; a pick turns it off or on, as `editor.minimap.enabled` and `git.blame.editorDecoration.enabled`), Settings (JSON), Keyboard Shortcuts (JSON), About; `↑` `↓` and `Enter`, or click one; `Esc` or a click elsewhere closes it |
 | Explorer / Source Control | Click a file to open it, a folder or a Source Control heading to open or close it; rest on one for its path and its change in words (`Modified`, `Untracked`, `Conflict`...), a folder for how many changed files it holds, an ignored entry for that git ignores it, a stash for its whole message, name and files; in the Outline, a symbol for its kind, lines and detail |
 | Explorer | Drag an entry onto a folder to move it there, once confirmed (`explorer.confirmDragAndDrop`); right click one for its menu; the header's buttons: new file, new folder, collapse |

@@ -65,6 +65,10 @@ impl Navigation {
         Some(target)
     }
 
+    pub fn can_go(&self, forward: bool) -> bool {
+        !(if forward { &self.forward } else { &self.back }).is_empty()
+    }
+
     /// Records where back or forward landed, without counting a jump.
     pub fn arrived(&mut self, here: Option<Location>) {
         self.current = here;

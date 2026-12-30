@@ -466,6 +466,13 @@ impl App {
             };
             return Some((rect, tip));
         }
+        if let Some(&(rect, forward)) = view.nav_arrows.iter().find(|(r, _)| on(r)) {
+            let command = match forward {
+                true => Command::GoForward,
+                false => Command::GoBack,
+            };
+            return Some((rect, with_key(command.title(), command)));
+        }
         if let Some(&(rect, button)) = view.debug_hits.iter().find(|(r, _)| on(r)) {
             return Some((rect, with_key(button.title(), button.command())));
         }

@@ -271,7 +271,7 @@ pub struct App {
     /// Search view.
     pub search: SearchView,
     /// Cursor history for Alt+Left / Alt+Right.
-    navigation: Navigation,
+    pub navigation: Navigation,
     /// Explorer operations, for Ctrl+Z.
     file_ops: FileOps,
     /// Explorer clipboard (`true`: cut).

@@ -757,7 +757,7 @@ pub static SPECS: &[Spec] = &[
         key: "vcrust.windowTitle",
         group: Group::Workbench,
         title: "Window Title",
-        description: "The title, ▶ VCRUST and the file, folder and app's names, on the outer frame's top edge (a row of its own without the frame). Off, the edge is a plain line; unframed, the row goes to the rest.",
+        description: "The title, ▶ VCRUST, the back and forward arrows and the file, folder and app's names, on the outer frame's top edge (a row of its own without the frame). Off, the edge is a plain line; unframed, the row goes to the rest.",
         kind: Kind::Flag,
         get: |s| Value::from(s.window_title),
         set: |s, v| s.window_title = v.as_bool().unwrap_or(true),

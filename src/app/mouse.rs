@@ -276,7 +276,12 @@ impl App {
     fn press_button(&mut self, at: Position, close_armed: Option<usize>) -> bool {
         let view = &self.view;
         let on = |rect: &ratatui::layout::Rect| rect.contains(at);
-        if let Some(&(_, group)) = view.split_buttons.iter().find(|(r, _)| on(r)) {
+        if let Some(&(_, forward)) = view.nav_arrows.iter().find(|(r, _)| on(r)) {
+            self.run_command(match forward {
+                true => crate::commands::Command::GoForward,
+                false => crate::commands::Command::GoBack,
+            });
+        } else if let Some(&(_, group)) = view.split_buttons.iter().find(|(r, _)| on(r)) {
             self.focus_group(group);
             self.split(false);
         } else if let Some(tab) = self.tab_at(at) {
