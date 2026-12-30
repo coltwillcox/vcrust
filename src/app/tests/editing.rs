@@ -2015,3 +2015,52 @@ fn quitting_saves_all_or_stays_when_it_cannot() {
     assert!(fx.app.should_quit);
     assert_eq!(read(&fx, "sub/e.txt"), "theirs\n");
 }
+
+#[test]
+fn quitting_with_all_saved_asks_if_set_to() {
+    let mut fx = Fixture::new("quit-asks", &[("a.txt", "a\n")]);
+    fx.open("a.txt");
+    let set = |fx: &mut Fixture, value: &str| {
+        fx.app
+            .set_setting("window.confirmBeforeClose", Some(value.into()));
+    };
+    set(&mut fx, "keyboardOnly");
+    fx.ctrl('q');
+    assert!(!fx.app.should_quit);
+    assert!(fx.screen().contains("Quit VCRust?"));
+    fx.ctrl('q');
+    assert!(!fx.app.should_quit && fx.app.prompt.is_none(), "cancelled");
+    // A key of one's own is a key too.
+    let own = r#"[{"key": "f10", "command": "workbench.action.quit"}]"#;
+    fx.app.keybindings = crate::keybindings::Keybindings::parse(own).unwrap();
+    fx.press(KeyCode::F(10));
+    assert!(!fx.app.should_quit && fx.app.prompt.is_some());
+    fx.press(KeyCode::Esc);
+    fx.app.run_command(Command::Quit);
+    assert!(fx.app.should_quit, "not by a key");
+
+    fx.app.should_quit = false;
+    set(&mut fx, "always");
+    fx.app.run_command(Command::Quit);
+    assert!(!fx.app.should_quit);
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit, "Cancel");
+    fx.ctrl('q');
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.should_quit);
+
+    // Unsaved changes ask their own question, once.
+    fx.app.should_quit = false;
+    fx.type_text("x");
+    fx.ctrl('q');
+    assert!(fx.screen().contains("Save before quitting?"));
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.should_quit);
+
+    // By default, at once.
+    fx.app.should_quit = false;
+    set(&mut fx, "never");
+    fx.ctrl('q');
+    assert!(fx.app.should_quit);
+}

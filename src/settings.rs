@@ -128,6 +128,8 @@ pub struct Settings {
     pub quick_suggestions: bool,
     /// Source Control Graph.
     pub show_history_graph: bool,
+    /// Ask before quitting with all saved: `never`, `keyboardOnly`, `always`.
+    pub confirm_before_close: String,
     /// Ask before trashing from the explorer.
     pub confirm_delete: bool,
     /// Ask before moving a dragged explorer entry.
@@ -340,6 +342,7 @@ impl Default for Settings {
             shell: String::new(),
             shell_args: Vec::new(),
             scrollback: 5000,
+            confirm_before_close: "never".into(),
             confirm_delete: true,
             confirm_drag_and_drop: true,
             terminal_background: false,

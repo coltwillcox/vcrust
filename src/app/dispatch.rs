@@ -42,7 +42,7 @@ impl App {
                     self.close_tab(index, None);
                 }
             }
-            Command::Quit => self.quit(),
+            Command::Quit => self.quit(false),
             Command::OpenFile => self.browse_for_file(),
             Command::OpenFolder => self.browse_for_folder(),
             Command::OpenRecent => self.pick_recent_folder(),

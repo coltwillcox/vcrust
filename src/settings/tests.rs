@@ -106,6 +106,7 @@ fn every_field_has_its_setting() {
         shell,
         shell_args,
         scrollback,
+        confirm_before_close,
         confirm_delete,
         confirm_drag_and_drop,
         terminal_background,
@@ -222,6 +223,7 @@ fn every_field_has_its_setting() {
     assert_ne!(*shell, defaults.shell);
     assert_ne!(*shell_args, defaults.shell_args);
     assert_ne!(*scrollback, defaults.scrollback);
+    assert_ne!(*confirm_before_close, defaults.confirm_before_close);
     assert_ne!(*confirm_delete, defaults.confirm_delete);
     assert_ne!(*confirm_drag_and_drop, defaults.confirm_drag_and_drop);
     assert_ne!(*terminal_background, defaults.terminal_background);

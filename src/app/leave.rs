@@ -12,9 +12,31 @@ use crate::prompt::Prompt;
 const NAMED: usize = 2;
 
 impl App {
-    /// Ctrl+Q.
-    pub(super) fn quit(&mut self) {
-        self.leave(None);
+    /// Ctrl+Q (`by_key`: it, or a key of the user's), or Exit in the palette.
+    pub(super) fn quit(&mut self, by_key: bool) {
+        let ask = match crate::settings::current().confirm_before_close.as_str() {
+            "always" => true,
+            "keyboardOnly" => by_key,
+            _ => false,
+        };
+        if !ask || self.workspace.any_dirty() {
+            return self.leave(None);
+        }
+        let mut running = Vec::new();
+        if self.dap.state().is_some() {
+            running.push("a debug session".to_string());
+        }
+        match self.panel.shells.len() {
+            0 => {}
+            1 => running.push("a terminal".into()),
+            n => running.push(format!("{n} terminals")),
+        }
+        let title = match running.is_empty() {
+            true => "Quit VCRust?".into(),
+            false => format!("Quit VCRust? Still running: {}", running.join(", ")),
+        };
+        self.prompt = Some(Prompt::choice(title, &["Quit", "Cancel"]));
+        self.prompt_action = PromptAction::ConfirmQuit;
     }
 
     /// Quits, or restarts in `folder`; unsaved changes are asked about.
@@ -53,25 +75,43 @@ impl App {
         self.should_quit = true;
     }
 
-    pub(super) fn on_leave_key(&mut self, key: KeyEvent, folder: Option<PathBuf>) {
-        let Some(prompt) = &mut self.prompt else {
-            return;
-        };
+    /// The option picked, closing the prompt; past the last if cancelled.
+    fn leave_choice(&mut self, key: KeyEvent) -> Option<usize> {
+        let prompt = self.prompt.as_mut()?;
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let chosen = match key.code {
-            KeyCode::Up => return prompt.choose(-1),
-            KeyCode::Down => return prompt.choose(1),
+            KeyCode::Up => {
+                prompt.choose(-1);
+                return None;
+            }
+            KeyCode::Down => {
+                prompt.choose(1);
+                return None;
+            }
             KeyCode::Enter => prompt.chosen,
             // Ctrl+Q pressed twice loses nothing.
             KeyCode::Esc => None,
             KeyCode::Char('q') if ctrl => None,
-            _ => return,
+            _ => return None,
         };
         self.prompt = None;
         self.prompt_action = PromptAction::SaveAs;
+        Some(chosen.unwrap_or(usize::MAX))
+    }
+
+    pub(super) fn on_confirm_quit_key(&mut self, key: KeyEvent) {
+        if self.leave_choice(key) == Some(0) {
+            self.leave_now(None);
+        }
+    }
+
+    pub(super) fn on_leave_key(&mut self, key: KeyEvent, folder: Option<PathBuf>) {
+        let Some(chosen) = self.leave_choice(key) else {
+            return;
+        };
         match chosen {
-            Some(0) => self.save_all_and_leave(folder),
-            Some(1) => self.leave_now(folder),
+            0 => self.save_all_and_leave(folder),
+            1 => self.leave_now(folder),
             _ => {}
         }
     }

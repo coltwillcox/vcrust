@@ -296,7 +296,10 @@ impl App {
         let first = pending.clone().or(ctrl_k.clone().filter(|_| self.chord));
         match self.keybindings.lookup(first.as_ref(), &stroke, context) {
             Lookup::Run(command) => {
-                self.run_command(command);
+                match command {
+                    crate::commands::Command::Quit => self.quit(true),
+                    _ => self.run_command(command),
+                }
                 true
             }
             Lookup::Freed => true,

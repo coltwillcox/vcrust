@@ -10,6 +10,7 @@ All notable changes to VCRust will be documented in this file.
 
 ### ✨ Added
 - **Back and forward arrows** - `←` `→` at the right of the tabs, by the split button, go where `Alt+←` / `Alt+→` do; dim with nowhere to go, their key shown on hover
+- **`window.confirmBeforeClose`** - `keyboardOnly` or `always` asks before quitting with everything saved too, naming a debug session or terminals still running; `never`, the default, quits at once
 
 ### 🔧 Changed
 - **Quitting with unsaved changes** - `Ctrl+Q` asks in a prompt naming the files: save them all and quit, quit without saving, or cancel; pressed twice it no longer loses them. Exit from the palette or a key of your own can be confirmed now too, and opening another folder asks the same

@@ -754,6 +754,15 @@ pub static SPECS: &[Spec] = &[
         set: |s, v| s.outer_frame = v.as_bool().unwrap_or(true),
     },
     Spec {
+        key: "window.confirmBeforeClose",
+        group: Group::Workbench,
+        title: "Confirm Before Close",
+        description: "Quitting asks first though everything is saved, naming a debug session and terminals still running: never, only when quitting by a key, or always. Unsaved changes are always asked about.",
+        kind: Kind::Choice(&["never", "keyboardOnly", "always"]),
+        get: |s| Value::from(s.confirm_before_close.clone()),
+        set: |s, v| s.confirm_before_close = v.as_str().unwrap_or("never").to_string(),
+    },
+    Spec {
         key: "vcrust.windowTitle",
         group: Group::Workbench,
         title: "Window Title",
@@ -1175,6 +1184,7 @@ impl Spec {
             "vcrust.languageServers"
                 | "git.postCommitCommand"
                 | "vcrust.confirmDiscard"
+                | "window.confirmBeforeClose"
                 | "explorer.confirmDelete"
                 | "explorer.confirmDragAndDrop"
         ) && self.key != SHELL_KEY

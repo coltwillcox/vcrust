@@ -9,6 +9,8 @@ pub(super) enum PromptAction {
     SaveAs,
     /// Save, quit (or open the folder) without saving, or cancel.
     Leave(Option<PathBuf>),
+    /// Quit with everything saved, or cancel.
+    ConfirmQuit,
     /// New explorer file or folder.
     NewEntry {
         folder: bool,
@@ -116,6 +118,7 @@ impl App {
     pub(super) fn on_prompt_key(&mut self, key: KeyEvent) {
         match self.prompt_action.clone() {
             PromptAction::Conflict(path) => return self.on_conflict_key(key, path),
+            PromptAction::ConfirmQuit => return self.on_confirm_quit_key(key),
             PromptAction::Leave(folder) => return self.on_leave_key(key, folder),
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
             PromptAction::ResetSettings => return self.on_reset_settings_key(key),

@@ -438,6 +438,9 @@ several lines inserts a tab).
 .B Ctrl+Q
 Quit; with unsaved changes, asks first: save them all and quit, quit
 without saving, or cancel (Esc, or Ctrl+Q again).
+With everything saved it quits at once, unless
+.B window.confirmBeforeClose
+is keyboardOnly or always.
 .TP
 .B Ctrl+R
 Open a recent folder in place of this one, as it was left.
@@ -676,6 +679,7 @@ The settings, with VS Code's names, as JSON with comments:
 .BR vcrust.recentFolders ,
 .BR vcrust.terminalBackground ,
 .BR vcrust.outerFrame ,
+.BR window.confirmBeforeClose ,
 .BR vcrust.windowTitle ,
 .BR vcrust.roundedCorners ,
 .BR vcrust.dropShadows ,

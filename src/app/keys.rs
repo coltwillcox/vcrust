@@ -192,7 +192,7 @@ impl App {
                 self.message =
                     Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
             }
-            KeyCode::Char('q') if ctrl => self.quit(),
+            KeyCode::Char('q') if ctrl => self.quit(true),
             // Not in the terminal (shell history search).
             KeyCode::Char('r') if ctrl && !alt && self.focus != Focus::Terminal => {
                 self.pick_recent_folder()
