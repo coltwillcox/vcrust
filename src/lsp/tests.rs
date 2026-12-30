@@ -12,10 +12,17 @@ fn language_servers_settings_change_add_and_drop_servers() {
     let names: Vec<&str> = configs.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         names,
-        ["zls", "rust-analyzer", "clangd", "Pyright", "TypeScript"],
+        [
+            "zls",
+            "rust-analyzer",
+            "Blood",
+            "clangd",
+            "Pyright",
+            "TypeScript"
+        ],
         "added first; gopls off; half has no languages"
     );
-    let pyright = &configs[3];
+    let pyright = &configs[4];
     assert_eq!(pyright.command, "basedpyright-langserver");
     assert_eq!(pyright.args, ["--stdio"], "kept");
     assert_eq!(pyright.initialization_options, json!({"x": 1}));
@@ -26,6 +33,10 @@ fn language_servers_settings_change_add_and_drop_servers() {
     assert_eq!(
         lsp.config_for(Path::new("/a/b.ZIG")),
         Some((0, "zig".into()))
+    );
+    assert_eq!(
+        lsp.config_for(Path::new("/a/b.blood")),
+        Some((2, "blood".into()))
     );
     assert_eq!(lsp.config_for(Path::new("/a/b.go")), None);
 }

@@ -271,7 +271,7 @@ pub static SPECS: &[Spec] = &[
         key: "vcrust.languageServers",
         group: Group::TextEditor,
         title: "Language Servers",
-        description: "By name, false turns a server off (rust-analyzer, gopls, clangd, Pyright, TypeScript) and an object sets its command, args, env, languages ({\"Lua\": \"lua\"}, or {\".zig\": \"zig\"} by extension) and initializationOptions; a new name adds a server.",
+        description: "By name, false turns a server off (rust-analyzer, gopls, Blood, clangd, Pyright, TypeScript) and an object sets its command, args, env, languages ({\"Lua\": \"lua\"}, or {\".zig\": \"zig\"} by extension) and initializationOptions; a new name adds a server.",
         kind: Kind::Servers,
         get: |s| Value::Object(s.language_servers.clone()),
         set: |s, v| s.language_servers = v.as_object().cloned().unwrap_or_default(),

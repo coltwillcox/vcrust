@@ -42,6 +42,7 @@ pub fn builtin() -> Vec<ServerConfig> {
     vec![
         rust,
         ServerConfig::new("gopls", "gopls", &[], &[("Go", "go")]),
+        ServerConfig::new("Blood", "blood", &["lsp"], &[("Blood", "blood")]),
         ServerConfig::new("clangd", "clangd", &[], &[("C", "c"), ("C++", "cpp")]),
         ServerConfig::new(
             "Pyright",
