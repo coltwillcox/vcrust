@@ -307,7 +307,7 @@ fn expand(re: &Regex, options: Options, replacement: &str, text: &str, byte: usi
     }
     let mut out = String::new();
     if let Some(caps) = re.captures_at(text, byte) {
-        caps.expand(&expansion(replacement), &mut out);
+        caps.expand(&expansion(replacement, caps.len()), &mut out);
     }
     out
 }
@@ -329,8 +329,10 @@ fn build(query: &str, options: Options) -> Result<Regex, regex::Error> {
 
 /// Converts VS Code replacement syntax to the regex crate's: `$1`..`$99`
 /// (`$1foo` is group 1 then `foo`), `$0`/`$&` whole match, `$<name>`, `$$`;
-/// other `$`s are literal. `${1}`/`${name}` stay groups.
-fn expansion(replacement: &str) -> String {
+/// other `$`s are literal. `${1}`/`${name}` stay groups. Of `groups` groups
+/// (the whole match one): with fewer than ten, `$10` is `$1` then `0`, and a
+/// group there isn't stays as typed.
+fn expansion(replacement: &str, groups: usize) -> String {
     let mut out = String::with_capacity(replacement.len());
     let mut chars = replacement.chars().peekable();
     while let Some(c) = chars.next() {
@@ -348,13 +350,21 @@ fn expansion(replacement: &str) -> String {
                 out.push_str("${0}");
             }
             Some(d) if d.is_ascii_digit() => {
-                let mut group = String::new();
-                while group.len() < 2
-                    && let Some(d) = chars.next_if(char::is_ascii_digit)
-                {
-                    group.push(d);
+                let mut ahead = chars.clone().map_while(|c| c.to_digit(10));
+                let first = ahead.next().unwrap_or(0) as usize;
+                let two = ahead.next().map(|d| first * 10 + d as usize);
+                let (group, digits) = match two {
+                    Some(two) if first > 0 && two < groups => (two, 2),
+                    _ => (first, 1),
+                };
+                if group < groups {
+                    out.push_str(&format!("${{{group}}}"));
+                    for _ in 0..digits {
+                        chars.next();
+                    }
+                } else {
+                    out.push_str("$$");
                 }
-                out.push_str(&format!("${{{group}}}"));
             }
             Some('<') => {
                 let rest: String = chars.clone().skip(1).collect();
@@ -549,10 +559,15 @@ mod tests {
         };
         assert_eq!(replaced(r"(\w+)=", "$1foo", "a=1"), "afoo1");
         assert_eq!(replaced(r"(\w+)=", "$1_$0|$&", "a=1"), "a_a=|a=1");
+        // `$10` with one group: it, then a 0. A group there isn't: as typed.
+        assert_eq!(replaced(r"(\w)=", "$10;", "a=1"), "a0;1");
+        assert_eq!(replaced(r"(\w)=", "$2;", "a=1"), "$2;1");
+        let ten = "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)";
+        assert_eq!(replaced(ten, "$10$1", "abcdefghij"), "ja");
         assert_eq!(replaced(r"(?<key>\w+)=", "[$<key>]", "a=1"), "[a]1");
         assert_eq!(replaced(r"(\w+)=", "${1}x", "a=1"), "ax1");
         assert_eq!(replaced("=", "$$ $x $", "a=1"), "a$ $x $1");
-        assert_eq!(replaced(r"(\w)", "$12", "ab"), "", "two digits: group 12");
+        assert_eq!(replaced(r"(\w)", "$12", "ab"), "a2b2", "no group 12: $1, 2");
     }
 
     #[test]
