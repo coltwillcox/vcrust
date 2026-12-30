@@ -65,7 +65,8 @@ impl App {
                         self.message = Some(format!("Cannot open {}: {err}", folder.display()));
                     }
                 }
-                if self.should_quit {
+                // Leaving, or asking about unsaved changes.
+                if self.should_quit || self.prompt.is_some() {
                     return;
                 }
             }

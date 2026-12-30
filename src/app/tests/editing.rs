@@ -84,14 +84,12 @@ fn unsaved_changes_ask_before_a_tab_closes_or_the_app_quits() {
             .contains("unsaved changes")
     );
     fx.ctrl('q');
-    assert!(
-        !fx.app.should_quit,
-        "the tab's warning does not arm quitting"
-    );
+    assert!(!fx.app.should_quit);
+    assert!(fx.screen().contains("Save before quitting? a.txt"));
     fx.ctrl('q');
-    assert!(fx.app.should_quit);
+    assert!(!fx.app.should_quit, "pressed twice, nothing is lost");
+    assert!(fx.app.prompt.is_none());
 
-    fx.app.should_quit = false;
     fx.ctrl('w');
     fx.ctrl('w');
     assert_eq!(fx.app.workspace.tab_count(), 0, "closed the second time");
@@ -1935,4 +1933,85 @@ fn a_paste_into_find_takes_its_first_line_as_terminals_break_it() {
     fx.app.run_command(crate::commands::Command::FindInFiles);
     fx.event(Event::Paste("foo\rbar".into()));
     assert_eq!(fx.app.search.query.text, "foo");
+}
+
+#[test]
+fn quitting_saves_all_or_stays_when_it_cannot() {
+    let read = |fx: &Fixture, name: &str| std::fs::read_to_string(fx.path(name)).unwrap();
+    let files = [("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")];
+    let mut fx = Fixture::new("quit-saves", &files);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fx.open(name);
+        fx.type_text("x");
+    }
+    // From the palette (or a key of one's own) as by Ctrl+Q; a click picks.
+    fx.app.run_command(Command::Quit);
+    let screen = fx.screen();
+    assert!(screen.contains("quitting? a.txt, b.txt +1"), "{screen}");
+    fx.click(find_on(&screen, "Cancel").unwrap());
+    assert!(!fx.app.should_quit && fx.app.prompt.is_none());
+    assert_eq!(read(&fx, "a.txt"), "a\n");
+
+    // Without a name: the others saved, its name asked for.
+    fx.app.run_command(Command::NewFile);
+    fx.type_text("new");
+    fx.open("a.txt");
+    fx.ctrl('q');
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit);
+    assert_eq!(
+        (read(&fx, "a.txt"), read(&fx, "c.txt")),
+        ("xa\n".into(), "xc\n".into())
+    );
+    assert!(
+        fx.app
+            .prompt
+            .as_ref()
+            .unwrap()
+            .title
+            .starts_with("Save Untitled")
+    );
+    fx.type_text("d.txt");
+    fx.press(KeyCode::Enter);
+    assert!(read(&fx, "d.txt").starts_with("new"));
+
+    // Not saved: stays, and says why.
+    let folder = fx.path("sub");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("e.txt"), "e\n").unwrap();
+    fx.open("sub/e.txt");
+    fx.type_text("x");
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::write(&folder, "a file in its place").unwrap();
+    fx.ctrl('q');
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit);
+    let message = fx.app.message.as_deref().unwrap();
+    assert!(message.starts_with("Save failed: e.txt"), "{message}");
+
+    // Changed on disk while it asks: that is asked, nothing overwritten.
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("e.txt"), "theirs\n").unwrap();
+    fx.ctrl('q');
+    fx.app.conflicts = vec![fx.path("sub/e.txt")];
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit);
+    assert_eq!(read(&fx, "sub/e.txt"), "theirs\n");
+    assert!(
+        fx.app
+            .prompt
+            .as_ref()
+            .unwrap()
+            .title
+            .contains("changed on disk")
+    );
+    fx.press(KeyCode::Esc);
+
+    // Without saving.
+    fx.ctrl('q');
+    fx.press(KeyCode::Down);
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.should_quit);
+    assert_eq!(read(&fx, "sub/e.txt"), "theirs\n");
 }

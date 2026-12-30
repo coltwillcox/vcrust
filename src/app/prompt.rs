@@ -7,6 +7,8 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum PromptAction {
     SaveAs,
+    /// Save, quit (or open the folder) without saving, or cancel.
+    Leave(Option<PathBuf>),
     /// New explorer file or folder.
     NewEntry {
         folder: bool,
@@ -114,6 +116,7 @@ impl App {
     pub(super) fn on_prompt_key(&mut self, key: KeyEvent) {
         match self.prompt_action.clone() {
             PromptAction::Conflict(path) => return self.on_conflict_key(key, path),
+            PromptAction::Leave(folder) => return self.on_leave_key(key, folder),
             PromptAction::Delete(path) => return self.on_delete_key(key, path),
             PromptAction::ResetSettings => return self.on_reset_settings_key(key),
             PromptAction::MoveEntry { source, dir } => {

@@ -553,7 +553,7 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
         "{screen}"
     );
 
-    // Unsaved changes: asks twice.
+    // Unsaved changes: asks.
     fx.press(KeyCode::Esc);
     fx.open("a.txt");
     fx.type_text("x");
@@ -561,19 +561,15 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
     fx.press(KeyCode::Enter);
     assert!(!fx.app.should_quit);
     assert!(
-        fx.app
-            .message
-            .as_deref()
-            .unwrap()
-            .starts_with("Unsaved changes!")
+        fx.screen()
+            .contains("Save before opening the folder? a.txt")
     );
-    // Edited since: asks again.
-    fx.type_text("y");
+    fx.press(KeyCode::Esc);
+    assert!(!fx.app.should_quit && fx.app.reopen.is_none());
     fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Enter);
-    assert!(!fx.app.should_quit, "edits made after the warning");
-    fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Enter);
+    assert_eq!(std::fs::read_to_string(fx.path("a.txt")).unwrap(), "xa\n");
     assert!(fx.app.should_quit, "this folder ends");
     assert_eq!(
         fx.app.reopen.as_deref(),
@@ -666,15 +662,16 @@ fn open_folder_browses_and_restarts_in_one() {
     assert_eq!(fx.app.message.as_deref(), Some("That folder is open"));
     assert!(fx.app.quick.is_some());
 
-    // Another, with unsaved changes: Enter again there.
+    // Another, with unsaved changes: asked about.
     paste(&mut fx, root.join("sub"));
     fx.press(KeyCode::Enter);
     assert!(!fx.app.should_quit);
-    let message = fx.app.message.as_deref().unwrap();
-    assert!(message.starts_with("Unsaved changes!"), "{message}");
+    assert!(fx.app.quick.is_none(), "the prompt in its place");
+    fx.press(KeyCode::Down);
     fx.press(KeyCode::Enter);
     assert!(fx.app.should_quit);
     assert_eq!(fx.app.reopen, Some(root.join("sub")));
+    assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "a\n");
 }
 
 #[test]

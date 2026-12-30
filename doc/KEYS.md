@@ -54,8 +54,8 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+K Ctrl+Shift+Down` / `Ctrl+K Ctrl+Shift+Up` | Pull / push |
 | `Ctrl+K Enter` | Keep the preview tab (in italics) open: the next file opened from the explorer or search no longer takes its place |
 | `Ctrl+K` | Starts a chord, as in VS Code: the next key says what to do; `Esc` cancels |
-| `Ctrl+Q` | Quit; with unsaved changes, press again to quit anyway |
-| `Ctrl+R` | Open Recent (or click a tape on the welcome page's shelf, or right-click it to copy its path or remove it): the other folders worked in, the last left first; `Enter` opens one in place of this one, as it was left (with unsaved changes, pick it again, with no edit between, to leave them). Not in the terminal panel, whose shell searches its history with it |
+| `Ctrl+Q` | Quit; with unsaved changes, asks first: save them all and quit, quit without saving, or cancel (`Esc`, or `Ctrl+Q` again). A file that can't be saved, or has no name yet, keeps VCRust open |
+| `Ctrl+R` | Open Recent (or click a tape on the welcome page's shelf, or right-click it to copy its path or remove it): the other folders worked in, the last left first; `Enter` opens one in place of this one, as it was left (with unsaved changes, asks first, as `Ctrl+Q` does). Not in the terminal panel, whose shell searches its history with it |
 | `Ctrl+W` | Close the tab; with unsaved changes, press again to discard them |
 | `Ctrl+Shift+T` / `Ctrl+T` | Reopen Closed Editor: the last closed file's tab again, at its cursor and scroll; again for the one before (up to 20; a file gone from disk is skipped). Legacy terminals send `Ctrl+Shift+T` as `Ctrl+T`, and kitty keeps `ctrl+shift+t` for its own tabs, so `Ctrl+T` does the same |
 | `Ctrl+B` | Show / hide the sidebar |
@@ -217,7 +217,7 @@ folders listed): a path at the top, the entries of its folder below.
 | *typing* | The path: the name after the last separator narrows the list, `/` goes into the folder named; `~` is home, and `/` or `~/` right after a separator starts over from there. Hidden entries show after a `.` |
 | *paste* | A whole path takes the place of the one there |
 | `↑` `↓` / `PageUp` / `PageDown` | Choose |
-| `Enter` | Go into the folder (`..`: up), or open the file; on `Open this folder`, open it in place of this one (with unsaved changes, press again to leave them) |
+| `Enter` | Go into the folder (`..`: up), or open the file; on `Open this folder`, open it in place of this one (with unsaved changes, asks first) |
 | `Tab` | Go into the folder, or fill in the file's name |
 | `Esc` | Close (a click elsewhere too) |
 

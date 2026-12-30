@@ -144,7 +144,8 @@ impl App {
         self.quick = Some(QuickOpen::list(&root, "Open Recent", items));
     }
 
-    /// Restarts the app in `folder`. With unsaved changes, asks twice.
+    /// Restarts the app in `folder`. With unsaved changes, asks
+    /// first.
     pub fn open_folder(&mut self, folder: PathBuf) {
         if folder == self.workspace.root() {
             self.message = Some("That folder is open".into());
@@ -154,21 +155,6 @@ impl App {
             self.message = Some(format!("{} is not there anymore", tilde(&folder)));
             return;
         }
-        let revisions: Vec<u64> = self
-            .workspace
-            .docs()
-            .iter()
-            .map(|ed| ed.buffer.revision())
-            .collect();
-        let armed = (folder, revisions);
-        if self.workspace.any_dirty() && self.open_armed.as_ref() != Some(&armed) {
-            self.message =
-                Some("Unsaved changes! Open the folder again to leave them anyway".into());
-            self.open_armed = Some(armed);
-            return;
-        }
-        let (folder, _) = armed;
-        self.reopen = Some(folder);
-        self.should_quit = true;
+        self.leave(Some(folder));
     }
 }

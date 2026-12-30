@@ -131,7 +131,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action, and `
 | `Ctrl+,` / `Ctrl+K Ctrl+T` | Settings / color theme |
 | `Ctrl+K Z` | Zen mode (`Esc` `Esc` leaves) |
 | `Ctrl+K Ctrl+S` | Every key, searchable |
-| `Ctrl+Q` | Quit (twice with unsaved changes) |
+| `Ctrl+Q` | Quit (with unsaved changes, asks to save them) |
 
 ---
 

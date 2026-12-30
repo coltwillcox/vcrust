@@ -44,9 +44,8 @@ impl App {
         if std::mem::take(&mut self.chord) {
             return self.on_chord_key(key);
         }
-        let quit_armed = std::mem::take(&mut self.quit_armed);
         let close_armed = self.close_armed.take();
-        if self.on_workbench_key(key, quit_armed, close_armed) {
+        if self.on_workbench_key(key, close_armed) {
             return;
         }
         if self.focus == Focus::Editor && self.workspace.settings_active() {
@@ -181,12 +180,7 @@ impl App {
     }
 
     /// Global keys. Returns whether handled.
-    fn on_workbench_key(
-        &mut self,
-        key: KeyEvent,
-        quit_armed: bool,
-        close_armed: Option<usize>,
-    ) -> bool {
+    fn on_workbench_key(&mut self, key: KeyEvent, close_armed: Option<usize>) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -198,7 +192,7 @@ impl App {
                 self.message =
                     Some("(Ctrl+K) was pressed. Waiting for second key of chord...".into());
             }
-            KeyCode::Char('q') if ctrl => self.quit(quit_armed),
+            KeyCode::Char('q') if ctrl => self.quit(),
             // Not in the terminal (shell history search).
             KeyCode::Char('r') if ctrl && !alt && self.focus != Focus::Terminal => {
                 self.pick_recent_folder()

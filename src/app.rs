@@ -58,6 +58,7 @@ mod groups;
 mod hover;
 mod inlay_hints;
 mod keys;
+mod leave;
 mod location_peek;
 mod lsp;
 mod markdown_preview;
@@ -499,16 +500,11 @@ pub struct App {
     last_click: Option<(Instant, Position, u8)>,
     /// Last tab or explorer press, for double clicks.
     last_press: Option<(Instant, Position)>,
-    /// Ctrl+Q pressed with unsaved changes: again quits.
-    quit_armed: bool,
     /// Close attempted with unsaved changes: again on the same tab discards.
     close_armed: Option<usize>,
     should_quit: bool,
     /// Folder to restart in (Open Recent).
     pub reopen: Option<PathBuf>,
-    /// Folder requested with unsaved changes, and revisions then: asked again
-    /// with no edit since, it opens.
-    open_armed: Option<(PathBuf, Vec<u64>)>,
     /// Sessions directory.
     pub state_dir: Option<PathBuf>,
     /// The session last saved while running, and when it was last looked at.
@@ -659,11 +655,9 @@ impl App {
             selecting_columns: false,
             last_click: None,
             last_press: None,
-            quit_armed: false,
             close_armed: None,
             should_quit: false,
             reopen: None,
-            open_armed: None,
             state_dir: crate::paths::state_dir(),
             session_saved: None,
             session_checked: Instant::now(),
@@ -866,16 +860,6 @@ impl App {
             since.elapsed(),
             self.welcome_slid,
         ))
-    }
-
-    /// Ctrl+Q; with unsaved changes, only when `armed`.
-    fn quit(&mut self, armed: bool) {
-        if !self.workspace.any_dirty() || armed {
-            self.should_quit = true;
-        } else {
-            self.quit_armed = true;
-            self.message = Some("Unsaved changes! Ctrl+Q again to eject anyway".into());
-        }
     }
 
     fn toggle_sidebar(&mut self) {
