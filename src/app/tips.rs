@@ -466,7 +466,7 @@ impl App {
             };
             return Some((rect, tip));
         }
-        if let Some(&(rect, forward)) = view.nav_arrows.iter().find(|(r, _)| on(r)) {
+        if let Some(&(rect, _, forward)) = view.nav_arrows.iter().find(|(r, ..)| on(r)) {
             let command = match forward {
                 true => Command::GoForward,
                 false => Command::GoBack,

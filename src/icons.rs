@@ -301,6 +301,16 @@ impl IconSet {
         }
     }
 
+    /// Back and forward, at the right of the tabs.
+    pub fn nav_arrow(self, forward: bool) -> &'static str {
+        match (self, forward) {
+            (Self::Nerd, false) => "\u{ea9b}", // cod-arrow_left
+            (Self::Nerd, true) => "\u{ea9c}",  // cod-arrow_right
+            (Self::Plain, false) => "←",
+            (Self::Plain, true) => "→",
+        }
+    }
+
     pub fn split(self) -> &'static str {
         match self {
             Self::Nerd => "\u{eb56}", // cod-split_horizontal

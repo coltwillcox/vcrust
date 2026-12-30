@@ -147,8 +147,8 @@ pub enum LinkTarget {
 #[derive(Default)]
 pub struct View {
     pub areas: Areas,
-    /// The title's back and forward arrows; whether forward.
-    pub nav_arrows: Vec<(Rect, bool)>,
+    /// Back and forward arrows: their group, whether forward.
+    pub nav_arrows: Vec<(Rect, usize, bool)>,
     /// Line numbers plus text.
     pub editor_body: Rect,
     /// Text cells.

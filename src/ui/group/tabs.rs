@@ -216,10 +216,28 @@ pub(super) fn render_tabs(frame: &mut Frame, app: &mut App, area: Rect, group: u
             button,
         );
         app.view.split_buttons.push((button, group));
+        let mut right = button.x;
+        // Back and forward, dim with nowhere to go: by the split button, so
+        // they stay put as the tabs change. Few cells: the tabs keep them.
+        if area.width > 24 {
+            for forward in [true, false] {
+                let label = app.icons.nav_arrow(forward);
+                let color = match app.navigation.can_go(forward) {
+                    true => theme::palette().fg,
+                    false => theme::palette().muted,
+                };
+                let width = label.width() as u16 + 2;
+                right -= width;
+                let rect = Rect::new(right, area.y, width, 1);
+                frame.render_widget(
+                    Span::styled(format!(" {label} "), Style::new().fg(color)),
+                    rect,
+                );
+                app.view.nav_arrows.push((rect, group, forward));
+            }
+        }
         // Diff buttons, right to left: inline, open file, next and previous
         // change; history for tracked files.
-        let mut right = button.x;
-        // Right to left.
         let editor = app.workspace.group_editor(group);
         let mut kinds = Vec::new();
         if app.workspace.group_diff(group).is_some() {

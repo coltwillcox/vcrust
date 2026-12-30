@@ -47,6 +47,7 @@ pub(super) fn render_editor_part(frame: &mut Frame, app: &mut App, area: Rect) {
     app.view.groups.clear();
     app.view.markdown_pages.clear();
     app.view.split_buttons.clear();
+    app.view.nav_arrows.clear();
     app.view.tab_borders.clear();
     app.view.scrollbars.clear();
     app.view.editor_body = Rect::default();

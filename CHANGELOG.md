@@ -9,7 +9,7 @@ All notable changes to VCRust will be documented in this file.
 ## [Unreleased]
 
 ### ✨ Added
-- **Back and forward arrows** - `←` `→` in the title, by the logo, go where `Alt+←` / `Alt+→` do; dim with nowhere to go, their key shown on hover
+- **Back and forward arrows** - `←` `→` at the right of the tabs, by the split button, go where `Alt+←` / `Alt+→` do; dim with nowhere to go, their key shown on hover
 
 ### 🔧 Changed
 - **The title in a narrow window** - a title too long is cut at its end; the logo covered its start, the file's name

@@ -63,7 +63,7 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
   <sub><b>The welcome tape</b><br>No tab open: the cassette, and under it a shelf of the folders worked in lately, each with where it is and when it was left. A click opens one in place of this one.</sub>
 </p>
 
-- **Explorer, tabs and split editors** - file operations with undo, live updates, preview tabs, breadcrumbs, `←` `→` in the title back and forward through where you have been, groups side by side or stacked, tabs split or moved between them from their menu or `Ctrl+Alt+Right` / `Ctrl+Alt+Left`
+- **Explorer, tabs and split editors** - file operations with undo, live updates, preview tabs, breadcrumbs, `←` `→` by the tabs back and forward through where you have been, groups side by side or stacked, tabs split or moved between them from their menu or `Ctrl+Alt+Right` / `Ctrl+Alt+Left`
 - **Sessions** - every folder reopens as you left it, saved as you go so a crash loses little; `Ctrl+R` switches to a recent one, `Ctrl+K Ctrl+O` browses for any other
 - **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code; `Ctrl+O` browses the whole disk for a file; popups at the top, center or bottom (`vcrust.popupPosition`)
 - **Integrated terminal** - your shell in a panel, several in tabs

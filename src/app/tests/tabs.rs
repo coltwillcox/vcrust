@@ -1073,3 +1073,62 @@ fn another_group_s_cursor_stays_on_its_text_when_lines_come_above() {
     let line: String = ed.buffer.line_chars(ed.cursor().line).collect();
     assert_eq!(line, "line 20");
 }
+
+#[test]
+fn arrows_by_the_tabs_go_back_and_forward() {
+    let lines = "x\n".repeat(40);
+    let mut fx = Fixture::new("arrows", &[("a.txt", &lines), ("b.txt", "b\n")]);
+    let arrow = |fx: &mut Fixture, forward: bool| {
+        fx.draw();
+        let arrows = &fx.app.view.nav_arrows;
+        let (rect, ..) = *arrows.iter().find(|(.., f)| *f == forward).unwrap();
+        let at = Position::new(rect.x + 1, rect.y);
+        let cell = fx.cell_at(at);
+        assert_eq!(cell.symbol(), fx.app.icons.nav_arrow(forward));
+        (at, cell.fg == crate::theme::palette().fg)
+    };
+    fx.open("a.txt");
+    fx.press(KeyCode::Down);
+    let (back, lit) = arrow(&mut fx, false);
+    assert!(!lit, "nowhere to go yet");
+    fx.click(back);
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
+
+    fx.open("b.txt");
+    fx.press(KeyCode::Down);
+    assert!(arrow(&mut fx, false).1);
+    assert!(!arrow(&mut fx, true).1);
+    fx.mouse(MouseEventKind::Moved, back);
+    fx.app.show_hover();
+    assert_eq!(fx.app.hover.as_ref().unwrap().lines, ["Go Back (Alt+Left)"]);
+
+    let name = |fx: &Fixture| fx.app.workspace.active().unwrap().buffer.name();
+    fx.click(back);
+    assert_eq!(name(&fx), "a.txt");
+    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
+    let (forward, lit) = arrow(&mut fx, true);
+    assert!(lit && !arrow(&mut fx, false).1);
+    fx.click(forward);
+    assert_eq!(name(&fx), "b.txt");
+
+    // At the end of the tabs' row, just before the split button.
+    let split = fx.app.view.split_buttons[0].0;
+    let (rect, ..) = fx.app.view.nav_arrows[0];
+    assert_eq!((rect.right(), rect.y), (split.x, split.y));
+
+    // Each group has them; a click works in its group.
+    fx.app.run_command(Command::SplitEditor);
+    fx.draw();
+    assert_eq!(fx.app.view.nav_arrows.len(), 4);
+    assert_eq!(fx.app.workspace.focused_group(), 1);
+    let (rect, group, _) = fx.app.view.nav_arrows[1];
+    assert_eq!(group, 0);
+    fx.click(Position::new(rect.x + 1, rect.y));
+    assert_eq!(fx.app.workspace.focused_group(), 0);
+    assert_eq!(name(&fx), "a.txt");
+
+    // Not in Zen mode.
+    fx.app.zen = true;
+    fx.draw();
+    assert!(fx.app.view.nav_arrows.is_empty());
+}

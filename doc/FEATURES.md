@@ -93,7 +93,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Auto-close pairs** - brackets and quotes close themselves and wrap a selection, typing the closing one steps over it, Backspace takes an empty pair
 - **Auto-indent** - Enter keeps the indentation, one level more after an opening bracket; a closing bracket typed on its own line lines up with its opener. Tabs or spaces, as the file is indented
 - **Quick Open** - Ctrl+P: every file of the workspace, fuzzy matched, recent ones first, `file.rs:42` to land on a line
-- **Back and forward** - Alt+← / Alt+→, or the `←` `→` in the title by the logo (dim with nowhere to go), through where the cursor has been, across tabs
+- **Back and forward** - Alt+← / Alt+→, or the `←` `→` at the right of the tabs (dim with nowhere to go), through where the cursor has been, across tabs
 - **Go to line** - Ctrl+G, `line` or `line:column`, shown as you type, Esc to come back
 - **About** - `Help: About` in the palette, or the gear's `About`: the version, the commit and the Rust it was built from, the OS, the terminal (its colors, the kitty keyboard protocol), the theme and the config folder; `Copy` puts it all on the clipboard for a bug report
 - **Command palette** - Ctrl+Shift+P or F1: every action with its key, narrowed by words, the last used first (kept with the session); Ctrl+K Ctrl+S lists every command with its ID and key, Ctrl+C there copies the ID. It, Quick Open, the pickers and prompts open at the top of the editors, as VS Code's; `vcrust.popupPosition` puts them in the center or at the bottom (placed by their full height, so the line typed in stays put as the list narrows)

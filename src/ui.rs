@@ -94,7 +94,6 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.view.graph_sash = Rect::default();
     app.view.graph_split = Rect::default();
     app.view.explorer_hits.clear();
-    app.view.nav_arrows.clear();
     app.view.debug_hits.clear();
     app.view.outline_hits.clear();
     app.view.diff_hits.clear();
@@ -380,9 +379,9 @@ fn border_set() -> ratatui::symbols::border::Set<'static> {
     }
 }
 
-/// The logo, the back and forward arrows, and the window title `file - folder
-/// - app`, on the outer frame's top edge when framed.
-fn render_title(frame: &mut Frame, app: &mut App, areas: &Areas) {
+/// The logo and the window title `file - folder - app`, on the outer frame's
+/// top edge when framed.
+fn render_title(frame: &mut Frame, app: &App, areas: &Areas) {
     let area = match areas.frame {
         Some(_) => Rect {
             x: areas.title.x + 1,
@@ -406,29 +405,16 @@ fn render_title(frame: &mut Frame, app: &mut App, areas: &Areas) {
         format!(" {} ", parts.join(" - ")),
         Style::new().fg(theme::palette().border),
     );
-    let mut left = Line::from(logo_spans(" ▶ VCRUST "));
-    let logo_width = left.width() as u16;
-    // `← → `, if they fit; dim with nowhere to go.
-    if logo_width + 4 <= area.width {
-        for (i, (arrow, forward)) in [("← ", false), ("→ ", true)].into_iter().enumerate() {
-            let color = match app.navigation.can_go(forward) {
-                true => theme::palette().fg,
-                false => theme::palette().muted,
-            };
-            left.push_span(Span::styled(arrow, Style::new().fg(color)));
-            let rect = Rect::new(area.x + logo_width + 2 * i as u16, area.y, 2, 1);
-            app.view.nav_arrows.push((rect, forward));
-        }
-    }
-    // Centered, or where the arrows end, cut at the right.
-    let start = (area.width.saturating_sub(caption.width() as u16) / 2).max(left.width() as u16);
+    let logo = Line::from(logo_spans(" ▶ VCRUST "));
+    // Centered, or where the logo ends, cut at the right.
+    let start = (area.width.saturating_sub(caption.width() as u16) / 2).max(logo.width() as u16);
     let room = Rect {
         x: area.x + start.min(area.width),
         width: area.width.saturating_sub(start),
         ..area
     };
     frame.render_widget(caption, room);
-    frame.render_widget(left, area);
+    frame.render_widget(logo, area);
 }
 
 fn sidebar_title_style(focused: bool) -> Style {

@@ -278,7 +278,7 @@ fn the_outer_frame_goes_around_the_screen_joined_to_its_lines() {
     let at = |row: usize, col: usize| lines[row].chars().nth(col).unwrap();
     // Title on the top edge.
     let top = lines[0];
-    assert!(top.starts_with("┌ ▶ VCRUST ← → ─"), "{top}");
+    assert!(top.starts_with("┌ ▶ VCRUST ─"), "{top}");
     assert!(top.contains(" main.rs - "), "{top}");
     assert!(top.ends_with('┐'), "{top}");
     assert_eq!(at(0, sidebar), '┬', "the sidebar's border joins it");
@@ -1570,54 +1570,10 @@ fn the_column_highlight_runs_straight_down_past_inlay_hints() {
 }
 
 #[test]
-fn the_title_arrows_go_back_and_forward() {
-    let lines = "x\n".repeat(40);
-    let mut fx = Fixture::new("arrows", &[("a.txt", &lines), ("b.txt", "b\n")]);
-    let arrow = |fx: &mut Fixture, forward: bool| {
-        fx.draw();
-        let (rect, _) = fx.app.view.nav_arrows[usize::from(forward)];
-        let at = Position::new(rect.x, rect.y);
-        let cell = fx.cell_at(at);
-        assert_eq!(cell.symbol(), if forward { "→" } else { "←" });
-        (at, cell.fg == crate::theme::palette().fg)
-    };
-    fx.open("a.txt");
-    fx.press(KeyCode::Down);
-    let (back, lit) = arrow(&mut fx, false);
-    assert!(!lit, "nowhere to go yet");
-    fx.click(back);
-    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
-
+fn a_long_title_is_cut_at_its_end() {
+    let mut fx = Fixture::new("long-title", &[("b.txt", "b\n")]);
     fx.open("b.txt");
-    fx.press(KeyCode::Down);
-    assert!(arrow(&mut fx, false).1);
-    assert!(!arrow(&mut fx, true).1);
-    fx.mouse(MouseEventKind::Moved, back);
-    fx.app.show_hover();
-    assert_eq!(fx.app.hover.as_ref().unwrap().lines, ["Go Back (Alt+Left)"]);
-
-    let name = |fx: &Fixture| fx.app.workspace.active().unwrap().buffer.name();
-    fx.click(back);
-    assert_eq!(name(&fx), "a.txt");
-    assert_eq!(fx.app.workspace.active().unwrap().cursor().line, 1);
-    let (forward, lit) = arrow(&mut fx, true);
-    assert!(lit && !arrow(&mut fx, false).1);
-    fx.click(forward);
-    assert_eq!(name(&fx), "b.txt");
-
-    // Narrow: the name is cut first, then the arrows go.
     fx.resize(32, 20);
     let title = fx.screen().lines().next().unwrap().to_string();
-    assert!(title.contains("VCRUST ← →  b.txt - "), "{title}");
-    fx.resize(14, 20);
-    fx.draw();
-    assert!(fx.app.view.nav_arrows.is_empty());
-
-    // None without a title, or in Zen mode.
-    fx.resize(100, 30);
-    fx.draw();
-    assert_eq!(fx.app.view.nav_arrows.len(), 2);
-    fx.app.zen = true;
-    fx.draw();
-    assert!(fx.app.view.nav_arrows.is_empty());
+    assert!(title.contains("VCRUST  b.txt - "), "{title}");
 }
