@@ -194,6 +194,11 @@ impl Editor {
             }
             return Err(err);
         }
+        // Under the same name, a language chosen for it stays.
+        if self.buffer.path() == old.as_deref() {
+            return Ok(());
+        }
+        self.language = None;
         let first_line: String = self.buffer.line_chars(0).collect();
         self.highlighter = highlighter_for(&self.buffer, &first_line);
         self.comment = comment_for(&self.buffer, &self.highlighter);
