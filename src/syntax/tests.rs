@@ -350,3 +350,125 @@ fn invalidation_resumes_from_the_checkpoint_before_the_edit() {
             .all(|s| s.fg == Some(theme::palette().comment))
     );
 }
+
+/// The style of the first `what` on `line` of Blood `text`.
+fn blood_style(text: &str, line: usize, what: &str) -> Style {
+    let (hl, buffer) = highlight("a.blood", text);
+    let chars: String = buffer.line_chars(line).collect();
+    let byte = chars
+        .find(what)
+        .unwrap_or_else(|| panic!("{what} in {chars}"));
+    let col = chars[..byte].chars().count();
+    let mut at = 0;
+    for run in hl.line(line).unwrap() {
+        at += run.len;
+        if col < at {
+            return run.style;
+        }
+    }
+    panic!("no run at {col} of {chars}");
+}
+
+#[test]
+fn blood_is_highlighted() {
+    let p = PALETTES[theme::index()];
+    let fg = |text: &str, what: &str| blood_style(text, 0, what).fg;
+    assert_eq!(
+        Highlighter::new(Some(Path::new("a.blood")), "").syntax_name(),
+        Some("Blood")
+    );
+    assert_eq!(
+        fg("pub fn Line.total(l: Line) -> u64 {", "fn"),
+        Some(p.keyword)
+    );
+    assert_eq!(
+        fg("pub fn Line.total(l: Line) -> u64 {", "pub"),
+        Some(p.keyword)
+    );
+    assert_eq!(
+        fg("pub fn Line.total(l: Line) -> u64 {", "total"),
+        Some(p.function)
+    );
+    assert_eq!(
+        fg("pub fn Line.total(l: Line) -> u64 {", "u64"),
+        Some(p.constant)
+    );
+    assert_eq!(
+        fg("fn f() needs { S } fails { E } {", "fails"),
+        Some(p.keyword)
+    );
+    assert_eq!(fg("fn app.Line.total()", "Line"), Some(p.constant));
+    assert_eq!(fg("fn app.Line.total()", "total"), Some(p.function));
+    assert_eq!(fg("/// Doc `x`", "Doc"), Some(p.comment));
+    assert_eq!(fg("#!/usr/bin/env blood", "env"), Some(p.comment));
+    assert_eq!(fg("test \"adds\" {", "test"), Some(p.keyword));
+    assert_eq!(fg("@derive(Copy)", "derive"), Some(p.function));
+    for number in ["1_000u64", "0xFFu8", "0b101", "1.5e-3", "2f64"] {
+        assert_eq!(fg(&format!("let x = {number}"), number), Some(p.constant));
+    }
+    for text in ["'\\''", "'('", "b\"$a\"", "r#\"a\"b\"#"] {
+        assert_eq!(
+            fg(&format!("let x = {text}"), text),
+            Some(p.string),
+            "{text}"
+        );
+    }
+    // Names, though keywords elsewhere.
+    for (text, what) in [
+        ("let from = 1", "from"),
+        ("f(x.type, y)", "type"),
+        ("test.run()", "test"),
+        ("let x = r#if", "r#if"),
+        ("let iffy = 1", "iffy"),
+    ] {
+        assert_ne!(fg(text, what), Some(p.keyword), "{text}");
+    }
+    // In a range, still one.
+    assert_eq!(fg("for i in 0..match x", "match"), Some(p.keyword));
+}
+
+#[test]
+fn blood_strings_hold_code() {
+    let p = PALETTES[theme::index()];
+    let text = r#"let s = "a $name ${f({ 1 }, "in ${x}")} $$b (" + [2]"#;
+    let fg = |what: &str| blood_style(text, 0, what).fg;
+    assert_eq!(fg("a $"), Some(p.string));
+    assert_eq!(fg("$name"), Some(p.constant));
+    assert_eq!(fg("f("), Some(p.constant), "a call");
+    assert_eq!(fg("1"), Some(p.constant));
+    assert_eq!(fg("in $"), Some(p.string));
+    assert_eq!(
+        fg("b ("),
+        Some(p.string),
+        "after the braces, the string again"
+    );
+    // Code's brackets, not the string's own.
+    let (hl, _) = highlight("a.blood", text);
+    let cols: Vec<usize> = hl.code_brackets(0).unwrap().to_vec();
+    let chars: Vec<char> = text.chars().collect();
+    let found: String = cols.iter().map(|&col| chars[col]).collect();
+    assert_eq!(found, "{({}{})}[]", "{cols:?}");
+
+    // Raw: neither escapes nor `$`; blocks and plain strings cross lines.
+    assert_eq!(blood_style("r\"a\\\" + 1", 0, "1").fg, Some(p.constant));
+    let block = "let s = \"\"\"\n  a \"q\" $x\n  \"\"\"\nlet t = 1\n";
+    assert_eq!(blood_style(block, 1, "q").fg, Some(p.string));
+    assert_eq!(blood_style(block, 3, "let").fg, Some(p.keyword));
+    let plain = "let s = \"a\nb\"\nlet t = 1\n";
+    assert_eq!(blood_style(plain, 1, "b").fg, Some(p.string));
+    assert_eq!(blood_style(plain, 2, "let").fg, Some(p.keyword));
+
+    // An edit closing a block string sooner: all below follows.
+    let mut buffer = Buffer::from_str(block);
+    let mut hl = Highlighter::new(Some(Path::new("a.blood")), "");
+    catch_up(&mut hl, &mut buffer);
+    buffer.insert(buffer.char_idx(1, 0), "\"\"\" + ");
+    catch_up(&mut hl, &mut buffer);
+    let (anew, _) = highlight("a.blood", &buffer.contents());
+    for line in 0..buffer.len_lines() {
+        assert_eq!(hl.line(line), anew.line(line), "line {line}");
+    }
+
+    // In a Markdown fence too.
+    assert!(Highlighter::code("blood", "let x = 1").is_some());
+}

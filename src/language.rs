@@ -23,6 +23,7 @@ pub fn language_name(path: &Path) -> &'static str {
     };
     match extension {
         "rs" => "Rust",
+        "blood" => "Blood",
         "toml" => "TOML",
         "md" | "markdown" => "Markdown",
         "json" => "JSON",
@@ -62,6 +63,7 @@ pub fn language_name(path: &Path) -> &'static str {
 /// Pickable languages, each with a file name that selects its grammar.
 pub const LANGUAGES: &[(&str, &str)] = &[
     ("Batch", "a.bat"),
+    ("Blood", "a.blood"),
     ("C", "a.c"),
     ("C#", "a.cs"),
     ("C++", "a.cpp"),
@@ -138,9 +140,9 @@ pub enum Comment {
 /// A language's comment markers, by its name or syntect's.
 pub fn comment(language: &str) -> Option<Comment> {
     Some(match language {
-        "Rust" | "Go" | "JavaScript" | "JavaScript JSX" | "TypeScript" | "TypeScript JSX"
-        | "JavaScript (Babel)" | "C" | "C++" | "C#" | "Java" | "Kotlin" | "Swift" | "PHP"
-        | "Dart" | "SCSS" | "JSON with Comments" => Comment::Line("//"),
+        "Rust" | "Blood" | "Go" | "JavaScript" | "JavaScript JSX" | "TypeScript"
+        | "TypeScript JSX" | "JavaScript (Babel)" | "C" | "C++" | "C#" | "Java" | "Kotlin"
+        | "Swift" | "PHP" | "Dart" | "SCSS" | "JSON with Comments" => Comment::Line("//"),
         "TOML"
         | "YAML"
         | "Python"

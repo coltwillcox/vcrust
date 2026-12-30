@@ -29,7 +29,7 @@ pub(super) fn highlight_line(
     }
     let mut text: String = slice.chars().take(chars).collect();
     text.push('\n');
-    let ops = state.parse.parse_line(&text, &SYNTAXES).ok()?;
+    let ops = state.parse.parse_line(&text, state.grammars.set()).ok()?;
 
     let mut runs: Vec<Run> = Vec::new();
     let mut push = |len: usize, style: Style| match runs.last_mut() {

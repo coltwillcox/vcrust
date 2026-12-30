@@ -1,4 +1,5 @@
-//! Syntax highlighting: Sublime grammars (syntect, plus bat's via two-face) on
+//! Syntax highlighting: Sublime grammars (syntect, plus bat's via two-face, and
+//! our own for Blood) on
 //! a pure-Rust regex engine, themed token colors, and bracket pair colors. Lazy
 //! and incremental: only as far as the view needs, with checkpointed states;
 //! edits restart from the changed line. A short way ahead is highlighted on the
@@ -22,7 +23,10 @@ use syntect::{
     highlighting::{
         self, FontStyle, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
     },
-    parsing::{ParseState, Scope, ScopeStack, ScopeStackOp, SyntaxReference, SyntaxSet},
+    parsing::{
+        ParseState, Scope, ScopeStack, ScopeStackOp, SyntaxDefinition, SyntaxReference, SyntaxSet,
+        SyntaxSetBuilder,
+    },
 };
 
 use ropey::Rope;
@@ -45,6 +49,13 @@ use tokens::*;
 use worker::*;
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
+/// Grammars of our own, apart: adding to bat's would link them all again.
+static OWN_SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(|| {
+    let blood = include_str!("syntax/blood.sublime-syntax");
+    let mut own = SyntaxSetBuilder::new();
+    own.add(SyntaxDefinition::load_from_str(blood, true, None).expect("a valid grammar"));
+    own.build()
+});
 /// Token colors per palette, in syntect's form.
 static THEMES: LazyLock<Vec<Theme>> =
     LazyLock::new(|| theme::PALETTES.iter().map(|p| token_theme(p)).collect());
@@ -93,13 +104,52 @@ pub struct Run {
     pub style: Style,
 }
 
+/// Which set a grammar is of: its parser needs the same.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Grammars {
+    Bundled,
+    Own,
+}
+
+impl Grammars {
+    fn set(self) -> &'static SyntaxSet {
+        match self {
+            Self::Bundled => &SYNTAXES,
+            Self::Own => &OWN_SYNTAXES,
+        }
+    }
+
+    /// The first grammar `find` finds, ours first.
+    fn find(
+        find: impl Fn(&'static SyntaxSet) -> Option<&'static SyntaxReference>,
+    ) -> Option<(Self, &'static SyntaxReference)> {
+        [Self::Own, Self::Bundled]
+            .into_iter()
+            .find_map(|grammars| Some((grammars, find(grammars.set())?)))
+            .filter(|(_, syntax)| syntax.name != "Plain Text")
+    }
+}
+
 /// Parser state at a line start.
 #[derive(Clone, PartialEq, Eq)]
 struct LineState {
+    grammars: Grammars,
     parse: ParseState,
     scopes: ScopeStack,
     /// Open brackets, for pair colors.
     depth: usize,
+}
+
+impl LineState {
+    /// At the start of a text in `syntax`, of `grammars`.
+    fn start(grammars: Grammars, syntax: &SyntaxReference) -> Self {
+        Self {
+            grammars,
+            parse: ParseState::new(syntax),
+            scopes: ScopeStack::new(),
+            depth: 0,
+        }
+    }
 }
 
 /// What was highlighted below an edit, kept until highlighting from the edit
@@ -151,22 +201,18 @@ impl Highlighter {
     /// Picks the grammar by file name, extension, then first line (`#!/bin/sh`,
     /// `<?xml`). None: no highlighting.
     pub fn new(path: Option<&Path>, first_line: &str) -> Self {
-        let syntaxes: &'static SyntaxSet = &SYNTAXES;
         let name = path.and_then(Path::file_name).and_then(|n| n.to_str());
         let extension = path.and_then(Path::extension).and_then(|e| e.to_str());
-        let syntax = name
-            .and_then(|n| syntaxes.find_syntax_by_extension(n))
-            .or_else(|| extension.and_then(|e| syntaxes.find_syntax_by_extension(e)))
-            .or_else(|| {
-                extension.and_then(|e| syntaxes.find_syntax_by_extension(&e.to_lowercase()))
-            })
-            .or_else(|| syntaxes.find_syntax_by_first_line(first_line))
-            .filter(|syntax| syntax.name != "Plain Text");
-        let start = syntax.map(|syntax| LineState {
-            parse: ParseState::new(syntax),
-            scopes: ScopeStack::new(),
-            depth: 0,
+        let found = Grammars::find(|syntaxes| {
+            name.and_then(|n| syntaxes.find_syntax_by_extension(n))
+                .or_else(|| extension.and_then(|e| syntaxes.find_syntax_by_extension(e)))
+                .or_else(|| {
+                    extension.and_then(|e| syntaxes.find_syntax_by_extension(&e.to_lowercase()))
+                })
+                .or_else(|| syntaxes.find_syntax_by_first_line(first_line))
         });
+        let start = found.map(|(grammars, syntax)| LineState::start(grammars, syntax));
+        let syntax = found.map(|(_, syntax)| syntax);
         Self {
             syntax,
             checkpoints: start.clone().map(|state| (0, state)).into_iter().collect(),
@@ -187,14 +233,8 @@ impl Highlighter {
     /// `json`): runs per line. `None` without a grammar for it.
     pub fn code(language: &str, code: &str) -> Option<Vec<Vec<Run>>> {
         let token = language.split([' ', ',', '{']).next().unwrap_or_default();
-        let syntax = SYNTAXES
-            .find_syntax_by_token(token)
-            .filter(|syntax| syntax.name != "Plain Text")?;
-        let start = LineState {
-            parse: ParseState::new(syntax),
-            scopes: ScopeStack::new(),
-            depth: 0,
-        };
+        let (grammars, syntax) = Grammars::find(|syntaxes| syntaxes.find_syntax_by_token(token))?;
+        let start = LineState::start(grammars, syntax);
         let mut highlighter = Self {
             syntax: Some(syntax),
             checkpoints: vec![(0, start.clone())],

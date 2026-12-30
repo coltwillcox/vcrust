@@ -125,6 +125,13 @@ pub(super) fn token_theme(p: &theme::Palette) -> Theme {
     // Sublime scopes `fn`, `let`, `struct`, `impl` and primitives as
     // `storage.type`; VS Code calls them keywords.
     let rust_keywords = ("source.rust storage.type", Some(p.keyword), None, BOLD);
+    // Blood's the same, but for its primitives.
+    let blood_keywords = (
+        "source.blood storage.type - storage.type.primitive",
+        Some(p.keyword),
+        None,
+        BOLD,
+    );
     let extra = [
         (
             "punctuation.definition.template-expression.begin, punctuation.definition.template-expression.end",
@@ -139,7 +146,7 @@ pub(super) fn token_theme(p: &theme::Palette) -> Theme {
     let scopes = rules
         .into_iter()
         .chain(extra.map(|(selector, fg)| (selector, fg, None, NONE)))
-        .chain([rust_keywords])
+        .chain([rust_keywords, blood_keywords])
         .map(|(selector, fg, bg, font_style)| ThemeItem {
             scope: ScopeSelectors::from_str(selector).expect("valid scope selector"),
             style: StyleModifier {

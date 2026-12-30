@@ -1,0 +1,173 @@
+%YAML 1.2
+---
+# Blood (https://github.com/anomalyco/blood), as of 0.0.25: bat's grammars have
+# none. Scopes are those the themes color (see tokens.rs).
+name: Blood
+file_extensions: [blood]
+scope: source.blood
+
+variables:
+  ident: '[A-Za-z_][A-Za-z0-9_]*'
+  # Not a field or method (`x.type`), but after a range (`0..n`).
+  free: '(?<!(?<!\.)\.)\b'
+  # Most keywords are names too: what follows tells which.
+  operand: '(?=\s+(?:[A-Za-z_{(\["''@$0-9]|\.[A-Z]|!(?!=)))'
+  # `b.` in `fn a.b.c`.
+  path: '(?:[A-Za-z_][A-Za-z0-9_]*\.)*'
+  int_suffix: '(?:[ui](?:8|16|32|64))?'
+
+contexts:
+  main:
+    - match: '\A#!.*$'
+      scope: comment.line.shebang.blood
+    - include: code
+
+  code:
+    - include: comments
+    - include: strings
+    - include: definitions
+    - include: keywords
+    - include: numbers
+    - include: names
+
+  comments:
+    - match: '///'
+      scope: punctuation.definition.comment.blood
+      push:
+        - meta_scope: comment.line.documentation.blood
+        - match: '\n'
+          pop: true
+    - match: '//'
+      scope: punctuation.definition.comment.blood
+      push:
+        - meta_scope: comment.line.double-slash.blood
+        - match: '\n'
+          pop: true
+
+  strings:
+    - match: '\br(#*)"'
+      push:
+        - meta_scope: string.quoted.double.raw.blood
+        - match: '"\1'
+          pop: true
+    - match: '\bb"'
+      push:
+        - meta_scope: string.quoted.double.byte.blood
+        - match: '"'
+          pop: true
+        - include: escapes
+    - match: '"""'
+      push:
+        - meta_scope: string.quoted.triple.blood
+        - match: '"""'
+          pop: true
+        - include: escapes
+        - include: interpolation
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.blood
+        - match: '"'
+          pop: true
+        - include: escapes
+        - include: interpolation
+    - match: "'(?:\\\\(?:x[0-9A-Fa-f]{2}|.)|[^'\\\\\\n])'"
+      scope: string.quoted.single.blood
+
+  escapes:
+    - match: '\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f]+\}|.)'
+      scope: constant.character.escape.blood
+
+  interpolation:
+    - match: '\$\$'
+      scope: constant.character.escape.blood
+    - match: '\$\{'
+      scope: punctuation.definition.template-expression.begin.blood
+      push: interpolated
+    - match: '\${{ident}}'
+      scope: constant.other.placeholder.blood
+
+  # Code again, out of the string's scope, to the brace closing it.
+  interpolated:
+    - clear_scopes: 1
+    - meta_content_scope: meta.interpolation.blood
+    - match: '\}'
+      scope: punctuation.definition.template-expression.end.blood
+      pop: true
+    - include: braced
+
+  braced:
+    - match: '\{'
+      push:
+        - match: '\}'
+          pop: true
+        - include: braced
+    - include: code
+
+  definitions:
+    # `fn app.Line.total`: the type it is of, then its name.
+    - match: '{{free}}(fn)\s+(?:[a-z_][a-z0-9_]*\.)*(?:([A-Z][A-Za-z0-9_]*)\.)?((?:r#)?{{ident}})'
+      captures:
+        1: storage.type.function.blood
+        2: support.type.blood
+        3: entity.name.function.blood
+    - match: '{{free}}(struct|enum|trait|service)\s+{{path}}((?:r#)?{{ident}})'
+      captures:
+        1: storage.type.blood
+        2: entity.name.class.blood
+    - match: '{{free}}(type)\s+{{path}}({{ident}})(?=\s*[=<])'
+      captures:
+        1: storage.type.blood
+        2: entity.name.class.blood
+    - match: '^\s*(namespace)\s+([A-Za-z0-9_.]+)'
+      captures:
+        1: keyword.other.namespace.blood
+        2: entity.name.namespace.blood
+    # `test` is one only before its name.
+    - match: '{{free}}test(?=\s+r?#*")'
+      scope: keyword.other.test.blood
+    - match: '@{{ident}}'
+      scope: entity.other.attribute-name.blood
+
+  keywords:
+    # `r#if` is a name.
+    - match: '\br#{{ident}}'
+      scope: variable.other.readwrite.blood
+    - match: '{{free}}(?:true|false)\b'
+      scope: constant.language.blood
+    - match: '{{free}}(?:self|Self)\b'
+      scope: variable.language.blood
+    - match: '{{free}}(?:break|continue|else|for|if|is|loop|match|return|while)\b'
+      scope: keyword.control.blood
+    - match: '{{free}}(?:const|enum|fn|let|struct)\b'
+      scope: storage.type.blood
+    - match: '{{free}}(?:ensures|move|mut|priv|requires)\b'
+      scope: storage.modifier.blood
+    - match: '{{free}}(?:assert|catch|defer|errdefer|fail|in|provide|try){{operand}}'
+      scope: keyword.control.blood
+    - match: '{{free}}(?:default|extern|fails|from|impl|linear|needs|pub|view|where){{operand}}'
+      scope: storage.modifier.blood
+    # With what they take on the next line.
+    - match: '{{free}}(?:catch|fails|needs|provide|try|where)(?=\s*$)'
+      scope: keyword.control.blood
+    - match: '=>|->|\.\.=?|\?\?|&&|\|\||[=!]=|[-+*/%&|^]=?|(?<=\s)(?:<<|>>|[<>])=?(?=\s)|[=!~?]'
+      scope: keyword.operator.blood
+
+  numbers:
+    - match: '\b0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*{{int_suffix}}\b'
+      scope: constant.numeric.blood
+    - match: '\b0[bo][0-7_]+{{int_suffix}}\b'
+      scope: constant.numeric.blood
+    - match: '\b[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][-+]?[0-9]+)?(?:[ui](?:8|16|32|64)|f32|f64)?\b'
+      scope: constant.numeric.blood
+
+  names:
+    - match: '{{free}}(?:[ui](?:8|16|32|64)|f32|f64|bool|str)\b'
+      scope: storage.type.primitive.blood
+    - match: '\b[A-Z][A-Z0-9_]+\b(?!\s*[({<.])'
+      scope: variable.other.constant.blood
+    - match: '\b[A-Z][A-Za-z0-9_]*\b'
+      scope: support.type.blood
+    - match: '\b{{ident}}(?=\()'
+      scope: support.function.blood
+    # Whole, so no part of a name is taken for something else.
+    - match: '\b{{ident}}\b'

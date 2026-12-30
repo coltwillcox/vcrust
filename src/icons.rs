@@ -89,6 +89,7 @@ impl IconSet {
             } // fa-certificate
             ("dockerfile", _) => icon("\u{e7b0}", rgb(0x2496ed)), // dev-docker
             (_, "rs") => icon("\u{e7a8}", rgb(0xdea584)),         // dev-rust
+            (_, "blood") => icon("\u{f043}", rgb(0xd7263d)),      // fa-tint
             (_, "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf") => {
                 icon("\u{e615}", rgb(0x9aa5b1))
             } // seti-config
@@ -439,6 +440,7 @@ mod tests {
     fn file_icons_by_name_and_extension() {
         let set = IconSet::Nerd;
         assert_eq!(set.file("main.rs").unwrap().glyph, "\u{e7a8}");
+        assert_eq!(set.file("main.blood").unwrap().glyph, "\u{f043}");
         assert_eq!(set.file("Cargo.TOML").unwrap().glyph, "\u{e615}");
         assert_eq!(set.file("LICENSE").unwrap().glyph, "\u{f0a3}");
         assert_eq!(set.file(".gitignore").unwrap().glyph, "\u{e702}");
