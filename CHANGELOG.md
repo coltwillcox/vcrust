@@ -8,6 +8,8 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-30
+
 ### ✨ Added
 - **Open File and Open Folder** - `Ctrl+O` and `Ctrl+K Ctrl+O` (File: Open File..., File: Open Folder...) browse the disk for a file or folder, which only the command line could open outside the workspace until now: a path to type or paste (`~` for home) over the folder's entries, narrowed by the name typed; `Enter` goes into a folder or opens, `Tab` completes, `..` goes up, hidden entries show after a `.`
 

@@ -16,7 +16,7 @@
 
 💜 *A blazing-fast, synthwave-themed code editor for the terminal, forged in Rust* 💜
 
-**Version 0.29.2** ▀▄▀▄ *Be Kind, Rewind Edition*
+**Version 0.30.0** ▀▄▀▄ *Be Kind, Rewind Edition*
 
 </div>
 
@@ -64,8 +64,8 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
 </p>
 
 - **Explorer, tabs and split editors** - file operations with undo, live updates, preview tabs, breadcrumbs, groups side by side or stacked, tabs split or moved between them from their menu or `Ctrl+Alt+Right` / `Ctrl+Alt+Left`
-- **Sessions** - every folder reopens as you left it, saved as you go so a crash loses little; `Ctrl+R` switches to a recent one
-- **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code; popups at the top, center or bottom (`vcrust.popupPosition`)
+- **Sessions** - every folder reopens as you left it, saved as you go so a crash loses little; `Ctrl+R` switches to a recent one, `Ctrl+K Ctrl+O` browses for any other
+- **Quick Open, command palette, search in files** - `Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+F`, as in VS Code; `Ctrl+O` browses the whole disk for a file; popups at the top, center or bottom (`vcrust.popupPosition`)
 - **Integrated terminal** - your shell in a panel, several in tabs
 - **Mouse everywhere** - clicks, drags, the wheel and hovers on every button
 - **Tape deck touches** - the badge flashes `◀◀ REW` and `▶▶ FF` with undo and redo, spinners while git and language servers work, toasts for what comes in, a roomy activity bar in three sizes; smooth scrolling, rounded corners, rainbow indent guides, drop shadows under popups, a crosshair on the cursor's line and column, and an eject for the cassette when you want them
@@ -212,5 +212,5 @@ Released under the [MIT License](LICENSE) - use it, change it, ship it, keep the
 <p align="center">
   <strong>💜 VCRust 💜</strong><br>
   <em>Where every keystroke is recorded on tape</em><br>
-  <code>▀▄▀▄▀▄ v0.29.2 ▄▀▄▀▄▀</code>
+  <code>▀▄▀▄▀▄ v0.30.0 ▄▀▄▀▄▀</code>
 </p>
