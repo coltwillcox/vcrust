@@ -13,7 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **`window.confirmBeforeClose`** - `keyboardOnly` or `always` asks before quitting with everything saved too, naming a debug session or terminals still running; `never`, the default, quits at once
 
 ### 🔧 Changed
-- **Quitting with unsaved changes** - `Ctrl+Q` asks in a prompt naming the files: save them all and quit, quit without saving, or cancel; pressed twice it no longer loses them. Exit from the palette or a key of your own can be confirmed now too, and opening another folder asks the same
+- **Quitting with unsaved changes** - `Ctrl+Q` asks in a prompt naming the files: save them all and quit, quit without saving, or cancel; pressed again it saves and quits, where it lost them before. Exit from the palette or a key of your own can be confirmed now too, and opening another folder asks the same
 - **The title in a narrow window** - a title too long is cut at its end; the logo covered its start, the file's name
 
 ## [0.31.0] - 2026-12-30

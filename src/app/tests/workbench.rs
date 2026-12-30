@@ -564,7 +564,8 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
         fx.screen()
             .contains("Save before opening the folder? a.txt")
     );
-    fx.press(KeyCode::Esc);
+    // Quitting isn't what this asks.
+    fx.ctrl('q');
     assert!(!fx.app.should_quit && fx.app.reopen.is_none());
     fx.key(KeyCode::Char('r'), KeyModifiers::CONTROL);
     fx.press(KeyCode::Enter);

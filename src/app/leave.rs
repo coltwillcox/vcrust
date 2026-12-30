@@ -6,7 +6,11 @@ use std::path::PathBuf;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Focus, prompt::PromptAction};
-use crate::prompt::Prompt;
+use crate::{
+    commands::Command,
+    keybindings::{Context, Lookup, Stroke},
+    prompt::Prompt,
+};
 
 /// File names in the prompt's title; more are counted.
 const NAMED: usize = 2;
@@ -75,10 +79,24 @@ impl App {
         self.should_quit = true;
     }
 
+    /// Ctrl+Q, or the user's key for Exit in its place.
+    fn is_quit_key(&self, key: &KeyEvent) -> bool {
+        let user = Stroke::from_event(key)
+            .map(|stroke| self.keybindings.lookup(None, &stroke, Context::Anywhere));
+        match user {
+            Some(Lookup::Run(command)) => command == Command::Quit,
+            Some(Lookup::Freed | Lookup::Chord) => false,
+            Some(Lookup::None) | None => {
+                key.code == KeyCode::Char('q') && key.modifiers.contains(KeyModifiers::CONTROL)
+            }
+        }
+    }
+
     /// The option picked, closing the prompt; past the last if cancelled.
     fn leave_choice(&mut self, key: KeyEvent) -> Option<usize> {
+        let quit_key = self.is_quit_key(&key);
+        let quitting = !matches!(self.prompt_action, PromptAction::Leave(Some(_)));
         let prompt = self.prompt.as_mut()?;
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let chosen = match key.code {
             KeyCode::Up => {
                 prompt.choose(-1);
@@ -89,9 +107,10 @@ impl App {
                 return None;
             }
             KeyCode::Enter => prompt.chosen,
-            // Ctrl+Q pressed twice loses nothing.
             KeyCode::Esc => None,
-            KeyCode::Char('q') if ctrl => None,
+            // Quit pressed again confirms, as Enter: saving, unless another
+            // option was moved to. It doesn't open a folder.
+            _ if quit_key => prompt.chosen.filter(|_| quitting),
             _ => return None,
         };
         self.prompt = None;

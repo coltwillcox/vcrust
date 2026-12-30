@@ -86,9 +86,8 @@ fn unsaved_changes_ask_before_a_tab_closes_or_the_app_quits() {
     fx.ctrl('q');
     assert!(!fx.app.should_quit);
     assert!(fx.screen().contains("Save before quitting? a.txt"));
-    fx.ctrl('q');
-    assert!(!fx.app.should_quit, "pressed twice, nothing is lost");
-    assert!(fx.app.prompt.is_none());
+    fx.press(KeyCode::Esc);
+    assert!(!fx.app.should_quit && fx.app.prompt.is_none());
 
     fx.ctrl('w');
     fx.ctrl('w');
@@ -2029,13 +2028,16 @@ fn quitting_with_all_saved_asks_if_set_to() {
     assert!(!fx.app.should_quit);
     assert!(fx.screen().contains("Quit VCRust?"));
     fx.ctrl('q');
-    assert!(!fx.app.should_quit && fx.app.prompt.is_none(), "cancelled");
+    assert!(fx.app.should_quit, "again confirms");
+    fx.app.should_quit = false;
     // A key of one's own is a key too.
     let own = r#"[{"key": "f10", "command": "workbench.action.quit"}]"#;
     fx.app.keybindings = crate::keybindings::Keybindings::parse(own).unwrap();
     fx.press(KeyCode::F(10));
     assert!(!fx.app.should_quit && fx.app.prompt.is_some());
-    fx.press(KeyCode::Esc);
+    fx.press(KeyCode::F(10));
+    assert!(fx.app.should_quit, "again confirms");
+    fx.app.should_quit = false;
     fx.app.run_command(Command::Quit);
     assert!(fx.app.should_quit, "not by a key");
 
@@ -2055,8 +2057,11 @@ fn quitting_with_all_saved_asks_if_set_to() {
     fx.type_text("x");
     fx.ctrl('q');
     assert!(fx.screen().contains("Save before quitting?"));
-    fx.press(KeyCode::Enter);
+    fx.ctrl('q');
     assert!(fx.app.should_quit);
+    assert_eq!(fx.text(), "xa\n");
+    let saved = std::fs::read_to_string(fx.path("a.txt")).unwrap();
+    assert_eq!(saved, "xa\n", "again saves, then quits");
 
     // By default, at once.
     fx.app.should_quit = false;
