@@ -126,6 +126,7 @@ The everyday ones - [KEYS.md](doc/KEYS.md) has every key and mouse action, and `
 | `Shift+Alt+H` | Call hierarchy: callers, or the calls made |
 | `Ctrl+Shift+E` / `Ctrl+Shift+G` | Explorer / Source Control |
 | `Ctrl+B` / ``Ctrl+` `` | Sidebar / terminal |
+| `Ctrl+O` / `Ctrl+K Ctrl+O` | Open a file / folder from anywhere on the disk |
 | `Ctrl+R` | Open a recent folder |
 | `Ctrl+,` / `Ctrl+K Ctrl+T` | Settings / color theme |
 | `Ctrl+K Z` | Zen mode (`Esc` `Esc` leaves) |

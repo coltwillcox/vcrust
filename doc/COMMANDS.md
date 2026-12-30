@@ -112,6 +112,8 @@ the same, and `Ctrl+C` there copies the selected command's ID.
 | View: Reopen Closed Editor | `workbench.action.reopenClosedEditor` | `Ctrl+Shift+T` |
 | File: Reveal Active File in Explorer View | `workbench.files.action.showActiveFileInExplorer` |  |
 | File: Exit | `workbench.action.quit` | `Ctrl+Q` |
+| File: Open File... | `workbench.action.files.openFile` | `Ctrl+O` |
+| File: Open Folder... | `workbench.action.files.openFolder` | `Ctrl+K Ctrl+O` |
 | File: Open Recent... | `workbench.action.openRecent` | `Ctrl+R` |
 | View: Open Next Editor | `workbench.action.nextEditor` | `Ctrl+PgDn` |
 | View: Open Previous Editor | `workbench.action.previousEditor` | `Ctrl+PgUp` |

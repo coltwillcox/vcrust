@@ -151,6 +151,8 @@ commands! {
     ReopenClosedEditor => "View: Reopen Closed Editor", "Ctrl+Shift+T", "workbench.action.reopenClosedEditor";
     RevealInExplorer => "File: Reveal Active File in Explorer View", "", "workbench.files.action.showActiveFileInExplorer";
     Quit => "File: Exit", "Ctrl+Q", "workbench.action.quit";
+    OpenFile => "File: Open File...", "Ctrl+O", "workbench.action.files.openFile";
+    OpenFolder => "File: Open Folder...", "Ctrl+K Ctrl+O", "workbench.action.files.openFolder";
     OpenRecent => "File: Open Recent...", "Ctrl+R", "workbench.action.openRecent";
     NextEditor => "View: Open Next Editor", "Ctrl+PgDn", "workbench.action.nextEditor";
     PreviousEditor => "View: Open Previous Editor", "Ctrl+PgUp", "workbench.action.previousEditor";

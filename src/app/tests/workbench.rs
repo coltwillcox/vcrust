@@ -494,6 +494,7 @@ fn the_welcome_cassette_plays_unless_motion_is_reduced() {
     let screen = fx.screen();
     assert!(screen.contains("BE KIND, REWIND"), "{screen}");
     assert!(screen.contains("Ctrl+P  Go to file"));
+    assert!(screen.contains("Ctrl+K Ctrl+O  Open a folder"));
     assert!(fx.app.view.welcome_animating);
     // Rewound: all tape on the left reel.
     assert!(screen.contains("╭───╮▄▄▄▄▄▄▄▄▄▄      ╭───╮"), "{screen}");
@@ -578,6 +579,97 @@ fn open_recent_lists_the_other_folders_and_opens_one() {
         Some(other.as_path()),
         "for the other"
     );
+}
+
+#[test]
+fn open_file_browses_folders_and_opens_a_file() {
+    let mut fx = Fixture::new(
+        "open-file",
+        &[("a.txt", "a\n"), ("sub/b.txt", "b\n"), ("sub/c.txt", "c\n")],
+    );
+    fx.open("sub/b.txt");
+    // From the active file's folder.
+    fx.ctrl('o');
+    let folder = |fx: &Fixture| {
+        let quick = fx.app.quick.as_ref().expect("Open File");
+        quick.browsed_folder().unwrap().to_path_buf()
+    };
+    assert_eq!(folder(&fx), fx.path("sub"));
+    let screen = fx.screen();
+    assert!(screen.contains(" Open File "), "{screen}");
+    assert!(screen.contains("c.txt"), "{screen}");
+
+    // Up by its row, then a name typed.
+    fx.press(KeyCode::Up);
+    fx.press(KeyCode::Enter);
+    assert_eq!(folder(&fx), fx.root);
+    fx.type_text("nothing-like-it");
+    fx.press(KeyCode::Enter);
+    let screen = fx.screen();
+    assert!(screen.contains("No such file or folder here"), "{screen}");
+    fx.key(KeyCode::Backspace, KeyModifiers::CONTROL);
+    while !fx
+        .app
+        .quick
+        .as_ref()
+        .unwrap()
+        .field
+        .text
+        .ends_with(std::path::MAIN_SEPARATOR)
+    {
+        fx.press(KeyCode::Backspace);
+    }
+    fx.type_text("a.t");
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.quick.is_none());
+    let path = fx.app.workspace.active().unwrap().buffer.path().unwrap();
+    assert_eq!(path, fx.path("a.txt"));
+
+    // A path outside the folder, pasted whole.
+    let outside = std::env::temp_dir().join(format!("vcrust-outside-{}.txt", std::process::id()));
+    std::fs::write(&outside, "out\n").unwrap();
+    fx.ctrl('o');
+    let paste = Event::Paste(format!("{}\n", outside.display()));
+    fx.app.handle(AppEvent::Input(paste)).unwrap();
+    fx.press(KeyCode::Enter);
+    let name = fx.app.workspace.active().unwrap().buffer.name();
+    std::fs::remove_file(&outside).unwrap();
+    assert_eq!(name, outside.file_name().unwrap().to_string_lossy());
+}
+
+#[test]
+fn open_folder_browses_and_restarts_in_one() {
+    let mut fx = Fixture::new("open-folder", &[("a.txt", "a\n"), ("sub/b.txt", "b\n")]);
+    fx.open("a.txt");
+    fx.type_text("x");
+    fx.ctrl('k');
+    fx.ctrl('o');
+    let quick = fx.app.quick.as_ref().expect("Open Folder");
+    assert_eq!(quick.browsed_folder(), fx.root.parent(), "beside this one");
+
+    // The open folder: said, and the browser stays.
+    let paste = |fx: &mut Fixture, path: PathBuf| {
+        let text = format!("{}{}", path.display(), std::path::MAIN_SEPARATOR);
+        fx.app.handle(AppEvent::Input(Event::Paste(text))).unwrap();
+    };
+    let root = fx.root.clone();
+    paste(&mut fx, root.clone());
+    let screen = fx.screen();
+    assert!(screen.contains("Open this folder"), "{screen}");
+    assert!(!screen.contains("a.txt/"), "no files\n{screen}");
+    fx.press(KeyCode::Enter);
+    assert_eq!(fx.app.message.as_deref(), Some("That folder is open"));
+    assert!(fx.app.quick.is_some());
+
+    // Another, with unsaved changes: Enter again there.
+    paste(&mut fx, root.join("sub"));
+    fx.press(KeyCode::Enter);
+    assert!(!fx.app.should_quit);
+    let message = fx.app.message.as_deref().unwrap();
+    assert!(message.starts_with("Unsaved changes!"), "{message}");
+    fx.press(KeyCode::Enter);
+    assert!(fx.app.should_quit);
+    assert_eq!(fx.app.reopen, Some(root.join("sub")));
 }
 
 #[test]

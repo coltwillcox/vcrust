@@ -292,6 +292,15 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     super::mark_box(rect);
     let block = purple_border(Borders::ALL)
         .style(Style::new().bg(theme::palette().bg).fg(theme::palette().fg));
+    let block = match quick.browse_title() {
+        Some(title) => block.title(Span::styled(
+            format!(" {title} "),
+            Style::new()
+                .fg(theme::palette().info)
+                .add_modifier(Modifier::BOLD),
+        )),
+        None => block,
+    };
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -304,6 +313,7 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
             quick::Mode::Branches if quick.create_only() => {
                 "Please provide a new branch name (Enter to confirm, Esc to cancel)"
             }
+            quick::Mode::Browse => "Type a path (~ for home)",
             quick::Mode::Branches => "Select a branch to checkout, or type a new branch's name",
             _ => "Search files by name (append : to go to line, @ for symbols, > for commands)",
         };
@@ -342,7 +352,15 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
     if quick.items.is_empty() {
+        let unreadable;
         let empty = match quick.mode() {
+            quick::Mode::Browse => match quick.browse_error() {
+                Some(err) => {
+                    unreadable = format!(" Cannot read this folder: {err}");
+                    &unreadable
+                }
+                None => " No such file or folder here",
+            },
             quick::Mode::Commands => " No matching commands",
             quick::Mode::Symbols if !quick.has_symbols() => " Loading symbols...",
             quick::Mode::Symbols if quick.field.text == "@" => " No editor symbols",
@@ -371,8 +389,12 @@ pub(super) fn render_quick(frame: &mut Frame, app: &mut App, area: Rect) {
     for (y, (i, item)) in (list.y..list.bottom()).zip(rows) {
         let selected = i == quick.selected;
         let mut spans = vec![Span::raw(" ")];
-        let is_file = matches!(item.target, quick::Target::File(_));
-        if is_file && let Some(icon) = icons.file(&item.label) {
+        let icon = match item.target {
+            quick::Target::File(_) => icons.file(&item.label),
+            quick::Target::Directory(_) => icons.folder(false),
+            _ => None,
+        };
+        if let Some(icon) = icon {
             spans.push(Span::styled(
                 format!("{} ", icon.glyph),
                 Style::new().fg(icon.color),

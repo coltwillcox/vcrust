@@ -14,6 +14,8 @@ use crate::{
     git::Branch,
 };
 
+mod browse;
+
 /// Max result rows.
 pub const SHOWN: usize = 15;
 /// Max results kept, best first.
@@ -39,6 +41,8 @@ pub enum Mode {
     Symbols,
     /// `#` symbol anywhere in the workspace, from the language servers.
     WorkspaceSymbols,
+    /// Open File or Open Folder, browsing the disk.
+    Browse,
 }
 
 /// What a row stands for.
@@ -76,6 +80,8 @@ pub enum Target {
     Language(&'static str),
     /// An `editor.tabSize`.
     TabSize(usize),
+    /// A folder to go into, browsing.
+    Directory(PathBuf),
     /// A folder to switch to.
     Folder(PathBuf),
     /// A notification's text, to copy.
@@ -158,6 +164,8 @@ pub struct QuickOpen {
     create_only: bool,
     /// A fixed list and its placeholder.
     list: Option<(String, Vec<Item>)>,
+    /// Browsing the disk.
+    browse: Option<browse::Browse>,
     /// Symbols for `@` (`None`: pending).
     symbols: Option<Vec<Item>>,
     /// Symbols for `#`: the query asked, what has arrived for it, and how
@@ -189,6 +197,7 @@ impl QuickOpen {
             branches: None,
             create_only: false,
             list: None,
+            browse: None,
             symbols: None,
             workspace_symbols: None,
             preview: None,
@@ -347,6 +356,7 @@ impl QuickOpen {
             Mode::Symbols => self.update_symbols(),
             Mode::WorkspaceSymbols => self.update_workspace_symbols(),
             Mode::Files => self.update_files(),
+            Mode::Browse => self.update_browse(),
         }
     }
 
@@ -605,6 +615,9 @@ impl QuickOpen {
         }
         if self.branches.is_some() {
             return Mode::Branches;
+        }
+        if self.browse.is_some() {
+            return Mode::Browse;
         }
         match self.field.text.chars().next() {
             Some(':') => Mode::Line,

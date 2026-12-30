@@ -29,6 +29,51 @@ impl App {
         self.ask_workspace_symbols();
     }
 
+    /// Ctrl+O: browses for a file, from the active one's folder.
+    pub(super) fn browse_for_file(&mut self) {
+        let root = self.workspace.root();
+        let folder = self
+            .workspace
+            .active()
+            .and_then(|ed| ed.buffer.path()?.parent())
+            .filter(|folder| folder.is_dir())
+            .unwrap_or(root);
+        self.quick = Some(QuickOpen::browse(root, folder, false));
+        self.prompt = None;
+    }
+
+    /// Ctrl+K Ctrl+O: browses for a folder, from beside the open one.
+    pub(super) fn browse_for_folder(&mut self) {
+        let root = self.workspace.root();
+        let folder = root.parent().unwrap_or(root);
+        self.quick = Some(QuickOpen::browse(root, folder, true));
+        self.prompt = None;
+    }
+
+    /// Enter on a browsed row: into a folder, or opens the file or folder.
+    /// Stays open until something opens, so a folder left with unsaved changes
+    /// can be confirmed there.
+    fn accept_browsed(&mut self, mut quick: QuickOpen) {
+        match quick.selected_item().map(|item| item.target.clone()) {
+            Some(Target::File(path)) => return self.open_file(path, true),
+            Some(Target::Directory(folder)) => quick.enter(&folder),
+            Some(Target::Folder(folder)) => {
+                // Canonical, as `main` opens one and sessions are kept.
+                match std::fs::canonicalize(&folder) {
+                    Ok(folder) => self.open_folder(folder),
+                    Err(err) => {
+                        self.message = Some(format!("Cannot open {}: {err}", folder.display()));
+                    }
+                }
+                if self.should_quit {
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.quick = Some(quick);
+    }
+
     /// Closes Quick Open, restoring a previewed view.
     fn close_quick(&mut self) {
         if let Some(state) = self.quick.take().and_then(|quick| quick.preview)
@@ -81,6 +126,7 @@ impl App {
             KeyCode::PageUp => quick.move_selection(-page),
             KeyCode::PageDown => quick.move_selection(page),
             KeyCode::Enter => self.accept_quick(),
+            KeyCode::Tab if quick.mode() == Mode::Browse => quick.complete_path(),
             // The keybindings list: the command's ID, for keybindings.json.
             KeyCode::Char('c') if ctrl && quick.mode() == Mode::Keys => {
                 if let Some(command) = quick.selected_command() {
@@ -111,6 +157,9 @@ impl App {
                 self.focus = Focus::Editor;
             }
             return;
+        }
+        if quick.mode() == Mode::Browse {
+            return self.accept_browsed(quick);
         }
         let Some(item) = quick.selected_item() else {
             // Still naming a new branch: keep the picker.
@@ -205,6 +254,8 @@ impl App {
                 self.set_setting("editor.tabSize", Some(size.into()));
                 return;
             }
+            // Only browsed, above.
+            Target::Directory(_) => return,
             Target::Folder(folder) => return self.open_folder(folder.clone()),
             Target::Notification(text) => return self.copy_notification(text.clone()),
             Target::File(path) => path.clone(),

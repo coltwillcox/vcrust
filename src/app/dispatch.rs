@@ -43,6 +43,8 @@ impl App {
                 }
             }
             Command::Quit => self.quit(false),
+            Command::OpenFile => self.browse_for_file(),
+            Command::OpenFolder => self.browse_for_folder(),
             Command::OpenRecent => self.pick_recent_folder(),
             Command::QuickOpen => self.open_quick(""),
             Command::GoToLine => self.open_quick(":"),

@@ -7,7 +7,7 @@ pub(super) fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     let key = |k: &'static str, what: &'static str| {
         Line::from(vec![
             Span::styled(
-                format!("{k:>12}  "),
+                format!("{k:>13}  "),
                 Style::new().fg(theme::palette().emphasis),
             ),
             Span::styled(
@@ -17,7 +17,8 @@ pub(super) fn render_welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         ])
     };
     let keys = vec![
-        key("vcrust FILE", "Open a file"),
+        key("Ctrl+O", "Open a file"),
+        key("Ctrl+K Ctrl+O", "Open a folder"),
         key("Ctrl+N", "New file"),
         key("Ctrl+P", "Go to file"),
         key("Ctrl+B", "Toggle sidebar"),

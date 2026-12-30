@@ -255,6 +255,16 @@ fn random_input_never_panics() {
                     let _ = fx.app.handle(AppEvent::Input(event));
                 }
             }
+            // Files are browsed in its own folder only: no other is to be
+            // edited and saved.
+            let away = |quick: &crate::quick::QuickOpen| {
+                quick
+                    .browsed_folder()
+                    .is_some_and(|folder| !folder.starts_with(&fx.root))
+            };
+            if fx.app.quick.as_ref().is_some_and(away) {
+                fx.app.quick = None;
+            }
             while let Ok(event) = fx.events.try_recv() {
                 let _ = fx.app.handle(event);
             }

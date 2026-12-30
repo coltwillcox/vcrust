@@ -29,6 +29,8 @@ opens the file. Command IDs are in [COMMANDS.md](COMMANDS.md), or in
 | `Ctrl+Shift+S` / `Ctrl+Alt+S` | Save As: asks for a path (`Ctrl+Shift+S`: *kitty*) |
 | `Ctrl+N` | New untitled file |
 | `Ctrl+P` | Quick Open: go to a file of the workspace |
+| `Ctrl+O` | Open File: browse the disk for a file, from the active file's folder ([below](#-open-file-and-open-folder)). Not in the terminal panel, whose programs get it |
+| `Ctrl+K Ctrl+O` | Open Folder: browse for a folder to open in place of this one, from beside it. Not in the terminal panel either; the palette's `File: Open Folder...` works there |
 | `Ctrl+G` | Go to a line of the file |
 | `Alt+Z` | Word wrap on or off (`View: Toggle Word Wrap`, kept as `editor.wordWrap`, in the language's block when one sets it): long lines go on in the rows below from their indentation, `↑` `↓` go a row at a time; a diff does not wrap |
 | `Alt+F5` / `Shift+Alt+F5` | Go to the next / previous change against git, wrapping: in a diff, or the gutter markers' changes in a file; an open peek follows |
@@ -202,6 +204,20 @@ first.
 | `↑` `↓` / `Ctrl+P` | Choose (`Ctrl+P` goes down) |
 | `PageUp` / `PageDown` | A page up / down |
 | `Enter` | Open the file |
+| `Esc` | Close (a click elsewhere too) |
+
+## 📂 Open File and Open Folder
+
+`Ctrl+O` browses the disk for a file, `Ctrl+K Ctrl+O` for a folder (only
+folders listed): a path at the top, the entries of its folder below.
+
+| Key | Action |
+|-----|--------|
+| *typing* | The path: the name after the last separator narrows the list, `/` goes into the folder named; `~` is home, and `/` or `~/` right after a separator starts over from there. Hidden entries show after a `.` |
+| *paste* | A whole path takes the place of the one there |
+| `↑` `↓` / `PageUp` / `PageDown` | Choose |
+| `Enter` | Go into the folder (`..`: up), or open the file; on `Open this folder`, open it in place of this one (with unsaved changes, press again to leave them) |
+| `Tab` | Go into the folder, or fill in the file's name |
 | `Esc` | Close (a click elsewhere too) |
 
 ## 🎛️ Command palette

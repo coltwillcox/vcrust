@@ -261,6 +261,7 @@ impl App {
             KeyCode::Char('h' | 'H') if ctrl && (shift || alt) => self.open_replace_in_files(),
             KeyCode::Char('p') if ctrl && !alt => self.open_quick(""),
             KeyCode::Char('g') if ctrl && !alt && !shift => self.open_quick(":"),
+            KeyCode::Char('o') if ctrl && !alt && !shift => self.browse_for_file(),
             KeyCode::Char('n') if ctrl => {
                 self.workspace.new_untitled();
                 self.focus = Focus::Editor;
@@ -574,6 +575,7 @@ impl App {
                 self.quick = Some(QuickOpen::keyboard_shortcuts(self.workspace.root()));
             }
             KeyCode::Char('t' | 'T') if ctrl => self.run_command(Command::SelectTheme),
+            KeyCode::Char('o' | 'O') if ctrl => self.run_command(Command::OpenFolder),
             // Restart debugging, where kitty keeps Ctrl+Shift+F5.
             KeyCode::F(5) if !alt => self.run_command(Command::RestartDebugging),
             KeyCode::Char('v' | 'V') if !ctrl => self.run_command(Command::MarkdownPreviewToSide),

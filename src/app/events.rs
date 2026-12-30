@@ -43,8 +43,7 @@ impl App {
             AppEvent::Input(Event::Resize(..)) => true,
             // Bracketed paste: one undo step.
             AppEvent::Input(Event::Paste(text)) if let Some(quick) = &mut self.quick => {
-                quick.field.insert(&text);
-                quick.update();
+                quick.paste(&text);
                 self.preview_line();
                 true
             }
