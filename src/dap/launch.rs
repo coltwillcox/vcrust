@@ -404,7 +404,13 @@ pub fn launch_arguments(adapter: &str, fields: &Map<String, Value>, rust: bool) 
             if let Some(Value::Object(env)) = fields.get("env") {
                 let list: Vec<Value> = env
                     .iter()
-                    .map(|(k, v)| Value::from(format!("{k}={}", v.as_str().unwrap_or_default())))
+                    .filter_map(|(k, v)| match v {
+                        Value::Null => None,
+                        Value::String(text) => Some(format!("{k}={text}")),
+                        // A number or a bool, as typed.
+                        other => Some(format!("{k}={other}")),
+                    })
+                    .map(Value::from)
                     .collect();
                 fields.insert("env".into(), Value::Array(list));
             }
@@ -665,6 +671,9 @@ mod tests {
         let fields = fields.as_object().unwrap();
         let lldb = launch_arguments("lldb-dap", fields, false);
         assert_eq!(lldb["env"], json!(["A=1"]));
+        let typed = json!({"env": {"DEBUG": true, "NONE": null, "PORT": 8080}});
+        let lldb = launch_arguments("lldb-dap", typed.as_object().unwrap(), false);
+        assert_eq!(lldb["env"], json!(["DEBUG=true", "PORT=8080"]));
         let gdb = launch_arguments("gdb", fields, true);
         assert_eq!(gdb["env"], json!({"A": "1"}));
         let codelldb = launch_arguments("CodeLLDB", fields, true);

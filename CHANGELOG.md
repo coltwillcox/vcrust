@@ -20,6 +20,7 @@ All notable changes to VCRust will be documented in this file.
 - **Debugging an example** - the Debug lens on an example's `main` built it and then said the build made nothing to debug, as only binaries were looked for; `--example` is now read like `--bin`, a toolchain (`+nightly test`) is passed over, and the program's own arguments after `--` are left alone
 - **Punctuation alone on a line in the Markdown preview** - where a line wrapped right after bold text, code or a link, the comma or full stop following it could start the next line by itself; a word in several styles now wraps as one
 - **Problems of a language server that stopped** - when a server crashed, its errors stayed in the editor, the Problems view and the status bar, fixed or not, as nothing was left to clear them; they now go with it, and with a server stopped for changed settings those of files not open go too
+- **Numbers in launch.json's `env`** - under lldb-dap, `"PORT": 8080` or `"DEBUG": true` reached the program empty; they are now passed as typed, and a `null` is left out
 
 ## [0.30.0] - 2026-12-30
 
