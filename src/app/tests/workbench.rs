@@ -2,6 +2,7 @@
 //! and files, and the shells.
 
 use super::*;
+use crate::fileops::without_verbatim;
 
 #[test]
 fn the_explorer_takes_keys_and_opens_files() {
@@ -588,13 +589,13 @@ fn open_file_browses_folders_and_opens_a_file() {
         &[("a.txt", "a\n"), ("sub/b.txt", "b\n"), ("sub/c.txt", "c\n")],
     );
     fx.open("sub/b.txt");
-    // From the active file's folder.
+    // From the active file's folder, as typed: on Windows without `\\?\`.
     fx.ctrl('o');
     let folder = |fx: &Fixture| {
         let quick = fx.app.quick.as_ref().expect("Open File");
         quick.browsed_folder().unwrap().to_path_buf()
     };
-    assert_eq!(folder(&fx), fx.path("sub"));
+    assert_eq!(folder(&fx), without_verbatim(&fx.path("sub")));
     let screen = fx.screen();
     assert!(screen.contains(" Open File "), "{screen}");
     assert!(screen.contains("c.txt"), "{screen}");
@@ -602,7 +603,7 @@ fn open_file_browses_folders_and_opens_a_file() {
     // Up by its row, then a name typed.
     fx.press(KeyCode::Up);
     fx.press(KeyCode::Enter);
-    assert_eq!(folder(&fx), fx.root);
+    assert_eq!(folder(&fx), without_verbatim(&fx.root));
     fx.type_text("nothing-like-it");
     fx.press(KeyCode::Enter);
     let screen = fx.screen();
@@ -645,7 +646,11 @@ fn open_folder_browses_and_restarts_in_one() {
     fx.ctrl('k');
     fx.ctrl('o');
     let quick = fx.app.quick.as_ref().expect("Open Folder");
-    assert_eq!(quick.browsed_folder(), fx.root.parent(), "beside this one");
+    assert_eq!(
+        quick.browsed_folder(),
+        without_verbatim(&fx.root).parent(),
+        "beside this one"
+    );
 
     // The open folder: said, and the browser stays.
     let paste = |fx: &mut Fixture, path: PathBuf| {
@@ -787,9 +792,7 @@ fn a_tapes_menu_copies_and_removes_and_the_shelf_can_shrink() {
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Down);
     fx.press(KeyCode::Enter);
-    let copied = crate::fileops::without_verbatim(&roots[1])
-        .display()
-        .to_string();
+    let copied = without_verbatim(&roots[1]).display().to_string();
     assert_eq!(fx.app.message, Some(format!("Copied {copied}")));
     assert_eq!(fx.app.clipboard.paste().map(|c| c.text), Some(copied));
 
