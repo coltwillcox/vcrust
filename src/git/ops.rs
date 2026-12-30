@@ -429,6 +429,9 @@ fn git_command(
         // No prompts or editors: there is no terminal.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
+        // In English, as its messages are told apart by their words.
+        .env("LC_ALL", "C.UTF-8")
+        .env_remove("LANGUAGE")
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {

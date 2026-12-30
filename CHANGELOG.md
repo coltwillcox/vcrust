@@ -13,6 +13,7 @@ All notable changes to VCRust will be documented in this file.
 - **`$` in a regex search of CRLF files** - Search in Files found no line of a CRLF file by its end (`foo$`), as the `\r` was taken for part of the line; the find widget did, and both agree now
 - **One launch configuration stopping them all** - a launch.json with one configuration using a variable not supported (`${command:pickProcess}`), or `${file}` with no file open, launched none of them; only that one says why now, when it is chosen
 - **Shift with a symbol in keybindings.json** - `ctrl+shift+/`, `ctrl+shift+[` and the like never ran their command, and in kitty pressing them ran `ctrl+/`'s or `ctrl+[`'s; they are now the shifted symbol of a US keyboard (`ctrl+?`), however written or sent
+- **git in another language** - with git's messages translated, stashing with nothing to stash said it had stashed, and a stash, cherry-pick or revert stopped on conflicts showed git's raw error instead of saying where to resolve them; git is now run in English
 
 ## [0.30.0] - 2026-12-30
 
