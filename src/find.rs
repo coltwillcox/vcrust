@@ -392,7 +392,7 @@ fn is_word(c: char) -> bool {
 
 /// No word char continues past either end (non-word ends are already
 /// boundaries).
-fn is_whole_word(text: &str, start: usize, end: usize) -> bool {
+pub(crate) fn is_whole_word(text: &str, start: usize, end: usize) -> bool {
     let matched = &text[start..end];
     let left = match (text[..start].chars().next_back(), matched.chars().next()) {
         (Some(before), Some(first)) => !(is_word(before) && is_word(first)),

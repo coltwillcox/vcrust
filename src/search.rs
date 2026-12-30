@@ -25,7 +25,7 @@ use crate::{
     events::AppEvent,
     exclude::Exclude,
     field::Field,
-    find::{Options, Replacer},
+    find::{Options, Replacer, is_whole_word},
 };
 
 /// `search.maxResults`.
@@ -213,8 +213,9 @@ impl SearchView {
         let tx = tx.clone();
         // Read here: tests have per-thread settings.
         let exclude = Exclude::for_search(&root);
+        let word = self.options.word;
         thread::spawn(move || {
-            let limited = search(&root, &exclude, &matcher, &unsaved, |file| {
+            let limited = search(&root, &exclude, (&matcher, word), &unsaved, |file| {
                 current.load(Ordering::SeqCst) == generation
                     && tx
                         .send(AppEvent::Search(SearchEvent::File(generation, file)))
@@ -403,7 +404,6 @@ fn matcher(query: &str, options: Options) -> Result<RegexMatcher, String> {
 fn build(query: &str, options: Options) -> Result<RegexMatcher, String> {
     RegexMatcherBuilder::new()
         .case_insensitive(!options.case)
-        .word(options.word)
         .fixed_strings(!options.regex)
         .build(query)
         .map_err(|err| err.to_string())
@@ -411,12 +411,13 @@ fn build(query: &str, options: Options) -> Result<RegexMatcher, String> {
 
 /// Searches `root` (gitignore respected, hidden included, `files.exclude` and
 /// binaries skipped), the text in `unsaved` in place of those files', passing
-/// files with matches to `found` until it returns `false`. Returns whether it
-/// hit [`LIMIT`].
+/// files with matches to `found` until it returns `false`. With `word`, only
+/// whole words, as Find and Replace tell them. Returns whether it hit
+/// [`LIMIT`].
 fn search(
     root: &Path,
     exclude: &Exclude,
-    matcher: &RegexMatcher,
+    (matcher, word): (&RegexMatcher, bool),
     unsaved: &HashMap<PathBuf, String>,
     mut found: impl FnMut(FileResult) -> bool,
 ) -> bool {
@@ -443,7 +444,7 @@ fn search(
             let line = line.trim_end_matches(['\n', '\r']);
             let _ = matcher.find_iter(line.as_bytes(), |m| {
                 // As Find: empty ones aren't matches (and may split a char).
-                if m.is_empty() {
+                if m.is_empty() || (word && !is_whole_word(line, m.start(), m.end())) {
                     return true;
                 }
                 matches.push(line_match(
@@ -474,7 +475,7 @@ fn search(
                 .map(Cow::Owned),
         };
         if let Some(text) = text.filter(|text| has_lone_cr(text.as_bytes())) {
-            matches = matches_by_lines(matcher, &text, LIMIT - total);
+            matches = matches_by_lines(matcher, word, &text, LIMIT - total);
         }
         total += matches.len();
         let path = entry.into_path();
@@ -504,14 +505,14 @@ fn has_lone_cr(bytes: &[u8]) -> bool {
 
 /// `matcher`'s matches in `text`, by lines as the buffer breaks them, at
 /// most `room`.
-fn matches_by_lines(matcher: &RegexMatcher, text: &str, room: usize) -> Vec<LineMatch> {
+fn matches_by_lines(matcher: &RegexMatcher, word: bool, text: &str, room: usize) -> Vec<LineMatch> {
     let mut matches = Vec::new();
     for (number, line) in crate::diff::unbroken_lines(text).enumerate() {
         if matches.len() >= room {
             break;
         }
         let _ = matcher.find_iter(line.as_bytes(), |m| {
-            if !m.is_empty() {
+            if !m.is_empty() && (!word || is_whole_word(line, m.start(), m.end())) {
                 matches.push(line_match(number, line, m.start()..m.end()));
             }
             matches.len() < room
@@ -547,7 +548,7 @@ mod tests {
         search(
             root,
             &Exclude::for_search(root),
-            &matcher(query, options).unwrap(),
+            (&matcher(query, options).unwrap(), options.word),
             &HashMap::new(),
             |file| {
                 for m in &file.matches {
@@ -707,7 +708,7 @@ mod tests {
         search(
             &root,
             &Exclude::of(&root, &["**/skip"]),
-            &matcher("needle", Options::default()).unwrap(),
+            (&matcher("needle", Options::default()).unwrap(), false),
             &HashMap::new(),
             |file| {
                 files.push(file.relative.replace('\\', "/"));
@@ -716,5 +717,24 @@ mod tests {
         );
         assert_eq!(files, ["src/a.txt"]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn whole_words_are_those_replaced() {
+        let root = temp_dir("whole-words");
+        // The second file by the buffer's lines, for its lone `\r`.
+        std::fs::write(root.join("a.txt"), "a-foo x.foo -food\n").unwrap();
+        std::fs::write(root.join("b.txt"), "one\ra-foo\n").unwrap();
+        let word = Options {
+            word: true,
+            ..Options::default()
+        };
+        assert_eq!(
+            found(&root, "-foo", word),
+            [("a.txt".into(), 0, 1..5), ("b.txt".into(), 1, 1..5)]
+        );
+        let replacer = Replacer::new("-foo", word, "+").unwrap();
+        assert_eq!(replacer.line("a-foo x.foo -food"), [(1..5, "+".into())]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
