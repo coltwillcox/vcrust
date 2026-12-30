@@ -20,6 +20,9 @@ pub struct Config {
     pub fields: Map<String, Value>,
     /// CodeLLDB's `cargo`: build first, debug what is built.
     pub cargo: Option<CargoBuild>,
+    /// Why it can't be launched: a variable not supported, or with nothing
+    /// to fill it from. The others still can.
+    pub error: Option<String>,
 }
 
 /// A Cargo build whose executable is debugged.
@@ -62,14 +65,15 @@ pub fn parse_launch_json(text: &str, context: &Context) -> Result<Vec<Config>, S
     let Some(list) = json["configurations"].as_array() else {
         return Ok(Vec::new());
     };
-    list.iter()
+    Ok(list
+        .iter()
         .filter_map(Value::as_object)
         .map(|config| configuration(config, context))
-        .collect()
+        .collect())
 }
 
 /// One configuration: this platform's fields over the rest, filled in.
-fn configuration(config: &Map<String, Value>, context: &Context) -> Result<Config, String> {
+fn configuration(config: &Map<String, Value>, context: &Context) -> Config {
     let mut fields = config.clone();
     if let Some(own) = config.get(super::os_key()).and_then(Value::as_object) {
         for (key, value) in own {
@@ -81,20 +85,23 @@ fn configuration(config: &Map<String, Value>, context: &Context) -> Result<Confi
     }
     let name = text_field(&mut fields, "name").unwrap_or_else(|| "Unnamed".into());
     let mut value = Value::Object(fields);
-    substitute(&mut value, context).map_err(|why| format!("{name}: {why}"))?;
+    let error = substitute(&mut value, context)
+        .err()
+        .map(|why| format!("{name}: {why}"));
     let Value::Object(mut fields) = value else {
         unreachable!("an object stays one");
     };
     let kind = text_field(&mut fields, "type").unwrap_or_default();
     let request = text_field(&mut fields, "request").unwrap_or_else(|| "launch".into());
     let cargo = fields.remove("cargo").map(|cargo| cargo_build(&cargo));
-    Ok(Config {
+    Config {
         name,
         kind,
         request,
         fields,
         cargo,
-    })
+        error,
+    }
 }
 
 fn text_field(fields: &mut Map<String, Value>, key: &str) -> Option<String> {
@@ -555,6 +562,23 @@ mod tests {
             read_launch_json(&context(Path::new("/nowhere"))),
             Ok(Vec::new())
         );
+    }
+
+    #[test]
+    fn a_configuration_that_cannot_be_filled_in_leaves_the_others() {
+        let text = r#"{"configurations": [
+            {"name": "Attach", "type": "gdb", "request": "attach",
+             "processId": "${command:pickProcess}"},
+            {"name": "Run", "type": "gdb", "program": "${workspaceFolder}/app"}]}"#;
+        let configs = parse_launch_json(text, &context(Path::new("/work"))).unwrap();
+        assert_eq!(configs.len(), 2);
+        assert_eq!(configs[0].name, "Attach");
+        assert_eq!(configs[0].request, "attach");
+        assert_eq!(
+            configs[0].error.as_deref(),
+            Some("Attach: ${command:pickProcess} is not supported")
+        );
+        assert_eq!(configs[1].error, None);
     }
 
     #[test]

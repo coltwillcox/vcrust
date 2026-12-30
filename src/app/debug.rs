@@ -211,6 +211,10 @@ impl App {
         let root = self.workspace.root().to_path_buf();
         match choice {
             LaunchChoice::Config(config) => {
+                if let Some(why) = config.error {
+                    self.message = Some(why);
+                    return;
+                }
                 let plan = LaunchPlan {
                     label: config.name.clone(),
                     adapter: launch::adapter_for(&config.kind).map(String::from),

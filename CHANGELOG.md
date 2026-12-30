@@ -11,6 +11,7 @@ All notable changes to VCRust will be documented in this file.
 ### 🐛 Fixed
 - **`$10` in a regex replacement** - with fewer than ten groups, `$10` stood for a group that isn't there and the matched text was deleted; as in VS Code it is now group 1 followed by `0`, and a group that isn't there (`$5`) stays as typed, in Find and in Replace in Files
 - **`$` in a regex search of CRLF files** - Search in Files found no line of a CRLF file by its end (`foo$`), as the `\r` was taken for part of the line; the find widget did, and both agree now
+- **One launch configuration stopping them all** - a launch.json with one configuration using a variable not supported (`${command:pickProcess}`), or `${file}` with no file open, launched none of them; only that one says why now, when it is chosen
 
 ## [0.30.0] - 2026-12-30
 
