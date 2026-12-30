@@ -210,7 +210,7 @@ pub struct Editor {
     carets: Vec<Caret>,
     carets_revision: u64,
     /// The word Ctrl+D started from, matched whole.
-    carets_word: Option<String>,
+    carets_word: Option<(String, Option<(Position, Position)>)>,
     /// Expand Selection's steps, for Shrink.
     expansion: Option<expand::Expansion>,
     /// The server's selection ranges: revision, where asked, innermost first.

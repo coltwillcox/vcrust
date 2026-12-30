@@ -1471,3 +1471,30 @@ fn a_line_break_typed_as_a_char_is_enter() {
         assert_eq!(ed.invalid_position(), None);
     }
 }
+
+#[test]
+fn save_as_takes_the_new_names_language() {
+    let dir = std::env::temp_dir().join(format!("vcrust-save-as-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ed = editor("x = 1\n");
+    ed.set_language("Rust");
+    ed.save_as(dir.join("a.py")).unwrap();
+    assert_eq!(ed.language(), "Python", "as it is highlighted");
+    // Under the same name the language chosen stays.
+    ed.set_language("Ruby");
+    ed.save_as(dir.join("a.py")).unwrap();
+    assert_eq!(ed.language(), "Ruby");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn ctrl_d_matches_whole_words_only_from_a_word_it_picked() {
+    let mut ed = editor("foo foobar foo");
+    assert!(ed.add_next_match() && ed.add_next_match());
+    assert_eq!(ed.selection_range(), Some(11..14), "past foobar");
+    ed.collapse_carets();
+    // The same text selected by hand: anywhere.
+    ed.select_range(0..3);
+    assert!(ed.add_next_match());
+    assert_eq!(ed.selection_range(), Some(4..7));
+}

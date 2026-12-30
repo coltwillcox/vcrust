@@ -326,7 +326,10 @@ impl Editor {
     /// the word at it (then whole words only), which becomes the selection.
     fn search_text(&mut self) -> Option<(String, bool)> {
         if let Some(text) = self.selected_text() {
-            let whole_word = self.carets_word.as_ref() == Some(&text);
+            // Not the same text selected otherwise since.
+            let whole_word = self.carets_word.as_ref().is_some_and(|(word, at)| {
+                *word == text && (!self.carets().is_empty() || *at == self.selection())
+            });
             return Some((text, whole_word));
         }
         let range = self.word_range_at_cursor()?;
@@ -334,7 +337,7 @@ impl Editor {
         self.anchor = Some(self.position_of(range.start));
         self.cursor = self.position_of(range.end);
         self.desired_vcol = self.cursor_vcol();
-        self.carets_word = Some(text.clone());
+        self.carets_word = Some((text.clone(), self.selection()));
         Some((text, true))
     }
 
@@ -387,6 +390,9 @@ impl Editor {
             vcol: text::vcol_of(self.buffer.line_chars(cursor.line), cursor.col),
             ..Caret::at(cursor)
         });
+        if whole_word {
+            self.carets_word = Some((text, self.selection()));
+        }
         self.center_cursor = true;
         true
     }
