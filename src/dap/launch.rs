@@ -327,25 +327,27 @@ pub fn build_args(args: &[String]) -> Vec<String> {
 }
 
 /// What `cargo args` builds to debug, by the arguments: tests for `test`,
-/// the binary for `--bin`.
+/// the binary for `--bin`, the example for `--example`.
 pub fn filter_for(args: &[String]) -> Filter {
     let mut filter = Filter::default();
-    let verb = args.iter().find(|a| !a.starts_with('-'));
+    // Past a toolchain (`+nightly`).
+    let verb = args.iter().find(|a| !a.starts_with(['-', '+']));
     if matches!(verb.map(String::as_str), Some("test" | "bench")) {
         filter.test = Some(true);
     }
     let mut words = args.iter();
     while let Some(arg) = words.next() {
-        match arg.split_once('=') {
-            Some(("--bin", name)) => {
-                filter.name = Some(name.into());
-                filter.kind = Some("bin".into());
-            }
-            _ if arg == "--bin" => {
-                filter.name = words.next().cloned();
-                filter.kind = Some("bin".into());
-            }
-            _ => {}
+        // The rest is the program's.
+        if arg == "--" {
+            break;
+        }
+        let (flag, name) = match arg.split_once('=') {
+            Some((flag, name)) => (flag, Some(name.to_string())),
+            None => (arg.as_str(), None),
+        };
+        if let "--bin" | "--example" = flag {
+            filter.name = name.or_else(|| words.next().cloned());
+            filter.kind = Some(flag[2..].into());
         }
     }
     if filter.test.is_none() && filter.kind.is_none() {
@@ -602,6 +604,21 @@ mod tests {
             }
         );
         assert_eq!(filter_for(&words("test --lib")).test, Some(true));
+        assert_eq!(
+            filter_for(&words("+nightly test --lib")).test,
+            Some(true),
+            "past a toolchain"
+        );
+        let example = Filter {
+            name: Some("demo".into()),
+            kind: Some("example".into()),
+            test: None,
+        };
+        assert_eq!(
+            filter_for(&words("run --package app --example demo")),
+            example
+        );
+        assert_eq!(filter_for(&words("run --example=demo -- --bin x")), example);
 
         let output = [
             r#"{"reason":"compiler-artifact","target":{"name":"dep","kind":["lib"]},"profile":{"test":false},"executable":null}"#,
