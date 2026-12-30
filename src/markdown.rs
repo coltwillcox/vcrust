@@ -726,7 +726,23 @@ fn wrap(segments: &[Segment], width: usize) -> Vec<Vec<(Span<'static>, Link)>> {
         lines.push(std::mem::take(line));
         *used = 0;
     };
-    for (token, style, link) in tokens {
+    // The width of the word each token starts: pieces in other styles with no
+    // space between (`**bold**,`) go to the next line together.
+    let mut words = vec![0; tokens.len()];
+    let mut rest = 0;
+    for (i, (token, ..)) in tokens.iter().enumerate().rev() {
+        rest = match token.as_str() {
+            " " | "\n" => 0,
+            piece => rest + piece.width(),
+        };
+        words[i] = rest;
+    }
+    let mut in_word = false;
+    for ((token, style, link), word) in tokens.into_iter().zip(words) {
+        let starts = !std::mem::replace(&mut in_word, token != " " && token != "\n");
+        if starts && in_word && used > 0 && used + word > width && word <= width {
+            push(&mut line, &mut used);
+        }
         if token == "\n" {
             push(&mut line, &mut used);
             continue;
@@ -766,7 +782,6 @@ fn wrap(segments: &[Segment], width: usize) -> Vec<Vec<(Span<'static>, Link)>> {
     lines
 }
 
-/// The longest start of `text` at most `width` cells wide.
 /// `text`'s start no wider than `width`, measured as a whole (as cells are),
 /// which control chars and joined emoji make other than its chars' sum.
 fn truncate(text: &str, width: usize) -> String {
@@ -945,5 +960,16 @@ mod tests {
             .collect();
         let shown: String = text.chars().skip(spot.col).take(spot.width).collect();
         assert_eq!(shown, "https://a.io/x");
+    }
+
+    #[test]
+    fn a_word_in_several_styles_wraps_whole() {
+        // The comma stays with the bold word, not alone on the next line.
+        let lines = plain(&render("Some text **bold**, more\n", 14));
+        assert_eq!(lines, ["Some text", "bold, more"]);
+        // Longer than a line, it still splits.
+        let lines = plain(&render("ab **cdefgh**ijklmnop\n", 8));
+        assert_eq!(lines.concat().replace(' ', ""), "abcdefghijklmnop");
+        assert!(lines.iter().all(|l| l.width() <= 8), "{lines:?}");
     }
 }

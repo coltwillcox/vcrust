@@ -18,6 +18,7 @@ All notable changes to VCRust will be documented in this file.
 - **Ctrl+D after selecting by hand** - once Ctrl+D had picked a word, selecting the same text by hand later still added only whole words; a selection made by hand now matches anywhere, as in VS Code
 - **Whole words in Search in Files** - with Match Whole Word, a search for text starting or ending with a symbol (`-foo` in `a-foo`) found nothing, while Find and Replace in Files matched it; they now tell whole words the same way
 - **Debugging an example** - the Debug lens on an example's `main` built it and then said the build made nothing to debug, as only binaries were looked for; `--example` is now read like `--bin`, a toolchain (`+nightly test`) is passed over, and the program's own arguments after `--` are left alone
+- **Punctuation alone on a line in the Markdown preview** - where a line wrapped right after bold text, code or a link, the comma or full stop following it could start the next line by itself; a word in several styles now wraps as one
 
 ## [0.30.0] - 2026-12-30
 
