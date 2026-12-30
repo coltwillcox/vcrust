@@ -49,7 +49,8 @@ Everything VCRust does, by part. The keys for each are in
 
 ## 🧠 Language servers
 
-- **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, each started when its language's first file opens, if it is on the `PATH`; `vcrust.languageServers` turns one off, changes its command, arguments or `initializationOptions`, or adds a server for another language (`{"zls": {"command": "zls", "languages": {".zig": "zig"}}}`)
+- **rust-analyzer first** - and `gopls`, `blood lsp`, `clangd`, Pyright and the TypeScript server, each started when its language's first file opens, if it is on the `PATH`; `vcrust.languageServers` turns one off, changes its command, arguments or `initializationOptions`, or adds a server for another language (`{"zls": {"command": "zls", "languages": {".zig": "zig"}}}`)
+- **Blood** - `blood lsp` gives a package's files their errors, hovers, definitions, symbols and folding; a file with no `package.blood` above it is only highlighted, and what the server does not offer yet (completion, rename, references, formatting) the editor says when asked
 - **Diagnostics** - squiggles in each severity's color (wavy in kitty, WezTerm and Ghostty, straight elsewhere; `vcrust.undercurl`), marks in the minimap and the scrollbar, counts in the status bar, and the Problems view (`Ctrl+Shift+M`), filtered as you type and by severity; `F8` goes from one to the next
 - **Completion** - suggestions as you type, filtered as you go; `Enter` takes one, its placeholders selected; the call's signature over it, its parameter underlined
 - **Navigation** - hover for the type and docs, `F12` (or `Ctrl`+click) to the definition, `Alt+F12` to peek at it and `Shift+F12` at every reference, in a box under the line with the target's highlighted code, a list beside it to pick from; `Shift+Alt+H` peeks at the call hierarchy the same way, the function's callers (or, pressed again, the calls it makes) as a tree opened a level at a time with `→`, each row's call shown beside
@@ -62,7 +63,7 @@ Everything VCRust does, by part. The keys for each are in
 - **Code actions** - a lightbulb by a line the server has fixes for, once the cursor rests there; `Ctrl+.` (or a click on it) lists the quick fixes and refactors, each made as one undo step, across files too
 
 ## ✍️ Editor
-- **Syntax highlighting** - 221 languages from Sublime Text grammars, in the theme's neon token colors; open tabs not shown are made ready while the editor is idle, as if shown before - highlighted as far as they would show, git markers and merge conflicts found, the language server's folding, hints, semantic tokens, code lenses, colors and symbols asked (`vcrust.prepareBackgroundTabs`, on) - so a click shows one complete in its first frame
+- **Syntax highlighting** - 222 languages from Sublime Text grammars (Blood's is VCRust's own: `$name` and the code in `${...}` colored inside strings), in the theme's neon token colors; open tabs not shown are made ready while the editor is idle, as if shown before - highlighted as far as they would show, git markers and merge conflicts found, the language server's folding, hints, semantic tokens, code lenses, colors and symbols asked (`vcrust.prepareBackgroundTabs`, on) - so a click shows one complete in its first frame
 - **Bracket pair colors** - gold, orchid, blue by depth; a stray closing bracket in red
 - **Word highlight** - the word under the cursor tinted wherever it occurs, and marked in the minimap
 - **Indent guides** - a faint line at each indentation level, the cursor's block a little brighter; `vcrust.rainbowIndentGuides` colors them by depth in the bracket pair colors

@@ -92,14 +92,14 @@ The highlights - [FEATURES.md](doc/FEATURES.md) has everything.
   <sub><b>rust-analyzer at work</b><br>Inferred types and parameter names faded between the text, the lightbulb by the line, and <code>Ctrl+.</code> listing its code actions.</sub>
 </p>
 
-- **rust-analyzer first** - and `gopls`, `clangd`, Pyright and the TypeScript server, if on the `PATH`; any other in `vcrust.languageServers`
+- **rust-analyzer first** - and `gopls`, `blood lsp`, `clangd`, Pyright and the TypeScript server, if on the `PATH`; any other in `vcrust.languageServers`
 - **Diagnostics, completion, navigation** - squiggles (wavy where the terminal draws them) and the Problems view (TODO, FIXME, HACK and XXX comments listed too, even without a server), suggestions with signatures, go to definition and references, symbols across the workspace (`Ctrl+Alt+T`)
 - **Refactoring** - rename across files, formatting, code actions, inlay hints, code lenses (`▶ Run`, references) above their lines
 - **Call hierarchy and semantic colors** - `Shift+Alt+H` peeks at a function's callers, or the calls it makes, a level at a time; the server's semantic tokens over the grammar's colors (`editor.semanticHighlighting.enabled`): mutable variables, macros, traits, lifetimes, unsafe code
 
 ### ✍️ Editor
 
-- **221 languages** highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap in blocks or braille dots
+- **222 languages**, Blood among them, highlighted in neon, bracket pairs by depth, indent guides, sticky scroll, folding, the minimap in blocks or braille dots
 - **Debugging** - `F5` launches launch.json's configuration or the Cargo binary (built first) under gdb, lldb-dap or CodeLLDB, found per platform; breakpoints from `F9` or a gutter click (conditions, hit counts, logpoints), `F10` / `F11` / `Shift+F11` to step; a Run and Debug view (`Ctrl+Shift+D`) with variables (long arrays in pages, `F2` sets one), watches, every thread's call stack and stop on panic; values on hover, a Debug Console that evaluates, the program in a terminal tab of its own
 - **Bookmarks** - `Ctrl+Alt+B` marks a line, `Ctrl+Alt+L` / `J` go between them across files; a sidebar view lists them all, and the status bar counts them
 - **Multiple cursors** - `Ctrl+D`, `Ctrl+Shift+L`, `Ctrl+Alt+↑` / `↓`, `Alt`+click; column selection with `Ctrl+Shift+Alt+↑` / `↓` or `Shift+Alt` / middle-button drag

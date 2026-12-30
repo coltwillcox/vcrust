@@ -526,9 +526,9 @@ Block), as VS Code's diff editor: they take the whole change.
 
 ## 🧠 Language servers
 
-With a language server on the `PATH` (`rust-analyzer`, `gopls`, `clangd`,
-`pyright-langserver`, `typescript-language-server`), its language's files
-get what VS Code gives them:
+With a language server on the `PATH` (`rust-analyzer`, `gopls`, `blood`,
+`clangd`, `pyright-langserver`, `typescript-language-server`), its
+language's files get what VS Code gives them:
 
 | Key | Action |
 |-----|--------|

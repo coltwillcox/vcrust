@@ -8,6 +8,10 @@ All notable changes to VCRust will be documented in this file.
 
 ## [Unreleased]
 
+### ✨ Added
+- **Blood** - `.blood` files are highlighted, with a grammar of VCRust's own: `$name` and the code in `${...}` colored inside strings, raw, byte and `"""` strings, attributes, tests, `needs` and `fails`; in Markdown's code blocks too, with `//` comments and an icon
+- **Blood's language server** - `blood lsp` starts with the first `.blood` file opened, if `blood` is on the `PATH`: errors, hovers, go to definition, the outline, workspace symbols and folding, in a folder with a `package.blood`. Like any server it reads the folder you open; `"vcrust.languageServers": {"Blood": false}` keeps it off for code you don't trust
+
 ## [0.30.2] - 2026-12-30
 
 ### 🐛 Fixed
